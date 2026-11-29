@@ -6,7 +6,7 @@
 "configEyebrow" = "設定";
 
 "provider.free.title" = "免費模型";
-"provider.free.detail" = "無需配置";
+"provider.free.detail" = "無需設定";
 "provider.openai.title" = "OpenAI";
 "provider.openai.detail" = "GPT 系列";
 "provider.anthropic.title" = "Anthropic";
@@ -18,9 +18,9 @@
 "provider.qwen.title" = "通義千問";
 "provider.qwen.detail" = "阿里雲百煉";
 "provider.openrouter.title" = "OpenRouter";
-"provider.openrouter.detail" = "一個 Key 用多家模型";
+"provider.openrouter.detail" = "一個 Key 呼叫多家模型";
 "provider.ollama.title" = "Ollama";
-"provider.ollama.detail" = "在這台 Mac 上運行";
+"provider.ollama.detail" = "本機執行，離線可用";
 
 "provider.more" = "更多服務商";
 "provider.kimi.title" = "Kimi";
@@ -36,7 +36,7 @@
 "provider.xiaomi.title" = "小米 MiMo";
 "provider.xiaomi.detail" = "小米";
 "provider.custom.title" = "OpenAI 相容介面";
-"provider.custom.detail" = "自訂位址";
+"provider.custom.detail" = "自訂介面位址";
 
 "badge.recommended" = "推薦";
 "badge.free" = "免費";
@@ -49,12 +49,12 @@
 "field.endpoint" = "介面位址";
 
 "placeholder.autoValidate" = "貼上後自動驗證";
-"model.autoFetch" = "驗證後自動獲取";
+"model.autoFetch" = "驗證後自動取得";
 "model.default" = "預設模型";
-"action.getKey" = "獲取 API Key";
-"action.testConnection" = "測試連線（選填）";
+"action.getKey" = "取得 API Key";
+"action.testConnection" = "測試連線（可選）";
 "status.testing" = "測試中…";
 "error.invalidKey" = "API Key 無效";
-"error.ollamaNotFound" = "未檢測到 Ollama";
+"error.ollamaNotFound" = "未偵測到 Ollama";
 "action.download" = "下載";
-"action.retryDetect" = "重新檢測";
+"action.retryDetect" = "重新偵測";

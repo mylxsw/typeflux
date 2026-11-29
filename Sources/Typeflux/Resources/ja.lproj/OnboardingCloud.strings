@@ -1,9 +1,9 @@
 /* Onboarding v3: OnboardingCloud */
 "eyebrow" = "Typeflux Cloud";
 "title" = "Typeflux Cloud にログイン";
-"subtitle" = "音声認識と AI モデルをログインしてすぐに使えます。";
+"subtitle" = "ログインするだけで、音声認識と AI モデルをすぐ使えます。";
 "account" = "Typeflux アカウント";
-"providers" = "メール、Google、GitHub または Apple";
+"providers" = "メール・Google・GitHub・Apple に対応";
 "login" = "ブラウザでログイン";
 "retry" = "再ログイン";
 "speech" = "音声認識";

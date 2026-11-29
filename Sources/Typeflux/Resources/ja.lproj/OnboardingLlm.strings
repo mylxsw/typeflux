@@ -2,7 +2,7 @@
 "eyebrow" = "言語モデル";
 "title" = "AI モデル";
 "titleBadge" = "任意";
-"subtitle" = "AI リライト、翻訳、Agent 対話に使用します。";
+"subtitle" = "AI 書き換え、翻訳、Agent チャットに使用します。";
 "configEyebrow" = "設定";
 
 "provider.free.title" = "無料モデル";
@@ -14,13 +14,13 @@
 "provider.gemini.title" = "Gemini";
 "provider.gemini.detail" = "Google ネイティブ API";
 "provider.deepseek.title" = "DeepSeek";
-"provider.deepseek.detail" = "OpenAI 互換インターフェース";
+"provider.deepseek.detail" = "OpenAI 互換 API";
 "provider.qwen.title" = "通義千問 (Qwen)";
 "provider.qwen.detail" = "Alibaba Cloud Bailian";
 "provider.openrouter.title" = "OpenRouter";
-"provider.openrouter.detail" = "1つのKeyで複数のモデルを利用";
+"provider.openrouter.detail" = "1 つの API Key で複数モデルを利用";
 "provider.ollama.title" = "Ollama";
-"provider.ollama.detail" = "このMacで動作";
+"provider.ollama.detail" = "ローカル動作・オフライン対応";
 
 "provider.more" = "その他のプロバイダー";
 "provider.kimi.title" = "Kimi";
@@ -35,8 +35,8 @@
 "provider.groq.detail" = "高速推論";
 "provider.xiaomi.title" = "Xiaomi MiMo";
 "provider.xiaomi.detail" = "Xiaomi";
-"provider.custom.title" = "OpenAI 互換インターフェース";
-"provider.custom.detail" = "カスタムアドレス";
+"provider.custom.title" = "OpenAI 互換 API";
+"provider.custom.detail" = "カスタムエンドポイント";
 
 "badge.recommended" = "おすすめ";
 "badge.free" = "無料";
@@ -57,4 +57,4 @@
 "error.invalidKey" = "API Key が無効です";
 "error.ollamaNotFound" = "Ollama が検出されませんでした";
 "action.download" = "ダウンロード";
-"action.retryDetect" = "再検出";
+"action.retryDetect" = "もう一度確認";

@@ -1,7 +1,7 @@
 /* A single takeaway after onboarding. */
-"eyebrow" = "随时回来看看";
-"title" = "只需记住这一件事";
-"subtitle" = "打开超级搜索框，就能找到你需要的。";
+"eyebrow" = "随时可查";
+"title" = "只需记住这一个入口";
+"subtitle" = "打开超级搜索框，常用功能和帮助都在里面。";
 "open" = "打开超级搜索框";
 "menu" = "在 设置 → 快捷键 中设置超级搜索快捷键";
-"help" = "输入 help，按回车，随时查看用法和快捷键。";
+"help" = "输入 help 后按回车，随时查看使用指南与快捷键。";

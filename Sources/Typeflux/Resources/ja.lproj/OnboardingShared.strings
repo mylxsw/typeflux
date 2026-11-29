@@ -5,8 +5,8 @@
 "continue" = "続ける";
 "later" = "後で";
 "skip" = "スキップ";
-"custom" = "自分のモデルを使う";
-"skipAll" = "接続せずランチャーを使う";
+"custom" = "カスタムモデルを使う";
+"skipAll" = "今は設定せず、ランチャーを使う";
 "close.title" = "後で設定しますか？";
 "close.message" = "メニューバーから再開できます。";
 "close.continue" = "設定を続ける";

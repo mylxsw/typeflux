@@ -15,8 +15,8 @@
 "activationHint" = "長押しで話し、離して入力";
 "auxiliaryHint" = "別のペルソナで入力";
 "personaHint" = "現在のペルソナを切り替え";
-"askHint" = "選択したテキストと一緒に開く";
-"ringHint" = "長押しで開き、離して実行";
+"askHint" = "ランチャーを開く（選択テキスト対応）";
+"ringHint" = "長押しでリングを開き、離して実行";
 "historyHint" = "コピーした内容と音声履歴";
 "screenshotHint" = "範囲を選んで撮影・編集";
 "translateHint" = "選択したテキストを翻訳";

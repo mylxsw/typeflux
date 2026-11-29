@@ -2,7 +2,7 @@
 "eyebrow" = "언어 모델";
 "title" = "AI 모델";
 "titleBadge" = "선택 사항";
-"subtitle" = "AI 재작성, 번역 및 Agent 대화에 사용됩니다.";
+"subtitle" = "AI 문장 다듬기, 번역, Agent 대화에 사용됩니다.";
 "configEyebrow" = "구성";
 
 "provider.free.title" = "무료 모델";
@@ -12,20 +12,20 @@
 "provider.anthropic.title" = "Anthropic";
 "provider.anthropic.detail" = "Claude 시리즈";
 "provider.gemini.title" = "Gemini";
-"provider.gemini.detail" = "Google 기본 인터페이스";
+"provider.gemini.detail" = "Google 네이티브 API";
 "provider.deepseek.title" = "DeepSeek";
-"provider.deepseek.detail" = "OpenAI 호환 인터페이스";
-"provider.qwen.title" = "통의천문 (Qwen)";
+"provider.deepseek.detail" = "OpenAI 호환 API";
+"provider.qwen.title" = "Qwen (통의천문)";
 "provider.qwen.detail" = "알리바바 클라우드 Bailian";
 "provider.openrouter.title" = "OpenRouter";
-"provider.openrouter.detail" = "하나의 Key로 다양한 모델 사용";
+"provider.openrouter.detail" = "API Key 하나로 다양한 모델 사용";
 "provider.ollama.title" = "Ollama";
-"provider.ollama.detail" = "이 Mac에서 실행";
+"provider.ollama.detail" = "로컬 실행, 오프라인 사용 가능";
 
-"provider.more" = "기타 서비스 제공자";
+"provider.more" = "더 많은 제공업체";
 "provider.kimi.title" = "Kimi";
 "provider.kimi.detail" = "Moonshot";
-"provider.zhipu.title" = "지푸 (Zhipu)";
+"provider.zhipu.title" = "Zhipu (지푸)";
 "provider.zhipu.detail" = "GLM 시리즈";
 "provider.minimax.title" = "MiniMax";
 "provider.minimax.detail" = "MiniMax";
@@ -35,8 +35,8 @@
 "provider.groq.detail" = "고속 추론";
 "provider.xiaomi.title" = "샤오미 MiMo";
 "provider.xiaomi.detail" = "샤오미";
-"provider.custom.title" = "OpenAI 호환 인터페이스";
-"provider.custom.detail" = "사용자 지정 주소";
+"provider.custom.title" = "OpenAI 호환 API";
+"provider.custom.detail" = "사용자 지정 엔드포인트";
 
 "badge.recommended" = "추천";
 "badge.free" = "무료";

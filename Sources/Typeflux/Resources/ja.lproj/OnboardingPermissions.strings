@@ -1,7 +1,7 @@
 /* Onboarding v3: OnboardingPermissions */
 "eyebrow" = "権限";
 "title" = "アクセス権を許可";
-"subtitle" = "必須のアクセス権を許可すると続行できます。任意の権限は必要なときに許可できます。";
+"subtitle" = "必須の権限を許可すると次へ進めます。任意の権限は必要なときに設定できます。";
 "required" = "必須";
 "optional" = "任意";
 "optionalHint" = "スクリーンショット、録画、カレンダー、自動化など · 必要なときに許可";
@@ -9,7 +9,7 @@
 "openSettings" = "設定を開く";
 "granted" = "許可済み";
 "managed" = "アプリごとに許可";
-"waiting" = "待機中…";
+"waiting" = "許可を待機中…";
 "denied" = "拒否済み。システム設定で許可してください";
 "guideTitle" = "「%@」で Typeflux を有効にする";
 "completed" = "完了";
@@ -25,7 +25,7 @@
 "camera.title" = "カメラ";
 "camera.summary" = "録画中にカメラ映像を表示";
 "calendar.title" = "カレンダー";
-"calendar.summary" = "ランチャーと Agent で予定を読む";
+"calendar.summary" = "ランチャーや Agent から予定を参照";
 "notifications.title" = "通知";
 "notifications.summary" = "バックグラウンドタスクの完了通知";
 "automation.title" = "オートメーション";

@@ -1,7 +1,7 @@
 /* Onboarding v3: OnboardingRoute */
 "eyebrow" = "AI Service";
 "title" = "Choose an AI service";
-"subtitle" = "For voice input, AI rewriting and Agent. Change it later in Settings.";
+"subtitle" = "For voice input, AI rewriting, and Agent chat. Change it anytime in Settings.";
 "customTitle" = "Your own models";
 "cloudDetail" = "Sign in and go, no setup";
 "customDetail" = "Local models or your API Key";

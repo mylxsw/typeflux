@@ -5,11 +5,11 @@
 "configEyebrow" = "구성";
 
 "provider.local.title" = "로컬 모델";
-"provider.local.detail" = "이 Mac에서 실행, 오프라인 및 무료";
+"provider.local.detail" = "로컬 실행, 오프라인 무료";
 "provider.free.title" = "무료 모델";
-"provider.free.detail" = "설정 불필요, 온라인 사용";
+"provider.free.detail" = "설정 없이 온라인에서 바로 사용";
 "provider.soniox.title" = "Soniox";
-"provider.soniox.detail" = "실시간 스트리밍 인식, 다국어";
+"provider.soniox.detail" = "실시간 스트리밍 인식, 다국어 지원";
 "provider.ali.title" = "알리바바 클라우드 ASR";
 "provider.ali.detail" = "Bailian 실시간 음성 인식";
 "provider.doubao.title" = "Doubao 실시간 ASR";
@@ -48,8 +48,8 @@
 "placeholder.pasteApiKey" = "API Key 붙여넣기";
 "placeholder.pasteAccessToken" = "Access Token 붙여넣기";
 "action.getKey" = "%@ 받기";
-"action.testHoldToTalk" = "길게 눌러 말하기 테스트 (선택)";
-"status.listening" = "듣는 중… 손을 떼면 완료";
+"action.testHoldToTalk" = "길게 눌러 테스트 (선택)";
+"status.listening" = "듣는 중… 손을 떼면 인식 시작";
 "status.recognizing" = "인식 중…";
 "error.invalidKey" = "API Key가 유효하지 않습니다. 확인 후 다시 시도하세요";
 "error.micPermissionDenied" = "테스트를 위해 마이크 권한이 필요합니다";

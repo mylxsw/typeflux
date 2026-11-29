@@ -1,9 +1,9 @@
 /* Onboarding v3: OnboardingCloud */
 "eyebrow" = "Typeflux Cloud";
 "title" = "登录 Typeflux Cloud";
-"subtitle" = "语音识别和 AI 模型，登录即可使用。";
+"subtitle" = "登录后即可直接使用语音识别和 AI 模型。";
 "account" = "Typeflux 账号";
-"providers" = "邮箱、Google、GitHub 或 Apple";
+"providers" = "支持邮箱、Google、GitHub 或 Apple 登录";
 "login" = "在浏览器中登录";
 "retry" = "重新登录";
 "speech" = "语音识别";
