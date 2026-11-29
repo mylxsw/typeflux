@@ -6590,7 +6590,7 @@
 "onboarding.v2.verb.chat.detail" = "Chat";
 "onboarding.v2.hero.voice" = "Hold to talk, release to type";
 "onboarding.v2.hero.launcher" = "Open, calculate, translate in one box";
-"onboarding.v2.hero.ring" = "Swipe next to the pointer to run";
+"onboarding.v2.hero.ring" = "Open the ring by your pointer, release to run";
 "onboarding.v2.hero.chat" = "Sees your screen and gets things done";
 "onboarding.v2.hero.voice.text" = "Send me the new homepage design by Friday,\nand book a review with design next Tuesday.";
 "onboarding.v2.hero.voice.live" = "and book a review with design next Tuesday";
@@ -7594,8 +7594,8 @@
 "setup.permission.speechRecognition.impact" = "Apple speech recognition needs Speech Recognition access.";
 "setup.permission.later" = "Launcher search remains available. You can grant access later in Settings.";
 "setup.skip.existingModels" = "Existing model settings will be kept. Start with the launcher, and set up any missing voice or AI services later in Settings.";
-"setup.skip.existingSpeech" = "Your speech model settings will be kept. Skip the voice guide for now; you can change the model later in Settings.";
-"setup.skip.existingAI" = "Your AI model settings will be kept. Skip the AI guide for now; you can change the model later in Settings.";
+"setup.skip.existingSpeech" = "Your speech model settings will be kept. You can change the model anytime in Settings.";
+"setup.skip.existingAI" = "Your AI model settings will be kept. You can change the model anytime in Settings.";
 
 "ask.local.modelFailed" = "The model request failed. Any partial response has been kept.";
 "ask.local.syncPending" = "Your account is still synchronizing. Please try again shortly.";

@@ -7,9 +7,9 @@
 "scope" = "搜索范围";
 "empty" = "尚未选择文件夹";
 "add" = "添加文件夹…";
-"remove" = "移除%@";
+"remove" = "移除 %@";
 "enable" = "启用并继续";
 "skip.title" = "跳过文件搜索？";
-"skip.message" = "跳过后，超级搜索框无法搜索文件。";
+"skip.message" = "跳过后，将无法通过超级搜索框查找本地文件。";
 "skip.confirm" = "确认跳过";
 "skip.back" = "返回选择";

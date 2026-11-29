@@ -6578,23 +6578,23 @@
 "ask.queue.session" = "队列仅在此 Mac 的当前会话中保留，不跨设备同步，重启后不保留。";
 
 /* Onboarding v2 (GUL-339) */
-"onboarding.v2.welcome.title" = "说、找、划、问。\n都在一个按键之外。";
-"onboarding.v2.welcome.lead" = "常驻菜单栏，任何应用里随叫随到。";
-"onboarding.v2.verb.voice" = "说";
-"onboarding.v2.verb.launcher" = "找";
-"onboarding.v2.verb.ring" = "划";
-"onboarding.v2.verb.chat" = "问";
-"onboarding.v2.verb.voice.detail" = "语音输入";
-"onboarding.v2.verb.launcher.detail" = "超级搜索 · 剪贴板";
-"onboarding.v2.verb.ring.detail" = "圆环";
-"onboarding.v2.verb.chat.detail" = "对话";
-"onboarding.v2.hero.voice" = "按住说话，松开写进当前应用";
-"onboarding.v2.hero.launcher" = "打开、计算、翻译，一个输入框";
-"onboarding.v2.hero.ring" = "在指针旁划一下就执行";
+"onboarding.v2.welcome.title" = "说话、搜索、问 AI，\n一键直达。";
+"onboarding.v2.welcome.lead" = "常驻菜单栏，在任何应用中随时唤起。";
+"onboarding.v2.verb.voice" = "语音输入";
+"onboarding.v2.verb.launcher" = "超级搜索";
+"onboarding.v2.verb.ring" = "圆环";
+"onboarding.v2.verb.chat" = "AI 对话";
+"onboarding.v2.verb.voice.detail" = "说话即输入";
+"onboarding.v2.verb.launcher.detail" = "应用 · 剪贴板";
+"onboarding.v2.verb.ring.detail" = "鼠标旁快捷菜单";
+"onboarding.v2.verb.chat.detail" = "读屏问答与执行";
+"onboarding.v2.hero.voice" = "按住说话，松开直接输入当前应用";
+"onboarding.v2.hero.launcher" = "打开应用、计算、翻译，一个搜索框搞定";
+"onboarding.v2.hero.ring" = "按住呼出圆环，移向操作松开即执行";
 "onboarding.v2.hero.chat" = "看得懂屏幕，也能替你动手";
 "onboarding.v2.hero.voice.text" = "周五前把新版首页的设计稿发给我，\n顺便约设计团队下周二开评审会。";
 "onboarding.v2.hero.voice.live" = "顺便约设计团队下周二开评审会";
-"onboarding.v2.hero.launcher.result" = "意外发现珍奇事物的本领";
+"onboarding.v2.hero.launcher.result" = "意外的惊喜；不期而遇的好运";
 "onboarding.v2.hero.ring.voice" = "语音输入";
 "onboarding.v2.hero.ring.ask" = "对话";
 "onboarding.v2.hero.ring.translate" = "翻译";
@@ -6602,8 +6602,8 @@
 "onboarding.v2.hero.ring.ocr" = "截图识字";
 "onboarding.v2.hero.ring.clipboard" = "剪贴板";
 "onboarding.v2.hero.chat.question" = "这张表哪个月增长最快？";
-"onboarding.v2.hero.chat.step" = "读取了当前屏幕";
-"onboarding.v2.hero.chat.answer" = "7 月，环比 +32%，主要来自应用商店渠道。";
+"onboarding.v2.hero.chat.step" = "已读取当前屏幕";
+"onboarding.v2.hero.chat.answer" = "7 月，环比增长 32%，主要来自 App Store 渠道。";
 "onboarding.v2.hero.tools" = "翻译、录屏、自动化";
 "ask.history.syncPending" = "部分对话尚未同步，将自动重试。";
 
@@ -7577,14 +7577,14 @@
 
 // Service setup and feature availability.
 "setup.cloud.signIn" = "登录 Typeflux Cloud";
-"setup.cloud.checkFailed" = "未能获取账号的服务状态，你可以重试，也可以继续完成设置。";
+"setup.cloud.checkFailed" = "未能获取账号服务状态，你可以重试，或直接继续设置。";
 "setup.speech.configure" = "配置语音模型";
 "setup.speech.cloudUnavailable" = "请登录并检查云端服务权限，或配置本地语音模型。";
 "setup.speech.required" = "请先设置语音识别。%@";
 "setup.skip.title" = "稍后再设置？";
 "setup.skip.allModels.message" = "你仍可使用超级搜索打开应用、查找文件和计算。语音输入、Agent 和 AI 改写需要完成模型配置后才能使用，之后可在设置中补充。";
 "setup.skip.speech.message" = "语音输入和语音提问将暂不可用。你仍可继续配置 AI，通过打字使用 Agent，之后在设置中补充语音模型。";
-"setup.skip.language.message" = "Agent、AI 对话和 AI 改写需要配置大语言模型。语音识别已配置时，普通听写仍可使用。";
+"setup.skip.language.message" = "Agent、AI 对话和 AI 改写需要配置 AI 模型；如果已配置语音识别，普通语音输入仍可正常使用。";
 "setup.skip.permissions.message" = "未授权麦克风时无法录音；未授权辅助功能时无法向其他应用输入文字。之后可在设置中授权。";
 "setup.skip.confirm" = "稍后设置";
 "setup.skip.back" = "返回设置";
@@ -7594,8 +7594,8 @@
 "setup.permission.speechRecognition.impact" = "Apple 语音识别需要授予语音识别权限。";
 "setup.permission.later" = "超级搜索基础功能仍可使用，之后可在设置中授权。";
 "setup.skip.existingModels" = "已有模型配置会保留。你可以先使用超级搜索，未配置的语音和 AI 服务之后可在设置中补充。";
-"setup.skip.existingSpeech" = "已有语音模型配置会保留，暂时跳过语音教学，之后可在设置中调整模型。";
-"setup.skip.existingAI" = "已有 AI 模型配置会保留，暂时跳过 AI 功能介绍，之后可在设置中调整模型。";
+"setup.skip.existingSpeech" = "已有语音模型配置将会保留，之后可随时在设置中调整。";
+"setup.skip.existingAI" = "已有 AI 模型配置将会保留，之后可随时在设置中调整。";
 
 "ask.local.modelFailed" = "模型请求未完成，已保留收到的内容。";
 "ask.local.syncPending" = "账户信息正在同步，请稍后重试。";

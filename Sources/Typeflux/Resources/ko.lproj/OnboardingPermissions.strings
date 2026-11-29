@@ -9,7 +9,7 @@
 "openSettings" = "설정 열기";
 "granted" = "허용됨";
 "managed" = "앱별 허용";
-"waiting" = "대기 중…";
+"waiting" = "허용 대기 중…";
 "denied" = "거부됨. 시스템 설정에서 허용하세요";
 "guideTitle" = "“%@”에서 Typeflux 활성화";
 "completed" = "완료";
@@ -30,6 +30,6 @@
 "notifications.summary" = "백그라운드 작업 완료 알림";
 "automation.title" = "자동화";
 "automation.summary" = "브라우저 탭 읽기 및 다른 앱 제어";
-"fullDiskAccess.title" = "전체 디스크 접근";
+"fullDiskAccess.title" = "전체 디스크 접근 권한";
 "fullDiskAccess.summary" = "보호된 파일 및 브라우저 북마크 검색";
 "missing" = "필수 권한 %d개 남음";

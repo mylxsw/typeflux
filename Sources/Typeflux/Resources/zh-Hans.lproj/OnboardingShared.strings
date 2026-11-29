@@ -1,13 +1,13 @@
 /* Onboarding v3: OnboardingShared */
-"back" = "返回";
+"back" = "上一步";
 "start" = "开始";
 "finish" = "开始使用";
 "continue" = "继续";
-"later" = "稍后";
+"later" = "稍后设置";
 "skip" = "跳过";
-"custom" = "改用自己的模型";
-"skipAll" = "暂不连接，先用超级搜索";
+"custom" = "改用自定义模型";
+"skipAll" = "暂不配置，先使用超级搜索";
 "close.title" = "稍后再设置？";
-"close.message" = "可以从菜单栏继续。";
+"close.message" = "随时可以从顶部菜单栏继续完成设置。";
 "close.continue" = "继续设置";
 "close.quit" = "退出";

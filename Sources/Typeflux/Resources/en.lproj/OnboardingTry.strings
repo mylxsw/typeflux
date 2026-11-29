@@ -7,11 +7,11 @@
 "feature.ring" = "Ring";
 "feature.chat" = "Agent Chat";
 
-"status.notSet" = "Not set";
-"status.notConnected" = "Not connected";
+"status.notSet" = "No shortcut";
+"status.notConnected" = "AI not set";
 
-"connect.needed" = "%@ requires connecting AI";
-"connect.button" = "Connect";
+"connect.needed" = "%@ requires AI setup";
+"connect.button" = "Set up";
 
 "voice.instructionPrefix" = "Hold";
 "voice.instructionSuffix" = "and say something";
@@ -25,7 +25,7 @@
 "launcher.resultSearch" = "Search \"hello\"";
 
 "ring.instructionPrefix" = "Hold";
-"ring.instructionSuffix" = ", swipe in a direction";
+"ring.instructionSuffix" = " and move toward an action";
 "ring.sector.voice" = "Voice";
 "ring.sector.chat" = "Chat";
 "ring.sector.translate" = "Translate";

@@ -6579,19 +6579,19 @@
 "ask.queue.session" = "キューはこのMacの現在のセッション内のみです。端末間では同期されず、再起動後は保持されません。";
 
 /* Onboarding v2 (GUL-339) */
-"onboarding.v2.welcome.title" = "話す、探す、なぞる、聞く。\nすべてキーひとつで。";
-"onboarding.v2.welcome.lead" = "メニューバーに常駐し、どのアプリでもすぐ使えます。";
-"onboarding.v2.verb.voice" = "話す";
-"onboarding.v2.verb.launcher" = "探す";
-"onboarding.v2.verb.ring" = "なぞる";
-"onboarding.v2.verb.chat" = "聞く";
-"onboarding.v2.verb.voice.detail" = "音声入力";
-"onboarding.v2.verb.launcher.detail" = "ランチャー · クリップボード";
-"onboarding.v2.verb.ring.detail" = "リング";
-"onboarding.v2.verb.chat.detail" = "チャット";
-"onboarding.v2.hero.voice" = "押して話し、離すと入力";
-"onboarding.v2.hero.launcher" = "開く・計算・翻訳をひとつの入力欄で";
-"onboarding.v2.hero.ring" = "ポインタの横でなぞって実行";
+"onboarding.v2.welcome.title" = "音声・検索・AI。\nすべてキーひとつで。";
+"onboarding.v2.welcome.lead" = "メニューバーに常駐し、どのアプリからでもすぐ呼び出せます。";
+"onboarding.v2.verb.voice" = "音声入力";
+"onboarding.v2.verb.launcher" = "ランチャー";
+"onboarding.v2.verb.ring" = "リング";
+"onboarding.v2.verb.chat" = "チャット";
+"onboarding.v2.verb.voice.detail" = "話してすぐ入力";
+"onboarding.v2.verb.launcher.detail" = "検索 · クリップボード";
+"onboarding.v2.verb.ring.detail" = "カーソル横のメニュー";
+"onboarding.v2.verb.chat.detail" = "画面理解・自動実行";
+"onboarding.v2.hero.voice" = "長押しで話し、離すとそのまま入力";
+"onboarding.v2.hero.launcher" = "アプリ起動・計算・翻訳をひとつの検索欄で";
+"onboarding.v2.hero.ring" = "長押しでリングを開き、方向を選んで実行";
 "onboarding.v2.hero.chat" = "画面を理解し、作業もこなします";
 "onboarding.v2.hero.voice.text" = "金曜までに新しいトップページのデザインを送って、\n来週火曜にレビューを入れてください。";
 "onboarding.v2.hero.voice.live" = "来週火曜にレビューを入れてください";
@@ -7593,8 +7593,8 @@
 "setup.permission.speechRecognition.impact" = "Apple 音声認識には音声認識の許可が必要です。";
 "setup.permission.later" = "ランチャーの基本検索は使えます。後から設定で許可できます。";
 "setup.skip.existingModels" = "既存のモデル設定は保持されます。まずランチャーを使い、未設定の音声や AI サービスは後から設定できます。";
-"setup.skip.existingSpeech" = "音声モデルの設定は保持されます。音声ガイドをスキップし、後から設定でモデルを変更できます。";
-"setup.skip.existingAI" = "AI モデルの設定は保持されます。AI ガイドをスキップし、後から設定でモデルを変更できます。";
+"setup.skip.existingSpeech" = "現在の音声モデル設定はそのまま保持されます。後から設定で変更できます。";
+"setup.skip.existingAI" = "現在の AI モデル設定はそのまま保持されます。後から設定で変更できます。";
 
 "ask.local.modelFailed" = "モデルへのリクエストが完了しませんでした。受信した内容は保存されています。";
 "ask.local.syncPending" = "アカウント情報を同期中です。しばらくしてから再試行してください。";

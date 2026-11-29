@@ -5,15 +5,15 @@
 "configEyebrow" = "設定";
 
 "provider.local.title" = "ローカルモデル";
-"provider.local.detail" = "このMacで動作、オフライン・無料";
+"provider.local.detail" = "ローカル動作・オフライン無料";
 "provider.free.title" = "無料モデル";
-"provider.free.detail" = "設定不要、オンライン使用";
+"provider.free.detail" = "設定不要・オンラインで利用";
 "provider.soniox.title" = "Soniox";
-"provider.soniox.detail" = "リアルタイムストリーミング認識、多言語";
+"provider.soniox.detail" = "リアルタイム認識・多言語対応";
 "provider.ali.title" = "Alibaba Cloud ASR";
-"provider.ali.detail" = "百煉リアルタイム音声認識";
+"provider.ali.detail" = "Bailian リアルタイム音声認識";
 "provider.doubao.title" = "Doubao リアルタイム ASR";
-"provider.doubao.detail" = "火山エンジンストリーミング認識";
+"provider.doubao.detail" = "Volcengine ストリーミング認識";
 "provider.google.title" = "Google 音声認識";
 "provider.google.detail" = "Google Cloud Speech";
 "provider.whisper.title" = "OpenAI";
@@ -21,7 +21,7 @@
 "provider.groq.title" = "Groq";
 "provider.groq.detail" = "Whisper Large v3";
 "provider.multimodal.title" = "マルチモーダル LLM";
-"provider.multimodal.detail" = "AIモデルで音声を認識";
+"provider.multimodal.detail" = "AI モデルで音声を認識";
 
 "badge.recommended" = "おすすめ";
 "badge.free" = "無料";
@@ -49,23 +49,23 @@
 "placeholder.pasteAccessToken" = "Access Token を貼り付け";
 "action.getKey" = "%@ を取得";
 "action.testHoldToTalk" = "長押ししてテスト（任意）";
-"status.listening" = "聞き取り中…離して完了";
+"status.listening" = "聞き取り中… 離すと認識を開始";
 "status.recognizing" = "認識中…";
 "error.invalidKey" = "API Key が無効です。確認して再試行してください";
 "error.micPermissionDenied" = "テストにはマイクの権限が必要です";
 "action.openSettings" = "設定を開く";
 
 /* Doubao setup */
-"doubao.guideTitle" = "Doubao音声認識の設定";
-"doubao.guideService" = "Volcengine音声コンソールでストリーミング音声認識を有効にします。";
-"doubao.guideCredentials" = "同じ音声アプリからApp IDとAccess Tokenをコピーします。";
+"doubao.guideTitle" = "Doubao 音声認識の設定";
+"doubao.guideService" = "Volcengine 音声コンソールでストリーミング音声認識を有効にします。";
+"doubao.guideCredentials" = "同じ音声アプリから App ID と Access Token をコピーします。";
 "doubao.resourceLabel" = "モデル / Resource ID";
 "doubao.presets" = "モデル候補";
 "doubao.model2Duration" = "2.0 · 時間制";
 "doubao.model2Concurrent" = "2.0 · 同時接続制";
 "doubao.model1Duration" = "1.0 · 時間制（旧版）";
 "doubao.model1Concurrent" = "1.0 · 同時接続制（旧版）";
-"doubao.resourceHint" = "既定は2.0時間制です。有効なリソースに合わせて選択するか、Resource IDを貼り付けてください。空欄では既定値を使います。";
+"doubao.resourceHint" = "既定は 2.0 時間制です。有効化したリソースに合わせて選択するか、Resource ID を貼り付けてください（空欄で既定値を使用）。";
 "doubao.testHint" = "認証情報を入力したら、下のボタンを押しながら一言話して結果を確認します。";
 "doubao.openGuide" = "公式設定ガイドを開く ↗";
 "doubao.guideExpanded" = "展開済み";

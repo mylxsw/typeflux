@@ -7,25 +7,25 @@
 "feature.ring" = "圆环";
 "feature.chat" = "Agent 对话";
 
-"status.notSet" = "未设置";
-"status.notConnected" = "未连接";
+"status.notSet" = "未设快捷键";
+"status.notConnected" = "未配置 AI";
 
-"connect.needed" = "%@需要连接 AI";
-"connect.button" = "连接";
+"connect.needed" = "%@需要先配置 AI 服务";
+"connect.button" = "去配置";
 
 "voice.instructionPrefix" = "按住";
 "voice.instructionSuffix" = "说一句话";
-"voice.placeholder" = "文字会出现在这里";
+"voice.placeholder" = "说出的文字会出现在这里";
 
-"launcher.instructionPrefix" = "按";
-"launcher.instructionSuffix" = "，输入「fy hello」";
+"launcher.instructionPrefix" = "按下";
+"launcher.instructionSuffix" = "后，输入「fy hello」";
 "launcher.query" = "fy hello";
 "launcher.resultTitle" = "你好";
 "launcher.resultAction" = "↩ 复制";
 "launcher.resultSearch" = "搜索「hello」";
 
 "ring.instructionPrefix" = "按住";
-"ring.instructionSuffix" = "，朝一个方向划";
+"ring.instructionSuffix" = "移向任意操作后松开";
 "ring.sector.voice" = "语音";
 "ring.sector.chat" = "对话";
 "ring.sector.translate" = "翻译";
@@ -33,16 +33,16 @@
 "ring.sector.ocr" = "识字";
 "ring.sector.clipboard" = "剪贴板";
 
-"chat.instructionPrefix" = "在超级搜索框里提问，按";
+"chat.instructionPrefix" = "在超级搜索框输入问题，按";
 "chat.query" = "这张表哪个月增长最快？";
-"chat.result" = "7 月，环比 +32%";
+"chat.result" = "7 月，环比增长 32%";
 
-"button.tried" = "试过了";
+"button.tried" = "我试过了";
 
 /* Ring practice */
-"ring.guideTitle" = "这样使用圆环";
+"ring.guideTitle" = "圆环使用步骤";
 "ring.hold" = "按住";
-"ring.move" = "移向想用的动作";
-"ring.release" = "松开快捷键执行";
-"ring.practiceHint" = "点击扇区练习，不执行操作。";
-"ring.empty" = "先到设置的圆环页面添加动作。";
+"ring.move" = "移向目标操作";
+"ring.release" = "松开按键即执行";
+"ring.practiceHint" = "点击扇区模拟练习，不会实际执行";
+"ring.empty" = "请先在设置 → 圆环中添加操作";

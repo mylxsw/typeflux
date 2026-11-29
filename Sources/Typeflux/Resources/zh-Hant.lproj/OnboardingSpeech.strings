@@ -1,19 +1,19 @@
 /* Onboarding v3: OnboardingSpeech */
 "eyebrow" = "語音辨識";
-"title" = "語音識別";
-"subtitle" = "選擇一個服務並完成設定，測試可選。";
+"title" = "語音辨識";
+"subtitle" = "選擇一項語音辨識服務並完成設定，也可以隨時試說測試。";
 "configEyebrow" = "設定";
 
 "provider.local.title" = "本機模型";
-"provider.local.detail" = "在這台 Mac 上運行，離線免費";
+"provider.local.detail" = "本機離線執行，完全免費";
 "provider.free.title" = "免費模型";
-"provider.free.detail" = "無需配置，連網使用";
+"provider.free.detail" = "免設定，連網即可使用";
 "provider.soniox.title" = "Soniox";
-"provider.soniox.detail" = "即時串流識別，多語種";
+"provider.soniox.detail" = "即時串流辨識，支援多語言";
 "provider.ali.title" = "阿里雲 ASR";
-"provider.ali.detail" = "百煉即時語音識別";
+"provider.ali.detail" = "百煉即時語音辨識";
 "provider.doubao.title" = "豆包即時語音";
-"provider.doubao.detail" = "火山引擎串流識別";
+"provider.doubao.detail" = "火山引擎串流辨識";
 "provider.google.title" = "Google 語音轉文字";
 "provider.google.detail" = "Google Cloud Speech";
 "provider.whisper.title" = "OpenAI";
@@ -21,13 +21,13 @@
 "provider.groq.title" = "Groq";
 "provider.groq.detail" = "Whisper Large v3";
 "provider.multimodal.title" = "多模態 LLM";
-"provider.multimodal.detail" = "用 AI 模型識別語音";
+"provider.multimodal.detail" = "用 AI 模型辨識語音";
 
 "badge.recommended" = "推薦";
 "badge.free" = "免費";
 "badge.apiKey" = "API Key";
 "badge.auth" = "授權";
-"badge.advanced" = "高級";
+"badge.advanced" = "進階";
 
 "field.model" = "模型";
 "field.apiKey" = "API Key";
@@ -39,25 +39,25 @@
 "local.download" = "下載模型";
 "local.cancel" = "取消";
 "local.downloadedTag" = "已下載";
-"free.ready" = "使用預設配置，可直接使用";
+"free.ready" = "預設設定已就緒，可直接使用";
 "google.authorized" = "已授權 Google 帳號";
 "google.authorizeAction" = "使用 Google 授權";
-"multimodal.notice" = "使用下一步配置的 AI 模型識別語音。";
+"multimodal.notice" = "將使用下一步設定的 AI 模型進行語音辨識。";
 
 "placeholder.paste" = "貼上 %@";
 "placeholder.pasteApiKey" = "貼上 API Key";
 "placeholder.pasteAccessToken" = "貼上 Access Token";
-"action.getKey" = "獲取 %@";
-"action.testHoldToTalk" = "按住說話測試（選填）";
-"status.listening" = "正在聽…放開結束";
-"status.recognizing" = "識別中…";
+"action.getKey" = "取得 %@";
+"action.testHoldToTalk" = "按住試說（可選）";
+"status.listening" = "正在聆聽，放開結束…";
+"status.recognizing" = "辨識中…";
 "error.invalidKey" = "API Key 無效，請檢查後重試";
 "error.micPermissionDenied" = "需要麥克風權限才能測試";
-"action.openSettings" = "打開設定";
+"action.openSettings" = "開啟設定";
 
 /* Doubao setup */
 "doubao.guideTitle" = "設定豆包語音";
-"doubao.guideService" = "在火山引擎語音控制台開通串流語音識別。";
+"doubao.guideService" = "在火山引擎語音控制台開通串流語音辨識。";
 "doubao.guideCredentials" = "從同一個語音應用程式複製 App ID 和 Access Token。";
 "doubao.resourceLabel" = "模型 / Resource ID";
 "doubao.presets" = "常用模型";
@@ -65,8 +65,8 @@
 "doubao.model2Concurrent" = "2.0 · 並行版";
 "doubao.model1Duration" = "1.0 · 小時版（舊版）";
 "doubao.model1Concurrent" = "1.0 · 並行版（舊版）";
-"doubao.resourceHint" = "預設使用 2.0 小時版。請與已開通的資源一致，也可直接貼上 Resource ID；留空使用預設值。";
-"doubao.testHint" = "填好憑證後，按住下方按鈕說一句話，檢查識別結果。";
+"doubao.resourceHint" = "預設使用 2.0 小時版，請與已開通的資源保持一致，也可直接貼上 Resource ID（留空則使用預設值）。";
+"doubao.testHint" = "填好憑證後，按住下方按鈕說一句話即可測試辨識效果。";
 "doubao.openGuide" = "查看官方設定說明 ↗";
 "doubao.guideExpanded" = "已展開";
 "doubao.guideCollapsed" = "已收起";

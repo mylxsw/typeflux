@@ -1,13 +1,13 @@
 /* Onboarding v3: OnboardingShared */
-"back" = "返回";
+"back" = "上一步";
 "start" = "開始";
 "finish" = "開始使用";
 "continue" = "繼續";
-"later" = "稍後";
+"later" = "稍後設定";
 "skip" = "略過";
-"custom" = "改用自己的模型";
-"skipAll" = "暫不連線，先用超級搜尋";
+"custom" = "改用自訂模型";
+"skipAll" = "暫不設定，先使用超級搜尋";
 "close.title" = "稍後再設定？";
-"close.message" = "可以從選單列繼續。";
+"close.message" = "隨時可以從頂部選單列繼續完成設定。";
 "close.continue" = "繼續設定";
 "close.quit" = "離開";

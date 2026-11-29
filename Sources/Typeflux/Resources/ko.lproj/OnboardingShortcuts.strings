@@ -15,8 +15,8 @@
 "activationHint" = "길게 눌러 말하고 놓으면 입력";
 "auxiliaryHint" = "다른 페르소나로 입력";
 "personaHint" = "현재 페르소나 전환";
-"askHint" = "선택한 텍스트와 함께 열기";
-"ringHint" = "길게 눌러 열고 놓으면 실행";
+"askHint" = "런처 열기 (선택한 텍스트 포함)";
+"ringHint" = "길게 눌러 링 열기, 놓으면 실행";
 "historyHint" = "복사한 내용과 음성 기록";
 "screenshotHint" = "영역을 선택하여 캡처 및 편집";
 "translateHint" = "선택한 텍스트 번역";
@@ -31,7 +31,7 @@
 "cancel" = "Esc로 취소";
 "cancelVoice" = "Esc로 취소, 보조 키만 눌러도 됩니다";
 "waiting" = "변경 대기 중…";
-"fix" = "변경하기";
+"fix" = "설정 열기";
 "alternative" = "⌥Space 사용";
 "recording" = "단축키를 누르세요…";
 "unset" = "클릭하여 설정";
