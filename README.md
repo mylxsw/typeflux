@@ -6,7 +6,7 @@
 
 An AI productivity app for Mac. Launch apps, find information, type with your voice, capture your screen, and recover what you copied—all within reach.
 
-[Download Typeflux](https://github.com/mylxsw/typeflux/releases/latest) · [Website](https://typeflux.app) · [Watch the demo](https://youtu.be/ZxWWUOEgaJ4)
+[Download Typeflux](https://github.com/mylxsw/typeflux/releases/latest) · [Website](https://typeflux.app) · [Watch the demo](https://youtu.be/DTORLaUx8U8)
 
 macOS 13+ · Apple silicon & Intel · Free and open source
 

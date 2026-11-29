@@ -6,7 +6,7 @@
 
 为 Mac 准备的 AI 效率工具。找应用、查资料、说话输入、截图录屏、找回复制过的内容，都能随手完成。
 
-[下载 Typeflux](https://github.com/mylxsw/typeflux/releases/latest) · [官网](https://typeflux.app/zh-CN) · [观看演示](https://youtu.be/ZxWWUOEgaJ4)
+[下载 Typeflux](https://github.com/mylxsw/typeflux/releases/latest) · [官网](https://typeflux.app/zh-CN) · [观看演示](https://youtu.be/zK0Hb_6NF5Q) · [B 站视频](https://www.bilibili.com/video/BV11KyjzEEbL/)
 
 macOS 13+ · Apple 芯片与 Intel · 开源免费
 
