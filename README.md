@@ -14,6 +14,8 @@ English | [简体中文](./README.zh-CN.md)
 
 </div>
 
+https://github.com/user-attachments/assets/83e50827-4d7c-4751-955a-1e5086d9a586
+
 ## Start with one search box
 
 Open the launcher and type an app name, a file name, or a question. Launch apps, jump to browser tabs, and search inside files without first deciding where to look.
