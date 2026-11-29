@@ -61,6 +61,35 @@ final class ScreenshotOverlayTests: XCTestCase {
         XCTAssertNil(model.pointer)
     }
 
+    func testOutsideClicksKeepTheCropAndToolbarUntilAnOutsideDragReplacesIt() throws {
+        let (view, events) = makeView()
+        let start = CGPoint(x: 10, y: 10)
+        let end = CGPoint(x: 90, y: 50)
+        let crop = CGRect(x: 10, y: 10, width: 80, height: 40)
+        view.mouseDown(at: start, clickCount: 1)
+        view.mouseDragged(to: end)
+        view.mouseUp(at: end)
+
+        let outside = CGPoint(x: 105, y: 75)
+        let jitter = CGPoint(x: 107, y: 74)
+        view.mouseDown(at: outside, clickCount: 1)
+        view.mouseUp(at: outside)
+        view.mouseDown(at: outside, clickCount: 1)
+        view.mouseDragged(to: jitter)
+        XCTAssertEqual(view.selection.rect, crop)
+        XCTAssertEqual(view.toolbar?.isHidden, false)
+        view.mouseUp(at: jitter)
+        view.finish(.copy)
+        XCTAssertEqual(events(), [.committed, .finish(.copy, crop)])
+
+        view.mouseDown(at: outside, clickCount: 1)
+        let corner = CGPoint(x: 180, y: 95)
+        view.mouseDragged(to: corner)
+        view.mouseUp(at: corner)
+        XCTAssertEqual(view.selection.rect, CGRect(x: 105, y: 75, width: 75, height: 20))
+        XCTAssertEqual(events().last, .committed)
+    }
+
     func testFramingDefersEditorWorkUntilTheRegionIsCommitted() throws {
         let (view, _) = makeView()
         let canvas = try XCTUnwrap(view.subviews.first { $0 is ScreenshotAnnotationCanvasView }
@@ -545,9 +574,16 @@ final class ScreenshotOverlayTests: XCTestCase {
         controller.selectFullScreen()
         XCTAssertEqual(controller.views[1].selection.rect, CGRect(x: 0, y: 0, width: 300, height: 150))
 
-        // Pressing on the other display moves the selection there.
+        // An outside click on the other display keeps the crop. A drag transfers it.
         pointer = CGPoint(x: 10, y: 10)
         let first = controller.views[0]
+        first.mouseDown(at: CGPoint(x: 10, y: 10), clickCount: 1)
+        first.mouseDragged(to: CGPoint(x: 12, y: 11))
+        first.mouseUp(at: CGPoint(x: 12, y: 11))
+        XCTAssertNil(first.selection.rect)
+        XCTAssertEqual(controller.views[1].selection.rect, controller.views[1].bounds)
+        XCTAssertEqual(events, [.committed])
+
         first.mouseDown(at: CGPoint(x: 10, y: 10), clickCount: 1)
         first.mouseDragged(to: CGPoint(x: 60, y: 40))
         first.mouseUp(at: CGPoint(x: 60, y: 40))
