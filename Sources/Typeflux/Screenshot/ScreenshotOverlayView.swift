@@ -52,9 +52,11 @@ final class ScreenshotOverlayView: NSView {
     private(set) var spaceHeld = false
     private var shiftHeld: Bool
 
-    /// The user pressed on this display; other displays drop their selection. Returns false
-    /// when another display is being marked up, and the press is ignored so no work is lost.
-    var onActivate: ((ScreenshotOverlayView) -> Bool)?
+    enum Activation {
+        case active, selectionOnAnotherDisplay, blocked
+    }
+
+    var onActivate: ((ScreenshotOverlayView, _ transferSelection: Bool) -> Activation)?
     /// Events in this display's own coordinates; the controller converts them.
     var onEvent: ((ScreenshotOverlayView, LocalEvent) -> Void)?
 
@@ -205,7 +207,9 @@ final class ScreenshotOverlayView: NSView {
     }
 
     func mouseDown(at point: CGPoint, clickCount: Int, shift: Bool = false) {
-        guard onActivate?(self) ?? true else { return }
+        let activation = onActivate?(self, false) ?? .active
+        guard activation != .blocked else { return }
+        let requiresDrag = selection.rect != nil || activation == .selectionOnAnotherDisplay
         endTextEditing()
         if isPickingColor {
             pickColor(at: point)
@@ -240,7 +244,7 @@ final class ScreenshotOverlayView: NSView {
                 }
             }
         }
-        if selection.mouseDown(at: point, clickCount: clickCount) == .confirmed, let rect = selection.rect {
+        if selection.mouseDown(at: point, clickCount: clickCount, requiresDrag: requiresDrag) == .confirmed, let rect = selection.rect {
             mosaicPreparation.cancel(); editor.cancelGeometry()
             onEvent?(self, .finish(.copy, rect, editor.document.annotations))
             return
@@ -254,8 +258,13 @@ final class ScreenshotOverlayView: NSView {
             editor.mouseDragged(to: point, shift: shift)
             refresh()
         } else {
+            let wasDragging = selection.isDragging
             _ = selection.mouseDragged(to: point, movesSelection: spaceHeld)
-            scheduleVisualRefresh()
+            if wasDragging != selection.isDragging {
+                refresh()
+            } else {
+                scheduleVisualRefresh()
+            }
         }
     }
 
@@ -264,6 +273,7 @@ final class ScreenshotOverlayView: NSView {
             editor.mouseUp(at: point, shift: shift)
             beginCalloutText()
         } else if selection.mouseUp(at: point) == .committed {
+            _ = onActivate?(self, true)
             scanForSensitiveInfo()
             onEvent?(self, .committed)
         }
@@ -395,7 +405,7 @@ final class ScreenshotOverlayView: NSView {
 
     /// ⌘A, or the shortcut pressed again: the whole display.
     func selectAll() {
-        guard onActivate?(self) ?? true else { return }
+        guard onActivate?(self, true) != .blocked else { return }
         _ = selection.selectAll()
         scanForSensitiveInfo()
         onEvent?(self, .committed)

@@ -26,7 +26,7 @@ final class ScreenshotOverlayPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
-/// Shows one overlay panel per frozen display. A region stays on one display: pressing
+/// Shows one overlay panel per frozen display. A region stays on one display: dragging
 /// on another one moves the selection there. Keys act on the display that has the selection.
 @MainActor
 final class ScreenshotOverlayController: ScreenshotOverlayPresenting {
@@ -154,7 +154,9 @@ final class ScreenshotOverlayController: ScreenshotOverlayPresenting {
                                              sensitiveScanner: sensitiveScanner, toolStyles: toolStyles)
             ShortcutLatency.record(.displayViewFinished, itemIndex: index + 1, itemCount: snapshot.displays.count)
             view.onOperation = { [analytics] in analytics.count($0) }
-            view.onActivate = { [weak self] view in self?.activate(view) ?? true }
+            view.onActivate = { [weak self] view, transfer in
+                self?.activate(view, transferSelection: transfer) ?? .active
+            }
             view.onEvent = { [weak self] view, event in self?.forward(event, from: view) }
             ShortcutLatency.record(.displayPanelStarted, itemIndex: index + 1, itemCount: snapshot.displays.count)
             let frame = ScreenCaptureGeometry.flipped(display.frame, primaryDisplayHeight: primaryHeight)
@@ -213,15 +215,18 @@ final class ScreenshotOverlayController: ScreenshotOverlayPresenting {
         return views.first { $0.display.frame.contains(pointer) } ?? views.first
     }
 
-    /// - Returns: false while another display is being marked up; it keeps its region.
-    private func activate(_ view: ScreenshotOverlayView) -> Bool {
-        if views.contains(where: { $0 !== view && $0.isAnnotating }) { return false }
+    private func activate(_ view: ScreenshotOverlayView, transferSelection: Bool) -> ScreenshotOverlayView.Activation {
+        if views.contains(where: { $0 !== view && $0.isAnnotating }) { return .blocked }
         for other in views where other !== view && other.selection.rect != nil {
+            guard transferSelection else {
+                focus(other)
+                return .selectionOnAnotherDisplay
+            }
             other.clearSelection()
         }
         view.adoptStoredStyles()
         focus(view)
-        return true
+        return .active
     }
 
     private func focus(_ view: ScreenshotOverlayView) {

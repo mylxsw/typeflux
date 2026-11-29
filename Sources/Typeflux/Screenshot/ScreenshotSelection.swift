@@ -26,8 +26,13 @@ struct ScreenshotSelection: Equatable {
         case confirmed
     }
 
+    private enum ClickAction: Equatable {
+        case pickWindow
+        case keepSelection(CGRect?)
+    }
+
     private enum Drag: Equatable {
-        case creating(anchor: CGPoint, current: CGPoint)
+        case creating(anchor: CGPoint, current: CGPoint, clickAction: ClickAction)
         case moving(start: CGPoint, original: CGRect)
         case resizing(Handle, original: CGRect)
     }
@@ -78,7 +83,12 @@ struct ScreenshotSelection: Equatable {
         (window.title ?? "").isEmpty && window.frame.contains(displayFrame)
     }
 
-    var isDragging: Bool { drag != nil }
+    var isDragging: Bool {
+        if case let .creating(anchor, current, .keepSelection) = drag {
+            return !Self.isClick(from: anchor, to: current)
+        }
+        return drag != nil
+    }
 
     /// What the overlay outlines: the selection, or the window that a click would pick.
     var highlighted: CGRect? { rect ?? hovered }
@@ -125,7 +135,7 @@ struct ScreenshotSelection: Equatable {
         if drag == nil { hovered = nil }
     }
 
-    mutating func mouseDown(at point: CGPoint, clickCount: Int = 1) -> Outcome {
+    mutating func mouseDown(at point: CGPoint, clickCount: Int = 1, requiresDrag: Bool = false) -> Outcome {
         let point = clamped(point)
         pointer = point
         if clickCount >= 2, let rect, rect.contains(point) {
@@ -138,7 +148,7 @@ struct ScreenshotSelection: Equatable {
         case .inside:
             drag = .moving(start: point, original: rect ?? bounds)
         case .outside:
-            drag = .creating(anchor: point, current: point)
+            drag = .creating(anchor: point, current: point, clickAction: requiresDrag ? .keepSelection(rect) : .pickWindow)
         }
         return .none
     }
@@ -149,7 +159,7 @@ struct ScreenshotSelection: Equatable {
         pointer = point
         hovered = nil
         switch drag {
-        case var .creating(anchor, current):
+        case .creating(var anchor, var current, let clickAction):
             if movesSelection {
                 let size = CGSize(width: current.x - anchor.x, height: current.y - anchor.y)
                 let moved = translated(Self.rect(from: anchor, to: current),
@@ -161,8 +171,14 @@ struct ScreenshotSelection: Equatable {
             } else {
                 current = point
             }
-            drag = .creating(anchor: anchor, current: current)
-            rect = Self.isClick(from: anchor, to: current) ? nil : Self.snapped(Self.rect(from: anchor, to: current))
+            drag = .creating(anchor: anchor, current: current, clickAction: clickAction)
+            if !Self.isClick(from: anchor, to: current) {
+                rect = Self.snapped(Self.rect(from: anchor, to: current))
+            } else if case let .keepSelection(original) = clickAction {
+                rect = original
+            } else {
+                rect = nil
+            }
             return .changed
         case let .moving(start, original):
             rect = translated(original, by: CGSize(width: point.x - start.x, height: point.y - start.y))
@@ -179,8 +195,14 @@ struct ScreenshotSelection: Equatable {
         let point = clamped(point)
         defer { drag = nil }
         switch drag {
-        case let .creating(anchor, current):
-            if Self.isClick(from: anchor, to: current) {
+        case let .creating(anchor, current, clickAction):
+            if case let .keepSelection(original) = clickAction {
+                if Self.isClick(from: anchor, to: point) {
+                    rect = original
+                    return .none
+                }
+                rect = Self.snapped(Self.rect(from: anchor, to: point))
+            } else if Self.isClick(from: anchor, to: current) {
                 // A click picks the window under it, or the whole display between windows.
                 rect = window(at: point) ?? bounds
             }

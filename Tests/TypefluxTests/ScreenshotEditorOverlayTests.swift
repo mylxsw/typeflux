@@ -546,6 +546,8 @@ final class ScreenshotEditorOverlayTests: XCTestCase {
         XCTAssertEqual(NSCursor.current, .crosshair)
 
         view.mouseDown(at: CGPoint(x: 10, y: 10), clickCount: 1)
+        XCTAssertFalse(toolbar.isHidden)
+        view.mouseDragged(to: CGPoint(x: 30, y: 30))
         XCTAssertTrue(toolbar.isHidden)
         view.pointerMoved(to: firstButton)
         XCTAssertEqual(NSCursor.current, .crosshair)
