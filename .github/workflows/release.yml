@@ -234,7 +234,7 @@ jobs:
             .build/release/Typeflux*-${{ matrix.package_arch }}.zip
             .build/release/Typeflux*-${{ matrix.package_arch }}.dmg
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 3
 
       - name: Cleanup signing keychain
         if: always()
