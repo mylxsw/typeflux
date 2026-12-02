@@ -265,6 +265,47 @@ final class OpieMenuTests: XCTestCase {
         XCTAssertTrue(works)
     }
 
+    @MainActor
+    func testLiquidMaterialMaskFollowsTheCurrentOutlineAndCenter() throws {
+        guard OpieMenuStyle.liquidGlass.isAvailable else { throw XCTSkip("Requires Liquid Glass") }
+        let items = (0..<8).map {
+            OpieMenuItem(id: "item-\($0)", title: "Item \($0)", icon: .systemSymbol("star"))
+        }
+        let frame = NSRect(x: 0, y: 0, width: 620, height: 620)
+        let view = RadialMenuView(frame: frame, items: items, centerTitle: "Ring")
+        view.style = .liquidGlass
+        let surface = RadialMenuSurface(frame: frame, menu: view)
+        let glass = try XCTUnwrap(surface.subviews.first { $0 !== view && !$0.isHidden })
+        let mask = try XCTUnwrap(glass.layer?.mask as? CAShapeLayer)
+
+        let center = CGPoint(x: 310, y: 310)
+        let ring = CGPoint(x: 310, y: 205)
+        let gap = CGPoint(x: 310, y: 255)
+        // The hosting view's origin is at the top left.
+        let upperLeft = CGPoint(x: 181, y: 181)
+        let lowerLeft = CGPoint(x: 181, y: 439)
+        func includes(_ point: CGPoint) -> Bool {
+            mask.path?.contains(point, using: .evenOdd) == true
+        }
+
+        XCTAssertTrue(includes(center))
+        XCTAssertTrue(includes(ring))
+        XCTAssertFalse(includes(gap))
+        XCTAssertFalse(includes(upperLeft))
+
+        view.setJellyPreview(item: 7, progress: 1)
+        XCTAssertTrue(includes(upperLeft))
+        XCTAssertFalse(includes(lowerLeft))
+
+        // This assertion runs before an async SwiftUI refresh can redraw the material.
+        view.setJellyPreview(item: 7, progress: 0)
+        XCTAssertFalse(includes(upperLeft))
+        XCTAssertTrue(includes(ring))
+
+        view.setMotionPreview(phase: "close", progress: 0.4)
+        XCTAssertFalse(includes(center))
+    }
+
     func testControllerConfigurationCanBeUpdated() async {
         let works = await MainActor.run {
             let initial = (0..<3).map {

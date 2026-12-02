@@ -81,6 +81,7 @@ final class RadialMenuView: NSView {
     private var closeCompletion: (() -> Void)?
     private var isClosing = false
     private var center: NSPoint { NSPoint(x: bounds.midX, y: bounds.midY) }
+    private var isRingDeformed: Bool { abs(jellyExtent) > 0.25 || !ripples.isEmpty }
     private let outerRadius: CGFloat = 128
     private let menuMagnification: CGFloat = 1.08
     private let ringTileSide: CGFloat = 360
@@ -330,7 +331,7 @@ final class RadialMenuView: NSView {
     }
 
     private func drawCachedRing() {
-        if abs(jellyExtent) > 0.25 || !ripples.isEmpty {
+        if isRingDeformed {
             drawDynamicRing()
             return
         }
@@ -480,11 +481,17 @@ final class RadialMenuView: NSView {
 
     var glassShape: (path: CGPath, opacity: CGFloat) {
         let path = CGMutablePath()
-        path.move(to: outerPoint(at: 0))
-        for step in 1...180 {
-            path.addLine(to: outerPoint(at: 2 * .pi * CGFloat(step) / 180))
+        if isRingDeformed {
+            path.move(to: outerPoint(at: 0))
+            for step in 1..<180 {
+                path.addLine(to: outerPoint(at: 2 * .pi * CGFloat(step) / 180))
+            }
+            path.closeSubpath()
+        } else {
+            path.addArc(center: center, radius: outerRadius, startAngle: 0,
+                        endAngle: 2 * .pi, clockwise: false)
+            path.closeSubpath()
         }
-        path.closeSubpath()
         let hole = innerRadius + holeExpansion
         // Reverse the inner contour so SwiftUI's winding fill treats it as a hole.
         path.move(to: CGPoint(x: center.x + hole, y: center.y))
@@ -1032,6 +1039,7 @@ final class RadialMenuView: NSView {
         motionStart = CACurrentMediaTime()
         applyOpening(0)
         needsDisplay = true
+        onShapeChanged?()
         startTicker()
     }
 
@@ -1132,8 +1140,9 @@ final class RadialMenuView: NSView {
         lastTick = now
         refreshPointerFromScreen()
         var hoverSettled = advanceHover(dt: dt)
+        let wasDeformed = isRingDeformed
         if !advanceJelly(dt: dt) { hoverSettled = false }
-        let shouldRedraw = !hoverSettled || motion != nil
+        let shouldRedraw = !hoverSettled || motion != nil || wasDeformed != isRingDeformed
         if let motion {
             let duration = switch motion {
             case .opening: 0.32
@@ -1303,6 +1312,11 @@ private struct LiquidMenuMaterial: View {
     let centerOpacity: CGFloat
     let size: CGSize
 
+    func matches(_ other: Self) -> Bool {
+        size == other.size && ringOpacity == other.ringOpacity && centerOpacity == other.centerOpacity &&
+            ringOutline == other.ringOutline && centerOutline == other.centerOutline
+    }
+
     var body: some View {
         GlassEffectContainer(spacing: 0) {
             ZStack {
@@ -1327,6 +1341,7 @@ final class RadialMenuSurface: NSView {
     private let frostedGlass: NSView
     private let liquidGlass: NSView?
     private let shapeMask = CAShapeLayer()
+    private let liquidShapeMask = CAShapeLayer()
     private(set) var glassMaskBounds: CGRect = .null
     var glassIsVisible: Bool {
         switch radialMenu.style {
@@ -1374,6 +1389,9 @@ final class RadialMenuSurface: NSView {
         if let liquidGlass {
             liquidGlass.frame = bounds
             liquidGlass.autoresizingMask = [.width, .height]
+            liquidGlass.wantsLayer = true
+            liquidShapeMask.fillRule = .evenOdd
+            liquidGlass.layer?.mask = liquidShapeMask
             addSubview(liquidGlass)
         }
         radialMenu.frame = bounds
@@ -1405,11 +1423,22 @@ final class RadialMenuSurface: NSView {
             let outline = shape.path.copy(using: &flip) ?? shape.path
             let center = radialMenu.centerGlassShape
             let centerOutline = center.path.copy(using: &flip) ?? center.path
-            host.rootView = LiquidMenuMaterial(ringOutline: outline,
-                                               centerOutline: centerOutline,
-                                               ringOpacity: shape.opacity,
-                                               centerOpacity: center.opacity,
-                                               size: bounds.size)
+            let material = LiquidMenuMaterial(ringOutline: outline, centerOutline: centerOutline,
+                                              ringOpacity: shape.opacity, centerOpacity: center.opacity,
+                                              size: bounds.size)
+            guard !material.matches(host.rootView) else { return }
+
+            // Keep the native material within the current AppKit outline even if
+            // SwiftUI composites a frame using an earlier, stretched shape.
+            let clip = CGMutablePath()
+            clip.addPath(outline)
+            if center.opacity > 0 { clip.addPath(centerOutline) }
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            liquidShapeMask.frame = host.bounds
+            liquidShapeMask.path = clip
+            CATransaction.commit()
+            host.rootView = material
         }
     }
 }

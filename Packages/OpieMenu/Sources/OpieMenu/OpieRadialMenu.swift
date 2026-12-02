@@ -151,12 +151,11 @@ public final class OpieRadialMenu {
         if panel.frame.origin != origin { panel.setFrameOrigin(origin) }
         view.style = style
         view.prepareForOpening()
-        surface?.updateGlassShape()
+        view.animateIn()
         panel.orderFrontRegardless()
         if takesKeyboardFocus { panel.makeKey() }
         isDismissing = false
         installEventMonitors()
-        view.animateIn()
     }
 
     /// Enables keyboard navigation after a modifier-only tap, without stealing focus during a hold.
