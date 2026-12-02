@@ -30,6 +30,8 @@ struct AskPluginDisplay: Equatable {
     var calendar = false
     /// The world clock (`tz`) takes the results' place.
     var worldClock = false
+    /// Keep Awake or Lock Keyboard takes the results' place.
+    var powerControl: AskSystemCommand?
     var translation = false
 
     var output: AskPluginOutput? { if case let .done(_, output) = phase { output } else { nil } }
@@ -284,6 +286,7 @@ struct AskPluginResultsView: View {
         if display.systemInfo { return SystemInfoLauncherView.height }
         if display.calendar { return CalendarLauncherView.height }
         if display.worldClock { return WorldClockLauncherView.height }
+        if display.powerControl != nil { return PowerControlLauncherView.height }
         return 1 + listPadding * 2 + (showsSection(for: display) ? sectionHeight + rowSpacing : 0) + mainHeight(display)
     }
 
@@ -292,7 +295,7 @@ struct AskPluginResultsView: View {
         if display.permission != nil { return "" }
         // The monitor names its keys in its own footer.
         if display.systemMonitor || display.systemInfo { return "" }
-        if display.calendar || display.worldClock { return "" }
+        if display.calendar || display.worldClock || display.powerControl != nil { return "" }
         // The chat button already names this action in the bottom bar.
         if display.hint?.pluginID == AskOpenChatPlugin.id {
             return display.asksAI ? L("ask.launcher.hint") : ""
@@ -523,6 +526,9 @@ struct AskPluginResultsView: View {
                 }
                 if hint.pluginID == AskWorldClockPlugin.id {
                     WorldClockHintSummary(options: hint.options).layoutPriority(-1)
+                }
+                if let command = AskSystemCommand(pluginID: hint.pluginID), command.isPowerControl {
+                    PowerControlStatusBadge(command: command)
                 }
                 Spacer(minLength: 8)
                 Text(Self.hintRowKeys(hint, highlighted: highlighted))

@@ -57,7 +57,7 @@ enum AskPluginRegistry {
                     + AskTerminalCommandPlugin.keywords
                     + AskEmojiPlugin.keywords
                     + AskSystemCommand.allCases.map {
-                        AskKeyword(keyword: $0.defaultKeyword, pluginID: $0.id)
+                        AskKeyword(keyword: $0.defaultKeyword, pluginID: $0.id, aliases: $0.keywordAliases)
                     }))
     }
 
@@ -70,18 +70,23 @@ enum AskPluginRegistry {
     static let aliasKeywords = "launcher.keywordAliases.v1"
     static let notebookWindowKeywords = "notes.openWindow"
     static let appleNoteKeyword = "appleNotes.noteKeyword.v1"
+    /// Keep Awake and Lock Keyboard came after the other system commands, which the alias group covers.
+    static let powerControlKeywords = "system.powerControls.v1"
     static let coveredGroups = pluginIDs + [
         wordBookKeywords,
         screenshotAskKeywords,
         aliasKeywords,
         notebookWindowKeywords,
-        appleNoteKeyword
+        appleNoteKeyword,
+        powerControlKeywords
     ]
 
     /// The group a default keyword belongs to for `keywords(saved:known:)`.
     static func group(of keyword: AskKeyword) -> String {
         if AskNotesPlugin.opensWindow(keyword) { return notebookWindowKeywords }
-        if AskSystemCommand(pluginID: keyword.pluginID) != nil { return aliasKeywords }
+        if let command = AskSystemCommand(pluginID: keyword.pluginID) {
+            return command.isPowerControl ? powerControlKeywords : aliasKeywords
+        }
         if keyword.pluginID == AskScreenshotPlugin.id, ScreenshotFollowUp(options: keyword.options) == .askAI {
             return screenshotAskKeywords
         }

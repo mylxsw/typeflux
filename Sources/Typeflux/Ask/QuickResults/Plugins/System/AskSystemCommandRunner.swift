@@ -49,7 +49,7 @@ struct AskSystemCommandRunner {
         // Restart the gesture handler when trackpad pinch-to-zoom stops responding.
         case .resetTrackpadZoom: return .init(executable: "/usr/bin/killall", arguments: ["Dock"])
         case .toggleBluetooth, .toggleWiFi, .toggleHiddenFiles, .toggleDesktopFiles, .toggleScrollDirection,
-             .cleanScreen: return nil
+             .cleanScreen, .keepAwake, .lockKeyboard: return nil
         }
     }
 

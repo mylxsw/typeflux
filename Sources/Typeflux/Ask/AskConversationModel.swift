@@ -177,6 +177,17 @@ final class AskConversationModel: ObservableObject {
     let systemInfo = SystemInfoLauncherModel()
     /// What `sys` reads the configuration with; tests use their own.
     lazy var systemInfoStore: SystemInfoStore = .shared
+    /// The Keep Awake and Lock Keyboard pages (`keepawake`, `lockkeyboard`); see `AskConversationModel+PowerControls`.
+    let powerControl = PowerControlLauncherModel()
+    /// What those pages switch; tests use their own.
+    lazy var keepAwake: KeepAwakeService = .shared
+    lazy var keyboardLock: KeyboardLockService = .shared
+    lazy var systemSleepSettings: SystemSleepSettingsStore = .shared
+    /// Confirms a Keep Awake change after the launcher closes; tests record it instead.
+    var showPowerControlToast: @MainActor (PowerControlToast.Content) -> Void = { PowerControlToast.show($0) }
+    var openAccessibilitySettings: @MainActor () -> Void = {
+        Task { await PrivacyGuard.requestPermission(.accessibility) }
+    }
     /// The monitor's own window (⌘O from the launcher); tests use their own.
     lazy var systemMonitorWindow: SystemMonitorWindowController = .shared
     /// The launcher's keyword plugins (`fy` → translate); see `AskConversationModel+Plugins`.
