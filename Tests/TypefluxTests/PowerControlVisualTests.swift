@@ -36,6 +36,30 @@ struct PowerControlVisualTests {
         }
     }
 
+    /// The page's footer is the card's last line: no band of empty card below it.
+    private func footerSitsAtBottom(_ view: NSView, light: Bool, command: AskSystemCommand?) throws {
+        guard command != nil else { return }
+        let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        let scale = CGFloat(bitmap.pixelsHigh) / view.bounds.height
+        let inset = Int(40 * scale)
+        func luminance(_ x: Int, _ y: Int) -> CGFloat {
+            guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { return 0 }
+            return (color.redComponent + color.greenComponent + color.blueComponent) / 3
+        }
+        // Rows are counted from the top; walk up from the bottom to the first one holding text.
+        var lastText: Int?
+        for y in stride(from: bitmap.pixelsHigh - 1, through: bitmap.pixelsHigh / 2, by: -1) {
+            let values = stride(from: inset, to: bitmap.pixelsWide - inset, by: 2).map { luminance($0, y) }
+            if (values.max() ?? 0) - (values.min() ?? 0) > 0.3 {
+                lastText = y
+                break
+            }
+        }
+        let gap = CGFloat(bitmap.pixelsHigh - 1 - (try #require(lastText))) / scale
+        #expect(gap < 24, "The footer ends \(gap) pt above the card's bottom (light: \(light))")
+    }
+
     @MainActor
     struct Services {
         let assertions = FakePowerAssertions()
@@ -80,16 +104,20 @@ struct PowerControlVisualTests {
         if let command {
             #expect(model.enterLauncherKeywordFromText(pluginID: command.id))
         }
-        let size = NSSize(width: AskMetrics.launcherWidth, height: 620)
+        var size = NSSize(width: AskMetrics.launcherWidth, height: 620)
         let window = AskTestVoiceWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
                                         backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.appearance = NSAppearance(named: light ? .aqua : .darkAqua)
+        var reported: CGFloat?
+        func root(height: CGFloat) -> some View {
+            AskLauncherView(model: model, onDismiss: {}, onHeightChange: { reported = $0 })
+                // Bitmap capture cannot reproduce the window server's translucent backdrop.
+                .environment(\.askGlassMaterialOverride, .opaque)
+                .frame(width: size.width, height: height, alignment: .top)
+        }
         let started = Date()
-        let hosting = NSHostingView(rootView: AskLauncherView(model: model, onDismiss: {}, onHeightChange: { _ in })
-            // Bitmap capture cannot reproduce the window server's translucent backdrop.
-            .environment(\.askGlassMaterialOverride, .opaque)
-            .frame(width: size.width, height: size.height, alignment: .top))
+        let hosting = NSHostingView(rootView: root(height: size.height))
         hosting.frame = NSRect(origin: .zero, size: size)
         window.contentView = hosting
         window.orderFront(nil)
@@ -97,7 +125,16 @@ struct PowerControlVisualTests {
         let firstLayout = Date().timeIntervalSince(started) * 1000
         defer { window.orderOut(nil); window.close() }
         try await Task.sleep(for: .milliseconds(400))
+        // Like the launcher window, take the height the launcher asks for, so the card ends where it would on screen.
+        let height = try #require(reported)
+        size.height = height
+        hosting.rootView = root(height: height)
+        hosting.frame = NSRect(origin: .zero, size: size)
+        window.setContentSize(size)
+        hosting.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(200))
         try snapshot(hosting, name: name)
+        try footerSitsAtBottom(hosting, light: light, command: command)
         if let command { #expect(model.powerControlCommand == command) }
         return firstLayout
     }
