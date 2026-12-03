@@ -2,6 +2,8 @@ import AppKit
 
 extension AskConversationModel {
     func performSystemCommand(_ command: AskSystemCommand) -> PluginActionOutcome {
+        // A command with a state shows it first; its page runs the choice.
+        if command.isPowerControl { return enterPowerControl(command) }
         guard confirmSystemCommand(command) else { return .stay }
         finishPluginResult()
         let runner = systemCommandRunner

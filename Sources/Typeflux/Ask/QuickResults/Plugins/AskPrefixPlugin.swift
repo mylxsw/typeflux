@@ -8,6 +8,8 @@ struct AskPrefixPlugin: AskLauncherPlugin {
         var detail = ""
         var symbol: String
         var unavailableReason: String?
+        /// A short state after the keyword, such as whether Keep Awake is on.
+        var badge: String?
 
         var canEnter: Bool {
             keyword.enabled && unavailableReason == nil
@@ -81,7 +83,8 @@ struct AskPrefixPlugin: AskLauncherPlugin {
                     actions: entry.canEnter ? [
                         AskPluginAction(kind: .enterKeyword(entry.keyword.id), title: L("ask.plugin.prefix.enter"),
                                         symbol: "arrow.right", shortcut: .enter)
-                    ] : []
+                    ] : [],
+                    badge: entry.badge
                 )
             }
         }

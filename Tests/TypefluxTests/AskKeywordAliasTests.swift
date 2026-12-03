@@ -50,7 +50,8 @@ struct AskKeywordAliasTests {
         let legacy = AskTranslatePlugin.keywords
         let oldGroups = AskPluginRegistry.coveredGroups.filter { $0 != AskPluginRegistry.aliasKeywords }
         let upgraded = AskPluginRegistry.keywords(saved: legacy, known: oldGroups)
-        #expect(upgraded.count == 2 + AskSystemCommand.allCases.count)
+        // Keep Awake and Lock Keyboard belong to their own later group, which these lists already cover.
+        #expect(upgraded.count == 2 + AskSystemCommand.allCases.count(where: { !$0.isPowerControl }))
         #expect(upgraded[0].allKeywords == ["fy", "tr", "翻译", "translate"])
         #expect(upgraded[1].allKeywords == ["dict", "词典", "dictionary"])
         #expect(AskPluginRegistry.keywords(saved: upgraded, known: AskPluginRegistry.coveredGroups) == upgraded)
