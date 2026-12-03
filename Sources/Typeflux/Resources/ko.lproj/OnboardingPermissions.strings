@@ -33,3 +33,7 @@
 "fullDiskAccess.title" = "전체 디스크 접근 권한";
 "fullDiskAccess.summary" = "보호된 파일 및 브라우저 북마크 검색";
 "missing" = "필수 권한 %d개 남음";
+"subtitle.launcherOnly" = "계속하려면 손쉬운 사용만 허용하면 됩니다. 화면 기록은 지금 또는 처음 사용할 때 허용할 수 있습니다.";
+"accessibility.summary.launcherOnly" = "전역 단축키에 반응하고 런처와 링을 열어 결과를 현재 앱에 입력합니다";
+"screenRecording.summary.launcherOnly" = "스크린샷, 녹화, OCR에 필요 · 처음 사용할 때 허용해도 됩니다";
+"voiceDeferred" = "마이크와 음성 인식 권한은 아직 필요하지 않습니다. 음성 입력을 처음 사용하기 전에 요청합니다.";

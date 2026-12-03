@@ -46,3 +46,6 @@
 "ring.release" = "Release to run";
 "ring.practiceHint" = "Practice only. No actions run.";
 "ring.empty" = "Add actions in Settings → Ring to start.";
+"group.needsAI" = "Available after you turn on AI";
+"unlockAI" = "Turn on voice & AI";
+"launcher.alternatives" = "Also try:";

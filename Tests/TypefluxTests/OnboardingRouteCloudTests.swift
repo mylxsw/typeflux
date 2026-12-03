@@ -540,9 +540,9 @@ extension OnboardingRouteCloudTests {
                                         width: 960, height: 550) { _, host in
                 try TestUI.button(OnboardingStrings.text("customTitle", table: "OnboardingRoute"), in: host).press()
                 #expect(session.serviceRoute == .custom)
-                try TestUI.button(OnboardingStrings.text("skipAll"), in: host).press()
-                #expect(session.skipConfirmation == .allModels)
-                session.skipConfirmation = nil
+                try TestUI.button(OnboardingStrings.text("toolsTitle", table: "OnboardingRoute"), in: host).press()
+                #expect(session.serviceRoute == .launcherOnly && session.skipConfirmation == nil)
+                #expect(session.currentStep == .route, "a single click only selects the tools route")
             }
             state.isLoggedIn = false
             session.chooseRoute(.cloud); session.currentStep = .cloud

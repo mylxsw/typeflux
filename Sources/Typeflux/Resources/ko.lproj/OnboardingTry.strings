@@ -46,3 +46,6 @@
 "ring.release" = "키를 놓아 실행";
 "ring.practiceHint" = "클릭으로 연습 · 실제 실행 없음";
 "ring.empty" = "설정의 링 화면에서 동작을 추가하세요.";
+"group.needsAI" = "AI를 켜면 사용 가능";
+"unlockAI" = "음성과 AI 켜기";
+"launcher.alternatives" = "이것도 해 보세요:";

@@ -1,10 +1,13 @@
 /* Onboarding v3: OnboardingRoute */
-"eyebrow" = "AI サービス";
-"title" = "AI サービスを選択";
-"subtitle" = "音声入力、AI 書き換え、Agent チャットに使用します。後から設定で変更できます。";
+"eyebrow" = "はじめ方";
+"title" = "はじめ方を選択";
+"subtitle" = "AI サービスを有効にすると、音声入力、AI 書き換え、Agent チャットを使えます。";
 "customTitle" = "カスタムモデル";
 "cloudDetail" = "ログインだけで利用可能";
 "customDetail" = "ローカルモデルやご自身の API Key";
 "recommended" = "おすすめ";
 "speech" = "音声認識";
 "rewrite" = "AI 書き換え";
+"toolsTitle" = "まずランチャー・リング・ツールから";
+"toolsDetail" = "AI と音声は後から設定でオンにできます";
+"noSignIn" = "ログイン不要";

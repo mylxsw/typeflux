@@ -33,3 +33,7 @@
 "fullDiskAccess.title" = "完全磁盘访问权限";
 "fullDiskAccess.summary" = "搜索受保护的文件和浏览器书签";
 "missing" = "还有 %d 项必需权限未授权";
+"subtitle.launcherOnly" = "只需开启辅助功能即可继续。截图和录屏可以现在开启，也可以首次使用时再授权。";
+"accessibility.summary.launcherOnly" = "响应全局快捷键、呼出超级搜索与圆环，并把结果填入当前应用";
+"screenRecording.summary.launcherOnly" = "截图、录屏和截图识字需要此权限 · 也可以首次使用时再授权";
+"voiceDeferred" = "暂不需要麦克风和语音识别权限，开启语音输入后首次使用前会提示授权。";

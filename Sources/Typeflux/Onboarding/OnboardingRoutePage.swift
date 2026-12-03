@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct OnboardingRoutePage: View {
+    static let artHeight: CGFloat = 138
     @ObservedObject var viewModel: OnboardingViewModel
     @ObservedObject var model: OnboardingRouteModel
     @Environment(\.colorScheme) private var colorScheme
@@ -14,12 +15,14 @@ struct OnboardingRoutePage: View {
             OnboardingEditorialHeader(eyebrow: text("eyebrow"), title: text("title"),
                                       subtitle: text("subtitle"), pill: OnboardingStep.route.pill, centered: true)
                 .padding(.bottom, 24)
-            HStack(spacing: 20) {
-                card(.cloud, title: "Typeflux Cloud", detail: text("cloudDetail")) { cloudArt }
-                card(.custom, title: text("customTitle"), detail: text("customDetail")) { ownArt }
-            }.frame(maxWidth: 780)
-            Button(OnboardingStrings.text("skipAll")) { viewModel.requestSetupSkip() }
-                .buttonStyle(.plain).font(.system(size: 11.5)).foregroundStyle(.tertiary).padding(.top, 20)
+            // Two model routes lead; the tools route sits one visual tier below as a full-width row.
+            VStack(spacing: 14) {
+                HStack(spacing: 18) {
+                    card(.cloud, title: "Typeflux Cloud", detail: text("cloudDetail")) { cloudArt }
+                    card(.custom, title: text("customTitle"), detail: text("customDetail")) { ownArt }
+                }
+                toolsRow
+            }.frame(maxWidth: 800)
             Spacer(minLength: 0)
         }.padding(.horizontal, 34)
     }
@@ -29,7 +32,7 @@ struct OnboardingRoutePage: View {
         let selected = viewModel.serviceRoute == route
         return Button { select(route) } label: {
             VStack(spacing: 0) {
-                art().frame(height: 156).clipShape(RoundedRectangle(cornerRadius: 13))
+                art().frame(height: Self.artHeight).clipShape(RoundedRectangle(cornerRadius: 13))
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 5) {
                         HStack(spacing: 8) {
@@ -57,6 +60,51 @@ struct OnboardingRoutePage: View {
         .accessibilityAction { select(route) }
     }
 
+    private var toolsRow: some View {
+        let selected = viewModel.serviceRoute == .launcherOnly
+        let title = text("toolsTitle")
+        return Button { select(.launcherOnly) } label: {
+            HStack(spacing: 14) {
+                HStack(spacing: -8) {
+                    ForEach(["magnifyingglass", "circle.circle", "crop"], id: \.self) { symbol in
+                        Image(systemName: symbol).font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(colorScheme == .dark ? color(0x7EE2B0) : color(0x1E7A55))
+                            .frame(width: 32, height: 32)
+                            .background(toolTileFill, in: RoundedRectangle(cornerRadius: 10))
+                            .overlay(RoundedRectangle(cornerRadius: 10)
+                                .stroke(colorScheme == .dark ? color(0x1B1B20) : .white, lineWidth: 2))
+                    }
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) {
+                        Text(title).font(.system(size: 14, weight: .bold))
+                        Text(text("noSignIn")).font(.system(size: 9.5, weight: .bold))
+                            .foregroundStyle(colorScheme == .dark ? color(0x4ADE80) : color(0x1E9E44))
+                            .padding(.horizontal, 7).padding(.vertical, 4)
+                            .background(Color.green.opacity(colorScheme == .dark ? 0.18 : 0.13), in: Capsule())
+                    }
+                    Text(text("toolsDetail")).font(.system(size: 12)).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 4)
+                OnboardingSelectionIndicator(selected: selected)
+            }
+            .padding(.leading, 12).padding(.trailing, 18).padding(.vertical, 12)
+            .modifier(OnboardingSelectionSurface(selected: selected))
+        }
+        .buttonStyle(.plain)
+        .simultaneousGesture(TapGesture(count: 2).onEnded { select(.launcherOnly, continueImmediately: true) })
+        .accessibilityElement(children: .ignore).accessibilityLabel(title)
+        .accessibilityValue(text("noSignIn"))
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction { select(.launcherOnly) }
+        .accessibilityIdentifier("onboarding.route.tools")
+    }
+
+    private var toolTileFill: LinearGradient {
+        let colors: [UInt32] = colorScheme == .dark ? [0x1E4A3B, 0x183A2E] : [0xDFF5EA, 0xCBEBDC]
+        return LinearGradient(colors: colors.map(color), startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+
     private func select(_ route: OnboardingViewModel.ServiceRoute, continueImmediately: Bool = false) {
         guard viewModel.currentStep == .route else { return }
         viewModel.chooseRoute(route)
@@ -75,7 +123,7 @@ struct OnboardingRoutePage: View {
             Image(nsImage: HelpAppIcon.image).resizable().frame(width: 58, height: 58)
                 .shadow(color: Color.accentColor.opacity(0.35), radius: 15, y: 10)
         }
-        .frame(height: 156)
+        .frame(height: Self.artHeight)
         .overlay(alignment: .topLeading) {
             chip(text("speech"), symbol: "waveform").padding(.leading, 30).padding(.top, 30)
         }

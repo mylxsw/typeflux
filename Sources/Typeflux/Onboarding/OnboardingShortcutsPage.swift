@@ -16,8 +16,14 @@ struct OnboardingShortcutsPage: View {
                                       subtitle: text("subtitle"), pill: OnboardingStep.shortcuts.pill)
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
-                    group("voice", targets: Array(OnboardingShortcutsModel.targets.prefix(3)))
-                    group("tools", targets: Array(OnboardingShortcutsModel.targets.dropFirst(3))).padding(.top, 8)
+                    if viewModel.serviceRoute == .launcherOnly {
+                        // Voice is deferred on the tools route: lead with tools and fold voice away.
+                        group("tools", targets: OnboardingShortcutsModel.toolTargets)
+                        deferredVoiceGroup.padding(.top, 8)
+                    } else {
+                        group("voice", targets: OnboardingShortcutsModel.voiceTargets)
+                        group("tools", targets: OnboardingShortcutsModel.toolTargets).padding(.top, 8)
+                    }
                     HStack {
                         Button { model.restoreAll() } label: {
                             Label(text("resetAll"), systemImage: "arrow.counterclockwise")
@@ -44,6 +50,31 @@ struct OnboardingShortcutsPage: View {
         .onDisappear { model.stopRecording(); model.guideVisible = false }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             model.refresh()
+        }
+    }
+
+    private var deferredVoiceGroup: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button { model.voiceExpanded.toggle() } label: {
+                HStack(spacing: 8) {
+                    Text(text("voice")).font(.system(size: 9.5, weight: .bold)).tracking(1.4)
+                    Text(text("voiceDeferred")).font(.system(size: 10.5, weight: .semibold))
+                        .padding(.horizontal, 7).padding(.vertical, 3)
+                        .background(.primary.opacity(0.05), in: Capsule())
+                    Spacer(minLength: 0)
+                    Text(text(model.voiceExpanded ? "collapse" : "expand")).font(.system(size: 11))
+                    Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold))
+                        .rotationEffect(.degrees(model.voiceExpanded ? 90 : 0))
+                }
+                .foregroundStyle(.tertiary).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).accessibilityIdentifier("onboarding.shortcuts.voiceGroup")
+            .accessibilityLabel(text("voice")).accessibilityValue(text("voiceDeferred"))
+            if model.voiceExpanded {
+                LazyVGrid(columns: columns, spacing: 10) {
+                    ForEach(OnboardingShortcutsModel.voiceTargets, id: \.self) { target in card(target) }
+                }
+            }
         }
     }
 

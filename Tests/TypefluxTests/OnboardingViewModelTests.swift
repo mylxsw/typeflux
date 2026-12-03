@@ -319,7 +319,7 @@ struct OnboardingViewModelTests {
             let model = OnboardingViewModel(settingsStore: settings, analyticsReporter: recorder, onComplete: {})
             model.currentStep = .route
             model.skipConfirmation = .allModels; model.confirmSkip()
-            #expect(recorder.events.last?.properties == ["step": "route", "skipped": "true"])
+            #expect(recorder.events.last?.properties == ["step": "route", "skipped": "true", "route": "launcherOnly"])
             model.currentStep = .recall; model.advance(); model.advance()
             #expect(recorder.events.count(where: { $0.name == "onboarding_completed" }) == 1)
             #expect(settings.isOnboardingCompleted)
