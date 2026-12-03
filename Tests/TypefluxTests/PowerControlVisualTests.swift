@@ -145,6 +145,21 @@ struct PowerControlVisualTests {
         }
     }
 
+    @Test func `the page fills the launcher so its footer sits at the bottom`() throws {
+        try withSystemMonitorLanguage {
+            let services = Services()
+            let sleep = SystemSleepSettingsStore(runner: FakePMSetRunner(PowerControlFixtures.pmset))
+            for (viewport, expected) in [(CGFloat(620), CGFloat(620)), (300, PowerControlLauncherView.height)] {
+                let page = PowerControlLauncherView(command: .keepAwake, query: "", model: PowerControlLauncherModel(),
+                                                    keepAwake: services.keepAwake,
+                                                    keyboardLock: services.keyboardLock, sleepSettings: sleep,
+                                                    viewportHeight: viewport, onPerform: { _ in })
+                let hosting = NSHostingView(rootView: page.frame(width: AskMetrics.launcherWidth))
+                #expect(hosting.fittingSize.height == expected)
+            }
+        }
+    }
+
     @Test func `lock HUD and toast`() async throws {
         try await withSystemMonitorLanguageAsync {
             let services = Services()

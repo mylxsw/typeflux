@@ -1981,6 +1981,7 @@ struct AskComposer: View {
                 PowerControlLauncherView(command: command, query: draft.wrappedValue.text, model: model.powerControl,
                                          keepAwake: model.keepAwake, keyboardLock: model.keyboardLock,
                                          sleepSettings: model.systemSleepSettings, feedback: model.commandFeedback,
+                                         viewportHeight: launcherResultsViewportHeight,
                                          onPerform: { action in
                                              if model.performPowerControl(action) == .close { onDismiss() }
                                          })

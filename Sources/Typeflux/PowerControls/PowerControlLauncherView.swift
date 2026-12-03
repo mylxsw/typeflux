@@ -12,6 +12,8 @@ struct PowerControlLauncherView: View {
     @ObservedObject var keyboardLock: KeyboardLockService
     @ObservedObject var sleepSettings: SystemSleepSettingsStore
     var feedback: String?
+    /// The launcher's results area; the list takes up any extra so the footer stays at the bottom.
+    var viewportHeight: CGFloat = Self.height
     var now: () -> Date = Date.init
     var onPerform: (PowerControlRow.Action) -> Void
 
@@ -46,7 +48,7 @@ struct PowerControlLauncherView: View {
                 footer(rows: rows, selected: selected)
             }
         }
-        .frame(height: Self.height, alignment: .top)
+        .frame(height: max(Self.height, viewportHeight), alignment: .top)
         .onAppear { if command == .keepAwake { sleepSettings.refresh() } }
         .onChange(of: query) { _ in model.queryChanged() }
         .onDisappear { model.reset() }
