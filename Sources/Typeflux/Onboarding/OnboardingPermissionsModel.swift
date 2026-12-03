@@ -44,7 +44,28 @@ final class OnboardingPermissionsModel: ObservableObject {
     }
 
     var optional: [SettingsPermission] {
-        SettingsPermission.allCases.filter { !$0.isRequired }
+        let all = SettingsPermission.allCases.filter { !$0.isRequired }
+        // Screenshots and recording are the tools route's first optional need.
+        guard isLauncherOnly, all.contains(.screenRecording) else { return all }
+        return [.screenRecording] + all.filter { $0 != .screenRecording }
+    }
+
+    var isLauncherOnly: Bool {
+        session?.serviceRoute == .launcherOnly
+    }
+
+    /// Route-specific copy for the tools route falls back to the shared key elsewhere.
+    func copyKey(_ key: String) -> String {
+        isLauncherOnly && Self.launcherOnlyKeys.contains(key) ? key + ".launcherOnly" : key
+    }
+
+    private static let launcherOnlyKeys: Set = ["subtitle", "accessibility.summary", "screenRecording.summary"]
+
+    /// The tools route shows optional access up front so screen recording is discoverable.
+    func applyRouteDefaults() {
+        if isLauncherOnly, !optionalExpanded {
+            optionalExpanded = true
+        }
     }
 
     var requiredGranted: Int {

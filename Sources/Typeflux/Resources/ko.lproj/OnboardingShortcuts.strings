@@ -44,3 +44,6 @@
 "guideSetting" = "🌐 키를 누를 때 → 동작 없음";
 "completed" = "완료";
 "detecting" = "변경 후 자동 감지";
+"voiceDeferred" = "음성을 켜면 사용 가능";
+"expand" = "펼치기";
+"collapse" = "접기";

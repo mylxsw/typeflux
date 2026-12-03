@@ -33,3 +33,7 @@
 "fullDiskAccess.title" = "完整磁碟取用權";
 "fullDiskAccess.summary" = "搜尋受保護的檔案和瀏覽器書籤";
 "missing" = "還有 %d 項必要權限未授權";
+"subtitle.launcherOnly" = "只需開啟輔助使用即可繼續。截圖和錄影可以現在開啟，也可以首次使用時再授權。";
+"accessibility.summary.launcherOnly" = "回應全域快捷鍵、呼出超級搜尋與圓環，並把結果填入目前應用程式";
+"screenRecording.summary.launcherOnly" = "截圖、錄影和截圖辨識文字需要此權限 · 也可以首次使用時再授權";
+"voiceDeferred" = "暫不需要麥克風和語音辨識權限，開啟語音輸入後首次使用前會提示授權。";

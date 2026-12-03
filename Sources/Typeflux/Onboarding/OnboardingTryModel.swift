@@ -112,4 +112,25 @@ final class OnboardingTryModel: ObservableObject {
     func selectFeature(_ feature: Feature) {
         selectedFeature = feature
     }
+
+    /// Features the current setup can practice come first; the rest wait for AI setup.
+    var availableFeatures: [Feature] {
+        Feature.allCases.filter(isConnected)
+    }
+
+    var unavailableFeatures: [Feature] {
+        Feature.allCases.filter { !isConnected($0) }
+    }
+
+    /// The practice opens on something the user can finish right away.
+    var defaultFeature: Feature {
+        if session?.serviceRoute == .launcherOnly {
+            return .launcher
+        }
+        return availableFeatures.first ?? .launcher
+    }
+
+    func prepareForEntry() {
+        selectedFeature = defaultFeature
+    }
 }

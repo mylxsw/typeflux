@@ -46,3 +46,6 @@
 "ring.release" = "松开按键即执行";
 "ring.practiceHint" = "点击扇区模拟练习，不会实际执行";
 "ring.empty" = "请先在设置 → 圆环中添加操作";
+"group.needsAI" = "开启 AI 服务后可用";
+"unlockAI" = "开启语音与 AI";
+"launcher.alternatives" = "也可以试：";

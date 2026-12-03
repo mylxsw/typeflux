@@ -207,9 +207,10 @@ struct OnboardingBehaviorTests {
                     model.currentStep = .route
                     model.chooseRoute(.cloud)
                     try await capture(host, name: "route-cloud-\(language.rawValue)-\(appearance.rawValue)")
-                    try UI.button(OnboardingStrings.text("skipAll"), in: host).press()
-                    #expect(model.skipConfirmation == .allModels)
-                    model.skipConfirmation = nil
+                    try UI.button(OnboardingStrings.text("toolsTitle", table: "OnboardingRoute"), in: host).press()
+                    #expect(model.serviceRoute == .launcherOnly && model.skipConfirmation == nil)
+                    try await capture(host, name: "route-tools-\(language.rawValue)-\(appearance.rawValue)")
+                    model.chooseRoute(.cloud)
                 }
             }
         }

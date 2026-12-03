@@ -46,3 +46,6 @@
 "ring.release" = "キーを離して実行";
 "ring.practiceHint" = "クリックで練習（実行しません）";
 "ring.empty" = "設定のリング画面で操作を追加してください。";
+"group.needsAI" = "AI を有効にすると利用可能";
+"unlockAI" = "音声と AI を有効にする";
+"launcher.alternatives" = "こちらも試せます：";

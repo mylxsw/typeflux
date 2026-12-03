@@ -44,3 +44,6 @@
 "guideSetting" = "Press 🌐 key → Do Nothing";
 "completed" = "Done";
 "detecting" = "Changes are detected automatically";
+"voiceDeferred" = "Available after you turn on voice";
+"expand" = "Show";
+"collapse" = "Hide";

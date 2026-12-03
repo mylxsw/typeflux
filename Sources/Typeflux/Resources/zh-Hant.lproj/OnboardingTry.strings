@@ -46,3 +46,6 @@
 "ring.release" = "放開按鍵即執行";
 "ring.practiceHint" = "點選扇區模擬練習，不會實際執行";
 "ring.empty" = "請先在設定 → 圓環中加入操作";
+"group.needsAI" = "開啟 AI 服務後可用";
+"unlockAI" = "開啟語音與 AI";
+"launcher.alternatives" = "也可以試：";

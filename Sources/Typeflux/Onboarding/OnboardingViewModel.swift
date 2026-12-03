@@ -272,7 +272,8 @@ final class OnboardingViewModel: ObservableObject {
             properties: [
                 "duration_seconds": "\(duration)",
                 "missing_permissions": "\(missingPermissionCount)",
-                "practiced_voice": "\(didPracticeVoice)"
+                "practiced_voice": "\(didPracticeVoice)",
+                "route": serviceRoute.rawValue
             ]
         )
         if !aiSkipped && languageConfigured { settingsStore.applyDefaultPersonaIfLLMConfigured() }
@@ -286,7 +287,8 @@ final class OnboardingViewModel: ObservableObject {
     func reportCurrentStepCompleted(skipped: Bool) {
         analyticsReporter.report(
             eventName: "onboarding_step_completed",
-            properties: ["step": currentStep.analyticsName, "skipped": "\(skipped)"]
+            properties: ["step": currentStep.analyticsName, "skipped": "\(skipped)",
+                         "route": serviceRoute.rawValue]
         )
     }
 

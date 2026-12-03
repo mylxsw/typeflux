@@ -11,6 +11,8 @@ final class OnboardingShortcutsModel: ObservableObject {
     @Published var primaryAction: (() -> Void)?
     @Published var recordingTarget: HotkeyTarget?
     @Published var guideVisible = false
+    /// The folded voice group on the tools route; voice setup is deferred there.
+    @Published var voiceExpanded = false
     @Published private(set) var errors: [HotkeyTarget: String] = [:]
     private var subscriptions = Set<AnyCancellable>()
     private let openKeyboardSettings: () -> Void
@@ -20,6 +22,8 @@ final class OnboardingShortcutsModel: ObservableObject {
     static let targets: [HotkeyTarget] = [.builtIn(.activation), .builtIn(.auxiliary), .builtIn(.persona),
                                           .builtIn(.ask), .action(.ring), .builtIn(.history), .builtIn(.screenshot),
                                           .action(.translate)]
+    static let voiceTargets = Array(targets.prefix(3))
+    static let toolTargets = Array(targets.dropFirst(3))
 
     init(session: OnboardingViewModel, systemReader: @escaping () -> SystemSymbolicHotkeys = { .current },
          openKeyboardSettings: (() -> Void)? = nil) {
@@ -73,8 +77,14 @@ final class OnboardingShortcutsModel: ObservableObject {
         return nil
     }
 
+    /// Shortcuts the page currently shows; a folded voice group keeps its conflicts out of the hint.
+    var visibleTargets: [HotkeyTarget] {
+        guard session?.serviceRoute == .launcherOnly, !voiceExpanded else { return Self.targets }
+        return Self.toolTargets
+    }
+
     var conflictCount: Int {
-        Self.targets.filter { conflict($0) != nil }.count
+        visibleTargets.filter { conflict($0) != nil }.count
     }
 
     func describe(_ problem: HotkeyConflictChecker.Problem) -> String {

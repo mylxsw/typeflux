@@ -1,10 +1,13 @@
 /* Onboarding v3: OnboardingRoute */
-"eyebrow" = "AI 服务";
-"title" = "选择 AI 服务";
-"subtitle" = "用于语音输入、AI 改写和 Agent 对话，之后可在设置中随时更改。";
+"eyebrow" = "开始方式";
+"title" = "选择开始方式";
+"subtitle" = "开启 AI 服务即可使用语音输入、AI 改写和 Agent 对话。";
 "customTitle" = "自定义模型";
 "cloudDetail" = "登录即用，无需配置";
 "customDetail" = "使用本地模型或自有 API Key";
 "recommended" = "推荐";
 "speech" = "语音识别";
 "rewrite" = "AI 改写";
+"toolsTitle" = "先用超级搜索、圆环与工具";
+"toolsDetail" = "暂不配置 AI 和语音，之后可在设置中开启";
+"noSignIn" = "免登录";

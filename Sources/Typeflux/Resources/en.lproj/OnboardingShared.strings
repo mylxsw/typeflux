@@ -6,7 +6,6 @@
 "later" = "Later";
 "skip" = "Skip";
 "custom" = "Use your own models";
-"skipAll" = "Set up later, use the launcher first";
 "close.title" = "Set up later?";
 "close.message" = "Continue from the menu bar.";
 "close.continue" = "Continue setup";

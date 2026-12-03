@@ -13,7 +13,8 @@ struct OnboardingPermissionsPage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             OnboardingEditorialHeader(eyebrow: Self.text("eyebrow"), title: Self.text("title"),
-                                      subtitle: Self.text("subtitle"), pill: OnboardingStep.permissions.pill)
+                                      subtitle: Self.text(model.copyKey("subtitle")),
+                                      pill: OnboardingStep.permissions.pill)
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     HStack(spacing: 10) {
@@ -28,6 +29,9 @@ struct OnboardingPermissionsPage: View {
                             row(permission)
                         }
                     }.modifier(PermissionCard())
+                    if model.isLauncherOnly {
+                        voiceDeferredNote
+                    }
                     VStack(spacing: 0) {
                         Button { model.optionalExpanded.toggle() } label: {
                             HStack(spacing: 12) {
@@ -56,6 +60,7 @@ struct OnboardingPermissionsPage: View {
                 guide(permission).padding(.trailing, 20).padding(.bottom, 4)
             }
         }
+        .onAppear { model.applyRouteDefaults() }
         .task(id: model.isBusy) { await model.refresh() }
         .task(id: model.guidePermission) { await model.monitorGuide() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
@@ -88,7 +93,7 @@ struct OnboardingPermissionsPage: View {
                             in: RoundedRectangle(cornerRadius: compact ? 9 : 12))
             VStack(alignment: .leading, spacing: 3) {
                 Text(Self.text("\(permission.rawValue).title")).font(.system(size: 13, weight: .semibold))
-                Text(Self.text(denied ? "denied" : "\(permission.rawValue).summary"))
+                Text(Self.text(denied ? "denied" : model.copyKey("\(permission.rawValue).summary")))
                     .font(.system(size: 11.5)).foregroundStyle(denied ? Color.orange : Color.secondary)
             }.frame(maxWidth: .infinity, alignment: .leading)
             if granted {
@@ -122,6 +127,25 @@ struct OnboardingPermissionsPage: View {
                 }
             }
         }.padding(.horizontal, 16).padding(.vertical, compact ? 9 : 12)
+        .background(highlighted(permission) ? Color.accentColor.opacity(0.04) : .clear)
+    }
+
+    private func highlighted(_ permission: SettingsPermission) -> Bool {
+        model.isLauncherOnly && permission == .screenRecording && model.status(permission) != .granted
+    }
+
+    private var voiceDeferredNote: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "info.circle").font(.system(size: 12)).foregroundStyle(.tertiary)
+            Text(Self.text("voiceDeferred")).font(.system(size: 11.5)).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 14).padding(.vertical, 10)
+        .background(Color.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12)
+            .strokeBorder(Color.primary.opacity(0.1), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+        .accessibilityElement(children: .combine)
     }
 
     private func guide(_ permission: SettingsPermission) -> some View {

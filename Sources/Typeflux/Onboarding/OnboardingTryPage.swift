@@ -28,9 +28,25 @@ struct OnboardingTryPage: View {
     // MARK: - Left Feature List
 
     private var featureList: some View {
-        VStack(spacing: 6) {
-            ForEach(OnboardingTryModel.Feature.allCases) { feature in
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(model.availableFeatures) { feature in
                 featureRow(feature)
+            }
+            let unavailable = model.unavailableFeatures
+            if !unavailable.isEmpty {
+                Text(OnboardingStrings.text("group.needsAI", table: "OnboardingTry"))
+                    .font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.tertiary)
+                    .padding(.horizontal, 10).padding(.top, 10).padding(.bottom, 2)
+                ForEach(unavailable) { feature in
+                    featureRow(feature)
+                }
+                Button { viewModel.returnToRoute() } label: {
+                    Label(OnboardingStrings.text("unlockAI", table: "OnboardingTry"), systemImage: "arrow.right")
+                        .labelStyle(TrailingIconLabelStyle())
+                        .font(.system(size: 11.5, weight: .semibold)).foregroundStyle(Color.accentColor)
+                }
+                .buttonStyle(.plain).padding(.horizontal, 10).padding(.top, 8)
+                .accessibilityIdentifier("onboarding.try.unlockAI")
             }
         }
     }
@@ -289,6 +305,16 @@ extension OnboardingTryPage {
             )
             .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.3 : 0.08), radius: 18, y: 10)
 
+            HStack(spacing: 6) {
+                Text(OnboardingStrings.text("launcher.alternatives", table: "OnboardingTry"))
+                ForEach(["12*8", "clip"], id: \.self) { query in
+                    Text(query).monospaced()
+                        .padding(.horizontal, 8).padding(.vertical, 3)
+                        .background(Color.primary.opacity(0.05), in: Capsule())
+                }
+            }
+            .font(.system(size: 11.5)).foregroundStyle(.secondary)
+
             triedButton(for: .launcher)
         }
     }
@@ -376,5 +402,14 @@ extension OnboardingTryPage {
 
     private func featureTitle(_ feature: OnboardingTryModel.Feature) -> String {
         OnboardingStrings.text("feature.\(feature.rawValue)", table: "OnboardingTry")
+    }
+}
+
+private struct TrailingIconLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 4) {
+            configuration.title
+            configuration.icon
+        }
     }
 }

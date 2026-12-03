@@ -33,3 +33,7 @@
 "fullDiskAccess.title" = "フルディスクアクセス";
 "fullDiskAccess.summary" = "保護されたファイルとブラウザのブックマークを検索";
 "missing" = "必須の許可があと %d 件";
+"subtitle.launcherOnly" = "続行に必要なのはアクセシビリティだけです。画面収録は今すぐ、または初めて使うときに許可できます。";
+"accessibility.summary.launcherOnly" = "グローバルショートカットに応答し、ランチャーとリングを開いて結果を現在のアプリに入力します";
+"screenRecording.summary.launcherOnly" = "スクリーンショット、録画、OCR に必要 · 初回使用時に許可することもできます";
+"voiceDeferred" = "マイクと音声認識の権限はまだ不要です。音声入力を初めて使う前に許可を求めます。";
