@@ -6,7 +6,6 @@
 "later" = "稍后设置";
 "skip" = "跳过";
 "custom" = "改用自定义模型";
-"skipAll" = "暂不配置，先使用超级搜索";
 "close.title" = "稍后再设置？";
 "close.message" = "随时可以从顶部菜单栏继续完成设置。";
 "close.continue" = "继续设置";

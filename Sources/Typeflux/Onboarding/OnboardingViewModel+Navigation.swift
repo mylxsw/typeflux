@@ -64,7 +64,9 @@ extension OnboardingViewModel {
             applyFileSearchChoice()
         }
         if currentStep == .route, serviceRoute == .launcherOnly {
-            skipConfirmation = .allModels
+            // Choosing the tools route is the confirmation; no second skip dialog.
+            reportCurrentStepCompleted(skipped: true)
+            enterLauncherOnly()
             return
         }
         if currentStep == .cloud, cloudModel.canContinue == true {
@@ -107,14 +109,13 @@ extension OnboardingViewModel {
         guard let target = confirmedTarget ?? skipConfirmation else { return }
         guard target != .fileSearch || currentStep == .fileSearch else { return }
         skipConfirmation = nil
+        if target == .allModels {
+            serviceRoute = .launcherOnly // Report the route the user is about to take.
+        }
         reportCurrentStepCompleted(skipped: true)
         switch target {
         case .allModels:
-            serviceRoute = .launcherOnly
-            speechSkipped = true; aiSkipped = true
-            settingsStore.onboardingSpeechDeferred = true
-            settingsStore.onboardingAIDeferred = true
-            currentStep = .permissions
+            enterLauncherOnly()
         case .speech:
             speechSkipped = true
             settingsStore.onboardingSpeechDeferred = true
@@ -131,6 +132,17 @@ extension OnboardingViewModel {
             applyFileSearchChoice()
             advanceToNextStepOrComplete()
         }
+    }
+
+    /// Defers voice and AI setup without touching saved model settings, then continues to permissions.
+    func enterLauncherOnly() {
+        skipConfirmation = nil
+        serviceRoute = .launcherOnly
+        speechSkipped = true; aiSkipped = true
+        settingsStore.onboardingSpeechDeferred = true
+        settingsStore.onboardingAIDeferred = true
+        stepDirection = 1
+        currentStep = .permissions
     }
 
     func advanceToNextStepOrComplete() {

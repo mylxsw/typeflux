@@ -59,9 +59,10 @@ struct OnboardingNavigationTests {
             #expect(model.currentStep == .route && model.skipConfirmation == nil)
             model.chooseRoute(.launcherOnly)
             model.advance()
-            #expect(model.skipConfirmation == .allModels)
-            #expect(model.currentStep == .route)
-            model.confirmSkip()
+            // Picking the tools route is the confirmation: no skip dialog, straight to permissions.
+            #expect(model.skipConfirmation == nil)
+            #expect(model.currentStep == .permissions)
+            #expect(model.speechSkipped && model.aiSkipped)
             model.goBack()
             #expect(model.currentStep == .route)
             model.currentStep = .shortcuts
@@ -130,7 +131,7 @@ struct OnboardingNavigationTests {
                     #expect(OnboardingStrings.text("subtitle", table: step.table, language: language) != "subtitle")
                 }
             }
-            for key in ["back", "start", "finish", "continue", "later", "skip", "custom", "skipAll"] {
+            for key in ["back", "start", "finish", "continue", "later", "skip", "custom"] {
                 #expect(OnboardingStrings.text(key, language: language) != key)
             }
         }

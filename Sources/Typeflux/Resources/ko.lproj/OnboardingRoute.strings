@@ -1,10 +1,13 @@
 /* Onboarding v3: OnboardingRoute */
-"eyebrow" = "AI 서비스";
-"title" = "AI 서비스 선택";
-"subtitle" = "음성 입력, AI 문장 다듬기, Agent 대화에 사용됩니다. 나중에 설정에서 변경할 수 있습니다.";
+"eyebrow" = "시작 방법";
+"title" = "시작 방법 선택";
+"subtitle" = "AI 서비스를 켜면 음성 입력, AI 문장 다듬기, Agent 대화를 사용할 수 있습니다.";
 "customTitle" = "직접 모델 설정";
 "cloudDetail" = "로그인하면 바로 사용";
 "customDetail" = "로컬 모델 또는 보유한 API Key";
 "recommended" = "추천";
 "speech" = "음성 인식";
 "rewrite" = "AI 문장 다듬기";
+"toolsTitle" = "런처, 링, 도구부터 시작";
+"toolsDetail" = "AI와 음성은 나중에 설정에서 켤 수 있습니다";
+"noSignIn" = "로그인 불필요";

@@ -53,6 +53,7 @@ struct OnboardingView: View {
             if step == .try {
                 viewModel.voicePracticeBeganAt = Date()
                 viewModel.voicePracticeSucceeded = false
+                viewModel.tryModel.prepareForEntry()
             }
             viewModel.refreshSetup()
         }

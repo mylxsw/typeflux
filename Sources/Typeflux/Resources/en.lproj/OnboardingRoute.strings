@@ -1,10 +1,13 @@
 /* Onboarding v3: OnboardingRoute */
-"eyebrow" = "AI Service";
-"title" = "Choose an AI service";
-"subtitle" = "For voice input, AI rewriting, and Agent chat. Change it anytime in Settings.";
+"eyebrow" = "Get started";
+"title" = "Choose how to start";
+"subtitle" = "Turn on an AI service for voice input, AI rewriting, and Agent chat.";
 "customTitle" = "Your own models";
 "cloudDetail" = "Sign in and go, no setup";
 "customDetail" = "Local models or your API Key";
 "recommended" = "Recommended";
 "speech" = "Voice recognition";
 "rewrite" = "AI rewriting";
+"toolsTitle" = "Start with the launcher, ring & tools";
+"toolsDetail" = "Skip AI and voice for now. Turn them on later in Settings.";
+"noSignIn" = "No sign-in";

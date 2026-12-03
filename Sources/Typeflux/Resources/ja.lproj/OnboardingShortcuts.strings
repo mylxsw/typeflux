@@ -44,3 +44,6 @@
 "guideSetting" = "🌐 キーを押したとき → 何もしない";
 "completed" = "完了";
 "detecting" = "変更を自動検出";
+"voiceDeferred" = "音声を有効にすると利用可能";
+"expand" = "表示";
+"collapse" = "閉じる";

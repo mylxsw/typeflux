@@ -44,3 +44,6 @@
 "guideSetting" = "按下 🌐 键时 → 不执行任何操作";
 "completed" = "已完成";
 "detecting" = "修改后自动检测";
+"voiceDeferred" = "开启语音后可用";
+"expand" = "展开";
+"collapse" = "收起";

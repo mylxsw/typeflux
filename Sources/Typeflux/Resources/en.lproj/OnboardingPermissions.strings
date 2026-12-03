@@ -33,3 +33,7 @@
 "fullDiskAccess.title" = "Full Disk Access";
 "fullDiskAccess.summary" = "Search protected files and browser bookmarks";
 "missing" = "Required permissions remaining: %d";
+"subtitle.launcherOnly" = "Only Accessibility is needed to continue. Allow Screen Recording now for screenshots and recording, or when you first use them.";
+"accessibility.summary.launcherOnly" = "Respond to global shortcuts, open the launcher and ring, and insert results into the current app";
+"screenRecording.summary.launcherOnly" = "Needed for screenshots, recording, and OCR · You can also allow it on first use";
+"voiceDeferred" = "Microphone and Speech Recognition aren't needed yet. You'll be asked before you first use voice input.";
