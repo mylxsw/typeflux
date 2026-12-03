@@ -5,6 +5,7 @@ enum AskSystemCommand: String, CaseIterable, Sendable, Identifiable {
     case toggleBluetooth, toggleWiFi, ejectAllDisks, toggleHiddenFiles, toggleDesktopFiles
     case toggleDarkMode, resetTrackpadZoom, showTrash, emptyTrash, screenSaver
     case sleep, displaySleep, shutdown, restart, toggleScrollDirection, resetSpotlight, lockScreen, cleanScreen
+    case keepAwake, lockKeyboard
 
     static let idPrefix = "system."
     var id: String {
@@ -26,9 +27,29 @@ enum AskSystemCommand: String, CaseIterable, Sendable, Identifiable {
         case .restart: ["重启"]
         case .screenSaver: ["屏保"]
         case .lockScreen: ["锁屏"]
+        case .keepAwake: Self.keepAwakeAliases + ["防休眠", "常亮", "Amphetamine"]
+        case .lockKeyboard: Self.lockKeyboardAliases + ["锁定键盘", "Keyboard Lock"]
         default: []
         }
         return [englishTitle, chineseTitle] + aliases
+    }
+
+    /// Extra keywords a new list starts with; the full English name stays the main keyword.
+    static let keepAwakeAliases = ["awake", "caffeinate", "不熄屏"]
+    static let lockKeyboardAliases = ["键盘锁定", "锁键盘"]
+
+    var keywordAliases: [String] {
+        switch self {
+        case .keepAwake: Self.keepAwakeAliases
+        case .lockKeyboard: Self.lockKeyboardAliases
+        default: []
+        }
+    }
+
+    /// Commands with a state of their own: their keyword opens a page that shows the state and
+    /// its choices (`PowerControlLauncherView`) instead of running once.
+    var isPowerControl: Bool {
+        self == .keepAwake || self == .lockKeyboard
     }
 
     var confirmationMessage: String {
@@ -59,6 +80,8 @@ enum AskSystemCommand: String, CaseIterable, Sendable, Identifiable {
         case .resetSpotlight: "magnifyingglass"
         case .lockScreen: "lock.fill"
         case .cleanScreen: "hand.raised.fill"
+        case .keepAwake: "cup.and.saucer.fill"
+        case .lockKeyboard: "keyboard"
         }
     }
 
@@ -82,6 +105,8 @@ enum AskSystemCommand: String, CaseIterable, Sendable, Identifiable {
         case .resetSpotlight: "Reset Spotlight Index"
         case .lockScreen: "Lock Screen"
         case .cleanScreen: "Clean Screen & Keyboard"
+        case .keepAwake: "Keep Awake"
+        case .lockKeyboard: "Lock Keyboard"
         }
     }
 
@@ -110,6 +135,8 @@ enum AskSystemCommand: String, CaseIterable, Sendable, Identifiable {
         case .resetSpotlight: "重建 Spotlight 索引"
         case .lockScreen: "锁定屏幕"
         case .cleanScreen: "清洁屏幕和键盘"
+        case .keepAwake: "不熄屏"
+        case .lockKeyboard: "键盘锁定"
         }
     }
 }
@@ -152,7 +179,11 @@ struct AskSystemCommandPlugin: AskLauncherPlugin {
     }
 
     func placeholder(selectionLines _: Int?) -> String {
-        title
+        switch command {
+        case .keepAwake: L("power.keepAwake.placeholder")
+        case .lockKeyboard: L("power.keyboardLock.placeholder")
+        default: title
+        }
     }
 
     func chipDetail(for _: AskKeyword, language _: AppLanguage) -> String? {
@@ -160,13 +191,21 @@ struct AskSystemCommandPlugin: AskLauncherPlugin {
     }
 
     func plan(_: AskPluginRequest) async -> AskPluginPlan {
-        .init(mode: .onSubmit, title: title, actions: [
+        // The launcher draws power controls itself and routes their keys (`PowerControlLauncherView`).
+        if command.isPowerControl { return .init(mode: .live, title: title, debounce: .zero) }
+        return .init(mode: .onSubmit, title: title, actions: [
             .init(kind: .systemCommand(command), title: L("ask.system.run"), symbol: symbol, shortcut: .enter)
         ])
     }
 
-    func run(_: AskPluginRequest, plan _: AskPluginPlan,
+    func run(_ request: AskPluginRequest, plan _: AskPluginPlan,
              progress _: @escaping AskPluginProgress) async throws -> AskPluginOutput {
+        if command.isPowerControl {
+            // Only what was typed (a duration) matters; the page reads the state itself.
+            let text = request.origin == .argument ? request.text : ""
+            return AskPluginOutput(body: text, original: text, meta: [], source: L("ask.plugin.source.device"),
+                                   actions: [])
+        }
         // The model dispatches the plan's action after explicit submission.
         throw AskPluginFailure(message: L("ask.system.failed"), retry: false)
     }

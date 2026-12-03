@@ -196,10 +196,18 @@ struct AskQuickResultsView: View {
                         .foregroundStyle(AskTheme.launcherResultDetail)
                 }
                 Spacer(minLength: 8)
+                if let command = entry.command, command.isPowerControl {
+                    PowerControlStatusBadge(command: command)
+                }
                 if entry.keyword.pluginID == AskCalendarPlugin.id {
                     CalendarHintSummary(options: entry.keyword.options, provider: calendarProvider)
                 } else if entry.keyword.pluginID == AskWorldClockPlugin.id, !highlighted {
                     WorldClockHintSummary(options: entry.keyword.options)
+                } else if entry.command?.isPowerControl == true {
+                    if highlighted {
+                        Text(L("ask.plugin.prefix.enter") + " ↩").font(.system(size: AskTheme.launcherResultDetailSize))
+                            .foregroundStyle(AskTheme.launcherResultDetail).lineLimit(1)
+                    }
                 } else {
                     Text(highlighted
                         ? L(entry.command == nil ? "ask.plugin.prefix.enter" : "ask.system.run") + " ↩" : entry.detail)

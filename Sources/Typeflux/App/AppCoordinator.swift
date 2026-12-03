@@ -86,6 +86,8 @@ final class AppCoordinator {
             await prewarmLauncherWhenReady()
             await clipboard
         }
+        // Keep Awake and Lock Keyboard live where the launcher runs.
+        PowerControlsCoordinator.shared.start()
         di.analyticsReporter.reportFirstOpenIfNeeded()
         di.analyticsReporter.report(
             eventName: "app_launch",
@@ -461,6 +463,7 @@ final class AppCoordinator {
     }
 
     func stop() {
+        PowerControlsCoordinator.shared.stop()
         featureStatusTimer?.invalidate(); featureStatusTimer = nil
         featureQuickUpdate?.cancel(); featureQuickUpdate = nil
         featureModuleStartup?.cancel()

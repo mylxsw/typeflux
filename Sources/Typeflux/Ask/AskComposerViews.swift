@@ -290,6 +290,10 @@ struct AskComposer: View {
                 action = .confirm(title, enabled: enabled)
             } else if display.worldClock {
                 action = .confirm(launcherWorldClock.primaryTitle, enabled: launcherWorldClock.primaryEnabled)
+            } else if display.powerControl != nil {
+                let rows = model.powerControlRows()
+                let row = model.powerControl.selectedIndex(in: rows).map { rows[$0] }
+                action = .confirm(row?.title ?? L("ask.launcher.action.unavailable"), enabled: row?.action != nil)
             } else if display.systemMonitor {
                 let rows = launcherMonitor.rows(model.systemMonitorWindow.store.snapshot,
                                                 filter: draft.wrappedValue.text)
@@ -811,12 +815,15 @@ struct AskComposer: View {
                                                           AskSystemInfoPlugin.id, AskEmojiPlugin.id,
                                                           AskCalendarPlugin.id, AskWorldClockPlugin.id, AskQuickAskPlugin.id,
                                                           AskTerminalCommandPlugin.id,
-                                                          AskNoteCapturePlugin.id].contains(plugin.id),
+                                                          AskNoteCapturePlugin.id].contains(plugin.id)
+                                        && AskSystemCommand(pluginID: plugin.id)?.isPowerControl != true,
                                     savesNoteWhenDone: plugins.savesNoteWhenDone,
                                     systemMonitor: plugin.id == AskSystemMonitorPlugin.id,
                                     systemInfo: plugin.id == AskSystemInfoPlugin.id,
                                     calendar: plugin.id == AskCalendarPlugin.id,
                                     worldClock: plugin.id == AskWorldClockPlugin.id,
+                                    powerControl: AskSystemCommand(pluginID: plugin.id)
+                                        .flatMap { $0.isPowerControl ? $0 : nil },
                                     translation: plugin.id == AskTranslatePlugin.id
                                         && !AskTranslatePlugin.opensWordBook(plugins.keyword?.options ?? [:])
                                         && plugins.request?.text.isEmpty == false)
@@ -995,6 +1002,7 @@ struct AskComposer: View {
         if display.systemInfo, let handled = systemInfoKey(key) { return handled }
         if display.calendar { return calendarKey(key) }
         if display.worldClock { return worldClockKey(key) }
+        if display.powerControl != nil, let handled = powerControlKey(key) { return handled }
         let selection = draft.wrappedValue.sentSelection, text = draft.wrappedValue.text
         let language = AppLocalization.shared.language
         if display.hint != nil {
@@ -1173,6 +1181,21 @@ struct AskComposer: View {
         return true
     }
 
+    /// Keys on the Keep Awake and Lock Keyboard pages; nil leaves the key to keyword mode's usual handling.
+    private func powerControlKey(_ key: AskCommandKey) -> Bool? {
+        let mapped: PowerControlKey
+        switch key {
+        case .up: mapped = .up
+        case .down: mapped = .down
+        case .enter: mapped = .enter
+        case let .number(number): mapped = .number(number)
+        default: return nil
+        }
+        guard let outcome = model.handlePowerControlKey(mapped) else { return false }
+        if outcome == .close { onDismiss() }
+        return true
+    }
+
     /// Keys for this Mac's configuration (`sys`); nil leaves the key to keyword mode's usual handling.
     private func systemInfoKey(_ key: AskCommandKey) -> Bool? {
         let mapped: SystemInfoKey
@@ -1205,6 +1228,8 @@ struct AskComposer: View {
         if pluginDisplay?.systemInfo == true { return false }
         // The world clock has no window of its own; ⌘O stays out of its way.
         if pluginDisplay?.worldClock == true { return false }
+        // Nor do Keep Awake and Lock Keyboard: their state lives in the menu bar and the HUD.
+        if pluginDisplay?.powerControl != nil { return false }
         guard launcherPluginInputIsCurrent, plugins.canHandOff else { return false }
         // The result window renders text. Lists and images must keep their feature's interface.
         if let output = plugins.currentOutput {
@@ -1512,6 +1537,7 @@ struct AskComposer: View {
             .environment(\.askContextImageAccess, imageAccess)
             .environment(\.askLauncherIconCache, launcher ? model.launcherIconCache : nil)
             .environment(\.askIconGeneration, model.plugins.resultGeneration)
+            .environment(\.powerControlServices, .init(keepAwake: model.keepAwake, keyboardLock: model.keyboardLock))
             .task(id: AskContextImageModel.Identity(source: screenshotSource, epoch: imageAccess.epoch)) {
                 await screenshotImage.load(screenshotSource, access: imageAccess)
             }
@@ -1816,6 +1842,7 @@ struct AskComposer: View {
             && pluginDisplay?.permission == nil
             && pluginDisplay?.systemMonitor != true && pluginDisplay?.systemInfo != true
             && pluginDisplay?.calendar != true && pluginDisplay?.worldClock != true
+            && pluginDisplay?.powerControl == nil
             && plugins.keyword?.pluginID != AskQuickAskPlugin.id && !model.isNoteCaptureMode
     }
 
@@ -1950,6 +1977,14 @@ struct AskComposer: View {
                     }
                     .onChange(of: draft.wrappedValue.text) { model.calendarLauncher.update($0) }
                     .onDisappear { model.calendarLauncher.close() }
+            } else if let pluginDisplay, let command = pluginDisplay.powerControl {
+                PowerControlLauncherView(command: command, query: draft.wrappedValue.text, model: model.powerControl,
+                                         keepAwake: model.keepAwake, keyboardLock: model.keyboardLock,
+                                         sleepSettings: model.systemSleepSettings, feedback: model.commandFeedback,
+                                         viewportHeight: launcherResultsViewportHeight,
+                                         onPerform: { action in
+                                             if model.performPowerControl(action) == .close { onDismiss() }
+                                         })
             } else if let pluginDisplay, pluginDisplay.worldClock {
                 WorldClockLauncherView(model: model.worldClock, onEffect: performWorldClockEffect,
                                        feedback: model.commandFeedback,
@@ -2232,6 +2267,11 @@ struct AskComposer: View {
             }
         }
         if plugins.plugin?.id == AskEmojiPlugin.id, !draft.wrappedValue.text.isEmpty {
+            draft.wrappedValue.text = ""
+            return true
+        }
+        // A typed duration goes first, then the page.
+        if pluginDisplay?.powerControl != nil, !draft.wrappedValue.text.isEmpty {
             draft.wrappedValue.text = ""
             return true
         }

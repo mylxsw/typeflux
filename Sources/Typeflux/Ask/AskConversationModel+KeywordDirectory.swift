@@ -102,7 +102,9 @@ extension AskConversationModel {
             AskAppleProductivitySearchPlugin.notesID, AskAppleProductivitySearchPlugin.remindersID,
             AskCalendarPlugin.id, AskWorldClockPlugin.id, AskSystemMonitorPlugin.id, AskSystemInfoPlugin.id
         ]
-        plugins.enter(keyword, waitingForInput: !listsAtOnce.contains(keyword.pluginID))
+        let showsState = AskSystemCommand(pluginID: keyword.pluginID)?.isPowerControl == true
+        if showsState { powerControl.reset() }
+        plugins.enter(keyword, waitingForInput: !listsAtOnce.contains(keyword.pluginID) && !showsState)
         launcherDraft.text = noteCaptureInput("")
         plugins.update(text: launcherDraft.text, selection: launcherDraft.sentSelection,
                        language: AppLocalization.shared.language)
@@ -182,7 +184,8 @@ extension AskConversationModel {
                 : keyword.pluginID == AskWorldClockPlugin.id
                 ? AskWorldClockPlugin.summary(options: keyword.options, language: language)
                 : keyword.pluginID == AskTerminalCommandPlugin.id ? L("ask.settings.keywords.kind.terminal.hint") : summary
-            return AskPrefixPlugin.Entry(keyword: keyword, title: title, detail: detail, symbol: plugin.symbol)
+            return AskPrefixPlugin.Entry(keyword: keyword, title: title, detail: detail, symbol: plugin.symbol,
+                                         badge: powerControlBadge(for: keyword))
         }
         let available = plugins.availableKeywords
         for workflow in workflows?.workflows ?? [] {
@@ -199,5 +202,14 @@ extension AskConversationModel {
             }
         }
         return entries
+    }
+}
+
+extension AskConversationModel {
+    /// "On · 42 min left" for Keep Awake and Lock Keyboard in the directory; nil for other keywords.
+    func powerControlBadge(for keyword: AskKeyword, at date: Date = Date()) -> String? {
+        guard let command = AskSystemCommand(pluginID: keyword.pluginID), command.isPowerControl else { return nil }
+        return PowerControlStatusBadge.status(command, keepAwake: keepAwake.session, keyboardLock: keyboardLock.session,
+                                              at: date).text
     }
 }

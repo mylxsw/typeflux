@@ -6,9 +6,9 @@ import Testing
 @MainActor
 struct AskSystemCommandTests {
     @Test func `commands have English keywords and recognize custom aliases`() {
-        #expect(AskSystemCommand.allCases.count == 18)
+        #expect(AskSystemCommand.allCases.count == 20)
         #expect(AskPluginRegistry.defaultKeywords
-            .count(where: { AskSystemCommand(pluginID: $0.pluginID) != nil }) == 18)
+            .count(where: { AskSystemCommand(pluginID: $0.pluginID) != nil }) == 20)
         for command in AskSystemCommand.allCases {
             #expect(AskSystemCommand(pluginID: command.id) == command)
             #expect(AskKeywordKind(pluginID: command.id) == .system)
@@ -36,8 +36,9 @@ struct AskSystemCommandTests {
                 interfaceLanguage: .english
             )
             let plan = await plugin.plan(request)
-            #expect(plan.mode == .onSubmit)
-            #expect(plan.action(for: .enter)?.kind == .systemCommand(command))
+            // Keep Awake and Lock Keyboard open a page with choices instead of running.
+            #expect(plan.mode == (command.isPowerControl ? .live : .onSubmit))
+            #expect(plan.action(for: .enter)?.kind == (command.isPowerControl ? nil : .systemCommand(command)))
             #expect(plugin.runsWithoutInput && !plugin.usesSelectionInput)
         }
     }
@@ -83,7 +84,8 @@ struct AskSystemCommandTests {
             confirmations.append($0)
             return false
         }
-        for command in AskSystemCommand.allCases {
+        let confirmed = AskSystemCommand.allCases.filter { !$0.isPowerControl }
+        for command in confirmed {
             let keyword = AskKeyword(keyword: "custom", pluginID: command.id)
             fixture.model.plugins.enter(keyword)
             fixture.model.launcherDraft.text = "keep this input"
@@ -92,7 +94,15 @@ struct AskSystemCommandTests {
             #expect(fixture.model.launcherDraft.text == "keep this input")
             #expect(fixture.model.plugins.keyword == keyword)
         }
-        #expect(confirmations == AskSystemCommand.allCases)
+        #expect(confirmations == confirmed)
+        // Keep Awake and Lock Keyboard ask nothing: they open their page of choices.
+        for command in AskSystemCommand.allCases where command.isPowerControl {
+            _ = fixture.model.plugins.deactivate()
+            let action = AskPluginAction(kind: .systemCommand(command), title: command.title, symbol: command.symbol)
+            #expect(fixture.model.performPluginAction(action) == .stay)
+            #expect(fixture.model.powerControlCommand == command)
+        }
+        #expect(confirmations == confirmed)
         #expect(process.calls.isEmpty)
     }
 

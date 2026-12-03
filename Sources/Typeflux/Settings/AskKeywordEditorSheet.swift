@@ -249,6 +249,11 @@ struct AskKeywordEditorSheet: View {
                 }.labelsHidden()
                 hint(L("ask.settings.keywords.kind.system.hint"))
             }
+            if draft.systemCommand.isPowerControl {
+                field(L("power.settings.title")) {
+                    PowerControlKeywordSettingsView(command: draft.systemCommand)
+                }
+            }
         case .apps, .files, .semanticFiles, .tabs, .bookmarks, .chat, .quickAsk, .noteCapture, .prefix, .setting, .history, .clip, .workflow:
             EmptyView()
         }
