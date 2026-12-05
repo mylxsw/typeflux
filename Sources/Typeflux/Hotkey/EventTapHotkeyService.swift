@@ -192,6 +192,7 @@ final class EventTapHotkeyService: HotkeyService {
             ringModifier = RingModifierHotkey()
         }
         ringModifierBinding = nextRingBinding
+        modifierDoubleTap.reset()
     }
 
     private var eventTap: CFMachPort?
@@ -203,6 +204,7 @@ final class EventTapHotkeyService: HotkeyService {
     private var ringLatency: ShortcutLatencyTrace?
     private let beginShortcutTrace: (FeatureRole) -> ShortcutLatencyTrace?
     private var arbiter = HotkeyGestureArbiter()
+    private var modifierDoubleTap = ModifierDoubleTapDetector()
     private var pendingModifierActivationWorkItem: DispatchWorkItem?
     private var accessibilityRetryWorkItem: DispatchWorkItem?
     private let historySystemHotkey = SystemHotkeyRegistrar(hotkeyID: historySystemHotkeyID, name: "History")
@@ -292,6 +294,7 @@ final class EventTapHotkeyService: HotkeyService {
         screenshotSystemHotkey.unregister()
         shortcutPool.unregisterAll()
         arbiter = HotkeyGestureArbiter()
+        modifierDoubleTap = ModifierDoubleTapDetector()
         recordingStopGesture = RecordingStopGesture()
         if ringModifier.isActive { dispatchRingModifierEvent(.cancelled) }
         ringModifier = RingModifierHotkey()
@@ -449,6 +452,10 @@ final class EventTapHotkeyService: HotkeyService {
             dispatchRingModifierEvent(event)
         }
         let consumesRingModifier = eventType == .flagsChanged && keyCode == ringModifierBinding?.keyCode
+        if let tapped = modifierDoubleTap.handle(type: eventType, keyCode: keyCode, flags: modifierFlags,
+                                                 timestamp: timestamp) {
+            dispatchModifierDoubleTap(tapped)
+        }
 
         let activationHotkey = activationBinding
         let askHotkey = askBinding
@@ -558,6 +565,38 @@ final class EventTapHotkeyService: HotkeyService {
         }
 
         return shouldConsume
+    }
+
+    /// One-shot shortcuts bound to a double tap of a lone modifier. Modifier events are
+    /// never consumed for them, so the key keeps working in every app.
+    private func dispatchModifierDoubleTap(_ keyCode: Int) {
+        switch Self.modifierDoubleTapAction(
+            keyCode: keyCode, history: historyBinding, screenshot: screenshotBinding, persona: personaBinding
+        ) {
+        case .history?:
+            ErrorLogStore.shared.log("Hotkey(double tap): history")
+            requestHistoryPicker()
+        case .screenshot?:
+            ErrorLogStore.shared.log("Hotkey(double tap): screenshot")
+            requestScreenshot()
+        case .personaPicker?:
+            ErrorLogStore.shared.log("Hotkey(double tap): persona picker")
+            DispatchQueue.main.async { [weak self] in self?.onPersonaPickerRequested?() }
+        default:
+            break
+        }
+    }
+
+    /// The one-shot shortcut that owns a double tap of `keyCode`, if any.
+    static func modifierDoubleTapAction(keyCode: Int, history: HotkeyBinding?, screenshot: HotkeyBinding?,
+                                        persona: HotkeyBinding?) -> HotkeyAction? {
+        func owns(_ binding: HotkeyBinding?) -> Bool {
+            binding.map { $0.isLoneModifierDoubleTap && $0.keyCode == keyCode } ?? false
+        }
+        if owns(history) { return .history }
+        if owns(screenshot) { return .screenshot }
+        if owns(persona) { return .personaPicker }
+        return nil
     }
 
     private func dispatchRingModifierEvent(_ event: RingModifierHotkey.Event) {
