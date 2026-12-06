@@ -1174,19 +1174,12 @@ extension AXTextInjector {
     }
 
     func containingWindow(of element: AXUIElement) -> AXUIElement? {
-        var current: AXUIElement? = element
-        var depthRemaining = Self.focusedDescendantSearchDepth + 10
-
-        while let node = current, depthRemaining > 0 {
-            if copyStringAttribute(kAXRoleAttribute as String, from: node) == kAXWindowRole as String {
-                return node
-            }
-
-            current = copyElementAttribute(kAXParentAttribute as String, from: node)
-            depthRemaining -= 1
-        }
-
-        return nil
+        FocusedTextTargetResolver.containingWindow(
+            of: element,
+            role: { copyStringAttribute(kAXRoleAttribute as String, from: $0) },
+            parent: { copyElementAttribute(kAXParentAttribute as String, from: $0) },
+            depthLimit: Self.focusedDescendantSearchDepth + 10
+        )
     }
 
     func containingWindowTitle(of element: AXUIElement) -> String? {

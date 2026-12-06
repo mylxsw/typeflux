@@ -116,7 +116,68 @@ struct TextDeliveryPlatformTests {
         }
     }
 
-    @Test(arguments: ["AXWindow", "AXWebArea", "AXScrollArea"])
+    @Test(arguments: ["AXSheet", "AXWindow"])
+    func containingWindowStopsAtTheRootBoundary(role: String) {
+        var parentRead = false
+        #expect(FocusedTextTargetResolver.containingWindow(
+            of: 0, role: { _ in role },
+            parent: { _ in parentRead = true; return Optional<Int>.none }, depthLimit: 20
+        ) == 0)
+        #expect(!parentRead)
+    }
+
+    @Test(arguments: ["AXSheet", "AXWindow"])
+    func containingWindowFindsTheNearestBoundary(boundaryRole: String) {
+        let roles = [0: "AXTextField", 1: "AXGroup", 2: boundaryRole, 3: "AXWindow"]
+        #expect(FocusedTextTargetResolver.containingWindow(
+            of: 0, role: { roles[$0] }, parent: { $0 < 3 ? $0 + 1 : nil }, depthLimit: 20
+        ) == 2)
+    }
+
+    @Test func containingWindowKeepsTheInnermostSheet() {
+        let roles = [0: "AXTextField", 1: "AXSheet", 2: "AXSheet", 3: "AXWindow"]
+        #expect(FocusedTextTargetResolver.containingWindow(
+            of: 0, role: { roles[$0] }, parent: { $0 < 3 ? $0 + 1 : nil }, depthLimit: 20
+        ) == 1)
+    }
+
+    @Test(arguments: [false, true])
+    func containingWindowDoesNotInventAMissingBoundary(missingRole: Bool) {
+        #expect(FocusedTextTargetResolver.containingWindow(
+            of: 0, role: { _ in missingRole ? nil : "AXTextField" },
+            parent: { _ in Optional<Int>.none }, depthLimit: 20
+        ) == nil)
+    }
+
+    @Test func containingWindowTraversesNodesWithMissingRoles() {
+        #expect(FocusedTextTargetResolver.containingWindow(
+            of: 0, role: { $0 == 1 ? "AXSheet" : nil },
+            parent: { $0 == 0 ? 1 : nil }, depthLimit: 20
+        ) == 1)
+    }
+
+    @Test(arguments: [19, 20])
+    func containingWindowInspectsAtMostTwentyNodes(boundaryDepth: Int) {
+        var reads: [Int] = []
+        let window = FocusedTextTargetResolver.containingWindow(
+            of: 0, role: { reads.append($0); return $0 == boundaryDepth ? "AXSheet" : "AXGroup" },
+            parent: { $0 + 1 }, depthLimit: 20
+        )
+        #expect(window == (boundaryDepth == 19 ? 19 : nil))
+        #expect(reads == Array(0 ..< 20))
+    }
+
+    @Test(arguments: [0, 1, 20])
+    func containingWindowBoundsCyclicParentChains(depthLimit: Int) {
+        var reads = 0
+        #expect(FocusedTextTargetResolver.containingWindow(
+            of: 0, role: { _ in reads += 1; return "AXGroup" },
+            parent: { 1 - $0 }, depthLimit: depthLimit
+        ) == nil)
+        #expect(reads == depthLimit)
+    }
+
+    @Test(arguments: ["AXWindow", "AXSheet", "AXWebArea", "AXScrollArea"])
     func focusSearchFindsActualFocusedDescendant(rootRole: String) {
         let result = FocusedTextTargetResolver.resolve(
             root: 0, role: { $0 == 0 ? rootRole : "AXTextArea" },
@@ -175,13 +236,43 @@ struct TextDeliveryPlatformTests {
         #expect(result == 0)
     }
 
-    @Test func focusSearchDoesNotChooseAnUnfocusedEditableSibling() {
+    @Test(arguments: ["AXWindow", "AXSheet"])
+    func focusSearchDoesNotChooseAnUnfocusedEditableSibling(rootRole: String) {
         let result = FocusedTextTargetResolver.resolve(
-            root: 0, role: { $0 == 0 ? "AXWindow" : "AXTextArea" },
+            root: 0, role: { $0 == 0 ? rootRole : "AXTextArea" },
             nestedFocus: { _ in nil }, focused: { _ in false },
             children: { $0 == 0 ? [1] : [] }, matches: { (left: Int, right: Int) in left == right }
         )
         #expect(result == 0)
+    }
+
+    @Test func sheetFocusSearchFindsTheFocusedFieldInsideGroups() {
+        let roles = [0: "AXSheet", 1: "AXTextField", 2: "AXGroup", 3: "AXTextField"]
+        let children = [0: [1, 2], 2: [3]]
+        #expect(FocusedTextTargetResolver.resolve(
+            root: 0, role: { roles[$0] }, nestedFocus: { _ in nil }, focused: { $0 == 3 },
+            children: { children[$0] ?? [] }, matches: { (left: Int, right: Int) in left == right }
+        ) == 3)
+    }
+
+    @Test func sheetFocusSearchRetainsAnEmptySheet() {
+        #expect(FocusedTextTargetResolver.resolve(
+            root: 0, role: { _ in "AXSheet" }, nestedFocus: { _ in nil }, focused: { _ in false },
+            children: { _ in [] }, matches: { (left: Int, right: Int) in left == right }
+        ) == 0)
+    }
+
+    @Test(arguments: [false, true], ["accessibility", "clipboard-copy"])
+    func sheetContainerDoesNotAuthorizeReplacement(hasTextAttributes: Bool, source: String) {
+        let capability = AXTextInjector.targetCapability(
+            role: "AXSheet", hasSelectedRange: hasTextAttributes, hasSettableTextAttributes: hasTextAttributes
+        )
+        #expect(capability == .notWritable)
+        #expect(AXTextInjector.replacementSafety(
+            source: source, selectedRange: CFRange(location: 0, length: 5),
+            isEditable: false, isFocusedTarget: true, selectedText: "Funny",
+            intent: .explicitSelectionAction, capability: capability
+        ) == .resultOnly)
     }
 
     @Test func windowOnlyEditorRetainsOpaquePasteCapability() {
@@ -221,8 +312,9 @@ struct TextDeliveryPlatformTests {
         ))
     }
 
-    @Test func focusSearchFollowsExplicitFocusChainAndRejectsCycles() {
-        let roles = [0: "AXWindow", 1: "AXGroup", 2: "AXTextArea"]
+    @Test(arguments: ["AXWindow", "AXSheet"])
+    func focusSearchFollowsExplicitFocusChainAndRejectsCycles(rootRole: String) {
+        let roles = [0: rootRole, 1: "AXGroup", 2: "AXTextArea"]
         #expect(FocusedTextTargetResolver.resolve(
             root: 0, role: { roles[$0] }, nestedFocus: { $0 + 1 },
             focused: { _ in false }, children: { _ in [] }, matches: { (left: Int, right: Int) in left == right }
