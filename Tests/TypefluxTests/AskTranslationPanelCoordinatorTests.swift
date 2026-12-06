@@ -195,6 +195,24 @@ struct AskTranslationPanelCoordinatorTests {
         #expect(fixture.model.source == .input && fixture.ai.requests.count == 2)
     }
 
+    @Test(arguments: ["accessibility", "clipboard-copy"])
+    func `nonempty selection from an unfocused target never starts translation`(source: String) async {
+        let fixture = TranslationPanelFixture()
+        defer { fixture.clean() }
+        let injector = TranslationPanelInjector()
+        injector.snapshot.source = source
+        injector.snapshot.selectedText = "Funny"
+        injector.snapshot.isFocusedTarget = false
+        #expect(injector.snapshot.hasSelection && !injector.snapshot.hasAskSelectionContext)
+        #expect(!injector.snapshot.canReplaceSelection)
+        let entry = coordinator(fixture, injector: injector)
+        entry.openSelection()
+        await entry.waitForEntry()
+        #expect(entry.controller.isPresented && fixture.model.source == .input)
+        #expect(fixture.model.text.isEmpty && fixture.ai.requests.isEmpty)
+        #expect(injector.captures == [.explicitSelectionAction])
+    }
+
     @Test func `screenshots recognize locally then translate or show recoverable errors`() async {
         let fixture = TranslationPanelFixture()
         defer { fixture.clean() }

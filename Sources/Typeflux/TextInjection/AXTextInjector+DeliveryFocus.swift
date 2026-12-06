@@ -23,6 +23,24 @@ struct TextFocusSearchBudget {
 }
 
 enum FocusedTextTargetResolver {
+    static func containingWindow<Node>(
+        of element: Node,
+        role: (Node) -> String?,
+        parent: (Node) -> Node?,
+        depthLimit: Int
+    ) -> Node? {
+        var current: Node? = element
+        var depthRemaining = depthLimit
+        while let node = current, depthRemaining > 0 {
+            let currentRole = role(node)
+            // A sheet owns keyboard focus independently of its parent window.
+            if currentRole == "AXSheet" || currentRole == "AXWindow" { return node }
+            current = parent(node)
+            depthRemaining -= 1
+        }
+        return nil
+    }
+
     static func uniquelyFocusedWindow<Node>(
         _ windows: [Node], isFocused: (Node) -> Bool
     ) -> Node? {
@@ -64,7 +82,7 @@ enum FocusedTextTargetResolver {
                 continue
             }
             if let currentRole, AXTextInjector.nonEditableFalsePositiveRoles.contains(currentRole),
-               !AXTextInjector.opaqueContainerRoles.contains(currentRole) { return current }
+               currentRole != "AXSheet", !AXTextInjector.opaqueContainerRoles.contains(currentRole) { return current }
 
             var pending = Array(children(current).prefix(32))
             var index = 0
