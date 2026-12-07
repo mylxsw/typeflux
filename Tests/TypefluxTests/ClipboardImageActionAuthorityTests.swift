@@ -97,17 +97,37 @@ private final class IndependentImageActions: ClipboardContentActing {
         let root = try semanticFixture(); defer { try? FileManager.default.removeItem(at: root) }
         let entry = try entry(root), state = ImageActionState(), worker = worker(state), sink = actions(worker, state)
         let module = MediaExtractionModule(worker: worker, healthDirectory: root, domain: .mediaPreviews)
-        let registry = ModuleRegistry([module.registration]), action = ClipboardContentAction(); var failures = 0
+        let registry = ModuleRegistry([module.registration]), action = ClipboardContentAction()
+        var failures: [ClipboardContentAction.Failure] = []
         func start() -> Bool { action.start(entry: entry, plainText: false, paste: false, actions: sink,
-            authorized: { true }, failed: { failures += 1 }) }
+            authorized: { true }, failed: { failures.append($0) }) }
         #expect(start()); #expect(sink.bindings == 1 && action.isRunning)
         try await registry.start(.mediaPreviews); await wait { !action.isRunning }
-        #expect(state.counts == [0, 0, 0] && sink.writes == 0 && failures == 1 && sink.bindings == 1)
+        #expect(state.counts == [0, 0, 0] && sink.writes == 0 && failures == [.previewPaused] && sink.bindings == 1)
         #expect(start()); await wait { !action.isRunning }
-        #expect(state.counts == [1, 1, 1] && sink.writes == 1 && failures == 1)
+        #expect(state.counts == [1, 1, 1] && sink.writes == 1 && failures == [.previewPaused])
         #expect(sink.received?.png == imageActionPNG && sink.received?.tiff.count == 4)
         #expect(sink.received?.sourceRevision?.matches(URL(fileURLWithPath: entry.imagePath!)) == true)
         await registry.shutdown()
+    }
+
+    @Test func busyImageCopyDoesNotWriteAndCanBeRetriedExplicitly() async throws {
+        let root = try semanticFixture(); defer { try? FileManager.default.removeItem(at: root) }
+        let entry = try entry(root), state = ImageActionState()
+        let worker = MediaWorker(run: { _, _ in
+            state.enter()
+            throw MediaWorkAdmissionBusy.busy
+        })
+        let sink = actions(worker, state), action = ClipboardContentAction()
+        var failures: [ClipboardContentAction.Failure] = []
+        for _ in 0..<2 {
+            #expect(action.start(entry: entry, plainText: false, paste: true, actions: sink,
+                authorized: { true }, failed: { failures.append($0) }, delay: {}))
+            await wait { !action.isRunning }
+        }
+        #expect(failures == [.busy, .busy])
+        #expect(sink.writes == 0 && sink.pastes == 0)
+        #expect(state.counts == [2, 2, 0] && worker.permits(worker.authorization()))
     }
 
     @Test func acceptedReadyRequestCannotUpgradeBeforeItsQueuedPreparation() async throws {
@@ -117,7 +137,7 @@ private final class IndependentImageActions: ClipboardContentActing {
         let registry = ModuleRegistry([module.registration]); try await registry.start(.mediaPreviews)
         let action = ClipboardContentAction(); var failures = 0
         func start() -> Bool { action.start(entry: entry, plainText: false, paste: false, actions: sink,
-            authorized: { true }, failed: { failures += 1 }) }
+            authorized: { true }, failed: { _ in failures += 1 }) }
         #expect(start()); #expect(sink.bindings == 1)
         // Same MainActor turn, before the queued task can read or enter native work.
         module.module.supervisor.admission.setEnabled(false)
@@ -143,7 +163,7 @@ private final class IndependentImageActions: ClipboardContentActing {
                 module.module.supervisor.admission.setEnabled(false)
             }
             return true
-        }, failed: { failures += 1 })
+        }, failed: { _ in failures += 1 })
         #expect(accepted); await wait { !action.isRunning }
         #expect(sink.writes == 0 && sink.pastes == 0 && failures == 1)
         await registry.disable(.mediaPreviews); try await registry.start(.mediaPreviews)
@@ -160,7 +180,7 @@ private final class IndependentImageActions: ClipboardContentActing {
         let registry = ModuleRegistry([module.registration]); try await registry.start(.mediaPreviews)
         let action = ClipboardContentAction(); var failures = 0
         func start() -> Bool { action.start(entry: entry, plainText: false, paste: false, actions: sink,
-            authorized: { true }, failed: { failures += 1 }) }
+            authorized: { true }, failed: { _ in failures += 1 }) }
         #expect(start()); await wait { state.counts[native ? 1 : 0] == 1 }
         action.cancel(); #expect(!start() && action.isRunning && sink.bindings == 1)
         #expect(worker.activeCount == (native ? 1 : 0))
@@ -202,7 +222,7 @@ private final class IndependentImageActions: ClipboardContentActing {
                     checks += 1
                     if (stage == "entry" && checks == 1) || (stage == "terminal" && checks == 2) { action.cancel() }
                     return true
-                }, committed: { commits += 1 }, failed: { failures += 1 }, delay: {})
+                }, committed: { commits += 1 }, failed: { _ in failures += 1 }, delay: {})
             #expect(accepted == (stage != "entry")); await wait { !action.isRunning }
             #expect(sink.writes == (["write", "failure"].contains(stage) ? 1 : 0))
             #expect(commits == 0 && sink.pastes == 0 && failures == (stage == "failure" ? 1 : 0))

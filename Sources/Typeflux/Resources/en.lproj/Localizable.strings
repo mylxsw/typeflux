@@ -428,6 +428,8 @@
 "clipboard.action.pin" = "Pin";
 "clipboard.action.unpin" = "Unpin";
 "clipboard.action.delete" = "Delete";
+"clipboard.notice.previewPaused" = "Image previews are paused. Restore access in Settings, then try again.";
+"clipboard.notice.busy" = "Clipboard is busy. Try again in a moment.";
 "clipboard.notice.missingFile" = "The original file no longer exists";
 "clipboard.notice.saveFailed" = "Couldn’t save the image";
 "clipboard.notice.savedToDownloads" = "Saved to Downloads as %@";

@@ -35,6 +35,7 @@ final class ClipboardPanelModel: ObservableObject {
     }
 
     @Published private(set) var notice: String?
+    @Published private(set) var noticeOffersServices = false
     /// Only entries copied from this app are shown.
     @Published private(set) var appFilter: ClipboardAppFilter?
     /// A permanent snippet edit, kept open when validation or persistence fails.
@@ -93,6 +94,8 @@ final class ClipboardPanelModel: ObservableObject {
         missingCache = [:]
         setEntries(entries)
         notice = nil
+        noticeOffersServices = false
+        noticeGeneration += 1
         editingText = nil
         snippetDraft = nil
         snippetError = nil
@@ -120,7 +123,10 @@ final class ClipboardPanelModel: ObservableObject {
 
     /// Replaces the entries after an edit, keeping the selection on the same row when it still exists.
     func replaceEntries(_ entries: [ClipboardEntry]) {
-        guard entries != self.entries else { return }
+        guard entries != self.entries else {
+            refreshMissingContent()
+            return
+        }
         let selectedID = selectedEntry?.id
         let previousIndex = selectedIndex
         missingCache = [:]
@@ -160,8 +166,7 @@ final class ClipboardPanelModel: ObservableObject {
     /// True when the files behind an entry were moved or deleted since they were copied. Checks the
     /// disk every time; actions use it so they never act on a file that just disappeared.
     func isMissing(_ entry: ClipboardEntry) -> Bool {
-        if let imagePath = entry.imagePath { return !fileExists(imagePath) }
-        return entry.filePaths.contains { !fileExists($0) }
+        entry.hasMissingContent(fileExists: fileExists)
     }
 
     /// `isMissing` remembered for the session; rows and menus use it while rendering.
@@ -171,6 +176,21 @@ final class ClipboardPanelModel: ObservableObject {
         let missing = isMissing(entry)
         missingCache[entry.id] = missing
         return missing
+    }
+
+    func refreshMissingContent() {
+        let checked = entries.filter { missingCache[$0.id] != nil }
+        var changed = false
+        for entry in checked {
+            let missing = isMissing(entry)
+            if missingCache.updateValue(missing, forKey: entry.id) != missing { changed = true }
+        }
+        if changed { objectWillChange.send() }
+    }
+
+    func showContentFailure(_ failure: ClipboardContentAction.Failure) {
+        if failure == .missingFile { refreshMissingContent() }
+        showNotice(failure.message, offersServices: failure == .previewPaused)
     }
 
     func actions(for entry: ClipboardEntry) -> [ClipboardEntryAction] {
@@ -213,7 +233,7 @@ final class ClipboardPanelModel: ObservableObject {
             let missing = isMissing(entry)
             missingCache[entry.id] = missing
             if missing {
-                showNotice(L("clipboard.notice.missingFile"))
+                showContentFailure(.missingFile)
                 return
             }
         }
@@ -254,9 +274,11 @@ final class ClipboardPanelModel: ObservableObject {
         return ordered.first { $0.value.upperBound > 0 && $0.value.lowerBound < viewportHeight }?.key
     }
 
-    func showNotice(_ message: String) {
+    func showNotice(_ message: String, offersServices: Bool = false) {
         notice = message
+        noticeOffersServices = offersServices
         noticeGeneration += 1
+        guard !offersServices else { return }
         let generation = noticeGeneration
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { [weak self] in
             guard let self, noticeGeneration == generation else { return }

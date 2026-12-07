@@ -79,8 +79,11 @@ enum AskWorkflowImage {
                           readSource: @escaping @Sendable (URL) throws -> Data = { try read($0) }) async throws -> Clipboard {
         let authorization = original ?? worker.authorization()
         guard worker.permits(authorization) else { throw MediaFailure.unavailable }
-        let reservation = try clipboardBudget.acquire(bytes: MediaWorkflowImage.copyBytes)
-        return try await work(isCancelled: { !worker.permits(authorization) }) { cancellation in
+        guard let reservation = try? clipboardBudget.acquire(bytes: MediaWorkflowImage.copyBytes) else {
+            if preserveOriginalPNG { throw MediaWorkAdmissionBusy.busy }
+            throw MediaFailure.unavailable
+        }
+        return try await work(isCancelled: { !worker.permits(authorization) }, reportBusy: preserveOriginalPNG) { cancellation in
             let cancelled: @Sendable () -> Bool = { cancellation.isCancelled || !worker.permits(authorization) }
             let revision = try preserveOriginalPNG ? ClipboardImageRevision(url) : nil
             let data = try readSource(url)
@@ -88,7 +91,7 @@ enum AskWorkflowImage {
             guard digest == nil || hash(data) == digest else { throw MediaFailure.unreadable }
             if cancelled() { throw CancellationError() }
             return try worker.perform(preserveOriginalPNG ? .copyClipboardImage : .copyWorkflowImage, input: .data(data),
-                authorization: authorization, isCancelled: cancelled) { response, fd in
+                authorization: authorization, reportBusy: preserveOriginalPNG, isCancelled: cancelled) { response, fd in
                 guard let metadata = response.workflowImage, let pngSize = metadata.pngBytes, let tiffSize = metadata.tiffBytes else { throw MediaFailure.invalidProtocol }
                 let directory = AskSecureDirectory(descriptor: dup(fd))
                 if cancelled() { throw CancellationError() }
@@ -104,10 +107,14 @@ enum AskWorkflowImage {
     }
 
     static func work<T: Sendable>(isCancelled: @escaping @Sendable () -> Bool = { false },
+                                  reportBusy: Bool = false,
                                   _ operation: @escaping @Sendable (AskSearchCancellation) throws -> T) async throws -> T {
         try Task.checkCancellation()
         if isCancelled() { throw CancellationError() }
-        let slot = try admission.acquire(bytes: 1)
+        guard let slot = try? admission.acquire(bytes: 1) else {
+            if reportBusy { throw MediaWorkAdmissionBusy.busy }
+            throw MediaFailure.unavailable
+        }
         defer { withExtendedLifetime(slot) {} }
         let cancellation = AskSearchCancellation()
         return try await withTaskCancellationHandler {
