@@ -89,11 +89,11 @@ extension AskConversationModel {
         launcherIconCache.preloadApplications(applications.map {
             .init(kind: .file, value: $0.url.path)
         })
-        // Match the displayed order exactly, including this application when indexed.
-        launcherIconCache.prefetch(applications.prefix(AskLauncherHome.iconPrefetchCount).map {
-            .init(kind: .file, value: $0.url.path)
-        }, limit: AskLauncherHome.iconPrefetchCount)
         if launcherIconWarmupEnabled {
+            // Let visible rows claim slots first. The rest of the cache warms sequentially.
+            launcherIconCache.prefetch(applications.prefix(2).map {
+                .init(kind: .file, value: $0.url.path)
+            })
             launcherIconCache.warmApplications(applications.map {
                 .init(kind: .file, value: $0.url.path)
             })

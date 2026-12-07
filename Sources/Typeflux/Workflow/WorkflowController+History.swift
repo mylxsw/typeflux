@@ -368,6 +368,14 @@ extension WorkflowController {
             let paused = settingsStore.isClipboardRecordingPaused()
             historyPanelModel.isRecordingPaused = paused
             historyPanelModel.showNotice(L(paused ? "clipboard.notice.paused" : "clipboard.notice.resumed"))
+        case .openServices:
+            dismissHistoryPicker()
+            let settingsStore = settingsStore
+            let historyStore = historyStore
+            Task { @MainActor in
+                SettingsWindowController.shared.show(settingsStore: settingsStore, historyStore: historyStore)
+                SettingsWindowController.shared.requestSettingsPane(.advanced)
+            }
         case .openSettings:
             dismissHistoryPicker()
             let settingsStore = settingsStore
@@ -474,6 +482,10 @@ extension WorkflowController {
         guard Thread.isMainThread else { return }
         let generation = clipboardActionGeneration
         MainActor.assumeIsolated {
+            guard !clipboardAction.isRunning else {
+                historyPanelModel.showContentFailure(.busy)
+                return
+            }
             let auth = billingAuth(), accountGeneration = billingAuth().sessionGeneration
             clipboardAction.start(entry: entry, plainText: plainText, paste: paste, actions: clipboardContentActions,
                 authorized: { [weak self] in
@@ -484,7 +496,7 @@ extension WorkflowController {
                     guard let self else { return }
                     if !paste { self.soundEffectPlayer.playAsync(.tip) }
                     self.dismissHistoryPicker()
-                }, failed: { [weak self] in self?.historyPanelModel.showNotice(L("ask.plugin.clip.unavailable")) },
+                }, failed: { [weak self] failure in self?.historyPanelModel.showContentFailure(failure) },
                 delay: { [weak self] in await self?.sleep(Self.historyPanelFocusReturnDelay) })
         }
     }

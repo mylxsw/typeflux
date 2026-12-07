@@ -43,10 +43,11 @@ private actor IndependentLauncherDecoder {
 @MainActor struct LauncherIconAuthorityTests {
     private let app = MediaNativeIcon(kind: .application, value: "private.fixture.application")
     private func worker(_ state: LauncherAuthorityState, managed: Bool = true,
-                        gate: LauncherAuthorityGate? = nil, firstOnly: Bool = false) -> MediaWorker {
+                        gate: LauncherAuthorityGate? = nil, firstOnly: Bool = false, busyAttempts: Int = 0) -> MediaWorker {
         MediaWorker(executable: URL(fileURLWithPath: "/usr/bin/true"), requiresLifecycle: managed,
             uptime: { state.clock() }, run: { p, _ in
                 let number = state.run()
+                if number <= busyAttempts { throw MediaWorkAdmissionBusy.busy }
                 if !firstOnly || number == 1 { gate?.wait() }
                 let request = try JSONDecoder().decode(MediaRequest.self, from: p.stdin!)
                 try request.validate()
@@ -100,6 +101,41 @@ private actor IndependentLauncherDecoder {
         _ = try await cache.load(app)
         #expect(state.counts == [1, 1] && cache.cached(app) != nil)
         cache.clear(); await registry.shutdown()
+    }
+
+    @Test func capacityPressureRetriesWithoutRetiringTheDecoder() async throws {
+        let root = try semanticFixture(); defer { try? FileManager.default.removeItem(at: root) }
+        let state = LauncherAuthorityState(), worker = worker(state, busyAttempts: 2)
+        let module = MediaExtractionModule(worker: worker, healthDirectory: root, domain: .mediaPreviews)
+        let registry = ModuleRegistry([module.registration]); try await registry.start(.mediaPreviews)
+        let original = worker.authorization()
+        let result = try await AskFinderIcon.decode(app, edge: 112, worker: worker, authorization: original)
+        #expect(result.images.count == 1 && state.counts == [3, 1])
+        #expect(worker.permits(original))
+        await registry.shutdown()
+    }
+
+    @Test func readyGenerationRetriesMissingVisibleIconsAndKeepsFinishedIcons() async throws {
+        let root = try semanticFixture(); defer { try? FileManager.default.removeItem(at: root) }
+        let state = LauncherAuthorityState(), worker = worker(state)
+        let cache = AskLauncherIconCache(immediateLookup: { _, _ in nil }, worker: worker)
+        let module = MediaExtractionModule(worker: worker, healthDirectory: root, domain: .mediaPreviews)
+        let registry = ModuleRegistry([module.registration]); try await registry.start(.mediaPreviews)
+        let completed = try await cache.load(app)
+        let cachedRevision = cache.revision(for: app)
+        let missing = MediaNativeIcon(kind: .application, value: "private.fixture.missing")
+        let missingRevision = cache.revision(for: missing)
+        await registry.disable(.mediaPreviews)
+        let invalid = cache.nativeIconBatch(missing, revision: nil)
+        await #expect(throws: MediaFailure.unavailable) { try await invalid.decode() }
+        try await registry.start(.mediaPreviews)
+        cache.previewServiceBecameReady()
+        #expect(cachedRevision.retry == 0 && missingRevision.retry == 1)
+        await #expect(throws: MediaFailure.unavailable) { try await invalid.decode() }
+        let result = try await cache.nativeIconBatch(missing, revision: nil).decode()
+        #expect(result.images.count == 1 && state.counts == [2, 2])
+        #expect(cache.cached(app)?.images.first === completed.images.first)
+        await registry.shutdown()
     }
 
     @Test(arguments: [false, true])

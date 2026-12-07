@@ -34,6 +34,7 @@ final class ClipboardPanelController: NSObject, @preconcurrency ClipboardPanelPr
     private var previewObservation: AnyCancellable?
     private var entryObservation: AnyCancellable?
     private var privacyObservers: [NSObjectProtocol] = []
+    private var volumeObservers: [NSObjectProtocol] = []
     let thumbnails = ClipboardThumbnailSession()
     private let iconCache = AskLauncherIconCache(capacity: 128, fileCapacity: 8)
     private let layout = ClipboardPanelLayout()
@@ -58,9 +59,18 @@ final class ClipboardPanelController: NSObject, @preconcurrency ClipboardPanelPr
                 }
             })
         }
+        let center = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification] {
+            volumeObservers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    if self?.isPresented == true { self?.model?.refreshMissingContent() }
+                }
+            })
+        }
     }
 
     deinit {
+        volumeObservers.forEach(NSWorkspace.shared.notificationCenter.removeObserver)
         privacyObservers.forEach(NotificationCenter.default.removeObserver)
         entryObservation?.cancel()
         Task { @MainActor [thumbnails, shelf, weak panel, keyMonitor, clickMonitor, scrollMonitor] in

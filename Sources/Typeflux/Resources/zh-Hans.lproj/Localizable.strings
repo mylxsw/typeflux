@@ -428,6 +428,8 @@
 "clipboard.action.pin" = "固定";
 "clipboard.action.unpin" = "取消固定";
 "clipboard.action.delete" = "删除";
+"clipboard.notice.previewPaused" = "图片预览已暂停。请在设置中恢复访问后重试。";
+"clipboard.notice.busy" = "剪贴板正忙，请稍后重试。";
 "clipboard.notice.missingFile" = "原文件已不存在";
 "clipboard.notice.saveFailed" = "无法存储图片";
 "clipboard.notice.savedToDownloads" = "已存储到“下载”：%@";

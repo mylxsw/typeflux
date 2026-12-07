@@ -232,10 +232,14 @@ final class ClipboardPanelModelTests: XCTestCase {
         XCTAssertTrue(model.isMarkedMissing(pdf))
         XCTAssertFalse(model.isEnabled(.paste, for: pdf))
 
-        // A new session forgets the cache.
+        // A remount or reload can change availability without changing the records.
         missingPaths = []
-        model.reset(entries: entries)
+        model.replaceEntries(entries)
         XCTAssertFalse(model.isMarkedMissing(pdf))
+        XCTAssertTrue(model.isEnabled(.paste, for: pdf))
+        XCTAssertTrue(performed.isEmpty)
+        model.perform(.paste, at: 3)
+        XCTAssertEqual(performed.map(\.0), [.paste])
     }
 
     func testReplacingWithTheSameEntriesChangesNothing() {
