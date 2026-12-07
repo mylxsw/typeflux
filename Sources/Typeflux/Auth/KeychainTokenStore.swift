@@ -40,8 +40,20 @@ enum KeychainTokenStore {
     static var inMemoryValues: [String: Data] = [:]
     static var useInMemoryStoreForTesting = false
 
+    // SwiftPM can run Swift Testing in a helper without loading XCTest.
+    private static let isTestHost: Bool = {
+        switch ProcessInfo.processInfo.processName {
+        case "xctest", "swiftpm-xctest-helper", "swiftpm-testing-helper", "native-swift-testing":
+            return true
+        default:
+            return NSClassFromString("XCTest.XCTestCase") != nil
+                || NSClassFromString("XCTestCase") != nil
+                || Bundle.allBundles.contains { $0.bundleURL.pathExtension == "xctest" }
+        }
+    }()
+
     static var usesInMemoryStore: Bool {
-        useInMemoryStoreForTesting
+        isTestHost || useInMemoryStoreForTesting
     }
 
     // MARK: - Token

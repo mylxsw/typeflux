@@ -1,5 +1,9 @@
 @testable import Typeflux
+import Foundation
 import XCTest
+#if canImport(Testing)
+import Testing
+#endif
 
 final class KeychainTokenStoreTests: XCTestCase {
     override func setUp() {
@@ -12,6 +16,12 @@ final class KeychainTokenStoreTests: XCTestCase {
         KeychainTokenStore.clearAll()
         KeychainTokenStore.useInMemoryStoreForTesting = false
         super.tearDown()
+    }
+
+    func testTestHostKeepsMemoryStoreWhenOverrideIsOff() {
+        KeychainTokenStore.useInMemoryStoreForTesting = false
+        XCTAssertTrue(KeychainTokenStore.usesInMemoryStore)
+        KeychainTokenStore.useInMemoryStoreForTesting = true
     }
 
     // MARK: - Token
@@ -191,3 +201,21 @@ final class KeychainTokenStoreTests: XCTestCase {
         XCTAssertNil(KeychainTokenStore.loadUserProfile())
     }
 }
+
+#if canImport(Testing)
+struct KeychainTokenStoreAutomaticIsolationTests {
+    @Test func savesAndDeletesCredentialsWithoutPerTestSetup() throws {
+        try #require(KeychainTokenStore.usesInMemoryStore)
+        let account = "test-keychain-" + UUID().uuidString
+        defer { KeychainTokenStore.deleteKeychainItem(account: account) }
+
+        #expect(KeychainTokenStore.setKeychainValue("test-credential", account: account))
+        let saved: String? = KeychainTokenStore.getKeychainValue(account: account)
+        #expect(saved == "test-credential")
+
+        KeychainTokenStore.deleteKeychainItem(account: account)
+        let deleted: String? = KeychainTokenStore.getKeychainValue(account: account)
+        #expect(deleted == nil)
+    }
+}
+#endif
