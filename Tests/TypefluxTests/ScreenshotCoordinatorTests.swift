@@ -385,18 +385,21 @@ final class ScreenshotCoordinatorTests: XCTestCase {
         XCTAssertEqual(overlay.fullScreenSelections, 1)
     }
 
-    func testStartingAgainWhileFramingSelectsTheWholeDisplay() async {
-        let sut = makeCoordinator()
+    func testStartingAgainKeepsFramingAndEditingInTheSameSession() async {
+        let capturer = FakeScreenCapturer(.success(Self.snapshot()))
+        let sut = makeCoordinator(capturer: capturer)
         await started(sut)
 
         sut.start()
+        XCTAssertEqual(sut.state, .selecting)
 
+        overlay.onEvent?(.committed)
+        sut.start()
         XCTAssertEqual(sut.state, .editing)
-        XCTAssertEqual(overlay.fullScreenSelections, 1)
-        XCTAssertEqual(overlay.presented.count, 1, "Never a second overlay")
-
-        sut.start(mode: .fullScreen)
-        XCTAssertEqual(overlay.fullScreenSelections, 2)
+        XCTAssertEqual(overlay.fullScreenSelections, 0)
+        XCTAssertEqual(overlay.presented.count, 1)
+        XCTAssertEqual(capturer.requests.count, 1)
+        XCTAssertTrue(toasts.shown.isEmpty)
     }
 
     func testStartingAgainWhileCapturingDoesNotRepeatBusyToasts() async throws {
@@ -847,7 +850,7 @@ final class ScreenshotCoordinatorTests: XCTestCase {
         let delivery = sut.pendingTask
 
         sut.start()
-        XCTAssertEqual(toasts.shown, [.busy])
+        XCTAssertTrue(toasts.shown.isEmpty)
         await delivery?.value
         XCTAssertEqual(sut.state, .idle)
 
@@ -879,7 +882,7 @@ final class ScreenshotCoordinatorTests: XCTestCase {
         XCTAssertNotNil(capture.onFinish)
 
         sut.start()
-        XCTAssertEqual(toasts.shown, [.busy])
+        XCTAssertTrue(toasts.shown.isEmpty)
         XCTAssertEqual(scrollCaptures.count, 1)
     }
 
@@ -898,7 +901,7 @@ final class ScreenshotCoordinatorTests: XCTestCase {
         XCTAssertEqual(presented.display.scale, 2)
         XCTAssertEqual(presented.display.id, 1)
         sut.start()
-        XCTAssertEqual(toasts.shown, [.busy])
+        XCTAssertTrue(toasts.shown.isEmpty)
 
         let mark = ScreenshotAnnotation(kind: .rect(CGRect(x: 10, y: 400, width: 30, height: 30)))
         longEditor.onEvent?(.finish(.copy, displayID: 1, rect: presented.display.frame, annotations: [mark]))

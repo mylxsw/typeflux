@@ -4174,7 +4174,6 @@
 "screenshot.tool.arrow" = "箭頭";
 "screenshot.tool.pen" = "畫筆";
 "screenshot.tool.highlighter" = "螢光筆";
-"screenshot.tool.select" = "選取標註";
 "screenshot.text.editKeys" = "Return 換行，⌘Return 完成文字編輯";
 "screenshot.tool.text" = "文字";
 "screenshot.tool.counter" = "序號";

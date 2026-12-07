@@ -216,9 +216,7 @@ final class ScreenshotLongImageCanvas: NSView {
             guard !command else { return false }
             editor.deleteSelected()
         default:
-            if plainKey, keyCode == Key.keyV {
-                editor.selectTool(nil)
-            } else if plainKey, let tool = ScreenshotAnnotationTool(keyCode: keyCode) {
+            if plainKey, let tool = ScreenshotAnnotationTool(keyCode: keyCode) {
                 editor.selectTool(tool)
             } else if plainKey, editor.handleStyleKey(keyCode) {
                 // A preset color or a size step.
