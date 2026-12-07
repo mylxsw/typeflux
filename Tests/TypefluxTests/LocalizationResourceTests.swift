@@ -558,6 +558,7 @@ extension LocalizationResourceTests {
 
     func testScreenshotEditorCopyExistsInEveryLanguage() throws {
         var keys = ScreenshotAnnotationTool.allCases.map { "screenshot.tool.\($0.rawValue)" }
+        keys += ["screenshot.tool.select", "screenshot.text.editKeys"]
         keys += ["undo", "redo", "cancel", "save", "copy", "color", "size", "fontSize", "counterSize", "opacity",
                  "cornerRadius"].map { "screenshot.edit.\($0)" }
         keys += ScreenshotAnnotationStyle.Color.presets.compactMap(\.presetName).map { "screenshot.color.\($0)" }

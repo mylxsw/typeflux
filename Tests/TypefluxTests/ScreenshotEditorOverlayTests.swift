@@ -301,39 +301,41 @@ final class ScreenshotEditorOverlayTests: XCTestCase {
 
         view.mouseDown(at: CGPoint(x: 100, y: 100), clickCount: 1)
         view.mouseUp(at: CGPoint(x: 100, y: 100))
-        let field = try XCTUnwrap(view.textField)
-        XCTAssertEqual(field.frame.minX, 100 - ScreenshotOverlayView.textFieldInset)
-        XCTAssertEqual(field.frame.minY, 100)
+        let field = try XCTUnwrap(view.textView)
+        XCTAssertEqual(field.frame.minX, 100 - field.textContainerInset.width)
+        XCTAssertEqual(field.frame.minY, 100 - field.textContainerInset.height)
         let emptyWidth = field.frame.width
-        field.stringValue = "Peak in September"
-        view.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: field))
-        XCTAssertGreaterThan(field.frame.width, emptyWidth, "The field grows with the text")
-
-        // Return commits.
-        XCTAssertTrue(view.control(field, textView: NSTextView(),
-                                   doCommandBy: #selector(NSResponder.insertNewline(_:))))
-        XCTAssertNil(view.textField)
+        field.insertText("Peak in September", replacementRange: NSRange(location: 0, length: 0))
+        XCTAssertGreaterThan(field.frame.width, emptyWidth)
+        let singleLineHeight = field.frame.height
+        field.insertNewline(nil)
+        XCTAssertGreaterThan(field.frame.height, singleLineHeight, "The blank line has room for its caret")
+        field.insertText("第二行", replacementRange: field.selectedRange())
+        XCTAssertTrue(view.textView === field)
+        let commit = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
+                                                    timestamp: 0, windowNumber: 0, context: nil, characters: "\r",
+                                                    charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: Key.returnKey))
+        XCTAssertTrue(view.performKeyEquivalent(with: commit))
+        XCTAssertFalse(view.handleKeyDown(Key.returnKey, modifiers: .command, isRepeat: true))
+        XCTAssertNil(view.textView)
         XCTAssertNil(field.superview)
         XCTAssertEqual(view.editor.document.annotations.map(\.kind),
-                       [.text(origin: CGPoint(x: 100, y: 100), "Peak in September", fontSize: 20)])
+                       [.text(origin: CGPoint(x: 100, y: 100), "Peak in September\n第二行", fontSize: 14)])
 
         // Double-click edits it; esc keeps it as it was.
         view.mouseDown(at: CGPoint(x: 105, y: 105), clickCount: 2)
-        let editing = try XCTUnwrap(view.textField)
-        XCTAssertEqual(editing.stringValue, "Peak in September")
-        editing.stringValue = "Changed"
-        XCTAssertTrue(view.control(editing, textView: NSTextView(),
-                                   doCommandBy: #selector(NSResponder.cancelOperation(_:))))
-        XCTAssertNil(view.textField)
+        let editing = try XCTUnwrap(view.textView)
+        XCTAssertEqual(editing.string, "Peak in September\n第二行")
+        editing.string = "Changed"
+        editing.cancelOperation(nil)
+        XCTAssertNil(view.textView)
         XCTAssertEqual(view.editor.document.annotations.count, 1)
         guard case let .text(_, text, _) = view.editor.document.annotations[0].kind else { return XCTFail("No text") }
-        XCTAssertEqual(text, "Peak in September")
-        XCTAssertFalse(view.control(editing, textView: NSTextView(),
-                                    doCommandBy: #selector(NSResponder.moveLeft(_:))))
+        XCTAssertEqual(text, "Peak in September\n第二行")
 
         // A new press commits whatever is being typed.
         view.mouseDown(at: CGPoint(x: 200, y: 200), clickCount: 1)
-        try XCTUnwrap(view.textField).stringValue = "Second"
+        try XCTUnwrap(view.textView).string = "Second"
         view.mouseDown(at: CGPoint(x: 300, y: 220), clickCount: 1)
         XCTAssertEqual(view.editor.document.annotations.count, 2)
         view.cancelTextEditing()
@@ -342,12 +344,110 @@ final class ScreenshotEditorOverlayTests: XCTestCase {
         XCTAssertEqual(view.editor.document.annotations.count, 2)
     }
 
+    func testSelectAnExistingOutlineAndChangeItsWidthThroughTheToolbar() throws {
+        let (view, _) = makeView()
+        frame(view, from: CGPoint(x: 10, y: 10), to: CGPoint(x: 380, y: 260))
+        view.perform(.tool(.rect))
+        drag(view, from: CGPoint(x: 50, y: 50), to: CGPoint(x: 150, y: 100))
+        let first = try XCTUnwrap(view.editor.selected)
+        drag(view, from: CGPoint(x: 180, y: 50), to: CGPoint(x: 270, y: 100))
+        let second = try XCTUnwrap(view.editor.selected)
+        XCTAssertTrue(view.handleKeyDown(Key.keyV, modifiers: []))
+        view.mouseDown(at: CGPoint(x: 100, y: 74), clickCount: 1)
+        view.mouseUp(at: CGPoint(x: 100, y: 74))
+        XCTAssertEqual(view.editor.selectedID, first.id)
+        view.toolbarModel.perform(.tool(.rect))
+        view.toolbarModel.perform(.styleChange(began: true))
+        view.toolbarModel.perform(.size(6))
+        view.toolbarModel.perform(.size(8))
+        view.toolbarModel.perform(.styleChange(began: false))
+        XCTAssertEqual(view.editor.document.annotation(id: first.id)?.size, 8)
+        XCTAssertEqual(view.editor.document.annotation(id: second.id), second)
+        XCTAssertEqual(view.editor.toolStyles[.rect].size, 3)
+        view.perform(.undo)
+        XCTAssertEqual(view.editor.document.annotations, [first, second])
+    }
+
+    func testVisibleSliderResizesTheSelectedText() async throws {
+        let attribute = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
+        let previous = NSApp.accessibilityAttributeValue(attribute)
+        NSApp.accessibilitySetValue(true, forAttribute: attribute)
+        defer { NSApp.accessibilitySetValue(previous ?? false, forAttribute: attribute) }
+
+        let (view, _) = makeView(width: 1000, height: 700, scale: 1)
+        let panel = ScreenshotOverlayPanel(frame: view.bounds)
+        panel.contentView = view
+        panel.makeKeyAndOrderFront(nil)
+        defer { panel.close() }
+        frame(view, from: CGPoint(x: 40, y: 50), to: CGPoint(x: 900, y: 460))
+        view.perform(.tool(.text))
+        view.mouseDown(at: CGPoint(x: 100, y: 100), clickCount: 1)
+        let input = try XCTUnwrap(view.textView)
+        let enter = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: 0, windowNumber: panel.windowNumber, context: nil, characters: "\r",
+            charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: Key.returnKey))
+        input.insertText("First", replacementRange: input.selectedRange())
+        panel.sendEvent(enter)
+        input.insertText("Second", replacementRange: input.selectedRange())
+        view.endTextEditing()
+        let original = try XCTUnwrap(view.editor.selected)
+        XCTAssertEqual(original.editableText?.text, "First\nSecond")
+        let label = L("screenshot.edit.fontSize")
+        func slider() -> NSObject? {
+            SettingsBehaviorTestSupport.elements(in: panel).first {
+                $0.role == NSAccessibility.Role.slider.rawValue &&
+                    ($0.label == label || $0.value("accessibilityTitle") as? String == label)
+            }?.object
+        }
+        try await SettingsBehaviorTestSupport.wait { slider() != nil }
+        let control = try XCTUnwrap(slider())
+        let action = NSSelectorFromString("accessibilityPerformIncrement")
+        XCTAssertTrue(control.responds(to: action))
+        typealias Increment = @convention(c) (AnyObject, Selector) -> Bool
+        _ = unsafeBitCast(control.method(for: action), to: Increment.self)(control, action)
+        let changed = try XCTUnwrap(view.editor.selected)
+        XCTAssertEqual(changed.id, original.id)
+        XCTAssertGreaterThan(changed.size, original.size)
+        XCTAssertGreaterThan(changed.frame.height, original.frame.height)
+        XCTAssertEqual(view.editor.toolStyles[.text].size, original.size)
+    }
+
+    func testFontAndSizeChangesKeepTheCaretAndWrapAtTheCropEdge() throws {
+        let (view, _) = makeView()
+        frame(view, from: CGPoint(x: 10, y: 10), to: CGPoint(x: 280, y: 270))
+        view.perform(.tool(.text))
+        view.mouseDown(at: CGPoint(x: 190, y: 80), clickCount: 1)
+        let input = try XCTUnwrap(view.textView)
+        let lineHeight = input.frame.height
+        let text = "第一行，接下来是自动折行的文字。"
+        input.insertText(text, replacementRange: input.selectedRange())
+        XCTAssertGreaterThan(input.frame.height, lineHeight)
+        view.endTextEditing()
+        let original = try XCTUnwrap(view.editor.selected)
+        view.mouseDown(at: CGPoint(x: 195, y: 85), clickCount: 2)
+        let editing = try XCTUnwrap(view.textView)
+        editing.setSelectedRange(NSRange(location: 2, length: 0))
+        view.perform(.size(18))
+        view.perform(.font(.mono))
+        XCTAssertTrue(view.textView === editing)
+        XCTAssertEqual(editing.selectedRange(), NSRange(location: 2, length: 0))
+        XCTAssertEqual(editing.font?.pointSize, 18)
+        view.endTextEditing()
+        let changed = try XCTUnwrap(view.editor.selected)
+        XCTAssertEqual(changed.id, original.id)
+        XCTAssertEqual(changed.editableText?.text, text)
+        XCTAssertEqual(changed.size, 18)
+        XCTAssertEqual(changed.style.font, .mono)
+        XCTAssertEqual(changed.textWrapWidth, 90)
+        XCTAssertEqual(view.editor.toolStyles[.text].size, 14)
+    }
+
     func testFinishingCommitsTheTextBeingTyped() throws {
         let (view, events) = makeView()
         frame(view, from: CGPoint(x: 50, y: 50), to: CGPoint(x: 350, y: 250))
         view.toolbarModel.perform(.tool(.text))
         view.mouseDown(at: CGPoint(x: 100, y: 100), clickCount: 1)
-        try XCTUnwrap(view.textField).stringValue = "Note"
+        try XCTUnwrap(view.textView).string = "Note"
         let copyKey = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
                                                      timestamp: 0, windowNumber: 0, context: nil, characters: "c",
                                                      charactersIgnoringModifiers: "c", isARepeat: false,
@@ -371,11 +471,10 @@ final class ScreenshotEditorOverlayTests: XCTestCase {
         frame(view, from: CGPoint(x: 30, y: 30), to: CGPoint(x: 380, y: 260))
         view.perform(.tool(.text))
         view.mouseDown(at: CGPoint(x: 80, y: 80), clickCount: 1)
-        let field = try XCTUnwrap(view.textField)
-        let responder = try XCTUnwrap(field.currentEditor())
+        let field = try XCTUnwrap(view.textView)
         view.sensitiveInfo.onChange?()
-        XCTAssertTrue(panel.firstResponder === responder)
-        field.stringValue = "Note"
+        XCTAssertTrue(panel.firstResponder === field)
+        field.string = "Note"
         view.endTextEditing()
 
         let original = try XCTUnwrap(view.editor.selected)
@@ -617,6 +716,7 @@ final class ScreenshotEditorOverlayTests: XCTestCase {
         view.toolbarModel.perform(.tool(.rect))
         view.toolbarModel.perform(.color(.green))
         drag(view, from: CGPoint(x: 100, y: 150), to: CGPoint(x: 200, y: 220))
+        view.toolbarModel.perform(.tool(.mosaic))
         view.toolbarModel.perform(.mosaicShape(.rect))
         view.toolbarModel.perform(.mosaicEffect(.solid))
         view.toolbarModel.perform(.color(.white))

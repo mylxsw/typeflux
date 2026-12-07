@@ -88,6 +88,7 @@ final class ScreenshotToolOptionsTests: XCTestCase {
         draw(&editor, [CGPoint(x: 10, y: 10), CGPoint(x: 200, y: 40)])
         draw(&editor, [CGPoint(x: 10, y: 100), CGPoint(x: 30, y: 250)])
         XCTAssertEqual(editor.document.annotations.map(\.style.arrowBend), [1, -1])
+        editor.deselect()
         editor.setArrowPath(.curve)
         draw(&editor, [CGPoint(x: 300, y: 10), CGPoint(x: 390, y: 10)])
         XCTAssertEqual(editor.document.annotations.last?.style.arrowBend, Style.defaultCurveBend)
@@ -299,7 +300,8 @@ final class ScreenshotToolOptionsTests: XCTestCase {
         XCTAssertEqual(editor.counterStart, 1)
 
         editor.setCounterLabel(.letter)
-        XCTAssertEqual(editor.toolStyles[.counter].counterLabel, .letter)
+        XCTAssertEqual(editor.selected?.style.counterLabel, .letter)
+        XCTAssertEqual(editor.toolStyles[.counter].counterLabel, .number)
     }
 
     func testBubbleCountersStayPutAndPointWhereTheDragWent() throws {
@@ -311,6 +313,7 @@ final class ScreenshotToolOptionsTests: XCTestCase {
         XCTAssertEqual(bubble.kind, .counter(center: CGPoint(x: 100, y: 100)))
         XCTAssertEqual(bubble.style.counterAngle, .pi / 2, accuracy: 0.001, "Pointing down")
 
+        editor.deselect()
         editor.setCounterShape(.circle)
         draw(&editor, [CGPoint(x: 200, y: 100), CGPoint(x: 220, y: 120)])
         XCTAssertEqual(editor.document.annotations.last?.kind, .counter(center: CGPoint(x: 220, y: 120)),

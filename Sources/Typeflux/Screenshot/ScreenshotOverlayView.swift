@@ -109,7 +109,7 @@ final class ScreenshotOverlayView: NSView {
     let beautificationPanel = ScreenshotBeautificationPanel()
     private(set) var toolbar: ScreenshotToolbarHostingView?
     /// The field for typing a text annotation, while one is typed.
-    private(set) var textField: NSTextField?
+    private(set) var textView: ScreenshotAnnotationTextView?
     private var textOrigin: CGPoint = .zero
     let backgroundRemoval: ScreenshotBackgroundRemovalState
     let mosaicPreparation = ScreenshotMosaicPreparation()
@@ -241,16 +241,13 @@ final class ScreenshotOverlayView: NSView {
                 return
             case let .beginText(origin):
                 beginTextEditing(at: origin, text: "", fontSize: editor.style.fontSize,
-                                 color: ScreenshotAnnotation.editingTextColor(editor.style, callout: false),
-                                 font: editor.style.font)
+                                 style: editor.style)
                 refresh()
                 return
             case let .editText(id):
                 if let annotation = editor.document.annotation(id: id), let editable = annotation.editableText {
-                    let isCallout = annotation.tool == .callout
                     beginTextEditing(at: editable.origin, text: editable.text, fontSize: editable.fontSize,
-                                     color: ScreenshotAnnotation.editingTextColor(annotation.style, callout: isCallout),
-                                     font: annotation.style.font)
+                                     style: annotation.style)
                 }
                 refresh()
                 return
@@ -319,7 +316,8 @@ final class ScreenshotOverlayView: NSView {
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         // While typing, ⌘C, ⌘A, ⌘Z and the like belong to the text field.
-        guard event.type == .keyDown, textField == nil,
+        if let textView { return textView.commitIfRequested(event) }
+        guard event.type == .keyDown,
               event.modifierFlags.contains(.command) || ScreenshotAnnotationClipboardCommand(
                   keyCode: event.keyCode, modifiers: event.modifierFlags) != nil else { return false }
         return handleKeyDown(event.keyCode, modifiers: event.modifierFlags, isRepeat: event.isARepeat)
@@ -332,7 +330,7 @@ final class ScreenshotOverlayView: NSView {
     /// - Returns: whether the key meant something here.
     @discardableResult
     func handleKeyDown(_ keyCode: UInt16, modifiers: NSEvent.ModifierFlags, isRepeat: Bool = false) -> Bool {
-        guard textField == nil else { return false }
+        guard textView == nil else { return false }
         let command = modifiers.contains(.command)
         if let clipboard = ScreenshotAnnotationClipboardCommand(keyCode: keyCode, modifiers: modifiers) {
             if let region = selection.rect, !selection.isDragging,
@@ -357,7 +355,7 @@ final class ScreenshotOverlayView: NSView {
             onEvent?(self, .cancelled)
         case Key.returnKey where modifiers.contains(.option), Key.enter where modifiers.contains(.option):
             finish(.copyAndSave)
-        case Key.returnKey, Key.enter:
+        case Key.returnKey where plainKey, Key.enter where plainKey:
             finish(.copy)
         case Key.keyF where !command && selection.rect != nil:
             finish(.pin)
@@ -390,6 +388,9 @@ final class ScreenshotOverlayView: NSView {
             handled = true
         } else if keyCode == Key.delete || keyCode == Key.forwardDelete, !command {
             editor.deleteSelected()
+            handled = true
+        } else if plainKey, keyCode == Key.keyV {
+            editor.selectTool(nil)
             handled = true
         } else if plainKey, let tool = ScreenshotAnnotationTool(keyCode: keyCode) {
             editor.selectTool(tool)
@@ -461,7 +462,7 @@ final class ScreenshotOverlayView: NSView {
 
     /// Capturing again would drop the current edits, so it is only offered before editing.
     var canScrollCapture: Bool {
-        editor.document.isEmpty && textField == nil && !editor.beautification.isEnabled
+        editor.document.isEmpty && textView == nil && !editor.beautification.isEnabled
             && backgroundRemoval.image == nil && !backgroundRemoval.isProcessing
     }
 
@@ -483,7 +484,7 @@ final class ScreenshotOverlayView: NSView {
     // MARK: Toolbar
 
     func perform(_ action: ScreenshotEditorToolbarModel.Action) {
-        endTextEditing()
+        if !action.keepsTextEditing { endTextEditing() }
         switch action {
         case .beautify:
             presentBeautification()
@@ -532,7 +533,10 @@ final class ScreenshotOverlayView: NSView {
             if case .color = action { showsColorPanel = false }
         }
         // Keys go back to the overlay after a click on the toolbar.
-        window?.makeFirstResponder(self)
+        if let textView, let style = editor.shownStyle, let size = editor.shownSize {
+            textView.apply(style: style, fontSize: size)
+        }
+        window?.makeFirstResponder(textView ?? self)
         refresh()
     }
 
@@ -558,67 +562,32 @@ final class ScreenshotOverlayView: NSView {
     // MARK: Text
 
     private func beginTextEditing(at origin: CGPoint, text: String, fontSize: CGFloat,
-                                  color: CGColor, font: ScreenshotAnnotationStyle.TextFont) {
-        let field = Self.makeTextField(text: text, fontSize: fontSize, color: color, font: font)
-        field.delegate = self
+                                  style: ScreenshotAnnotationStyle) {
+        let width = editor.selected?.textWrapWidth ?? max(fontSize, (selection.rect ?? bounds).maxX - origin.x)
+        let input = ScreenshotAnnotationTextView(text: text, at: origin, width: width, style: style, fontSize: fontSize)
+        input.onCommit = { [weak self] in self?.endTextEditing() }
+        input.onCancel = { [weak self] in self?.cancelTextEditing() }
         textOrigin = origin
-        textField = field
-        addSubview(field, positioned: .below, relativeTo: chrome)
-        resizeTextField()
-        window?.makeFirstResponder(field)
+        textView = input
+        addSubview(input, positioned: .below, relativeTo: chrome)
+        window?.makeFirstResponder(input)
+        input.setSelectedRange(NSRange(location: (text as NSString).length, length: 0))
     }
-
-    /// Keeps the field as wide as its text, with the text where the annotation will draw it.
-    private func resizeTextField() {
-        guard let field = textField else { return }
-        field.frame = Self.textFieldFrame(for: field, at: textOrigin)
-    }
-
-    /// A borderless field for typing a text annotation, outlined in the accent color.
-    static func makeTextField(text: String, fontSize: CGFloat, color: CGColor,
-                              font: ScreenshotAnnotationStyle.TextFont = .system) -> NSTextField {
-        let field = NSTextField(string: text)
-        field.isBordered = false
-        field.isBezeled = false
-        field.drawsBackground = false
-        field.focusRingType = .none
-        field.font = ScreenshotAnnotation.font(size: fontSize, family: font)
-        field.textColor = NSColor(cgColor: color)
-        field.cell?.wraps = false
-        field.cell?.isScrollable = true
-        field.wantsLayer = true
-        field.layer?.borderWidth = 1
-        field.layer?.borderColor = ScreenshotOverlayChromeView.accent.cgColor
-        return field
-    }
-
-    /// As wide as the field's text, with the text where the annotation at `origin` draws it.
-    static func textFieldFrame(for field: NSTextField, at origin: CGPoint) -> CGRect {
-        let fontSize = field.font?.pointSize ?? ScreenshotAnnotationStyle().fontSize
-        let size = ScreenshotAnnotation.textSize(field.stringValue, fontSize: fontSize)
-        return CGRect(x: origin.x - textFieldInset, y: origin.y,
-                      width: max(size.width, fontSize) + textFieldInset * 2 + 4, height: size.height)
-    }
-
-    /// How far a borderless field indents its text.
-    static let textFieldInset: CGFloat = 2
 
     /// Commits the text being typed, if any.
     func endTextEditing() {
-        guard let field = textField else { return }
-        textField = nil
-        field.delegate = nil
+        guard let field = textView else { return }
+        textView = nil
         field.removeFromSuperview()
-        editor.commitText(field.stringValue, at: textOrigin)
+        editor.commitText(field.string, at: textOrigin, wrapWidth: field.wrapWidth)
         window?.makeFirstResponder(self)
         refresh()
     }
 
     /// Esc while typing: drops the new text, or keeps the edited one as it was.
     func cancelTextEditing() {
-        guard let field = textField else { return }
-        textField = nil
-        field.delegate = nil
+        guard let field = textView else { return }
+        textView = nil
         field.removeFromSuperview()
         editor.cancelText()
         window?.makeFirstResponder(self)
@@ -627,10 +596,9 @@ final class ScreenshotOverlayView: NSView {
 
     /// A callout was just drawn: type its text in its box.
     private func beginCalloutText() {
-        guard textField == nil, let callout = editor.calloutDraft, let editable = callout.editableText else { return }
+        guard textView == nil, let callout = editor.calloutDraft, let editable = callout.editableText else { return }
         beginTextEditing(at: editable.origin, text: "", fontSize: editable.fontSize,
-                         color: ScreenshotAnnotation.editingTextColor(callout.style, callout: true),
-                         font: callout.style.font)
+                         style: callout.style)
     }
 
     // MARK: Mosaic
@@ -728,7 +696,7 @@ final class ScreenshotOverlayView: NSView {
         lastVisualRefresh = CACurrentMediaTime()
         let framing = selection.isDragging && !editor.isDragging
         if toolbar == nil, backgroundRemoval.region == nil, editor.document.isEmpty, !editor.isDragging, editor.tool == nil,
-           textField == nil, backgroundRemoval.image == nil, !backgroundRemoval.isProcessing,
+           textView == nil, backgroundRemoval.image == nil, !backgroundRemoval.isProcessing,
            selection.rect == nil || framing {
             updateDimLayers()
             updateChrome()
@@ -875,7 +843,7 @@ final class ScreenshotOverlayView: NSView {
             return
         }
         if let crop = selection.rect, !selection.isDragging, crop.contains(point) {
-            if editor.document.hit(at: point) != nil {
+            if editor.hit(at: point) != nil {
                 NSCursor.pointingHand.set()
                 return
             }
@@ -914,7 +882,7 @@ extension ScreenshotOverlayView {
             guard let self else { return }
             refresh()
             // A background scan can finish while the user is still typing.
-            if textField == nil { window?.makeFirstResponder(self) }
+            if textView == nil { window?.makeFirstResponder(self) }
         }
     }
 
@@ -928,26 +896,6 @@ extension ScreenshotOverlayView {
         let crop = selection.isDragging ? nil : selection.rect
         sensitiveInfo.layout(in: self, crop: crop, hidden: crop == nil) { [bounds] size in
             ScreenshotSensitiveInfoController.panelFrame(beside: crop ?? .zero, size: size, in: bounds)
-        }
-    }
-}
-
-extension ScreenshotOverlayView: NSTextFieldDelegate {
-    func controlTextDidChange(_ notification: Notification) {
-        resizeTextField()
-    }
-
-    /// Return commits the text and esc drops it, instead of ending or cancelling the screenshot.
-    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
-        switch selector {
-        case #selector(NSResponder.insertNewline(_:)):
-            endTextEditing()
-            return true
-        case #selector(NSResponder.cancelOperation(_:)):
-            cancelTextEditing()
-            return true
-        default:
-            return false
         }
     }
 }

@@ -158,7 +158,7 @@ struct ScreenshotAnnotationStyle: Equatable, Codable {
     var opacity: CGFloat = 1
     /// The tool's one size: the line width of shapes, lines, arrows and the pen, the stroke
     /// of the highlighter, the font size of text and the diameter of counters.
-    var size: CGFloat = 4
+    var size: CGFloat = 3
     var dash: Dash = .solid
     var fill: Fill = .stroke
     /// Rectangles only.
@@ -209,7 +209,7 @@ struct ScreenshotAnnotationStyle: Equatable, Codable {
         [max(width * 3, 4), max(width * 2.4, 4)]
     }
 
-    init(color: Color = .red, opacity: CGFloat = 1, size: CGFloat = 4, dash: Dash = .solid, fill: Fill = .stroke,
+    init(color: Color = .red, opacity: CGFloat = 1, size: CGFloat = 3, dash: Dash = .solid, fill: Fill = .stroke,
          cornerRadius: CGFloat = 0) {
         self.color = color
         self.opacity = opacity
