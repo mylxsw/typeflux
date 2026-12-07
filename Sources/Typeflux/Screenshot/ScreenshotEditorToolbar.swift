@@ -96,7 +96,7 @@ final class ScreenshotEditorToolbarModel {
     enum Action: Equatable {
         case beautify
         case beautification(ScreenshotBeautification)
-        case tool(ScreenshotAnnotationTool?)
+        case tool(ScreenshotAnnotationTool)
         case color(ScreenshotAnnotationStyle.Color)
         case size(CGFloat)
         case opacity(CGFloat)
@@ -333,8 +333,6 @@ struct ScreenshotEditorToolbar: View {
                     .accessibilityIdentifier("screenshot.record")
                 separator
             }
-            iconButton("cursorarrow", help: L("screenshot.tool.select"), shortcut: "V",
-                       isOn: state.tool == nil) { perform(.tool(nil)) }
             ForEach(ScreenshotAnnotationTool.allCases, id: \.self) { tool in
                 iconButton(ScreenshotEditorToolbarModel.symbol(for: tool),
                            help: ScreenshotEditorToolbarModel.help(for: tool),

@@ -217,7 +217,7 @@ struct ScreenshotSelection: Equatable {
 
     // MARK: Keys
 
-    /// ⌘A, or the shortcut pressed again while framing.
+    /// Chooses the whole display, including for ⌘A.
     mutating func selectAll() -> Outcome {
         drag = nil
         hovered = nil

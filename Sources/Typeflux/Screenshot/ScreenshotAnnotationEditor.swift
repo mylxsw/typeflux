@@ -205,7 +205,7 @@ struct ScreenshotAnnotationEditor {
     func hit(at point: CGPoint) -> ScreenshotAnnotation? {
         if let hit = document.hit(at: point) { return hit }
         guard tool == nil else { return nil }
-        // In selection mode an empty outline can also be picked from its interior.
+        // With no drawing tool active, an empty outline can also be picked from its interior.
         return document.annotations.last { ($0.tool == .rect || $0.tool == .ellipse) && $0.shapePath?.contains(point) == true }
     }
 
@@ -456,7 +456,7 @@ struct ScreenshotAnnotationEditor {
     // MARK: Commands
 
     /// Picks a tool, or puts it down when it is already picked.
-    mutating func selectTool(_ tool: ScreenshotAnnotationTool?) {
+    mutating func selectTool(_ tool: ScreenshotAnnotationTool) {
         self.tool = self.tool == tool ? nil : tool
         if self.tool == nil || tool != selected?.tool { selectedID = nil }
     }
