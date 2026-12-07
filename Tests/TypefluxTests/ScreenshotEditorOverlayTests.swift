@@ -356,10 +356,64 @@ final class ScreenshotEditorOverlayTests: XCTestCase {
         XCTAssertFalse(view.handleKeyDown(Key.space, modifiers: []), "Space belongs to the text annotation")
         XCTAssertEqual(events(), [.committed])
 
-        view.handleKeyDown(Key.keyC, modifiers: .command)
+        XCTAssertFalse(view.handleKeyDown(Key.keyC, modifiers: .command))
+        view.toolbarModel.perform(.copy)
 
         guard case let .finish(.copy, _, annotations)? = events().last else { return XCTFail("No finish") }
         XCTAssertEqual(annotations.count, 1)
+    }
+
+    func testTextCopiesPasteAsIndependentMovableAnnotations() throws {
+        let (view, events) = makeView()
+        let panel = ScreenshotOverlayPanel(frame: view.bounds)
+        panel.contentView = view
+        defer { panel.close() }
+        frame(view, from: CGPoint(x: 30, y: 30), to: CGPoint(x: 380, y: 260))
+        view.perform(.tool(.text))
+        view.mouseDown(at: CGPoint(x: 80, y: 80), clickCount: 1)
+        let field = try XCTUnwrap(view.textField)
+        let responder = try XCTUnwrap(field.currentEditor())
+        view.sensitiveInfo.onChange?()
+        XCTAssertTrue(panel.firstResponder === responder)
+        field.stringValue = "Note"
+        view.endTextEditing()
+
+        let original = try XCTUnwrap(view.editor.selected)
+        func press(_ key: UInt16, _ letter: String, _ flags: NSEvent.ModifierFlags) throws {
+            let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
+                                                       timestamp: 0, windowNumber: panel.windowNumber, context: nil,
+                                                       characters: letter, charactersIgnoringModifiers: letter,
+                                                       isARepeat: false, keyCode: key))
+            XCTAssertTrue(panel.performKeyEquivalent(with: event))
+        }
+        let pasteboardVersion = NSPasteboard.general.changeCount
+        try press(Key.keyC, "c", .command)
+        try press(Key.keyV, "v", .command)
+        let first = try XCTUnwrap(view.editor.selected)
+        XCTAssertNotEqual(first.id, original.id)
+        XCTAssertEqual(first.style, original.style)
+        XCTAssertEqual(first.editableText?.text, "Note")
+
+        let center = CGPoint(x: first.frame.midX, y: first.frame.midY)
+        drag(view, from: center, to: CGPoint(x: center.x + 100, y: center.y + 30))
+        let moved = try XCTUnwrap(view.editor.selected)
+        XCTAssertEqual(moved.id, first.id)
+        XCTAssertNotEqual(moved.frame, first.frame)
+        try press(Key.keyV, "v", .control)
+        let second = try XCTUnwrap(view.editor.selected)
+        XCTAssertNotEqual(second.frame, first.frame)
+        XCTAssertNotEqual(second.frame, moved.frame)
+        XCTAssertEqual(view.editor.document.annotations, [original, moved, second])
+        XCTAssertEqual(events(), [.committed])
+        XCTAssertEqual(NSPasteboard.general.changeCount, pasteboardVersion)
+
+        view.handleKeyDown(Key.keyZ, modifiers: .command)
+        XCTAssertEqual(view.editor.document.annotations, [original, moved])
+        view.handleKeyDown(Key.keyZ, modifiers: [.command, .shift])
+        XCTAssertEqual(view.editor.document.annotations, [original, moved, second])
+        view.handleKeyDown(Key.returnKey, modifiers: [])
+        guard case let .finish(.copy, _, annotations)? = events().last else { return XCTFail("No export") }
+        XCTAssertEqual(annotations, [original, moved, second])
     }
 
     func testMosaicsAreSizedToTheTextUnderThem() async throws {
