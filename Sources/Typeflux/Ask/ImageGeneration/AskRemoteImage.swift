@@ -131,6 +131,7 @@ struct AskRemoteImageLoader: Sendable {
         let kind: RegistrationKind
     }
     private var observers: [UUID: Observer] = [:]
+    let sentAttachmentPreviews = AskSentAttachmentPreviewCache()
     private(set) var epoch = UUID()
     private(set) var visible = true
     func register(_ model: any AskImageScopeObserver, epoch: UUID,
@@ -145,6 +146,7 @@ struct AskRemoteImageLoader: Sendable {
     func remove(_ id: UUID) { observers[id] = nil }
     func invalidate() {
         epoch = UUID()
+        sentAttachmentPreviews.removeAll()
         let previous = observers; observers.removeAll()
         for observer in previous.values { observer.model?.cancel() }
     }

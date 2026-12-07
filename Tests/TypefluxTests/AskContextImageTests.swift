@@ -97,6 +97,69 @@ private final class ContextWorkerGate: @unchecked Sendable {
         await model.load(nil, access: access(scope)); XCTAssertNil(model.image)
     }
 
+    func testSentAttachmentsRenderImmediatelyAfterTheirRowsAreRecreated() async throws {
+        let scope = AskImagePresentationScope(), result = pixels()
+        let presentation = access(scope)
+        for id in ["screenshot-1", "screenshot-2"] {
+            let key = AskSentAttachmentPreviewCache.Key(messageID: "question", attachmentID: id)
+            let first = AskContextImageModel(decode: { _ in result })
+            await first.load(id, access: presentation, sentAttachment: key)
+            let preview = try XCTUnwrap(first.image)
+            first.cancel()
+            XCTAssertNil(first.image)
+
+            let recreated = AskContextImageModel(decode: { _ in throw MediaFailure.unreadable })
+            XCTAssertTrue(recreated.displayed(id, access: presentation, sentAttachment: key) === preview)
+            XCTAssertNil(recreated.displayed(id, access: presentation), "Draft images must not use transcript previews")
+            await recreated.load(id, access: presentation, sentAttachment: key)
+            XCTAssertTrue(recreated.image === preview, "A warm row must reuse the pixels without decoding again")
+        }
+    }
+
+    func testSentAttachmentPreviewsRequireTheOriginalSourceAndPresentation() async throws {
+        let scope = AskImagePresentationScope(), result = pixels()
+        let key = AskSentAttachmentPreviewCache.Key(messageID: "question", attachmentID: "screenshot")
+        let otherKey = AskSentAttachmentPreviewCache.Key(messageID: "other-question", attachmentID: key.attachmentID)
+        var authorized = true
+        let first = AskContextImageModel(decode: { _ in result })
+        let original = AskImagePresentationAccess(scope: scope, epoch: scope.epoch, authorize: { authorized })
+        await first.load("original", access: original, sentAttachment: key)
+        XCTAssertNotNil(first.image)
+        first.cancel()
+
+        let fresh = AskContextImageModel()
+        XCTAssertNotNil(fresh.displayed("original", access: access(scope), sentAttachment: key))
+        XCTAssertNil(fresh.displayed("modified", access: access(scope), sentAttachment: key))
+        XCTAssertNil(fresh.displayed("original", access: access(scope), sentAttachment: otherKey))
+        XCTAssertNil(fresh.displayed("original", access: access(AskImagePresentationScope()), sentAttachment: key))
+        authorized = false
+        XCTAssertNil(fresh.displayed("original", access: access(scope), sentAttachment: key))
+        authorized = true
+        scope.setVisible(false); scope.setVisible(true)
+        XCTAssertNil(fresh.displayed("original", access: original, sentAttachment: key))
+        XCTAssertNil(fresh.displayed("original", access: access(scope), sentAttachment: key))
+    }
+
+    func testSentAttachmentPreviewCacheEvictsLeastRecentlyUsedImagesWithinBothLimits() throws {
+        let raster = try XCTUnwrap(pixels().images.first)
+        let image = NSImage(cgImage: raster, size: .zero)
+        let bytes = raster.bytesPerRow * raster.height + 1
+        for (byteLimit, countLimit) in [(2 * bytes, 12), (3 * bytes, 2)] {
+            let cache = AskSentAttachmentPreviewCache(byteLimit: byteLimit, countLimit: countLimit)
+            let keys = ["1", "2", "3"].map { AskSentAttachmentPreviewCache.Key(messageID: "question", attachmentID: $0) }
+            for key in keys.prefix(2) { cache.store(image, raster: raster, for: key, source: "a", authorize: { true }) }
+            XCTAssertNotNil(cache.image(for: keys[0], source: "a", touch: true))
+            cache.store(image, raster: raster, for: keys[2], source: "a", authorize: { true })
+            XCTAssertNil(cache.image(for: keys[1], source: "a", touch: false))
+            XCTAssertNotNil(cache.image(for: keys[0], source: "a", touch: false))
+            XCTAssertNotNil(cache.image(for: keys[2], source: "a", touch: false))
+            let oversized = String(repeating: "b", count: byteLimit)
+            cache.store(image, raster: raster, for: keys[1], source: oversized, authorize: { true })
+            XCTAssertNil(cache.image(for: keys[1], source: oversized, touch: false))
+            XCTAssertNotNil(cache.image(for: keys[2], source: "a", touch: false))
+        }
+    }
+
     func testPixelLeasePrecedesWorkAndSurvivesUncooperativeCancellation() async throws {
         let gate = ContextImageGate(), scope = AskImagePresentationScope(), result = pixels()
         let budget = AskToolPixelBudget(limit: 1600 * 1600 * 4)

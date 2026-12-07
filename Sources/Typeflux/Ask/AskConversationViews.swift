@@ -1838,7 +1838,7 @@ private struct AskMessageView: View, Equatable {
                                 AskSentFileChip(attachment: file)
                             } else {
                                 AskAttachmentTile(attachment: file, side: AskContentTile.sentSide,
-                                                  onOpen: openAttachment(file))
+                                                  onOpen: openAttachment(file), sentMessageID: message.id)
                             }
                         }
                     }

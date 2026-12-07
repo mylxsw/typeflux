@@ -48,6 +48,15 @@ extension EnvironmentValues {
     }
 }
 
+private extension AskImagePresentationAccess {
+    @MainActor func sentAttachmentPreview(_ key: AskSentAttachmentPreviewCache.Key, source: String,
+                                          touch: Bool = false) -> NSImage? {
+        guard let scope, allows(), scope.epoch == epoch else { return nil }
+        let image = scope.sentAttachmentPreviews.image(for: key, source: source, touch: touch)
+        return scope.epoch == epoch ? image : nil
+    }
+}
+
 extension AskConversationModel {
     /// Local drafts are available without cloud login, but cannot cross account/selection boundaries.
     func contextImageAccess(launcher: Bool) -> AskImagePresentationAccess {
@@ -111,19 +120,25 @@ extension AskConversationModel {
         self.worker = worker; self.readInput = readInput; self.smallFileIcon = smallFileIcon
         self.nativeIcon = nativeIcon; self.browserIcon = browserIcon
     }
-    func displayed(_ value: String?, access: AskImagePresentationAccess) -> NSImage? {
+    func displayed(_ value: String?, access: AskImagePresentationAccess,
+                   sentAttachment: AskSentAttachmentPreviewCache.Key? = nil) -> NSImage? {
         let current = generation
-        guard scope === access.scope, epoch == access.epoch, source == value else { return nil }
-        guard access.allows(), generation == current else { return nil }
-        guard originalAccess?.allows() == true, generation == current else { return nil }
-        return image
+        if scope === access.scope, epoch == access.epoch, source == value {
+            guard access.allows(), generation == current else { return nil }
+            guard originalAccess?.allows() == true, generation == current else { return nil }
+            if let image { return image }
+        }
+        guard let sentAttachment, let value else { return nil }
+        let preview = access.sentAttachmentPreview(sentAttachment, source: value)
+        return generation == current ? preview : nil
     }
     func cancel() {
         generation = UUID(); operation?.cancel(); operation = nil
         if let registration { scope?.remove(registration) }
         registration = nil; scope = nil; source = nil; epoch = nil; originalAccess = nil; image = nil; pixels = nil; unavailable = false
     }
-    func load(_ value: String?, access: AskImagePresentationAccess) async {
+    func load(_ value: String?, access: AskImagePresentationAccess,
+              sentAttachment: AskSentAttachmentPreviewCache.Key? = nil) async {
         guard !Task.isCancelled else { return }
         // Access callbacks may cancel or invalidate this owner synchronously.
         let entry = generation
@@ -159,6 +174,15 @@ extension AskConversationModel {
             if let iconBatch, !iconBatch.isCurrent() { throw MediaFailure.unavailable }
             if let nativeBatch, !nativeBatch.isCurrent() { throw MediaFailure.unavailable }
             let reservation = try budget.acquire(bytes: maximumEdge * maximumEdge * 4)
+            if let sentAttachment {
+                let preview = access.sentAttachmentPreview(sentAttachment, source: value, touch: true)
+                guard generation == current else { return }
+                try Task.checkCancellation()
+                if let preview {
+                    pixels = reservation; image = preview
+                    return
+                }
+            }
             let task = Task { [decode, worker, readInput, iconBatch, nativeBatch, browserBatch] in
                 defer { withExtendedLifetime(reservation) {} }
                 if let iconBatch { return try await iconBatch.decode() }
@@ -183,7 +207,12 @@ extension AskConversationModel {
                   raster.width > 0, raster.height > 0, raster.width <= maximumEdge, raster.height <= maximumEdge else {
                 throw MediaFailure.invalidProtocol
             }
-            pixels = reservation; image = NSImage(cgImage: raster, size: .zero); operation = nil
+            let preview = NSImage(cgImage: raster, size: .zero)
+            if let sentAttachment {
+                scope.sentAttachmentPreviews.store(preview, raster: raster, for: sentAttachment, source: value,
+                                                   authorize: access.authorize)
+            }
+            pixels = reservation; image = preview; operation = nil
         } catch {
             guard generation == current else { return }
             let allowed = !Task.isCancelled && access.allows()
