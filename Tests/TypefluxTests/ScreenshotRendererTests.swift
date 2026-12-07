@@ -61,6 +61,24 @@ final class ScreenshotRendererTests: XCTestCase {
         XCTAssertEqual(Self.pixels(rendered).bytes, Self.pixels(cropped).bytes)
     }
 
+    func testMultilineGlyphsAndSoftWrapSurviveExportAtBothScales() throws {
+        for scale: CGFloat in [1, 2] {
+            let display = ScreenSnapshot.Display(id: 1, frame: CGRect(x: 0, y: 0, width: 120, height: 120),
+                scale: scale, image: ScreenCaptureTestSupport.image(width: Int(120 * scale), height: Int(120 * scale)))
+            var mark = ScreenshotAnnotation(kind: .text(origin: CGPoint(x: 10, y: 10), "MMMM\nMMMM", fontSize: 14),
+                                             style: ScreenshotAnnotationStyle(color: .red))
+            mark.textWrapWidth = 32
+            let lineHeight = ScreenshotAnnotation.textSize("M", fontSize: 14).height
+            XCTAssertGreaterThan(mark.frame.height, 3 * lineHeight)
+            let pixels = Self.pixels(try ScreenshotRenderer.render(display, crop: display.frame, annotations: [mark]))
+            let rows = (0 ..< pixels.height).filter { y in
+                (0 ..< pixels.width).contains { x in Self.isClose(Self.rgba(pixels, x, y), Self.red, tolerance: 48) }
+            }
+            let lineStarts = rows.filter { !rows.contains($0 - 1) }
+            XCTAssertEqual(lineStarts.count, 4)
+        }
+    }
+
     func testRegionOffTheDisplayFails() {
         let mark = ScreenshotAnnotation(kind: .counter(center: .zero))
         let offDisplay = CGRect(x: 0, y: 0, width: 10, height: 10)

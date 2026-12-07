@@ -26,10 +26,10 @@ final class ScreenshotToolStylesTests: XCTestCase {
         let styles = ScreenshotToolStyles()
         XCTAssertEqual(styles[.highlighter].color, .yellow)
         XCTAssertEqual(styles[.highlighter].size, 18)
-        XCTAssertEqual(styles[.text].size, 20)
+        XCTAssertEqual(styles[.text].size, 14)
         XCTAssertEqual(styles[.counter].size, 24)
         XCTAssertEqual(styles[.mosaic].color, .black, "Solid mosaics are dark")
-        XCTAssertEqual(styles[.rect], Style(color: .red, size: 4))
+        XCTAssertEqual(styles[.rect], Style(color: .red, size: 3))
         for tool in ScreenshotAnnotationTool.allCases {
             XCTAssertTrue(tool.sizeRange.contains(tool.defaultStyle.size), "\(tool)")
             XCTAssertGreaterThan(tool.sizeStep, 0)
@@ -47,7 +47,7 @@ final class ScreenshotToolStylesTests: XCTestCase {
         styles[.text].size = 2
         XCTAssertEqual(styles[.text].size, 10)
         XCTAssertEqual(ScreenshotToolStyles.clamp(.nan, to: 1...4), 1)
-        XCTAssertEqual(styles[.rect], Style(color: .red, size: 4), "Other tools keep theirs")
+        XCTAssertEqual(styles[.rect], Style(color: .red, size: 3), "Other tools keep theirs")
     }
 
     func testRecentColorsAreMostRecentFirstWithoutRepeats() {
@@ -120,7 +120,7 @@ final class ScreenshotToolStylesTests: XCTestCase {
         editor.selectTool(.highlighter)
         XCTAssertEqual(editor.style.color, .yellow, "The pen's color stays with the pen")
         XCTAssertEqual(editor.document.annotations.map(\.style.color), [.yellow, .blue])
-        XCTAssertEqual(editor.document.annotations.map(\.style.size), [18, 4])
+        XCTAssertEqual(editor.document.annotations.map(\.style.size), [18, 3])
     }
 
     func testTheEditorStartsFromStoredStyles() {
@@ -180,7 +180,7 @@ final class ScreenshotToolStylesTests: XCTestCase {
         editor.endStyleChange()
         XCTAssertEqual(editor.document.undoDepth, 2, "Ending twice records nothing")
         editor.undo()
-        XCTAssertEqual(editor.document.annotations[0].style.size, 4)
+        XCTAssertEqual(editor.document.annotations[0].style.size, 3)
         XCTAssertEqual(editor.document.annotations[0].style.opacity, 1)
     }
 
@@ -193,14 +193,14 @@ final class ScreenshotToolStylesTests: XCTestCase {
         XCTAssertTrue(editor.handleStyleKey(ScreenshotAnnotationEditor.colorKeyCodes[9]))
         XCTAssertEqual(editor.toolStyles[.ellipse].color, .black, "0 is the tenth color")
         XCTAssertTrue(editor.handleStyleKey(ScreenshotAnnotationEditor.largerKeyCode))
-        XCTAssertEqual(editor.toolStyles[.ellipse].size, 5)
+        XCTAssertEqual(editor.toolStyles[.ellipse].size, 4)
         for _ in 0 ..< 30 { _ = editor.handleStyleKey(ScreenshotAnnotationEditor.smallerKeyCode) }
         XCTAssertEqual(editor.toolStyles[.ellipse].size, 1, "Stops at the smallest")
         XCTAssertFalse(editor.handleStyleKey(99))
 
         editor.selectTool(.text)
         XCTAssertTrue(editor.handleStyleKey(ScreenshotAnnotationEditor.largerKeyCode))
-        XCTAssertEqual(editor.toolStyles[.text].size, 22, "Text steps by two")
+        XCTAssertEqual(editor.toolStyles[.text].size, 16, "Text steps by two")
 
         editor.selectTool(.mosaic)
         XCTAssertFalse(editor.offersColor)
@@ -223,7 +223,7 @@ final class ScreenshotToolStylesTests: XCTestCase {
         XCTAssertEqual(editor.shownSize, 24)
         select(&editor, at: CGPoint(x: 50, y: 10))
         XCTAssertEqual(editor.optionsTool, .line, "The selected line's options")
-        XCTAssertEqual(editor.shownSize, 4)
+        XCTAssertEqual(editor.shownSize, 3)
         editor.setSize(40)
         XCTAssertEqual(editor.selected?.style.size, 16, "Clamped to the line's range")
     }

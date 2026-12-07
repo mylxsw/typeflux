@@ -19,7 +19,7 @@ final class ScreenshotEditorToolbarModel {
         /// The selected annotation's style, else the picked tool's.
         var style = ScreenshotAnnotationStyle()
         /// What the size slider shows: the font size of selected text, the width of a brush, or the style's size.
-        var size: CGFloat = 4
+        var size: CGFloat = ScreenshotAnnotationStyle().size
         var mosaicEffect: ScreenshotMosaic.Effect = .pixelate
         var mosaicStrength: ScreenshotMosaic.Strength = .medium
         var mosaicShape: ScreenshotAnnotationEditor.MosaicShape = .rect
@@ -96,7 +96,7 @@ final class ScreenshotEditorToolbarModel {
     enum Action: Equatable {
         case beautify
         case beautification(ScreenshotBeautification)
-        case tool(ScreenshotAnnotationTool)
+        case tool(ScreenshotAnnotationTool?)
         case color(ScreenshotAnnotationStyle.Color)
         case size(CGFloat)
         case opacity(CGFloat)
@@ -139,6 +139,13 @@ final class ScreenshotEditorToolbarModel {
         case resetStyles
         /// The grip is dragged by `translation` since the drag began; `ended` when it is let go.
         case dragToolbar(CGSize, ended: Bool)
+
+        var keepsTextEditing: Bool {
+            switch self {
+            case .size, .font, .textStyle, .color, .opacity, .styleChange, .toggleColorPanel: true
+            default: false
+            }
+        }
     }
 
     var state = State()
@@ -326,6 +333,8 @@ struct ScreenshotEditorToolbar: View {
                     .accessibilityIdentifier("screenshot.record")
                 separator
             }
+            iconButton("cursorarrow", help: L("screenshot.tool.select"), shortcut: "V",
+                       isOn: state.tool == nil) { perform(.tool(nil)) }
             ForEach(ScreenshotAnnotationTool.allCases, id: \.self) { tool in
                 iconButton(ScreenshotEditorToolbarModel.symbol(for: tool),
                            help: ScreenshotEditorToolbarModel.help(for: tool),
@@ -772,7 +781,7 @@ struct ScreenshotEditorToolbar: View {
                 .accessibilityIdentifier("screenshot.color.pick")
             }
             slider(value: state.style.opacity, in: ScreenshotAnnotationStyle.opacityRange,
-                   caption: L("screenshot.edit.opacity"), label: "\(Int((state.style.opacity * 100).rounded()))%") {
+                   step: 0.05, caption: L("screenshot.edit.opacity"), label: "\(Int((state.style.opacity * 100).rounded()))%") {
                 perform(.opacity(($0 * 20).rounded() / 20))
             }
         }
@@ -800,14 +809,16 @@ struct ScreenshotEditorToolbar: View {
     }
 
     /// A compact slider with its caption and value; a drag reports its start and end, so it undoes in one step.
-    private func slider(value: CGFloat, in range: ClosedRange<CGFloat>, caption text: String, label: String? = nil,
+    private func slider(value: CGFloat, in range: ClosedRange<CGFloat>, step: Double = 1,
+                        caption text: String, label: String? = nil,
                         set: @escaping (CGFloat) -> Void) -> some View {
         HStack(spacing: 5) {
             caption(text)
             Slider(value: Binding(get: { Double(value) }, set: { set(CGFloat($0)) }),
-                   in: Double(range.lowerBound) ... Double(range.upperBound)) { editing in
+                   in: Double(range.lowerBound) ... Double(range.upperBound), step: step) { editing in
                 perform(.styleChange(began: editing))
             }
+            .accessibilityLabel(text)
             .controlSize(.mini)
             .frame(width: Self.sliderWidth)
             Text(label ?? "\(Int(value.rounded()))")
