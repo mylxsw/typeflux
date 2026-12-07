@@ -157,7 +157,7 @@ struct AskLauncherNoticeLayoutTests {
         #expect(abs(reported - oneRow) <= 4)
 
         // A second notice is counted on the first row instead of stacking.
-        fixture.model.launcherAttachmentNotice = "video.mov is not supported"
+        fixture.model.launcherAttachmentNotice = .message("video.mov is not supported")
         try await Task.sleep(for: .milliseconds(200))
         #expect(abs(reported - oneRow) <= 4)
 
@@ -230,7 +230,7 @@ struct AskNoticeVisualTests {
         fixture.model.visionSwitch = AskVisionSwitch(draftKey: "notices", from: "local:llama3.2",
                                                      to: "local:qwen2.5-vl")
         fixture.model.screenshotNotice = L("ask.image.detached")
-        fixture.model.attachmentNotice = "video.mov 无法添加"
+        fixture.model.attachmentNotice = .message("video.mov 无法添加")
         fixture.model.commandFeedback = L("ask.command.modelChanged", "coding/auto")
         return fixture
     }

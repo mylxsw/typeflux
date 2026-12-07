@@ -37,7 +37,7 @@ extension AskConversationModel {
     /// Captured context does not expand an otherwise empty launcher.
     var launcherNeedsFullWindow: Bool {
         launcherTerminal != nil || plugins.isActive || (voiceInput.context == "launcher" && voiceInput.isActive)
-            || isLoadingAttachments(launcher: true) || workflowApproval != nil || submissionIssues[true] != nil
+            || isLoadingAttachments(launcher: true) || workflowApproval != nil || displayedSubmissionIssue(launcher: true) != nil
     }
 
     var launcherIsCollapsed: Bool {

@@ -5,7 +5,20 @@ struct AskSubmissionIssue: Equatable, LocalizedError {
     var text: String
     var offersModels = false
     var offersSignIn = false
+    var blockedModelReference: String?
     var errorDescription: String? { text }
+}
+
+extension AskConversationModel {
+    func displayedSubmissionIssue(launcher: Bool) -> AskSubmissionIssue? {
+        guard let issue = submissionIssues[launcher], let blocked = issue.blockedModelReference else {
+            return submissionIssues[launcher]
+        }
+        let reference = modelReference(launcher: launcher)
+        guard reference != blocked else { return issue }
+        return modelSelectionIssue(reference, cloudAvailable: cloudAvailable(launcher: launcher),
+                                   hasImage: requiresVision(launcher: launcher))
+    }
 }
 
 struct AskSubmissionIssueView: View {

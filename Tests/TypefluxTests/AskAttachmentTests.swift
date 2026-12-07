@@ -465,9 +465,9 @@ struct AskAttachmentModelTests {
             }
         }
         f.model.addAttachments([.image(Data(), name: "refused")], launcher: true)
-        #expect(f.model.launcherAttachmentNotice == AskAttachmentError.busy.message)
+        #expect(f.model.attachmentNotice(launcher: true) == AskAttachmentError.busy.message)
         f.model.addAttachments([.image(Data(), name: "refused")], launcher: false)
-        #expect(f.model.attachmentNotice == AskAttachmentError.busy.message)
+        #expect(f.model.attachmentNotice(launcher: false) == AskAttachmentError.busy.message)
         f.model.resetSession()
         #expect(f.model.attachmentLoads.isEmpty)
         #expect(f.model.attachmentWork.count == 2)
@@ -485,7 +485,7 @@ struct AskAttachmentModelTests {
         }
         try await f.wait { f.model.attachmentWork.count == 0 }
         #expect(f.model.draft.attachments?.first?.name == "kept")
-        #expect(f.model.attachmentNotice == AskAttachmentError.tooMany.message)
+        #expect(f.model.attachmentNotice(launcher: false) == AskAttachmentError.tooMany.message)
     }
 
     @Test func ownerReleaseCancelsAndCancelledBatchDoesNotReadSources() {
@@ -513,7 +513,7 @@ struct AskAttachmentModelTests {
         #expect(f.model.draft.attachments == [item])
         #expect(f.model.attachmentNotice(launcher: false) == AskAttachmentError.unsupported("b.docx").message)
         f.model.dismissAttachmentNotice(launcher: false)
-        #expect(f.model.attachmentNotice == nil)
+        #expect(f.model.attachmentNotice(launcher: false) == nil)
         f.model.removeAttachment(item.id, launcher: false)
         #expect(f.model.draft.attachments == nil)
         f.model.addAttachments([], launcher: false)
@@ -530,9 +530,9 @@ struct AskAttachmentModelTests {
         #expect(f.model.launcherDraft.attachments?.count == 2)
         #expect(f.model.draft.attachments == nil)
         f.model.applyAttachments(AskAttachmentBatch(items: (0 ..< 12).map { _ in item }), launcher: true)
-        #expect(f.model.launcherAttachmentNotice == AskAttachmentError.tooMany.message)
+        #expect(f.model.attachmentNotice(launcher: true) == AskAttachmentError.tooMany.message)
         f.model.removeAttachment(item.id, launcher: true)
-        #expect(f.model.launcherAttachmentNotice == nil)
+        #expect(f.model.attachmentNotice(launcher: true) == nil)
     }
 
     @Test func attachmentsForADraftTheUserLeftAreDropped() async throws {
@@ -572,16 +572,32 @@ struct AskAttachmentModelTests {
         #expect(await f.api.sends.isEmpty)
     }
 
-    @Test func imagesOnAModelThatCannotReadThemExplainWhy() throws {
-        let f = try AskTestFixture()
-        f.model.applyAttachments(AskAttachmentBatch(items: [AskAttachmentFixture.attachment(.image)]), launcher: false)
-        let capability = f.model.screenshotCapability(launcher: false)
-        if capability == .supported {
-            #expect(f.model.attachmentNotice == nil)
-        } else {
-            #expect(f.model.attachmentNotice == capability.hint)
-        }
-        #expect(f.model.requiresVision(launcher: false))
+    @Test(arguments: [true, false])
+    func imageNoticeFollowsTheModelWhileAttachmentErrorsStayVisible(launcher: Bool) async throws {
+        let f = try await AskImageCapabilityTests().fixture()
+        defer { f.model.resetSession() }
+        let model = f.model
+        let image = AskAttachmentFixture.attachment(.image)
+        model.selectModel("cloud:text", launcher: launcher)
+        model.applyAttachments(AskAttachmentBatch(items: [image]), launcher: launcher)
+        #expect(model.requiresVision(launcher: launcher))
+        #expect(model.attachmentNotice(launcher: launcher) == L("ask.image.unsupported"))
+
+        model.selectModel("cloud:unknown", launcher: launcher)
+        #expect(model.attachmentNotice(launcher: launcher) == L("ask.image.unknown"))
+        model.selectModel("cloud:vision", launcher: launcher)
+        #expect(model.attachmentNotice(launcher: launcher) == nil)
+
+        model.selectModel("cloud:text", launcher: launcher)
+        #expect(model.attachmentNotice(launcher: launcher) == L("ask.image.unsupported"))
+        model.dismissAttachmentNotice(launcher: launcher)
+        #expect(model.attachmentNotice(launcher: launcher) == nil)
+
+        let failure = AskAttachmentError.unsupported("video.mov")
+        model.applyAttachments(AskAttachmentBatch(items: [AskAttachmentFixture.attachment(.image)], failure: failure),
+                               launcher: launcher)
+        model.selectModel("cloud:vision", launcher: launcher)
+        #expect(model.attachmentNotice(launcher: launcher) == failure.message)
     }
 }
 
@@ -773,14 +789,14 @@ extension AskFolderSubmissionTests {
             #expect(fixture.model.canSend)
             fixture.model.submitDraft()
             try await fixture.wait { !fixture.model.isBusy }
-            #expect(fixture.model.attachmentNotice == (persistent ? nil : L("ask.folder.expired")))
+            #expect(fixture.model.attachmentNotice(launcher: false) == (persistent ? nil : L("ask.folder.expired")))
             #expect(tools.temporaryFolders(conversationId: "old").isEmpty)
             #expect(tools.fileTools(conversationId: "old").roots == (persistent ? [root.path] : []))
             fixture.model.attachmentNotice = nil
             fixture.model.draft.text = "Another follow-up"
             fixture.model.submitDraft()
             try await fixture.wait { !fixture.model.isBusy }
-            #expect(fixture.model.attachmentNotice == nil, "Explain expiry once without denying independent Settings access")
+            #expect(fixture.model.attachmentNotice(launcher: false) == nil, "Explain expiry once without denying independent Settings access")
         }
     }
 }
