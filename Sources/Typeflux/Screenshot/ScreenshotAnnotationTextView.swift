@@ -63,7 +63,12 @@ final class ScreenshotAnnotationTextView: NSTextView {
         let used = layoutManager.usedRect(for: textContainer)
         let lineHeight = layoutManager.defaultLineHeight(for: font)
         let height = max(lineHeight, used.maxY, layoutManager.extraLineFragmentRect.maxY)
-        let width = min(wrapWidth, max(font.pointSize * 4, ceil(used.maxX) + 1))
+        // TextKit can count everything after a newline as used, up to the crop edge.
+        // Keep short paragraphs snug against their ink while retaining the full wrapping limit.
+        let inkWidth = used.width >= wrapWidth - 1 ? storage.boundingRect(
+            with: textContainer.containerSize, options: [.usesLineFragmentOrigin, .usesFontLeading]
+        ).width : used.width
+        let width = min(wrapWidth, max(font.pointSize * 4, ceil(inkWidth) + 1))
         frame = CGRect(x: origin.x - textContainerInset.width, y: origin.y - textContainerInset.height,
                        width: width + 2 * textContainerInset.width, height: ceil(height) + 2 * textContainerInset.height)
     }
