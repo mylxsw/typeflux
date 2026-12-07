@@ -81,7 +81,8 @@ enum MediaPreviewDisplay {
                                cancellation: AskSearchCancellation, worker: MediaWorker, icon: MediaNativeIcon? = nil,
                                quickLook: MediaQuickLook? = nil, authorization: MediaWorker.Authorization? = nil) throws -> AskFilePreviewPDF.Result {
         return try worker.perform(operation, input: input, preview: options, icon: icon, quickLook: quickLook,
-                                  authorization: authorization, isCancelled: { cancellation.isCancelled }) { response, directory in
+                                  authorization: authorization, reportBusy: operation == .nativeIcon,
+                                  isCancelled: { cancellation.isCancelled }) { response, directory in
             guard let result = response.preview else { throw MediaFailure.invalidProtocol }
             let images = try result.rasters.enumerated().map { index, raster in
                 if cancellation.isCancelled { throw CancellationError() }

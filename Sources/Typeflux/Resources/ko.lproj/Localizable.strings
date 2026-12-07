@@ -424,6 +424,8 @@
 "clipboard.action.pin" = "고정";
 "clipboard.action.unpin" = "고정 해제";
 "clipboard.action.delete" = "삭제";
+"clipboard.notice.previewPaused" = "이미지 미리보기가 일시 중지되었습니다. 설정에서 접근을 복원한 후 다시 시도하세요.";
+"clipboard.notice.busy" = "클립보드가 사용 중입니다. 잠시 후 다시 시도하세요.";
 "clipboard.notice.missingFile" = "원본 파일이 더 이상 없습니다";
 "clipboard.notice.saveFailed" = "이미지를 저장할 수 없습니다";
 "clipboard.notice.savedToDownloads" = "다운로드에 저장됨: %@";

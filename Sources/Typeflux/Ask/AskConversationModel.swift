@@ -479,6 +479,7 @@ final class AskConversationModel: ObservableObject {
     @Published var searchRequest = 0
     /// A short confirmation after a slash command, cleared after a moment.
     @Published var commandFeedback: String?
+    @Published var previewServiceNeedsAttention = false
     @Published var permissionModes: [String: AskPermissionMode] = [:]
     @Published var launcherPermissionMode: AskPermissionMode = .standard
     @Published var draftPermissionMode: AskPermissionMode = .standard

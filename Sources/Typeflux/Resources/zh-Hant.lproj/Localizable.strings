@@ -426,6 +426,8 @@
 "clipboard.action.pin" = "釘選";
 "clipboard.action.unpin" = "取消釘選";
 "clipboard.action.delete" = "刪除";
+"clipboard.notice.previewPaused" = "圖片預覽已暫停。請在設定中恢復存取後再試。";
+"clipboard.notice.busy" = "剪貼簿忙碌中，請稍後再試。";
 "clipboard.notice.missingFile" = "原始檔案已不存在";
 "clipboard.notice.saveFailed" = "無法儲存圖片";
 "clipboard.notice.savedToDownloads" = "已儲存到「下載項目」：%@";

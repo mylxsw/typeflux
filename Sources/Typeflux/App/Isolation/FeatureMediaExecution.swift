@@ -7,8 +7,9 @@ struct FeatureMediaJob: Codable, Sendable {
     var owner: FeatureRole = .host
     let directory: String
     let input: Data
-    let timeout: TimeInterval
+    var timeout: TimeInterval
     let outputLimit: Int
+    var separateQueueTimeout: Bool? = nil
 }
 
 struct FeatureMediaAdmission: Codable, Sendable { let accepted: Bool }
@@ -23,7 +24,7 @@ struct FeatureMediaReply: Codable, Sendable {
 /// File-backed media stays in its private operation directory. Only bounded
 /// control messages and decoder metadata cross the feature channels.
 enum FeatureMediaExecution {
-    static func run(_ request: ManagedProcess.Request,
+    static func run(_ request: ManagedProcess.Request, separateQueueTimeout: Bool = false,
                     cancelled: @escaping @Sendable () -> Bool) throws -> ManagedProcess.Result {
         guard FeatureProcess.enabled, FeatureProcess.role != .background,
               request.executable == MediaWorker.helperURL.path, request.arguments.isEmpty,
@@ -40,7 +41,8 @@ enum FeatureMediaExecution {
             directory: String(cString: path),
             input: input,
             timeout: request.timeout,
-            outputLimit: request.outputLimit
+            outputLimit: request.outputLimit,
+            separateQueueTimeout: separateQueueTimeout ? true : nil
         )
         let data = try JSONEncoder().encode(job)
         guard let admission: FeatureMediaAdmission = FeatureBackgroundCall.blocking(.init(
@@ -55,7 +57,7 @@ enum FeatureMediaExecution {
         let id = try JSONEncoder().encode(job.id)
         guard let reply: FeatureMediaReply = FeatureBackgroundCall.blocking(
             .init(destination: .background, action: "media.wait", payload: id), cancelled: cancelled,
-            timeout: min(115, job.timeout + 10), cancellationCommand: .init(
+            timeout: min(115, job.timeout + (separateQueueTimeout ? job.timeout : 0) + 10), cancellationCommand: .init(
                 destination: .background,
                 action: "media.cancel",
                 payload: id
@@ -188,11 +190,24 @@ final class FeatureMediaJobs {
         try input.validate()
         guard input.id == request.id, request.input.count <= MediaPreviewOptions.requestBytes,
               request.timeout.isFinite, request.timeout > 0, request.timeout <= 600,
+              request.separateQueueTimeout != true || request.timeout <= 3,
               request.outputLimit > 0, request.outputLimit <= MediaLimits.responseBytes,
               url.deletingLastPathComponent().resolvingSymlinksInPath() == root,
               url.lastPathComponent == "typeflux-media-" + request.id.uuidString,
               lstat(url.path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR,
               info.st_uid == getuid(), info.st_mode & 0o077 == 0 else { throw FeatureRPC.Failure.invalidMessage }
+    }
+
+    private static func secondsUntil(_ deadline: ContinuousClock.Instant) -> TimeInterval {
+        let duration = ContinuousClock.now.duration(to: deadline).components
+        return Double(duration.seconds) + Double(duration.attoseconds) / 1e18
+    }
+
+    private func executionTimeout(for job: Job) -> TimeInterval? {
+        let remaining = Self.secondsUntil(job.deadline)
+        guard remaining > 0 else { return nil }
+        // Waiting for admission must never turn a healthy preview into a timed-out process.
+        return job.request.separateQueueTimeout == true ? job.request.timeout : remaining
     }
 
     private func advance() {
@@ -204,28 +219,31 @@ final class FeatureMediaJobs {
             let request = job.request
             jobs[id]?.task = Task { [weak self] in
                 if let execution = self?.execution {
+                    guard let timeout = self?.executionTimeout(for: job) else {
+                        self?.jobs[id]?.busy = true; self?.finished(id, result: nil, reaped: true); return
+                    }
+                    var running = request
+                    running.timeout = timeout
                     do {
-                        let result = try await execution(request) { Task { @MainActor [weak self] in self?.reaped(id) } }
+                        let result = try await execution(running) { Task { @MainActor [weak self] in self?.reaped(id) } }
                         self?.finished(id, result: result, reaped: false)
                     } catch { self?.finished(id, result: nil, reaped: true) }
                     return
                 }
                 let cancellation = AskSearchCancellation()
+                let budgetWait = request.separateQueueTimeout == true ? min(8, Self.secondsUntil(job.deadline)) : 8
                 let lease: FeatureHelperBudget.Lease
                 do {
                     lease = try await withTaskCancellationHandler {
                         try await Task.detached(priority: .userInitiated) {
                             try FeatureHelperBudget.shared.acquire(
-                                deadline: Date().addingTimeInterval(8),
+                                deadline: Date().addingTimeInterval(budgetWait),
                                 cancelled: { cancellation.isCancelled }
                             )
                         }.value
                     } onCancel: { cancellation.cancel() }
                 } catch { self?.jobs[id]?.busy = true; self?.finished(id, result: nil, reaped: true); return }
-                guard let deadline = self?.jobs[id]?.deadline else { lease.finish(); return }
-                let duration = ContinuousClock.now.duration(to: deadline).components
-                let remaining = Double(duration.seconds) + Double(duration.attoseconds) / 1e18
-                guard remaining > 0 else {
+                guard let timeout = self?.executionTimeout(for: job) else {
                     lease.finish(); self?.jobs[id]?.busy = true; self?.finished(id, result: nil, reaped: true); return
                 }
                 let fd = open(request.directory, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
@@ -238,7 +256,7 @@ final class FeatureMediaJobs {
                                                                           "PATH": "/usr/bin:/bin",
                                                                           "LANG": "en_US.UTF-8"
                                                                       ], directoryDescriptor: fd,
-                                                                      timeout: remaining,
+                                                                      timeout: timeout,
                                                                       outputLimit: request.outputLimit,
                                                                       stopOnOutputLimit: true,
                                                                       preserveWhitespace: true,

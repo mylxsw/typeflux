@@ -60,7 +60,10 @@ struct AskClipboardPlugin: AskLauncherPlugin {
         try Task.checkCancellation()
         let now = Date()
         var items = matches.map { entry in
-            let icon: AskPluginItem.Icon = if let path = entry.imagePath {
+            let missing = entry.hasMissingContent()
+            let icon: AskPluginItem.Icon = if missing {
+                .symbol("exclamationmark.circle")
+            } else if let path = entry.imagePath {
                 .image(URL(fileURLWithPath: path))
             } else if let url = entry.fileURLs.first {
                 .fileIcon(url)
@@ -70,7 +73,8 @@ struct AskClipboardPlugin: AskLauncherPlugin {
             return AskPluginItem(
                 id: entry.id,
                 title: String(entry.title.prefix(200)).split(whereSeparator: \.isWhitespace).joined(separator: " "),
-                subtitle: ClipboardEntryFormatter.details(for: entry, now: now).joined(separator: " · "),
+                subtitle: missing ? L("clipboard.entry.missing")
+                    : ClipboardEntryFormatter.details(for: entry, now: now).joined(separator: " · "),
                 icon: icon,
                 actions: [
                     AskPluginAction(kind: .pasteClipboard(entry.id), title: L("clipboard.action.paste"),

@@ -28,6 +28,19 @@ struct ClipboardImageRevision: Equatable, Sendable {
 /// An explicit action outlives its intentional panel dismissal, but never its owner or account.
 /// Cancellation keeps admission occupied until even an uncooperative preparation returns.
 @MainActor final class ClipboardContentAction {
+    enum Failure: Equatable {
+        case missingFile, previewPaused, busy, unavailable
+
+        var message: String {
+            switch self {
+            case .missingFile: L("clipboard.notice.missingFile")
+            case .previewPaused: L("clipboard.notice.previewPaused")
+            case .busy: L("clipboard.notice.busy")
+            case .unavailable: L("ask.plugin.clip.unavailable")
+            }
+        }
+    }
+
     private var task: Task<Void, Never>?
     private var observers: [NSObjectProtocol] = []
     private var generation = UUID()
@@ -52,7 +65,7 @@ struct ClipboardImageRevision: Equatable, Sendable {
                authorized: @escaping @MainActor () -> Bool,
                beforeCommit: @escaping @MainActor () -> Bool = { true },
                committed: @escaping @MainActor () -> Void = {},
-               failed: @escaping @MainActor () -> Void = {},
+               failed: @escaping @MainActor (Failure) -> Void = { _ in },
                delay: @escaping @MainActor () async -> Void = { try? await Task.sleep(for: .milliseconds(150)) }) -> Bool {
         let current = generation
         guard !Task.isCancelled, !disabled, task == nil, authorized(), beforeCommit(),
@@ -71,7 +84,10 @@ struct ClipboardImageRevision: Equatable, Sendable {
                 guard preparation.isCurrent() else { throw MediaFailure.unavailable }
                 let written = actions.writeToPasteboard(entry, asPlainText: plainText, image: image)
                 guard !Task.isCancelled, self?.generation == current else { return }
-                guard written else { failed(); return }
+                guard written else {
+                    failed(entry.hasMissingContent() ? .missingFile : .unavailable)
+                    return
+                }
                 self?.committed = true
                 let revision = actions.pasteboardRevision
                 committed()
@@ -82,7 +98,13 @@ struct ClipboardImageRevision: Equatable, Sendable {
                 actions.sendPasteShortcut()
             } catch {
                 if !Task.isCancelled, self?.generation == current, authorized(), beforeCommit(),
-                   !Task.isCancelled, self?.generation == current { failed() }
+                   !Task.isCancelled, self?.generation == current {
+                    let failure: Failure = if entry.hasMissingContent() { .missingFile }
+                    else if !preparation.isCurrent() { .previewPaused }
+                    else if error is MediaWorkAdmissionBusy { .busy }
+                    else { .unavailable }
+                    if !Task.isCancelled, self?.generation == current { failed(failure) }
+                }
             }
         }
         return true

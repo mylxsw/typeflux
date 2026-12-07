@@ -84,6 +84,33 @@ struct FeatureMediaJobsTests {
         #expect(!jobs.isBusy)
     }
 
+    @Test func queuedPreviewKeepsItsFullExecutionTimeout() async throws {
+        let gate = MediaJobTestGate()
+        var executionTimeouts: [UUID: TimeInterval] = [:]
+        let jobs = FeatureMediaJobs(execution: { request, reaped in
+            executionTimeouts[request.id] = request.timeout
+            try await gate.run(request.id, reaped: reaped)
+            return .init(termination: .exited(0), exitCode: 0, stdout: "", stderr: "", outputTruncated: false)
+        })
+        var requests = try (0..<3).map { _ in try makeJob() }
+        requests[2].separateQueueTimeout = true
+        defer {
+            jobs.stop()
+            requests.forEach { try? FileManager.default.removeItem(atPath: $0.directory) }
+        }
+        for request in requests { _ = try jobs.handle(command("media.submit", request)) }
+        for _ in 0..<100 where await gate.count < 2 { try await Task.sleep(for: .milliseconds(2)) }
+        #expect(executionTimeouts[requests[2].id] == nil)
+        await gate.complete(requests[0].id)
+        await gate.reap(requests[0].id)
+        for _ in 0..<100 where await gate.count < 3 { try await Task.sleep(for: .milliseconds(2)) }
+        #expect(executionTimeouts[requests[2].id] == requests[2].timeout)
+        await gate.complete(requests[2].id)
+        await gate.reap(requests[2].id)
+        let reply = try JSONDecoder().decode(FeatureMediaReply.self, from: await jobs.wait(command("media.wait", requests[2].id)))
+        #expect(reply.finished && !reply.busy)
+    }
+
     @Test func shutdownCannotAcknowledgeAnUnreapedHelper() async throws {
         let gate = MediaJobTestGate()
         let jobs = FeatureMediaJobs(execution: { request, reaped in

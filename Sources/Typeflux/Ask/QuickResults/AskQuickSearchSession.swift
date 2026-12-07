@@ -199,7 +199,7 @@ final class AskQuickSearchSession: ObservableObject {
                 guard let self, generation == ticket else { return }
                 appResults = matches
                 prefetchIcons(matches.map { .init(url: $0.entry.url, thumbnail: false) })
-                launcherIconCache?.prefetch(matches.map { .init(kind: .file, value: $0.entry.url.path) })
+                launcherIconCache?.prefetch(matches.prefix(2).map { .init(kind: .file, value: $0.entry.url.path) })
                 appsReady = true
                 os_signpost(.event, log: Self.log, name: "Applications ready", "%{public}d", ticket)
                 publish()
