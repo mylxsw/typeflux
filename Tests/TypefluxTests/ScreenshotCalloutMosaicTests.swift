@@ -35,7 +35,7 @@ final class ScreenshotCalloutMosaicTests: XCTestCase {
         draw(&editor, from: CGPoint(x: 50, y: 200), to: CGPoint(x: 150, y: 80))
         let draft = try XCTUnwrap(editor.calloutDraft)
         XCTAssertEqual(draft.kind, .callout(anchor: CGPoint(x: 50, y: 200), origin: CGPoint(x: 150, y: 80), "",
-                                            fontSize: 15))
+                                            fontSize: 12))
         XCTAssertTrue(editor.document.isEmpty)
         XCTAssertEqual(editor.visibleAnnotations.count, 1, "Its line and box show while typing")
 
@@ -43,7 +43,7 @@ final class ScreenshotCalloutMosaicTests: XCTestCase {
         XCTAssertNil(editor.calloutDraft)
         XCTAssertEqual(editor.document.annotations.first?.kind,
                        .callout(anchor: CGPoint(x: 50, y: 200), origin: CGPoint(x: 150, y: 80), "Check this",
-                                fontSize: 15))
+                                fontSize: 12))
         XCTAssertEqual(editor.document.undoDepth, 1)
 
         draw(&editor, from: CGPoint(x: 300, y: 200), to: CGPoint(x: 310, y: 150))
@@ -94,14 +94,6 @@ final class ScreenshotCalloutMosaicTests: XCTestCase {
         XCTAssertNil(inside.calloutLineStart, "No line when the anchor is under the box")
         XCTAssertEqual(ScreenshotAnnotation.calloutLineWidth(fontSize: 11), 2)
         XCTAssertEqual(ScreenshotAnnotation.calloutLineWidth(fontSize: 35), 5)
-
-        style.textStyle = .outline
-        XCTAssertEqual(ScreenshotAnnotation.editingTextColor(style, callout: true), CGColor(gray: 1, alpha: 1))
-        style.textStyle = .plain
-        XCTAssertEqual(ScreenshotAnnotation.editingTextColor(style, callout: true), style.color.cgColor())
-        style.textStyle = .background
-        XCTAssertEqual(ScreenshotAnnotation.editingTextColor(style, callout: true), style.color.contrastingTextColor)
-        XCTAssertEqual(ScreenshotAnnotation.editingTextColor(style, callout: false), style.color.cgColor())
     }
 
     func testDraggingACalloutMovesItsBoxAndTheHandleMovesItsAnchor() throws {
@@ -115,7 +107,7 @@ final class ScreenshotCalloutMosaicTests: XCTestCase {
         editor.mouseDragged(to: CGPoint(x: box.midX + 30, y: box.midY))
         editor.mouseUp(at: CGPoint(x: box.midX + 30, y: box.midY))
         XCTAssertEqual(editor.selected?.kind, .callout(anchor: CGPoint(x: 50, y: 200), origin: CGPoint(x: 180, y: 80),
-                                                       "Box", fontSize: 15))
+                                                       "Box", fontSize: 12))
         XCTAssertTrue(editor.selectionHandles.isEmpty)
         XCTAssertEqual(editor.bendHandle, CGPoint(x: 50, y: 200))
 
@@ -123,7 +115,7 @@ final class ScreenshotCalloutMosaicTests: XCTestCase {
         editor.mouseDragged(to: CGPoint(x: 20, y: 250))
         editor.mouseUp(at: CGPoint(x: 20, y: 250))
         XCTAssertEqual(editor.selected?.kind, .callout(anchor: CGPoint(x: 20, y: 250), origin: CGPoint(x: 180, y: 80),
-                                                       "Box", fontSize: 15))
+                                                       "Box", fontSize: 12))
         XCTAssertEqual(editor.document.undoDepth, 3)
 
         // Double-click edits the text; the line and box stay while it is typed.
@@ -309,8 +301,8 @@ final class ScreenshotCalloutMosaicTests: XCTestCase {
         view.mouseDown(at: CGPoint(x: 60, y: 200), clickCount: 1)
         view.mouseDragged(to: CGPoint(x: 200, y: 80))
         view.mouseUp(at: CGPoint(x: 200, y: 80))
-        let field = try XCTUnwrap(view.textField, "Typing starts in the box")
-        field.stringValue = "Look"
+        let field = try XCTUnwrap(view.textView, "Typing starts in the box")
+        field.string = "Look"
         view.endTextEditing()
         XCTAssertEqual(view.editor.document.annotations.first?.editableText?.text, "Look")
 
@@ -319,8 +311,8 @@ final class ScreenshotCalloutMosaicTests: XCTestCase {
         canvas.mouseDown(at: CGPoint(x: 30, y: 400), clickCount: 1)
         canvas.mouseDragged(to: CGPoint(x: 150, y: 300))
         canvas.mouseUp(at: CGPoint(x: 150, y: 300))
-        let longField = try XCTUnwrap(canvas.textField)
-        longField.stringValue = "There"
+        let longField = try XCTUnwrap(canvas.textView)
+        longField.string = "There"
         canvas.endTextEditing()
         XCTAssertEqual(canvas.editor.document.annotations.first?.editableText?.text, "There")
         canvas.releaseImage()

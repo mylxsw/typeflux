@@ -89,7 +89,7 @@ final class ScreenshotStyleOverlayTests: XCTestCase {
         XCTAssertTrue(view.handleKeyDown(ScreenshotAnnotationEditor.colorKeyCodes[3], modifiers: []))
         XCTAssertTrue(view.handleKeyDown(ScreenshotAnnotationEditor.largerKeyCode, modifiers: []))
         XCTAssertEqual(view.toolbarModel.state.style.color, .green)
-        XCTAssertEqual(view.toolbarModel.state.size, 5)
+        XCTAssertEqual(view.toolbarModel.state.size, 4)
         XCTAssertFalse(view.handleKeyDown(ScreenshotAnnotationEditor.colorKeyCodes[3], modifiers: [.command]),
                        "⌘ digits are not colors")
     }

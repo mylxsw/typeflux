@@ -88,6 +88,8 @@ struct ScreenshotAnnotationEditor {
     private(set) var editingTextID: UUID?
     /// A callout just drawn, waiting for its text; it joins the document once the text is typed.
     private(set) var calloutDraft: ScreenshotAnnotation?
+    /// A value snapshot local to this editor. Each paste advances its position.
+    private var copiedAnnotation: ScreenshotAnnotation?
     private var drag: Drag?
     /// The annotations before a slider drag began, so the whole drag undoes in one step.
     private var styleChangeStart: [ScreenshotAnnotation]?
@@ -200,12 +202,24 @@ struct ScreenshotAnnotationEditor {
 
     // MARK: Pointer
 
+    func hit(at point: CGPoint) -> ScreenshotAnnotation? {
+        if let hit = document.hit(at: point) { return hit }
+        guard tool == nil else { return nil }
+        // In selection mode an empty outline can also be picked from its interior.
+        return document.annotations.last { ($0.tool == .rect || $0.tool == .ellipse) && $0.shapePath?.contains(point) == true }
+    }
+
     /// - Parameters:
     ///   - crop: the chosen region.
     ///   - cropHit: where the press lands on the region; its handles win over drawing.
     mutating func mouseDown(at point: CGPoint, clickCount: Int = 1, shift: Bool = false, crop: CGRect,
                             cropHit: ScreenshotSelection.Hit) -> Press {
         drag = nil
+        if clickCount >= 2, crop.contains(point), let hit = document.hit(at: point), hit.editableText != nil {
+            selectedID = hit.id
+            editingTextID = hit.id
+            return .editText(hit.id)
+        }
         if let selected, let handle = bendHandle,
            hypot(handle.x - point.x, handle.y - point.y) <= Self.handleHitRadius {
             drag = .bending(original: selected, before: document.annotations)
@@ -219,12 +233,8 @@ struct ScreenshotAnnotationEditor {
             return .handled
         }
         if case .handle = cropHit { return .ignored }
-        if crop.contains(point), let hit = document.hit(at: point) {
+        if crop.contains(point), let hit = hit(at: point) {
             selectedID = hit.id
-            if clickCount >= 2, hit.editableText != nil {
-                editingTextID = hit.id
-                return .editText(hit.id)
-            }
             drag = .moving(start: point, original: hit, before: document.annotations)
             return .handled
         }
@@ -252,7 +262,7 @@ struct ScreenshotAnnotationEditor {
             var target = point
             if shift { target = Self.constrainedSquare(from: anchor, to: point) }
             let frame = ScreenshotSelection.rect(from: anchor, to: target)
-            return document.update(original.resized(from: original.frame, to: frame), recordingUndo: false)
+            return document.update(original.resized(from: original.frame, to: frame, fixedCorner: anchor), recordingUndo: false)
         case let .bending(original, _):
             if case let .callout(_, origin, text, fontSize) = original.kind {
                 var moved = original
@@ -289,6 +299,7 @@ struct ScreenshotAnnotationEditor {
                 finished.kind = .path(ScreenshotStrokeSmoothing.smoothed(points))
             }
             document.add(finished)
+            selectedID = finished.id
             if let tool { onOperation("screenshot.annotation." + tool.rawValue) }
             return true
         case let .moving(_, _, before), let .resizing(_, _, before), let .bending(_, before):
@@ -396,14 +407,17 @@ struct ScreenshotAnnotationEditor {
     // MARK: Text
 
     /// Ends typing: adds the new text or callout, or replaces (or, when emptied, removes) the edited one.
-    mutating func commitText(_ text: String, at origin: CGPoint) {
+    mutating func commitText(_ text: String, at origin: CGPoint, wrapWidth: CGFloat? = nil) {
         defer { editingTextID = nil }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if var callout = calloutDraft {
             calloutDraft = nil
-            guard !trimmed.isEmpty, case let .callout(anchor, boxOrigin, _, fontSize) = callout.kind else { return }
-            callout.kind = .callout(anchor: anchor, origin: boxOrigin, text, fontSize: fontSize)
+            guard !trimmed.isEmpty, case let .callout(anchor, boxOrigin, _, _) = callout.kind else { return }
+            callout.style = toolStyles[.callout]
+            callout.kind = .callout(anchor: anchor, origin: boxOrigin, text, fontSize: callout.style.fontSize)
+            callout.textWrapWidth = wrapWidth
             document.add(callout)
+            selectedID = callout.id
             onOperation("screenshot.annotation.callout")
             return
         }
@@ -421,12 +435,16 @@ struct ScreenshotAnnotationEditor {
             default:
                 return
             }
+            edited.textWrapWidth = wrapWidth ?? edited.textWrapWidth
             document.update(edited)
             return
         }
         guard !trimmed.isEmpty else { return }
         let style = toolStyles[.text]
-        document.add(ScreenshotAnnotation(kind: .text(origin: origin, text, fontSize: style.fontSize), style: style))
+        var annotation = ScreenshotAnnotation(kind: .text(origin: origin, text, fontSize: style.fontSize), style: style)
+        annotation.textWrapWidth = wrapWidth
+        document.add(annotation)
+        selectedID = annotation.id
         onOperation("screenshot.annotation.text")
     }
 
@@ -440,11 +458,39 @@ struct ScreenshotAnnotationEditor {
     /// Picks a tool, or puts it down when it is already picked.
     mutating func selectTool(_ tool: ScreenshotAnnotationTool?) {
         self.tool = self.tool == tool ? nil : tool
-        selectedID = nil
+        if self.tool == nil || tool != selected?.tool { selectedID = nil }
     }
 
     mutating func deselect() {
         selectedID = nil
+    }
+
+    /// With nothing selected, the existing Command-C shortcut can copy the finished screenshot.
+    mutating func handleClipboard(_ command: ScreenshotAnnotationClipboardCommand, in region: CGRect,
+                                  isRepeat: Bool) -> Bool {
+        guard drag == nil, !isRepeat else { return true }
+        switch command {
+        case .copy, .cut:
+            guard let selected else { return command == .cut }
+            copiedAnnotation = selected
+            if command == .cut { deleteSelected() }
+        case .paste:
+            guard let copiedAnnotation, !region.isEmpty else { return true }
+            let frame = copiedAnnotation.frame
+            // Cascade down and right. Wrap within the visible region at its edges.
+            func nextOrigin(_ origin: CGFloat, length: CGFloat, min lower: CGFloat, max upper: CGFloat) -> CGFloat {
+                guard origin + 12 + length <= upper else { return lower }
+                return max(lower, origin + 12)
+            }
+            let x = nextOrigin(frame.minX, length: frame.width, min: region.minX, max: region.maxX)
+            let y = nextOrigin(frame.minY, length: frame.height, min: region.minY, max: region.maxY)
+            let moved = copiedAnnotation.offsetBy(dx: x - frame.minX, dy: y - frame.minY)
+            let pasted = moved.duplicate()
+            document.add(pasted)
+            selectedID = pasted.id
+            self.copiedAnnotation = pasted
+        }
+        return true
     }
 
     // MARK: Style
@@ -520,6 +566,8 @@ struct ScreenshotAnnotationEditor {
     private mutating func restyleTool(_ change: (inout ScreenshotAnnotationStyle) -> Void) {
         guard let tool = optionsTool else { return }
         change(&toolStyles[tool])
+        self.tool = tool
+        deselect()
     }
 
     mutating func setArrowHead(_ head: ScreenshotAnnotationStyle.ArrowHead) {
@@ -650,6 +698,10 @@ struct ScreenshotAnnotationEditor {
     }
 
     mutating func setMosaicShape(_ shape: MosaicShape) {
+        if selected?.isMosaic == true {
+            tool = .mosaic
+            deselect()
+        }
         toolStyles.mosaicShape = shape
     }
 

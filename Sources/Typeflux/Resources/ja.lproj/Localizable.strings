@@ -4167,6 +4167,8 @@
 "screenshot.tool.arrow" = "矢印";
 "screenshot.tool.pen" = "ペン";
 "screenshot.tool.highlighter" = "蛍光ペン";
+"screenshot.tool.select" = "注釈を選択";
+"screenshot.text.editKeys" = "Return で改行、⌘Return で編集を完了";
 "screenshot.tool.text" = "テキスト";
 "screenshot.tool.counter" = "番号";
 "screenshot.tool.mosaic" = "モザイク";

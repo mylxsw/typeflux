@@ -32,7 +32,7 @@ final class ScreenshotLongImageCanvas: NSView {
     let beautificationPanel = ScreenshotBeautificationPanel()
     private let textMeasurer: (any ScreenshotTextHeightMeasuring)?
     /// The field for typing a text annotation, while one is typed.
-    private(set) var textField: NSTextField?
+    private(set) var textView: ScreenshotAnnotationTextView?
     private var textOrigin: CGPoint = .zero
 
     /// Finds sensitive text on the whole image and keeps the panel that suggests mosaics.
@@ -122,14 +122,11 @@ final class ScreenshotLongImageCanvas: NSView {
         switch editor.mouseDown(at: point, clickCount: clickCount, shift: shift, crop: bounds, cropHit: hit) {
         case let .beginText(origin):
             beginTextEditing(at: origin, text: "", fontSize: editor.style.fontSize,
-                             color: ScreenshotAnnotation.editingTextColor(editor.style, callout: false),
-                             font: editor.style.font)
+                             style: editor.style)
         case let .editText(id):
             if let annotation = editor.document.annotation(id: id), let editable = annotation.editableText {
-                let isCallout = annotation.tool == .callout
                 beginTextEditing(at: editable.origin, text: editable.text, fontSize: editable.fontSize,
-                                 color: ScreenshotAnnotation.editingTextColor(annotation.style, callout: isCallout),
-                                 font: annotation.style.font)
+                                 style: annotation.style)
             }
         case .handled, .ignored:
             break
@@ -149,10 +146,9 @@ final class ScreenshotLongImageCanvas: NSView {
         guard editor.isDragging else { return }
         editor.mouseUp(at: point, shift: shift)
         // A callout was just drawn: type its text in its box.
-        if textField == nil, let callout = editor.calloutDraft, let editable = callout.editableText {
+        if textView == nil, let callout = editor.calloutDraft, let editable = callout.editableText {
             beginTextEditing(at: editable.origin, text: "", fontSize: editable.fontSize,
-                             color: ScreenshotAnnotation.editingTextColor(callout.style, callout: true),
-                             font: callout.style.font)
+                             style: callout.style)
         }
         refresh()
     }
@@ -173,7 +169,10 @@ final class ScreenshotLongImageCanvas: NSView {
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         // While typing, ⌘C, ⌘A, ⌘Z and the like belong to the text field.
-        guard event.type == .keyDown, event.modifierFlags.contains(.command), textField == nil else { return false }
+        if let textView { return textView.commitIfRequested(event) }
+        guard event.type == .keyDown,
+              event.modifierFlags.contains(.command) || ScreenshotAnnotationClipboardCommand(
+                  keyCode: event.keyCode, modifiers: event.modifierFlags) != nil else { return false }
         return handleKeyDown(event.keyCode, modifiers: event.modifierFlags,
                              characters: event.charactersIgnoringModifiers, isRepeat: event.isARepeat)
     }
@@ -183,7 +182,16 @@ final class ScreenshotLongImageCanvas: NSView {
     func handleKeyDown(_ keyCode: UInt16, modifiers: NSEvent.ModifierFlags,
                        characters: String? = nil, isRepeat: Bool = false) -> Bool {
         typealias Key = ScreenshotOverlayView.Key
+        guard textView == nil else { return false }
         let command = modifiers.contains(.command)
+        if let clipboard = ScreenshotAnnotationClipboardCommand(keyCode: keyCode, modifiers: modifiers) {
+            if editor.handleClipboard(clipboard, in: visibleRect, isRepeat: isRepeat) {
+                refresh()
+            } else if clipboard == .copy, command {
+                finish(.copy)
+            }
+            return true
+        }
         let plainKey = modifiers.intersection([.command, .option, .control, .shift]).isEmpty
         if command, let zoom = Self.zoomStep(keyCode: keyCode, characters: characters) {
             onEvent?(.zoom(zoom))
@@ -196,13 +204,11 @@ final class ScreenshotLongImageCanvas: NSView {
             onEvent?(.cancelled)
         case Key.returnKey where modifiers.contains(.option), Key.enter where modifiers.contains(.option):
             finish(.copyAndSave)
-        case Key.returnKey, Key.enter:
-            finish(.copy)
-        case Key.keyC where command:
+        case Key.returnKey where plainKey, Key.enter where plainKey:
             finish(.copy)
         case Key.keyS where command:
             finish(.save)
-        case Key.space where textField == nil && !editor.isDragging && plainKey:
+        case Key.space where !editor.isDragging && plainKey:
             if !isRepeat { finish(.save) }
         case Key.keyZ where command:
             if modifiers.contains(.shift) { editor.redo() } else { editor.undo() }
@@ -210,9 +216,11 @@ final class ScreenshotLongImageCanvas: NSView {
             guard !command else { return false }
             editor.deleteSelected()
         default:
-            if !command, let tool = ScreenshotAnnotationTool(keyCode: keyCode) {
+            if plainKey, keyCode == Key.keyV {
+                editor.selectTool(nil)
+            } else if plainKey, let tool = ScreenshotAnnotationTool(keyCode: keyCode) {
                 editor.selectTool(tool)
-            } else if !command, editor.handleStyleKey(keyCode) {
+            } else if plainKey, editor.handleStyleKey(keyCode) {
                 // A preset color or a size step.
             } else if !command, editor.selected != nil,
                       let offset = ScreenshotOverlayView.nudgeOffset(for: keyCode, modifiers: modifiers) {
@@ -242,7 +250,7 @@ final class ScreenshotLongImageCanvas: NSView {
     }
 
     func perform(_ action: ScreenshotEditorToolbarModel.Action) {
-        endTextEditing()
+        if !action.keepsTextEditing { endTextEditing() }
         switch action {
         case .beautify:
             presentBeautification()
@@ -270,7 +278,10 @@ final class ScreenshotLongImageCanvas: NSView {
             if case .color = action { showsColorPanel = false }
             if case .resetStyles = action { showsMoreMenu = false }
         }
-        window?.makeFirstResponder(self)
+        if let textView, let style = editor.shownStyle, let size = editor.shownSize {
+            textView.apply(style: style, fontSize: size)
+        }
+        window?.makeFirstResponder(textView ?? self)
         refresh()
     }
 
@@ -300,31 +311,31 @@ final class ScreenshotLongImageCanvas: NSView {
     // MARK: Text
 
     private func beginTextEditing(at origin: CGPoint, text: String, fontSize: CGFloat,
-                                  color: CGColor, font: ScreenshotAnnotationStyle.TextFont) {
-        let field = ScreenshotOverlayView.makeTextField(text: text, fontSize: fontSize, color: color, font: font)
-        field.delegate = self
+                                  style: ScreenshotAnnotationStyle) {
+        let width = editor.selected?.textWrapWidth ?? max(fontSize, bounds.maxX - origin.x)
+        let input = ScreenshotAnnotationTextView(text: text, at: origin, width: width, style: style, fontSize: fontSize)
+        input.onCommit = { [weak self] in self?.endTextEditing() }
+        input.onCancel = { [weak self] in self?.cancelTextEditing() }
         textOrigin = origin
-        textField = field
-        addSubview(field)
-        field.frame = ScreenshotOverlayView.textFieldFrame(for: field, at: origin)
-        window?.makeFirstResponder(field)
+        textView = input
+        addSubview(input)
+        window?.makeFirstResponder(input)
+        input.setSelectedRange(NSRange(location: (text as NSString).length, length: 0))
     }
 
     /// Commits the text being typed, if any.
     func endTextEditing() {
-        guard let field = textField else { return }
-        textField = nil
-        field.delegate = nil
+        guard let field = textView else { return }
+        textView = nil
         field.removeFromSuperview()
-        editor.commitText(field.stringValue, at: textOrigin)
+        editor.commitText(field.string, at: textOrigin, wrapWidth: field.wrapWidth)
         window?.makeFirstResponder(self)
         refresh()
     }
 
     func cancelTextEditing() {
-        guard let field = textField else { return }
-        textField = nil
-        field.delegate = nil
+        guard let field = textView else { return }
+        textView = nil
         field.removeFromSuperview()
         editor.cancelText()
         window?.makeFirstResponder(self)
@@ -341,7 +352,7 @@ final class ScreenshotLongImageCanvas: NSView {
         sensitiveInfo.onChange = { [weak self] in
             guard let self else { return }
             refresh()
-            window?.makeFirstResponder(self)
+            if textView == nil { window?.makeFirstResponder(self) }
         }
     }
 
@@ -409,26 +420,5 @@ final class ScreenshotLongImageCanvas: NSView {
 
     private func location(of event: NSEvent) -> CGPoint {
         convert(event.locationInWindow, from: nil)
-    }
-}
-
-extension ScreenshotLongImageCanvas: NSTextFieldDelegate {
-    func controlTextDidChange(_ notification: Notification) {
-        guard let textField else { return }
-        textField.frame = ScreenshotOverlayView.textFieldFrame(for: textField, at: textOrigin)
-    }
-
-    /// Return commits the text and esc drops it, instead of ending or cancelling the screenshot.
-    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
-        switch selector {
-        case #selector(NSResponder.insertNewline(_:)):
-            endTextEditing()
-            return true
-        case #selector(NSResponder.cancelOperation(_:)):
-            cancelTextEditing()
-            return true
-        default:
-            return false
-        }
     }
 }

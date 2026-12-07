@@ -26,23 +26,23 @@ extension ScreenshotAnnotationTool {
     var defaultStyle: ScreenshotAnnotationStyle {
         var style: ScreenshotAnnotationStyle
         switch self {
-        case .rect, .ellipse, .line: style = ScreenshotAnnotationStyle(color: .red, size: 4)
+        case .rect, .ellipse, .line: style = ScreenshotAnnotationStyle(color: .red, size: 3)
         case .arrow:
-            style = ScreenshotAnnotationStyle(color: .red, size: 4)
+            style = ScreenshotAnnotationStyle(color: .red, size: 3)
             style.outlined = true
         case .pen:
-            style = ScreenshotAnnotationStyle(color: .red, size: 4)
+            style = ScreenshotAnnotationStyle(color: .red, size: 3)
             style.smoothed = true
         case .highlighter:
             style = ScreenshotAnnotationStyle(color: .yellow, size: 18)
             style.highlighterMode = .straight
             style.highlighterTip = .square
         case .text:
-            style = ScreenshotAnnotationStyle(color: .red, size: 20)
+            style = ScreenshotAnnotationStyle(color: .red, size: 14)
             style.textStyle = .background
         case .counter: style = ScreenshotAnnotationStyle(color: .red, size: 24)
         case .callout:
-            style = ScreenshotAnnotationStyle(color: .red, size: 15)
+            style = ScreenshotAnnotationStyle(color: .red, size: 12)
             style.textStyle = .background
         // The color of a solid mosaic.
         case .mosaic: style = ScreenshotAnnotationStyle(color: .black, size: 28)
