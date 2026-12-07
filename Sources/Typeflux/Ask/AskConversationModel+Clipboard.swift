@@ -3,6 +3,7 @@ import Foundation
 extension AskConversationModel {
     func openPreviewServiceSettings() {
         guard let onOpenSettings else { return }
+        onDismissLauncher?()
         onOpenSettings(.settings)
         SettingsWindowController.shared.requestSettingsPane(.advanced)
     }
