@@ -62,6 +62,15 @@ struct HotkeyBinding: Codable, Equatable, Identifiable {
         )
     }
 
+    /// A double tap of any single modifier key (left or right ⌘ ⌥ ⇧ ⌃, or Fn). The
+    /// one-shot shortcuts (persona, history, screenshot) fire on it through
+    /// `ModifierDoubleTapDetector`; the Ask gesture keeps its own handling.
+    var isLoneModifierDoubleTap: Bool {
+        let flag = Self.modifierFlag(for: keyCode)
+        return pressCount == 2 && flag != 0 && modifierFlags == flag
+            && (modifierKeyCodes == nil || modifierKeyCodes == [keyCode])
+    }
+
     func matches(keyCode: Int, modifierFlags: UInt) -> Bool {
         (pressCount ?? 1) == 1 && self.keyCode == keyCode && self.modifierFlags == modifierFlags
     }
