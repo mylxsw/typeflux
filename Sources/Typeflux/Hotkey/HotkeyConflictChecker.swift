@@ -55,8 +55,26 @@ enum HotkeyConflictChecker {
                 || other == .action(.ring) && existing.isSingleModifierTrigger)
                 && binding.physicalModifierKeys == existing.physicalModifierKeys
                 && binding.modifierFlags == existing.modifierFlags
-            return sharesRingModifier || existing.signature == binding.signature || existing.conflicts(with: binding)
+            return sharesRingModifier || sharesTappedModifier(target, binding, other, existing)
+                || existing.signature == binding.signature || existing.conflicts(with: binding)
         }
+    }
+
+    /// The one-shot shortcuts that can fire on a double tap of a lone modifier.
+    static let modifierDoubleTapTargets: Set<HotkeyTarget> = [
+        .builtIn(.persona), .builtIn(.history), .builtIn(.screenshot)
+    ]
+
+    /// Each tap of a one-shot double tap would also press a shortcut that owns a single
+    /// press of the same physical modifier (hold to talk on Fn, the ring on ⌥…).
+    private static func sharesTappedModifier(_ target: HotkeyTarget, _ binding: HotkeyBinding,
+                                             _ other: HotkeyTarget, _ existing: HotkeyBinding) -> Bool {
+        func collides(_ doubleTap: HotkeyBinding, owner: HotkeyTarget, with single: HotkeyBinding) -> Bool {
+            modifierDoubleTapTargets.contains(owner) && doubleTap.isLoneModifierDoubleTap
+                && (single.isSingleModifierTrigger || single.isModifierOnlyTrigger)
+                && single.keyCode == doubleTap.keyCode
+        }
+        return collides(binding, owner: target, with: existing) || collides(existing, owner: other, with: binding)
     }
 
     /// Typeflux's own shortcuts keep accepting what they always did; voice input needs

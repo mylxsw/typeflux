@@ -18,6 +18,8 @@ final class HotkeyRecorder: ObservableObject {
     @Published var isRecording: Bool = false
 
     private var supportsAuxiliaryBindings = false
+    private var allowsModifierDoubleTap = false
+    private var modifierDoubleTap = ModifierDoubleTapDetector()
     private var auxiliaryCapture = AuxiliaryHotkeyCapture()
     private var localMonitor: Any?
     private var eventTap: CFMachPort?
@@ -33,10 +35,14 @@ final class HotkeyRecorder: ObservableObject {
         let timestamp: TimeInterval
     }
 
-    func start(supportsAuxiliaryBindings: Bool = false, onCancel: (() -> Void)? = nil,
-               onRecorded: @escaping (HotkeyBinding) -> Void) {
+    /// `allowsModifierDoubleTap` also records a double tap of any lone modifier
+    /// (left ⌘, ⇧, ⌃…), for the one-shot shortcuts that support it.
+    func start(supportsAuxiliaryBindings: Bool = false, allowsModifierDoubleTap: Bool = false,
+               onCancel: (() -> Void)? = nil, onRecorded: @escaping (HotkeyBinding) -> Void) {
         stop()
         self.supportsAuxiliaryBindings = supportsAuxiliaryBindings
+        self.allowsModifierDoubleTap = allowsModifierDoubleTap
+        modifierDoubleTap = ModifierDoubleTapDetector()
         auxiliaryCapture = AuxiliaryHotkeyCapture()
         isRecording = true
         self.onRecorded = onRecorded
@@ -67,6 +73,7 @@ final class HotkeyRecorder: ObservableObject {
         runLoopSource = nil
         onRecorded = nil
         onCancel = nil
+        allowsModifierDoubleTap = false
         pendingModifierOnlyWorkItem?.cancel()
         pendingModifierOnlyWorkItem = nil
         pendingModifierOnlyBinding = nil
@@ -134,12 +141,24 @@ final class HotkeyRecorder: ObservableObject {
         eventType: NSEvent.EventType,
         keyCode: Int,
         modifierFlags: UInt,
-        isRepeat: Bool
+        isRepeat: Bool,
+        timestamp: TimeInterval = ProcessInfo.processInfo.systemUptime
     ) -> Bool {
         if eventType == .keyDown, keyCode == 53, let onCancel {
             stop()
             onCancel()
             return true
+        }
+        if allowsModifierDoubleTap, !supportsAuxiliaryBindings, !isRepeat,
+           let physicalType = Self.physicalEventType(eventType),
+           let tapped = modifierDoubleTap.handle(type: physicalType, keyCode: keyCode, flags: modifierFlags,
+                                                 timestamp: timestamp),
+           Self.modifierOnlyBinding(keyCode: tapped, modifierFlags: HotkeyBinding.modifierFlag(for: tapped)) == nil {
+            // Right ⌘, right ⌥ and Fn keep their existing single or double tap capture below.
+            completeRecording(HotkeyBinding(
+                keyCode: tapped, modifierFlags: HotkeyBinding.modifierFlag(for: tapped), pressCount: 2
+            ))
+            return false
         }
         if supportsAuxiliaryBindings {
             guard let binding = auxiliaryCapture.handle(
@@ -175,6 +194,15 @@ final class HotkeyRecorder: ObservableObject {
 
         completeRecording(binding)
         return true
+    }
+
+    private static func physicalEventType(_ type: NSEvent.EventType) -> HotkeyPhysicalEventType? {
+        switch type {
+        case .keyDown: .keyDown
+        case .keyUp: .keyUp
+        case .flagsChanged: .flagsChanged
+        default: nil
+        }
     }
 
     private func nsEventType(for type: CGEventType) -> NSEvent.EventType? {
