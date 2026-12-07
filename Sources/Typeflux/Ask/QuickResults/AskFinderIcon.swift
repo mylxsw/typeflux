@@ -16,22 +16,28 @@ enum AskFinderIcon {
             // Other previews share the worker's two child slots. Wait briefly for
             // those slots too, while preserving the child's failure as a failure.
             let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+            var retries = 0
             while true {
                 try Task.checkCancellation()
                 guard worker.permits(original) else { throw MediaFailure.unavailable }
                 if worker.activeCount >= 2 {
-                    guard ContinuousClock.now < deadline else { throw MediaFailure.unavailable }
+                    guard ContinuousClock.now < deadline else { throw MediaWorkAdmissionBusy.busy }
                     try await Task.sleep(for: .milliseconds(20))
                     continue
                 }
-                let result = try await MediaWorker.runPreview {
-                    guard !cancellation.isCancelled, worker.permits(original) else { throw MediaFailure.unavailable }
-                    return try MediaPreviewDisplay.renderIcon(icon, edge: edge, cancellation: cancellation, worker: worker,
-                                                              authorization: original)
+                do {
+                    let result = try await MediaWorker.runPreview {
+                        guard !cancellation.isCancelled, worker.permits(original) else { throw MediaFailure.unavailable }
+                        return try MediaPreviewDisplay.renderIcon(icon, edge: edge, cancellation: cancellation, worker: worker,
+                                                                  authorization: original)
+                    }
+                    try Task.checkCancellation()
+                    guard worker.permits(original) else { throw MediaFailure.unavailable }
+                    return result
+                } catch is MediaWorkAdmissionBusy where retries < 2 && ContinuousClock.now < deadline {
+                    retries += 1
+                    try await Task.sleep(for: .milliseconds(100 * retries))
                 }
-                try Task.checkCancellation()
-                guard worker.permits(original) else { throw MediaFailure.unavailable }
-                return result
             }
         } onCancel: { cancellation.cancel() }
     }
@@ -152,6 +158,7 @@ private struct AskNativeIconProjection<Content: View>: View {
             model: AskContextImageModel(maximumEdge: icon.map { AskLauncherIconCache.pixelEdge(for: $0) } ?? 56, nativeIcon: .init(icon: icon, revision: revision,
                 cache: cache, decode: decode.map { decoder in { @Sendable icon in try await decoder(icon) } },
                 useCache: useCache)), content: { image in content(image ?? cached) })
+            .id(cacheRevision.retry)
     }
 }
 

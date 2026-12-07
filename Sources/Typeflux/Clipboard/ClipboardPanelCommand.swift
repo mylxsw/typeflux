@@ -6,6 +6,7 @@ enum ClipboardPanelCommand: Equatable {
     case deleteSnippet(ClipboardEntry)
     case togglePause
     case openSettings
+    case openServices
     /// Deletes every unpinned clipboard item; voice history is kept.
     case clearUnpinned
     /// Deletes the unpinned clipboard items copied from one app.

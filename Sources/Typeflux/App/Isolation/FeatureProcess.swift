@@ -222,12 +222,22 @@ enum FeatureProcess {
     }
 
     static func receive(_ command: FeatureCommand) async throws -> Data {
-        try await ShortcutLatency.$current.withValue(command.latency) {
-            try await receiveTraced(command)
+        if ShortcutLatency.current == command.latency {
+            return try await receiveCommand(command)
+        }
+        // Bind synchronously when creating the task. Async TaskLocal bindings in
+        // the routing path can abort in optimized builds on older Swift runtimes.
+        let task = ShortcutLatency.$current.withValue(command.latency) {
+            Task { try await receiveCommand(command) }
+        }
+        return try await withTaskCancellationHandler {
+            try await task.value
+        } onCancel: {
+            task.cancel()
         }
     }
 
-    private static func receiveTraced(_ command: FeatureCommand) async throws -> Data {
+    private static func receiveCommand(_ command: FeatureCommand) async throws -> Data {
         if command.action == "resourceSnapshot" { return try JSONEncoder().encode(FeatureResourceSnapshot.capture()) }
         ShortcutLatency.record(.targetReceived)
         if command.action == "changed" {
@@ -312,14 +322,15 @@ actor FeatureSupervisor {
 
     func route(_ command: FeatureCommand, timeout: Duration = .seconds(10)) async throws -> Data {
         guard timeout > .zero, timeout <= .seconds(180) else { throw FeatureRPC.Failure.invalidMessage }
-        return try await ShortcutLatency.$current.withValue(command.latency) {
-            do { return try await routeTraced(command, timeout: timeout) }
-            catch { ShortcutLatency.record(.failed); throw error }
+        do { return try await routeCommand(command, timeout: timeout) }
+        catch {
+            ShortcutLatency.record(.failed, trace: command.latency)
+            throw error
         }
     }
 
-    private func routeTraced(_ command: FeatureCommand, timeout: Duration) async throws -> Data {
-        ShortcutLatency.record(.hostRouting)
+    private func routeCommand(_ command: FeatureCommand, timeout: Duration) async throws -> Data {
+        ShortcutLatency.record(.hostRouting, trace: command.latency)
         let draining = command.destination == .background && command.action.hasPrefix("media.") && children[.background] != nil
         let stateUpdate = command.destination == .host && ["status", "voiceState", "focus", "changed"].contains(command.action)
         guard !stopped || draining || stateUpdate else { throw FeatureRPC.Failure.unavailable }
@@ -440,14 +451,14 @@ actor FeatureSupervisor {
             Task { _ = try? await self.route(.init(destination: voiceOwner, action: "cancelRecording")) }
         }
         if command.destination.processOwner == .host {
-            ShortcutLatency.record(.targetWarm)
+            ShortcutLatency.record(.targetWarm, trace: command.latency)
             return try await FeatureProcess.receive(command)
         }
-        ShortcutLatency.record(children[command.destination.processOwner] == nil ? .targetCold : .targetWarm)
+        ShortcutLatency.record(children[command.destination.processOwner] == nil ? .targetCold : .targetWarm, trace: command.latency)
         let owner = command.destination.processOwner
         routesInFlight[owner, default: 0] += 1
         defer { routesInFlight[owner, default: 1] -= 1 }
-        let child = try await child(for: owner)
+        let child = try await child(for: owner, latency: command.latency)
         let channel = channelGenerations[owner], deadline = ContinuousClock.now.advanced(by: timeout)
         let payload = try JSONEncoder().encode(command)
         do {
@@ -644,11 +655,11 @@ actor FeatureSupervisor {
         }
     }
 
-    private func child(for role: FeatureRole) async throws -> Child {
+    private func child(for role: FeatureRole, latency: ShortcutLatencyTrace?) async throws -> Child {
         guard role != .host, role.processOwner == role else { throw FeatureRPC.Failure.invalidMessage }
         if let child = children[role] { return child }
         if let task = starting[role] { return try await task.value }
-        ShortcutLatency.record(.spawnRequested)
+        ShortcutLatency.record(.spawnRequested, trace: latency)
         let now = ContinuousClock.now
         launches[role] = (launches[role] ?? []).filter { $0.duration(to: now) < .seconds(60) }
         guard (launches[role]?.count ?? 0) < 3 else { throw FeatureRPC.Failure.busy }
@@ -705,7 +716,6 @@ actor FeatureSupervisor {
                 }
                 throw FeatureRPC.Failure.invalidMessage
             }
-            let latency = ShortcutLatency.current
             let process = Task.detached {
                 let directory = open("/", O_RDONLY | O_DIRECTORY | O_CLOEXEC)
                 defer { if directory >= 0 { close(directory) }; inherited.closeOnce(); reconnect?.stop() }

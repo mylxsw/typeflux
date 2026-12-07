@@ -124,12 +124,23 @@ struct AskClipboardPluginTests {
     }
 
     @Test func `media rows preserve image and file types`() async throws {
-        let image = ClipboardTestSupport.entry(.image, imagePath: "/tmp/shot.png")
-        let file = ClipboardTestSupport.entry(.files, filePaths: ["/tmp/report.pdf"])
+        let directory = ClipboardTestSupport.temporaryDirectory("AskClipboardPluginTests")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let imageURL = ClipboardTestSupport.makeFile(named: "shot.png", in: directory)
+        let fileURL = ClipboardTestSupport.makeFile(named: "report.pdf", in: directory)
+        let image = ClipboardTestSupport.entry(.image, imagePath: imageURL.path)
+        let file = ClipboardTestSupport.entry(.files, filePaths: [fileURL.path])
         let plugin = AskClipboardPlugin(entries: { [image, file] })
         let output = try await plugin.run(request(), plan: plugin.plan(request()))
-        #expect(output.items.first { $0.id == image.id }?.icon == .image(URL(fileURLWithPath: "/tmp/shot.png")))
-        #expect(output.items.first { $0.id == file.id }?.icon == .fileIcon(URL(fileURLWithPath: "/tmp/report.pdf")))
+        #expect(output.items.first { $0.id == image.id }?.icon == .image(imageURL))
+        #expect(output.items.first { $0.id == file.id }?.icon == .fileIcon(fileURL))
+
+        try FileManager.default.removeItem(at: fileURL)
+        let offline = try await plugin.run(request(), plan: plugin.plan(request()))
+        #expect(offline.items.first { $0.id == file.id }?.subtitle == L("clipboard.entry.missing"))
+        try Data([1]).write(to: fileURL)
+        let restored = try await plugin.run(request(), plan: plugin.plan(request()))
+        #expect(restored.items.first { $0.id == file.id }?.icon == .fileIcon(fileURL))
     }
 
     @Test func `keyword migrates and honors existing names and workflow reservations`() {

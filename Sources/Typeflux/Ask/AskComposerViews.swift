@@ -2886,6 +2886,8 @@ struct AskComposer: View {
                     AskComposerFootnote(text: feedback)
                         .transition(.opacity)
                         .layoutPriority(1)
+                } else if model.previewServiceNeedsAttention, !active {
+                    previewServiceButton
                 } else {
                     // The longest version that fits after the model; nothing when even the main key does not.
                     ViewThatFits(in: .horizontal) {
@@ -2938,6 +2940,9 @@ struct AskComposer: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 0)
+            if model.previewServiceNeedsAttention, model.plugins.plugin?.id == AskClipboardPlugin.id {
+                previewServiceButton
+            }
         }
         .padding(.horizontal, 16)
         .frame(height: launcherBottomBarHeight)
@@ -2947,6 +2952,16 @@ struct AskComposer: View {
         .overlay(alignment: .top) {
             Rectangle().fill(AskTheme.launcherSeparator).frame(height: 1).padding(.horizontal, 12)
         }
+    }
+
+    private var previewServiceButton: some View {
+        Button { model.openPreviewServiceSettings() } label: {
+            Label(L("settings.services.title"), systemImage: "exclamationmark.circle")
+                .font(.system(size: 11))
+                .lineLimit(1)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("ask.launcher.previewService")
     }
 
     private var launcherHint: String {

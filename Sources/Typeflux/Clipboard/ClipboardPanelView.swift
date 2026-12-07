@@ -287,7 +287,13 @@ extension ClipboardPanelView {
     @ViewBuilder
     private var noticeToast: some View {
         if let notice = model.notice {
-            Text(notice)
+            HStack(spacing: 8) {
+                Text(notice)
+                if model.noticeOffersServices {
+                    Button(L("settings.services.title")) { model.send(.openServices) }
+                        .accessibilityIdentifier("clipboard.previewService")
+                }
+            }
                 .font(.system(size: 12))
                 .padding(.horizontal, 12)
                 .padding(.vertical, 7)

@@ -72,7 +72,7 @@ private final class CopyActionsFixture: ClipboardContentActing {
             var visible = true, failures = 0
             action.start(entry: entry, plainText: false, paste: true, actions: sink, authorized: { true },
                 beforeCommit: { visible }, committed: { visible = false; action.cancelPreparation() },
-                failed: { failures += 1 }, delay: {
+                failed: { _ in failures += 1 }, delay: {
                     if change == 1 { sink.pasteboardRevision = 2 }
                     if change == 2 { NotificationCenter.default.post(name: .authTokenDidRefresh, object: nil) }
                 })
@@ -88,7 +88,7 @@ private final class CopyActionsFixture: ClipboardContentActing {
             if failure == 0 { sink.preparation = { throw MediaFailure.unavailable } }
             if failure == 1 { sink.succeeds = false }
             action.start(entry: entry, plainText: false, paste: false, actions: sink, authorized: { true },
-                committed: { committed += 1 }, failed: { failed += 1 })
+                committed: { committed += 1 }, failed: { _ in failed += 1 })
             try await wait { !action.isRunning }
             XCTAssertEqual(failed, failure < 2 ? 1 : 0); XCTAssertEqual(committed, failure == 2 ? 1 : 0)
             XCTAssertEqual(sink.prepares, 1); XCTAssertEqual(sink.pastes, 0)

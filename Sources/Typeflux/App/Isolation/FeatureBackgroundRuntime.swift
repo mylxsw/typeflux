@@ -147,7 +147,17 @@ final class FeatureBackgroundRuntime {
     private var busyEpochs: [String: TimeInterval] = [:]
     var isForegroundBusy: Bool { !busyOwners.isEmpty }
 
-    func start() {
+    func start(
+        waitForIdleCheck: @escaping @MainActor () async throws -> TimeInterval = {
+            try await Task.sleep(for: .seconds(5))
+            return ProcessInfo.processInfo.systemUptime
+        },
+        requestRetirement: @escaping @MainActor () async -> Void = {
+            _ = try? await FeatureProcess.route(.init(
+                destination: .host, action: "retireFeature", payload: Data("background".utf8)
+            ), timeout: .seconds(30))
+        }
+    ) {
         media.onBusy = { [weak self] busy in self?.setBusy("media", busy: busy) }
         let directory = healthDirectory ?? ModuleHealthStore.directory()
         let files = FileIndexModule(index: names, healthDirectory: directory)
@@ -179,17 +189,14 @@ final class FeatureBackgroundRuntime {
         FeatureProcess.configure(api: AskAPIClient(), preparation: preparation)
         idleTask = Task {
             while !Task.isCancelled {
-                do { try await Task.sleep(for: .seconds(5)) } catch { return }
-                if idlePolicy.shouldRetire(
-                    role: .background,
-                    blocked: !allowsRetirement,
-                    uptime: ProcessInfo.processInfo.systemUptime
-                ) {
-                    _ = try? await FeatureProcess.route(.init(
-                        destination: .host,
-                        action: "retireFeature",
-                        payload: Data("background".utf8)
-                    ))
+                let uptime: TimeInterval
+                do { uptime = try await waitForIdleCheck() } catch { return }
+                guard !Task.isCancelled else { return }
+                if idlePolicy.shouldRetire(role: .background, blocked: !allowsRetirement, uptime: uptime) {
+                    // The host's shutdown request stops this monitor. Keep the
+                    // retirement RPC alive so shutdown can finish and be acknowledged.
+                    let retirement = Task { await requestRetirement() }
+                    await retirement.value
                 }
             }
         }

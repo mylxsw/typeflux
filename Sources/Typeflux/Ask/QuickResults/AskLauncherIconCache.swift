@@ -10,7 +10,9 @@ import UniformTypeIdentifiers
 final class AskLauncherIconCache {
     final class Revision: ObservableObject {
         @Published private(set) var value = 0
+        @Published private(set) var retry = 0
         func advance() { value &+= 1 }
+        func retryMissing() { retry &+= 1 }
     }
     private struct WeakRevision { weak var value: Revision? }
     private struct Key: Hashable {
@@ -170,11 +172,17 @@ final class AskLauncherIconCache {
             remember(result, for: key)
             return result
         }
+        try Task.checkCancellation()
+        guard generation == currentGeneration, applicationFingerprints[icon.value] == currentFingerprint,
+              !key.isPrivate || fileGeneration == currentFileGeneration else { throw CancellationError() }
         if let result = cached(icon, revision: revision) { return result }
         if decode == nil, let authorization, !worker.permits(authorization) { throw MediaFailure.unavailable }
         let client = UUID()
         let task: Task<AskFilePreviewPDF.Result, Error>
         let original: MediaWorker.Authorization?
+        if let previous = pending[key], let authorization = previous.authorization, !worker.permits(authorization) {
+            pending.removeValue(forKey: key)?.task.cancel()
+        }
         if var current = pending[key] {
             original = current.authorization
             current.clients.insert(client); pending[key] = current; task = current.task
@@ -228,12 +236,12 @@ final class AskLauncherIconCache {
         let key = Key(icon, revision: revision), completed = cached(icon, revision: revision)
         let currentFingerprint = applicationFingerprints[icon.value]
         let worker = worker
-        let original = completed == nil && decode == nil && diskCache == nil ? worker.authorization() : nil
+        let original = completed == nil && decode == nil ? worker.authorization() : nil
         let current: @MainActor @Sendable () -> Bool = { [weak self] in
             guard let self, !Task.isCancelled, self.generation == currentGeneration,
                   self.applicationFingerprints[icon.value] == currentFingerprint,
                   !key.isPrivate || self.fileGeneration == currentFileGeneration else { return false }
-            return original.map { worker.permits($0) } ?? true
+            return self.diskCache != nil || (original.map { worker.permits($0) } ?? true)
         }
         return .init(decode: { [self] in
             guard current() else { throw MediaFailure.unavailable }
@@ -242,6 +250,15 @@ final class AskLauncherIconCache {
             guard current() else { throw MediaFailure.unavailable }
             return result
         }, isCurrent: current)
+    }
+
+    /// Visible projections can start a fresh request after Services restores the helper.
+    func previewServiceBecameReady() {
+        suspendApplicationWarmup()
+        cancelPrefetch()
+        for (key, revision) in revisions {
+            if cached(key.icon, revision: key.revision) == nil { revision.value?.retryMissing() }
+        }
     }
 
     /// Replace stale-query prefetches. Returned handles let owners collect accepted work.

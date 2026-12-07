@@ -7,7 +7,9 @@ final class MediaWorker: @unchecked Sendable {
     static let shared = MediaWorker(requiresLifecycle: true)
     static let recordingExport = MediaWorker(timeout: 600, requiresLifecycle: true)
     static let recordingTimeline = MediaWorker(timeout: 30, requiresLifecycle: true)
-    static let previews = MediaWorker(timeout: 3, requiresLifecycle: true)
+    static let previews = MediaWorker(timeout: 3, requiresLifecycle: true, run: {
+        try FeatureMediaExecution.run($0, separateQueueTimeout: true, cancelled: $1)
+    })
     static let clipboardThumbnails = MediaWorker(timeout: 3, requiresLifecycle: true)
     static let frameRegistration = MediaWorker(timeout: 3, requiresLifecycle: true)
     // Vision may compile its language models on the first request after an OS update.
@@ -93,7 +95,7 @@ final class MediaWorker: @unchecked Sendable {
     }
 
     /// Result extraction finishes before the private directory can be retired.
-    func perform<T>(_ operation: MediaRequest.Operation, input: Input, preview: MediaPreviewOptions? = nil, normalization: MediaImageType? = nil, icon: MediaNativeIcon? = nil, quickLook: MediaQuickLook? = nil, clipboard: MediaClipboardOptions? = nil, textInput: MediaTextInput? = nil, registration: MediaRegistrationInput? = nil, retaining: AnyObject? = nil, authorization: Authorization? = nil,
+    func perform<T>(_ operation: MediaRequest.Operation, input: Input, preview: MediaPreviewOptions? = nil, normalization: MediaImageType? = nil, icon: MediaNativeIcon? = nil, quickLook: MediaQuickLook? = nil, clipboard: MediaClipboardOptions? = nil, textInput: MediaTextInput? = nil, registration: MediaRegistrationInput? = nil, retaining: AnyObject? = nil, authorization: Authorization? = nil, reportBusy: Bool = false,
                     isCancelled: @escaping @Sendable () -> Bool,
                     extract: (MediaResponse, Int32) throws -> T) throws -> T {
         var request = MediaRequest(operation: operation)
@@ -108,7 +110,7 @@ final class MediaWorker: @unchecked Sendable {
         let encoded = try JSONEncoder().encode(request)
         guard encoded.count <= (preview == nil ? MediaLimits.requestBytes : MediaPreviewOptions.requestBytes)
         else { throw MediaFailure.tooLarge }
-        return try owned(id: request.id, retaining: retaining, authorization: authorization, isCancelled: isCancelled) { lease, executable, timeout, run, cancelled in
+        return try owned(id: request.id, retaining: retaining, authorization: authorization, reportBusy: reportBusy, isCancelled: isCancelled) { lease, executable, timeout, run, cancelled in
         let id = request.id
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("typeflux-media-" + id.uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
@@ -158,7 +160,8 @@ final class MediaWorker: @unchecked Sendable {
     }
 
     /// The caller owns its directory policy; failed producers must retain their outputs.
-    func owned<T>(id: UUID, retaining: AnyObject?, authorization: Authorization? = nil, isCancelled: @escaping @Sendable () -> Bool,
+    func owned<T>(id: UUID, retaining: AnyObject?, authorization: Authorization? = nil, reportBusy: Bool = false,
+                  isCancelled: @escaping @Sendable () -> Bool,
                   body: (MediaLease, URL, TimeInterval, Runner, @escaping @Sendable () -> Bool) throws -> T) throws -> T {
         // Caller cancellation can query this worker; never invoke it under our state lock.
         guard !isCancelled() else { throw MediaFailure.unavailable }
@@ -166,7 +169,11 @@ final class MediaWorker: @unchecked Sendable {
         lease.retained = retaining
         let gate: ModuleWorkerGate?, generation: UUID?
         (gate, generation) = try lock.withLock {
-            guard !disabled, active.count < 2, active[id] == nil else { throw MediaFailure.unavailable }
+            guard !disabled, active[id] == nil else { throw MediaFailure.unavailable }
+            if active.count >= 2 {
+                if reportBusy { throw MediaWorkAdmissionBusy.busy }
+                throw MediaFailure.unavailable
+            }
             if requiresLifecycle && lifecycle == nil { throw MediaFailure.unavailable }
             let generation: UUID?
             if let authorization {
@@ -198,7 +205,10 @@ final class MediaWorker: @unchecked Sendable {
             gate?.succeeded(generation)
             return value
         } catch {
-            if error is MediaWorkAdmissionBusy { throw MediaFailure.unavailable }
+            if error is MediaWorkAdmissionBusy {
+                if reportBusy { throw error }
+                throw MediaFailure.unavailable
+            }
             if error is CancellationError { throw error }
             if !cancelled() {
                 if let gate, lease.infrastructureFailed { gate.failed(generation, configuration: lease.configurationFailure) }

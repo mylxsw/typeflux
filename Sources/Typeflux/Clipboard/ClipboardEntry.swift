@@ -33,6 +33,12 @@ struct ClipboardEntry: Identifiable, Equatable, Sendable {
         filePaths.map { URL(fileURLWithPath: $0) }
     }
 
+    /// Availability can change while the history record stays the same.
+    func hasMissingContent(fileExists: (String) -> Bool = FileManager.default.fileExists(atPath:)) -> Bool {
+        if !filePaths.isEmpty { return filePaths.contains { !fileExists($0) } }
+        return imagePath.map { !fileExists($0) } ?? false
+    }
+
     /// Files the entry pastes or previews: the copied files, or the stored image.
     var contentURLs: [URL] {
         if let imagePath { return [URL(fileURLWithPath: imagePath)] }

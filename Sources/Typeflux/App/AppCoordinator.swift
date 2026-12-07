@@ -329,8 +329,19 @@ final class AppCoordinator {
         else { await SemanticFileSearchService.shared.startForApplication(using: di.moduleRegistry) }
         // Submissions from a retired helper generation are deliberately discarded.
         // Re-read the current installed-app list when its replacement is ready.
-        await di.moduleRegistry.registrations.first { $0.id == .mediaPreviews }?.health.forEachReadyGeneration {
-            self.di.askConversationWindowController?.model.prepareLauncherAppIcons()
+        guard let health = di.moduleRegistry.registrations.first(where: { $0.id == .mediaPreviews })?.health,
+              let stream = try? health.observe() else { return }
+        var readyGeneration: UUID?
+        for await snapshot in stream {
+            guard !Task.isCancelled else { return }
+            guard let model = di.askConversationWindowController?.model else { continue }
+            let needsAttention = snapshot.state == .degraded || snapshot.state == .circuitOpen
+            if model.previewServiceNeedsAttention != needsAttention { model.previewServiceNeedsAttention = needsAttention }
+            if snapshot.state == .ready, snapshot.generation != readyGeneration {
+                readyGeneration = snapshot.generation
+                model.launcherIconCache.previewServiceBecameReady()
+                model.prepareLauncherAppIcons()
+            }
         }
     }
 

@@ -30,6 +30,37 @@ struct FeatureProcessConsolidationTests {
         #expect(FeatureRole.voice.modules == [.whisperInference])
     }
 
+    @Test func `routing binds the command trace and clears inherited traces for untraced commands`() async throws {
+        let previous = FeatureProcess.handle
+        defer { FeatureProcess.handle = previous }
+        let trace = ShortcutLatencyTrace(id: UUID(), feature: .launcher, date: Date(),
+                                         uptime: ProcessInfo.processInfo.systemUptime)
+        var received: [ShortcutLatencyTrace?] = []
+        FeatureProcess.handle = { command in
+            await Task.yield()
+            received.append(ShortcutLatency.current)
+            return command.payload
+        }
+        let supervisor = FeatureSupervisor(api: AskTestAPI(), cache: try AskConversationCache.inMemory(),
+                                           auth: FeatureAuth.capture())
+        let untraced = FeatureCommand(destination: .launcher, action: "ping")
+        let traced = FeatureCommand(destination: .launcher, action: "fixture", latency: trace)
+        let run = ShortcutLatency.$eventSink.withValue(.init(record: { _ in })) {
+            Task {
+                _ = try await supervisor.route(traced)
+                let inherited = ShortcutLatency.$current.withValue(trace) {
+                    Task {
+                        _ = try await supervisor.route(untraced)
+                        #expect(ShortcutLatency.current == trace)
+                    }
+                }
+                try await inherited.value
+            }
+        }
+        try await run.value
+        #expect(received == [trace, nil])
+    }
+
     @Test func `merged commands keep their logical destination and payload without spawning`() async throws {
         let previous = FeatureProcess.handle
         defer { FeatureProcess.handle = previous }

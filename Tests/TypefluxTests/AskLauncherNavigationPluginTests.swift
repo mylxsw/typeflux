@@ -66,6 +66,21 @@ struct AskLauncherNavigationPluginTests {
         #expect(try f.model.performPluginAction(#require(plan.action(for: .enter))) == .stay)
     }
 
+    @Test func previewServiceSettingsDismissesLauncherBeforeOpeningSettings() throws {
+        let f = try AskTestFixture()
+        var events: [String] = []
+        f.model.onDismissLauncher = { events.append("dismiss") }
+        f.model.openPreviewServiceSettings()
+        #expect(events.isEmpty)
+
+        f.model.onOpenSettings = { section in
+            #expect(section == .settings)
+            events.append("settings")
+        }
+        f.model.openPreviewServiceSettings()
+        #expect(events == ["dismiss", "settings"])
+    }
+
     @Test func `history filters chinese and english titles and shows newest first`() async throws {
         let rows: [AskConversationSummary] = [
             .init(id: "old", title: "Project planning", updatedAt: Date(timeIntervalSince1970: 1)),
