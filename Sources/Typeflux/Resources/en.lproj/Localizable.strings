@@ -4188,7 +4188,6 @@
 "screenshot.tool.arrow" = "Arrow";
 "screenshot.tool.pen" = "Pen";
 "screenshot.tool.highlighter" = "Highlighter";
-"screenshot.tool.select" = "Select annotation";
 "screenshot.text.editKeys" = "Return for a new line · ⌘Return to finish editing";
 "screenshot.tool.text" = "Text";
 "screenshot.tool.counter" = "Number";

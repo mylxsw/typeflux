@@ -182,7 +182,7 @@ final class ScreenshotAnnotationEditorTests: XCTestCase {
     func testChangingMosaicOptionsChangesTheSelectedMosaic() {
         var editor = self.editor(with: .mosaic)
         draw(&editor, from: CGPoint(x: 10, y: 10), to: CGPoint(x: 50, y: 30))
-        editor.selectTool(nil)
+        editor.selectTool(.mosaic)
         XCTAssertFalse(editor.showsMosaicOptions)
         _ = editor.mouseDown(at: CGPoint(x: 20, y: 20), crop: crop, cropHit: .inside)
         editor.mouseUp(at: CGPoint(x: 20, y: 20))

@@ -117,9 +117,8 @@ final class ScreenshotCoordinator {
                              monitor: ScrollUserActivityMonitor(), presenter: ScrollCaptureOverlayController())
     }
 
-    /// Starts a screenshot. While framing, starting again selects the whole display;
-    /// while capturing or finishing, it is ignored with a notice. With a `followUp`, the chosen
-    /// region goes straight to it instead of the editor.
+    /// Starts one screenshot session at a time. With a `followUp`, the chosen region
+    /// goes straight to it instead of the editor.
     func start(mode: ScreenshotMode = .region, followUp: ScreenshotFollowUp? = nil) {
         guard FeatureProcess.owns(.screenshot) else {
             FeatureProcess.send(FeatureScreenshotRequest(mode: mode, followUp: followUp).command); return
@@ -130,20 +129,8 @@ final class ScreenshotCoordinator {
             onRecordingRequested?(mode == .gif ? .gif : .mp4, nil)
             return
         }
-        switch state {
-        case .idle:
-            break
-        case .selecting, .editing:
-            ShortcutLatency.record(.dismissed)
-            overlay.selectFullScreen()
-            state = .editing
-            return
-        case .capturing:
+        guard state == .idle else {
             ShortcutLatency.record(.blocked)
-            return
-        case .finishing, .scrolling, .editingLongImage:
-            ShortcutLatency.record(.blocked)
-            toast.show(.busy)
             return
         }
         analyticsRun = analytics.start(.screenshot, properties: ["capture_mode": mode.rawValue, "entry_point": "screenshot"])

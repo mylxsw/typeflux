@@ -352,11 +352,11 @@ final class ScreenshotEditorOverlayTests: XCTestCase {
         let first = try XCTUnwrap(view.editor.selected)
         drag(view, from: CGPoint(x: 180, y: 50), to: CGPoint(x: 270, y: 100))
         let second = try XCTUnwrap(view.editor.selected)
-        XCTAssertTrue(view.handleKeyDown(Key.keyV, modifiers: []))
-        view.mouseDown(at: CGPoint(x: 100, y: 74), clickCount: 1)
-        view.mouseUp(at: CGPoint(x: 100, y: 74))
+        XCTAssertFalse(view.handleKeyDown(Key.keyV, modifiers: []))
+        view.mouseDown(at: CGPoint(x: 100, y: 50), clickCount: 1)
+        view.mouseUp(at: CGPoint(x: 100, y: 50))
         XCTAssertEqual(view.editor.selectedID, first.id)
-        view.toolbarModel.perform(.tool(.rect))
+        XCTAssertEqual(view.editor.tool, .rect)
         view.toolbarModel.perform(.styleChange(began: true))
         view.toolbarModel.perform(.size(6))
         view.toolbarModel.perform(.size(8))
@@ -366,6 +366,10 @@ final class ScreenshotEditorOverlayTests: XCTestCase {
         XCTAssertEqual(view.editor.toolStyles[.rect].size, 3)
         view.perform(.undo)
         XCTAssertEqual(view.editor.document.annotations, [first, second])
+
+        // With the rectangle tool still active, empty space inside a frame accepts a new drawing.
+        drag(view, from: CGPoint(x: 72, y: 70), to: CGPoint(x: 120, y: 85))
+        XCTAssertEqual(view.editor.document.annotations.count, 3)
     }
 
     func testVisibleSliderResizesTheSelectedText() async throws {
