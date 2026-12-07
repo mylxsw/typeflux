@@ -100,6 +100,45 @@ struct FeatureBackgroundRuntimeTests {
 }
 
 extension FeatureBackgroundRuntimeTests {
+    @Test func idleShutdownDoesNotCancelTheRetirementRequest() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let domain = "feature-background-idle-" + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: domain))
+        let previous = FeatureProcess.handle
+        defer {
+            FeatureProcess.handle = previous
+            defaults.removePersistentDomain(forName: domain)
+            try? FileManager.default.removeItem(at: root)
+        }
+        let settings = SettingsStore(defaults: defaults)
+        let names = AskFileIndex(configuration: { (false, .init()) }, snapshotURL: root.appendingPathComponent("files.bin"),
+                                 defaults: defaults)
+        let content = SemanticFileSearchService(settings: settings, directory: root, supported: false, automaticStart: false)
+        let runtime = FeatureBackgroundRuntime(names: names, content: content,
+                                               healthDirectory: root.appendingPathComponent("health"))
+        var tick: TimeInterval = 0
+        var retirement: Result<Void, Error>?
+        runtime.start(waitForIdleCheck: {
+            try await Task.sleep(for: .milliseconds(20))
+            tick += 180
+            return tick
+        }, requestRetirement: { [weak runtime] in
+            guard let runtime else { return }
+            do {
+                _ = try await runtime.handle(.init(destination: .background, action: "shutdown"))
+                try Task.checkCancellation()
+                retirement = .success(())
+            } catch {
+                retirement = .failure(error)
+            }
+        })
+        for _ in 0..<200 where retirement == nil { try await Task.sleep(for: .milliseconds(10)) }
+        if retirement == nil {
+            _ = try await runtime.handle(.init(destination: .background, action: "shutdown"))
+        }
+        try #require(retirement).get()
+    }
+
     @Test func servicePublishesHealthAndIndexStateAndStopsItsObserversWithoutAppStartup() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let domain = "feature-service-" + UUID().uuidString
