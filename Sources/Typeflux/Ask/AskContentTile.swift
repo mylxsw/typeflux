@@ -300,17 +300,24 @@ struct AskAttachmentTile: View {
     var onRemove: (() -> Void)?
     /// Replaces the preview popover, e.g. a sent file opening in the side panel.
     var onOpen: (() -> Void)?
+    var sentMessageID: String?
     @State private var previewing = false
     @StateObject private var imageModel = AskContextImageModel()
     @Environment(\.askContextImageAccess) private var imageAccess
-    private var image: NSImage? { imageModel.displayed(attachment.image, access: imageAccess) }
+    private var sentAttachment: AskSentAttachmentPreviewCache.Key? {
+        guard attachment.kind == .image, let sentMessageID else { return nil }
+        return .init(messageID: sentMessageID, attachmentID: attachment.id)
+    }
+    private var image: NSImage? {
+        imageModel.displayed(attachment.image, access: imageAccess, sentAttachment: sentAttachment)
+    }
 
     var body: some View {
         AskContentTile(tile: AskContentTileModel.make(attachment), image: image, side: side,
                        onOpen: open, onRemove: onRemove)
             .popover(isPresented: $previewing) { AskAttachmentPreview(attachment: attachment, image: image) }
             .task(id: AskContextImageModel.Identity(source: attachment.image, epoch: imageAccess.epoch)) {
-                await imageModel.load(attachment.image, access: imageAccess)
+                await imageModel.load(attachment.image, access: imageAccess, sentAttachment: sentAttachment)
             }
             .onDisappear { imageModel.cancel(); previewing = false }
             .accessibilityIdentifier("ask.content.attachment")

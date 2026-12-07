@@ -275,6 +275,27 @@ struct AskContentTileTests {
         #expect(find("ask.content.source.preview", in: window) != nil, "Source metadata keeps its chip")
     }
 
+    @Test func returningSentAttachmentDrawsCachedPixelsOnItsFirstRender() throws {
+        let scope = AskImagePresentationScope()
+        let access = AskImagePresentationAccess(scope: scope, epoch: scope.epoch, authorize: { true })
+        let attachment = AskAttachment(id: "screenshot", kind: .image, name: "Screenshot", image: "synthetic")
+        let key = AskSentAttachmentPreviewCache.Key(messageID: "question", attachmentID: attachment.id)
+        let raster = AskAttachmentFixture.image(width: 32, height: 32)
+        scope.sentAttachmentPreviews.store(NSImage(cgImage: raster, size: .zero), raster: raster,
+                                           for: key, source: "synthetic", authorize: { true })
+        let side = AskContentTile.sentSide
+        let window = host(AskAttachmentTile(attachment: attachment, side: side, sentMessageID: key.messageID)
+            .environment(\.askContextImageAccess, access), size: NSSize(width: side, height: side))
+        defer { window.close() }
+        let view = try #require(window.contentView)
+        view.layoutSubtreeIfNeeded()
+        let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        let sample = try #require(bitmap.colorAt(x: bitmap.pixelsWide / 4, y: bitmap.pixelsHigh / 2)?
+            .usingColorSpace(.deviceRGB))
+        #expect(sample.blueComponent > 0.55 && sample.blueComponent > sample.redComponent + 0.3)
+    }
+
     @Test func tokensAndTilesRenderOnTheirOwn() async throws {
         let tools = [AskChosenTool(kind: .skill, name: "email-reply"), AskChosenTool(kind: .mcpServer, name: "github")]
         let window = host(VStack {
