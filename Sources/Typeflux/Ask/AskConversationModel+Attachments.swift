@@ -1,13 +1,26 @@
 import AppKit
 import Foundation
 
+enum AskAttachmentNotice {
+    case message(String)
+    /// Looks up the current model's hint whenever the composer displays the notice.
+    case imageCapability
+}
+
 extension AskConversationModel {
     func isLoadingAttachments(launcher: Bool) -> Bool {
         (attachmentLoads[visionDraftKey(launcher: launcher)] ?? 0) > 0
     }
 
     func attachmentNotice(launcher: Bool) -> String? {
-        launcher ? launcherAttachmentNotice : attachmentNotice
+        switch launcher ? launcherAttachmentNotice : attachmentNotice {
+        case let .message(text): return text
+        case .imageCapability:
+            let current = launcher ? launcherDraft : draft
+            guard current.attachedImageCount > 0 else { return nil }
+            return screenshotCapability(launcher: launcher).hint
+        case nil: return nil
+        }
     }
 
     func dismissAttachmentNotice(launcher: Bool) {
@@ -23,8 +36,8 @@ extension AskConversationModel {
                         load: (@Sendable ([AskAttachmentSource]) -> AskAttachmentBatch)? = nil) {
         guard !sources.isEmpty else { return }
         guard attachmentWork.count < 2 else {
-            if launcher { launcherAttachmentNotice = AskAttachmentError.busy.message }
-            else { attachmentNotice = AskAttachmentError.busy.message }
+            if launcher { launcherAttachmentNotice = .message(AskAttachmentError.busy.message) }
+            else { attachmentNotice = .message(AskAttachmentError.busy.message) }
             return
         }
         let key = visionDraftKey(launcher: launcher)
@@ -62,15 +75,12 @@ extension AskConversationModel {
         let (batch, kindNotice) = admitFolders(incoming, launcher: launcher)
         var refusal = batch.failure
         if launcher { refusal = launcherDraft.append(batch.items) ?? refusal } else { refusal = draft.append(batch.items) ?? refusal }
-        let message = refusal?.message ?? kindNotice
-        if launcher { launcherAttachmentNotice = message } else { attachmentNotice = message }
+        var notice = (refusal?.message ?? kindNotice).map(AskAttachmentNotice.message)
         if batch.items.contains(where: { $0.kind == .image }) {
             switchToVisionModelIfNeeded(launcher: launcher, needsVision: true)
-            if screenshotCapability(launcher: launcher) != .supported, message == nil {
-                let hint = screenshotCapability(launcher: launcher).hint
-                if launcher { launcherAttachmentNotice = hint } else { attachmentNotice = hint }
-            }
+            notice = notice ?? .imageCapability
         }
+        if launcher { launcherAttachmentNotice = notice } else { attachmentNotice = notice }
         persistDrafts()
     }
 

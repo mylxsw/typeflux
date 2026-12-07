@@ -251,7 +251,7 @@ struct AskConversationKindTests {
         f.model.setConversationKind(.chat, launcher: false)
         f.model.applyAttachments(.init(items: [folder]), launcher: false)
         #expect(f.model.conversationKind(launcher: false) == .work)
-        #expect(f.model.attachmentNotice == L("ask.kind.switchedToWork"))
+        #expect(f.model.attachmentNotice(launcher: false) == L("ask.kind.switchedToWork"))
         #expect(f.model.draft.attachments?.map(\.id) == ["f"])
 
         f.model.newConversation()
@@ -262,7 +262,7 @@ struct AskConversationKindTests {
         f.model.applyAttachments(.init(items: [folder, file]), launcher: false)
         #expect(f.model.conversationKind(launcher: false) == .chat)
         #expect(f.model.draft.attachments?.map(\.id) == ["d"])
-        #expect(f.model.attachmentNotice == L("ask.kind.chatFolderRefused"))
+        #expect(f.model.attachmentNotice(launcher: false) == L("ask.kind.chatFolderRefused"))
     }
 
     @Test func switchingBackToChatDropsFolders() throws {
@@ -273,13 +273,13 @@ struct AskConversationKindTests {
                                      AskAttachment(id: "d", kind: .file, name: "a.txt", text: "a")]
         f.model.setConversationKind(.chat, launcher: false)
         #expect(f.model.draft.attachments?.map(\.id) == ["d"])
-        #expect(f.model.attachmentNotice == L("ask.kind.foldersRemoved"))
+        #expect(f.model.attachmentNotice(launcher: false) == L("ask.kind.foldersRemoved"))
 
         f.model.launcherDraft.kind = "work"
         f.model.launcherDraft.attachments = [AskAttachment(id: "f", kind: .folder, name: "Downloads")]
         f.model.setConversationKind(.chat, launcher: true)
         #expect(f.model.launcherDraft.attachments == nil)
-        #expect(f.model.launcherAttachmentNotice == L("ask.kind.foldersRemoved"))
+        #expect(f.model.attachmentNotice(launcher: true) == L("ask.kind.foldersRemoved"))
     }
 
     // MARK: - Engine

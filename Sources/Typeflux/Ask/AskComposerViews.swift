@@ -2063,7 +2063,7 @@ struct AskComposer: View {
         .transaction { $0.animation = nil; $0.disablesAnimations = true }
     }
 
-    private var submissionIssue: AskSubmissionIssue? { model.submissionIssues[launcher] }
+    private var submissionIssue: AskSubmissionIssue? { model.displayedSubmissionIssue(launcher: launcher) }
 
     private var showsScreenshotPermissionHint: Bool {
         !draft.wrappedValue.includeScreenshot && !model.screenCaptureAllowed

@@ -162,7 +162,7 @@ extension AskConversationModel: ScreenshotFollowUpHandling {
             showScreenshotText()
             confirm(L("screenshot.ask.tooLong"), for: .seconds(6))
         case .failure(.unreadable):
-            launcherAttachmentNotice = AskAttachmentError.unreadable(L("screenshot.ask.attachmentName")).message
+            launcherAttachmentNotice = .message(AskAttachmentError.unreadable(L("screenshot.ask.attachmentName")).message)
         }
     }
 

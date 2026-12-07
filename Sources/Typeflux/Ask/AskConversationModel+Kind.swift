@@ -42,8 +42,8 @@ extension AskConversationModel {
         if kind == .chat, current.attachments?.contains(where: { $0.kind == .folder }) == true {
             current.attachments?.removeAll { $0.kind == .folder }
             if current.attachments?.isEmpty == true { current.attachments = nil }
-            if launcher { launcherAttachmentNotice = L("ask.kind.foldersRemoved") }
-            else { attachmentNotice = L("ask.kind.foldersRemoved") }
+            if launcher { launcherAttachmentNotice = .message(L("ask.kind.foldersRemoved")) }
+            else { attachmentNotice = .message(L("ask.kind.foldersRemoved")) }
         }
         if launcher { launcherDraft = current } else { draft = current }
         persistDrafts()

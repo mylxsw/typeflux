@@ -108,7 +108,7 @@ struct AskCommandRenderTests {
         f.model.draft.skills = ["meeting-notes"]
         f.model.draft.mcpServers = ["github"]
         f.model.confirm("Done", for: .seconds(5))
-        f.model.attachmentNotice = "Notice"
+        f.model.attachmentNotice = .message("Notice")
         let workspace = compact ? AnyView(VStack {
             Spacer(minLength: 0)
             AskComposer(model: f.model, compact: true, launcher: false)

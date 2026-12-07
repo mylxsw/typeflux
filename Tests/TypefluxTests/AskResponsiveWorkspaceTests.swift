@@ -301,7 +301,7 @@ struct AskResponsiveWorkspaceTests {
             AskAttachment(kind: .file, name: "example-\($0).txt", text: "Synthetic attachment \($0)")
         })
         host.fixture.model.draft.skills = ["meeting-notes", "summarize"]
-        host.fixture.model.attachmentNotice = "Synthetic attachment notice"
+        host.fixture.model.attachmentNotice = .message("Synthetic attachment notice")
         try await settle(host.window)
         let input = try editor(in: host.window)
         input.setSelectedRange(NSRange(location: (input.string as NSString).length, length: 0))

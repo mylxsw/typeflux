@@ -451,9 +451,8 @@ final class AskConversationModel: ObservableObject {
     /// Drafts whose user switched back, so they are not switched again.
     var visionSwitchDeclined: Set<String> = []
     @Published var screenshotNotice: String?
-    /// Why the last files could not all be attached, per composer.
-    @Published var attachmentNotice: String?
-    @Published var launcherAttachmentNotice: String?
+    @Published var attachmentNotice: AskAttachmentNotice?
+    @Published var launcherAttachmentNotice: AskAttachmentNotice?
     /// Whether the network can reach Typeflux Cloud; false offers local models instead.
     @Published var networkAvailable = true
     var networkMonitor: NWPathMonitor?
@@ -1500,13 +1499,14 @@ final class AskConversationModel: ObservableObject {
 
     func modelSelectionIssue(_ reference: String, cloudAvailable: Bool, hasImage: Bool) -> AskSubmissionIssue? {
         if !cloudAvailable, reference.hasPrefix("cloud:") {
-            return .init(text: L("ask.local.modelRequired"), offersModels: true, offersSignIn: !isSignedIn)
+            return .init(text: L("ask.local.modelRequired"), offersModels: true, offersSignIn: !isSignedIn,
+                         blockedModelReference: reference)
         }
         guard let (provider, model) = modelLibrary.registry.resolve(reference) else {
-            return .init(text: L("ask.models.unavailable"), offersModels: true)
+            return .init(text: L("ask.models.unavailable"), offersModels: true, blockedModelReference: reference)
         }
         return modelLibrary.selectionReason(model, provider: provider, hasImage: hasImage, loggedIn: cloudAvailable)
-            .map { .init(text: $0, offersModels: true) }
+            .map { .init(text: $0, offersModels: true, blockedModelReference: reference) }
     }
 
     private func stageFolderSubmission(_ submitted: AskDraft, conversation: AskConversation, route: AskRoute,
@@ -1520,7 +1520,7 @@ final class AskConversationModel: ObservableObject {
                }
            }),
            expiredFolderNotices.insert(id).inserted {
-            attachmentNotice = L("ask.folder.expired")
+            attachmentNotice = .message(L("ask.folder.expired"))
         }
         do {
             try tools.stageFolders(folders, lifetime: .conversationSession,

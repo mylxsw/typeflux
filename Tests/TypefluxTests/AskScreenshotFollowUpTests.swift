@@ -396,6 +396,30 @@ struct AskScreenshotFollowUpTests {
         #expect(model.attachmentLoads.isEmpty)
     }
 
+    @Test func switchingModelsClearsTheLongScreenshotNoticeAndKeepsTheDraft() async throws {
+        let fixture = try await AskImageCapabilityTests().fixture()
+        defer { fixture.model.resetSession() }
+        let model = fixture.model
+        model.selectModel("cloud:text", launcher: true)
+        model.handle(.askAI, image: image(width: 600, height: 3600))
+        try await fixture.wait { model.launcherDraft.attachedImageCount == 2 }
+        #expect(model.attachmentNotice(launcher: true) == L("ask.image.unsupported"))
+
+        let attachments = model.launcherDraft.attachments
+        model.launcherDraft.text = "Explain this page"
+        model.selectModel("cloud:vision", launcher: true)
+        #expect(model.attachmentNotice(launcher: true) == nil)
+        #expect(model.launcherDraft.attachments == attachments)
+        #expect(model.launcherDraft.text == "Explain this page")
+        model.launcherDraft.storesLocally = false
+        model.submitLauncher()
+        try await fixture.wait { model.busyIds.isEmpty }
+        let sent = try #require(await fixture.api.sends.last)
+        #expect(sent.modelRef == "cloud:vision")
+        #expect(sent.text == "Explain this page")
+        #expect(sent.attachments?.map(\.image) == attachments?.map(\.image))
+    }
+
     @Test func aScreenshotTooLongForTheAIIsReadFirst() async throws {
         let (fixture, _) = try fixture(["a very long page"])
         defer { fixture.model.resetSession() }
@@ -445,7 +469,7 @@ struct AskScreenshotFollowUpTests {
         defer { fixture.model.resetSession() }
         let model = fixture.model
         model.applyScreenshotAttachments(.failure(.unreadable), image: image())
-        #expect(model.launcherAttachmentNotice
+        #expect(model.attachmentNotice(launcher: true)
             == AskAttachmentError.unreadable(L("screenshot.ask.attachmentName")).message)
     }
 
