@@ -88,6 +88,8 @@ struct ScreenshotAnnotationEditor {
     private(set) var editingTextID: UUID?
     /// A callout just drawn, waiting for its text; it joins the document once the text is typed.
     private(set) var calloutDraft: ScreenshotAnnotation?
+    /// A value snapshot local to this editor. Each paste advances its position.
+    private var copiedAnnotation: ScreenshotAnnotation?
     private var drag: Drag?
     /// The annotations before a slider drag began, so the whole drag undoes in one step.
     private var styleChangeStart: [ScreenshotAnnotation]?
@@ -206,6 +208,11 @@ struct ScreenshotAnnotationEditor {
     mutating func mouseDown(at point: CGPoint, clickCount: Int = 1, shift: Bool = false, crop: CGRect,
                             cropHit: ScreenshotSelection.Hit) -> Press {
         drag = nil
+        if clickCount >= 2, crop.contains(point), let hit = document.hit(at: point), hit.editableText != nil {
+            selectedID = hit.id
+            editingTextID = hit.id
+            return .editText(hit.id)
+        }
         if let selected, let handle = bendHandle,
            hypot(handle.x - point.x, handle.y - point.y) <= Self.handleHitRadius {
             drag = .bending(original: selected, before: document.annotations)
@@ -221,10 +228,6 @@ struct ScreenshotAnnotationEditor {
         if case .handle = cropHit { return .ignored }
         if crop.contains(point), let hit = document.hit(at: point) {
             selectedID = hit.id
-            if clickCount >= 2, hit.editableText != nil {
-                editingTextID = hit.id
-                return .editText(hit.id)
-            }
             drag = .moving(start: point, original: hit, before: document.annotations)
             return .handled
         }
@@ -404,6 +407,7 @@ struct ScreenshotAnnotationEditor {
             guard !trimmed.isEmpty, case let .callout(anchor, boxOrigin, _, fontSize) = callout.kind else { return }
             callout.kind = .callout(anchor: anchor, origin: boxOrigin, text, fontSize: fontSize)
             document.add(callout)
+            selectedID = callout.id
             onOperation("screenshot.annotation.callout")
             return
         }
@@ -426,7 +430,9 @@ struct ScreenshotAnnotationEditor {
         }
         guard !trimmed.isEmpty else { return }
         let style = toolStyles[.text]
-        document.add(ScreenshotAnnotation(kind: .text(origin: origin, text, fontSize: style.fontSize), style: style))
+        let annotation = ScreenshotAnnotation(kind: .text(origin: origin, text, fontSize: style.fontSize), style: style)
+        document.add(annotation)
+        selectedID = annotation.id
         onOperation("screenshot.annotation.text")
     }
 
@@ -445,6 +451,34 @@ struct ScreenshotAnnotationEditor {
 
     mutating func deselect() {
         selectedID = nil
+    }
+
+    /// With nothing selected, the existing Command-C shortcut can copy the finished screenshot.
+    mutating func handleClipboard(_ command: ScreenshotAnnotationClipboardCommand, in region: CGRect,
+                                  isRepeat: Bool) -> Bool {
+        guard drag == nil, !isRepeat else { return true }
+        switch command {
+        case .copy, .cut:
+            guard let selected else { return command == .cut }
+            copiedAnnotation = selected
+            if command == .cut { deleteSelected() }
+        case .paste:
+            guard let copiedAnnotation, !region.isEmpty else { return true }
+            let frame = copiedAnnotation.frame
+            // Cascade down and right. Wrap within the visible region at its edges.
+            func nextOrigin(_ origin: CGFloat, length: CGFloat, min lower: CGFloat, max upper: CGFloat) -> CGFloat {
+                guard origin + 12 + length <= upper else { return lower }
+                return max(lower, origin + 12)
+            }
+            let x = nextOrigin(frame.minX, length: frame.width, min: region.minX, max: region.maxX)
+            let y = nextOrigin(frame.minY, length: frame.height, min: region.minY, max: region.maxY)
+            let moved = copiedAnnotation.offsetBy(dx: x - frame.minX, dy: y - frame.minY)
+            let pasted = ScreenshotAnnotation(kind: moved.kind, style: moved.style)
+            document.add(pasted)
+            selectedID = pasted.id
+            self.copiedAnnotation = pasted
+        }
+        return true
     }
 
     // MARK: Style

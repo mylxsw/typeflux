@@ -3,6 +3,22 @@ import AppKit
 import QuartzCore
 import SwiftUI
 
+/// Canvas clipboard shortcuts accept the Mac modifier and the Control equivalent.
+enum ScreenshotAnnotationClipboardCommand {
+    case cut, copy, paste
+
+    init?(keyCode: UInt16, modifiers: NSEvent.ModifierFlags) {
+        let chord = modifiers.intersection([.command, .control, .option, .shift])
+        guard chord == .command || chord == .control else { return nil }
+        switch keyCode {
+        case ScreenshotOverlayView.Key.keyX: self = .cut
+        case ScreenshotOverlayView.Key.keyC: self = .copy
+        case ScreenshotOverlayView.Key.keyV: self = .paste
+        default: return nil
+        }
+    }
+}
+
 /// One display's frozen image with the framing and editing interface over it. The image
 /// sits in a layer as it is, never redrawn; annotations are drawn by a canvas view clipped
 /// to the region, and the outline, handles, labels and loupe by a transparent view above
@@ -16,6 +32,8 @@ final class ScreenshotOverlayView: NSView {
         static let space: UInt16 = 49
         static let keyA: UInt16 = 0
         static let keyS: UInt16 = 1
+        static let keyX: UInt16 = 7
+        static let keyV: UInt16 = 9
         static let keyC: UInt16 = 8
         static let keyF: UInt16 = 3
         static let keyZ: UInt16 = 6
@@ -301,7 +319,9 @@ final class ScreenshotOverlayView: NSView {
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         // While typing, ⌘C, ⌘A, ⌘Z and the like belong to the text field.
-        guard event.type == .keyDown, event.modifierFlags.contains(.command), textField == nil else { return false }
+        guard event.type == .keyDown, textField == nil,
+              event.modifierFlags.contains(.command) || ScreenshotAnnotationClipboardCommand(
+                  keyCode: event.keyCode, modifiers: event.modifierFlags) != nil else { return false }
         return handleKeyDown(event.keyCode, modifiers: event.modifierFlags, isRepeat: event.isARepeat)
     }
 
@@ -312,7 +332,17 @@ final class ScreenshotOverlayView: NSView {
     /// - Returns: whether the key meant something here.
     @discardableResult
     func handleKeyDown(_ keyCode: UInt16, modifiers: NSEvent.ModifierFlags, isRepeat: Bool = false) -> Bool {
+        guard textField == nil else { return false }
         let command = modifiers.contains(.command)
+        if let clipboard = ScreenshotAnnotationClipboardCommand(keyCode: keyCode, modifiers: modifiers) {
+            if let region = selection.rect, !selection.isDragging,
+               editor.handleClipboard(clipboard, in: region, isRepeat: isRepeat) {
+                refresh()
+            } else if clipboard == .copy, command, !isRepeat {
+                finish(.copy)
+            }
+            return true
+        }
         let plainKey = modifiers.intersection([.command, .option, .control, .shift]).isEmpty
         if handleEditingKey(keyCode, modifiers: modifiers) { return true }
         if let offset = Self.nudgeOffset(for: keyCode, modifiers: modifiers) {
@@ -331,15 +361,13 @@ final class ScreenshotOverlayView: NSView {
             finish(.copy)
         case Key.keyF where !command && selection.rect != nil:
             finish(.pin)
-        case Key.keyC where command:
-            finish(.copy)
         case Key.keyS where command:
             finish(.save)
         case Key.keyA where command:
             selectAll()
         case Key.keyS where !command && selection.rect != nil:
             startScrollCapture()
-        case Key.space where textField != nil || !plainKey:
+        case Key.space where !plainKey:
             return false
         case Key.space where selection.rect != nil && !selection.isDragging && !editor.isDragging:
             if !isRepeat { finish(.save) }
@@ -355,6 +383,7 @@ final class ScreenshotOverlayView: NSView {
     private func handleEditingKey(_ keyCode: UInt16, modifiers: NSEvent.ModifierFlags) -> Bool {
         guard selection.rect != nil, !selection.isDragging else { return false }
         let command = modifiers.contains(.command)
+        let plainKey = modifiers.intersection([.command, .option, .control, .shift]).isEmpty
         let handled: Bool
         if keyCode == Key.keyZ, command {
             if modifiers.contains(.shift) { editor.redo() } else { editor.undo() }
@@ -362,10 +391,10 @@ final class ScreenshotOverlayView: NSView {
         } else if keyCode == Key.delete || keyCode == Key.forwardDelete, !command {
             editor.deleteSelected()
             handled = true
-        } else if !command, let tool = ScreenshotAnnotationTool(keyCode: keyCode) {
+        } else if plainKey, let tool = ScreenshotAnnotationTool(keyCode: keyCode) {
             editor.selectTool(tool)
             handled = true
-        } else if !command, editor.handleStyleKey(keyCode) {
+        } else if plainKey, editor.handleStyleKey(keyCode) {
             handled = true
         } else if editor.selected != nil, let offset = Self.nudgeOffset(for: keyCode, modifiers: modifiers) {
             editor.nudgeSelected(by: offset)
@@ -884,8 +913,8 @@ extension ScreenshotOverlayView {
         sensitiveInfo.onChange = { [weak self] in
             guard let self else { return }
             refresh()
-            // Keys go back to the overlay after a click on the panel.
-            window?.makeFirstResponder(self)
+            // A background scan can finish while the user is still typing.
+            if textField == nil { window?.makeFirstResponder(self) }
         }
     }
 

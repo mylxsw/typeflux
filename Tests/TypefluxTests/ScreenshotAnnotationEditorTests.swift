@@ -229,6 +229,30 @@ final class ScreenshotAnnotationEditorTests: XCTestCase {
         editor.mouseUp(at: CGPoint(x: 35, y: 25))
     }
 
+    func testPastingAtTheCropEdgeUsesTheCopiedStyleAndKeepsCountersNumbered() throws {
+        var editor = self.editor(with: .counter)
+        let point = CGPoint(x: crop.maxX - 4, y: crop.maxY - 4)
+        draw(&editor, from: point, to: point)
+        _ = editor.mouseDown(at: point, crop: crop, cropHit: .inside)
+        editor.mouseUp(at: point)
+        let original = try XCTUnwrap(editor.selected)
+        XCTAssertTrue(editor.handleClipboard(.copy, in: crop, isRepeat: false))
+        editor.setColor(.blue)
+        editor.deselect()
+        let depth = editor.document.undoDepth
+        XCTAssertTrue(editor.handleClipboard(.paste, in: crop, isRepeat: false))
+        let pasted = try XCTUnwrap(editor.selected)
+        XCTAssertTrue(crop.contains(pasted.frame))
+        XCTAssertEqual(pasted.style, original.style)
+        XCTAssertEqual(editor.document.counterNumber(of: pasted.id), 2)
+        XCTAssertEqual(editor.document.undoDepth, depth + 1)
+        XCTAssertNotEqual(pasted.id, original.id)
+
+        var fresh = ScreenshotAnnotationEditor()
+        XCTAssertTrue(fresh.handleClipboard(.paste, in: crop, isRepeat: false))
+        XCTAssertTrue(fresh.document.isEmpty)
+    }
+
     func testCornerHandlesResizeTheSelection() {
         var editor = self.editor(with: .ellipse)
         draw(&editor, from: CGPoint(x: 10, y: 10), to: CGPoint(x: 60, y: 40))

@@ -47,6 +47,39 @@ final class ScreenshotLongImageEditorTests: XCTestCase {
         XCTAssertEqual(marks.map(\.kind), [box])
     }
 
+    func testCutCopyAndPasteOnTheLongCanvas() throws {
+        let (canvas, events) = makeCanvas()
+        let panel = ScreenshotFloatingPanel(frame: canvas.bounds, becomesKey: true)
+        panel.contentView = canvas
+        defer { panel.close() }
+        canvas.perform(.tool(.text))
+        canvas.mouseDown(at: CGPoint(x: 60, y: 1300), clickCount: 1)
+        let field = try XCTUnwrap(canvas.textField)
+        let responder = try XCTUnwrap(field.currentEditor())
+        canvas.sensitiveInfo.onChange?()
+        XCTAssertTrue(panel.firstResponder === responder)
+        XCTAssertFalse(canvas.handleKeyDown(Key.keyV, modifiers: .control))
+        field.stringValue = "Example"
+        canvas.endTextEditing()
+        let original = try XCTUnwrap(canvas.editor.selected)
+        XCTAssertTrue(canvas.handleKeyDown(Key.keyC, modifiers: .control))
+        XCTAssertTrue(canvas.handleKeyDown(Key.keyV, modifiers: .control))
+        let copy = try XCTUnwrap(canvas.editor.selected)
+        XCTAssertNotEqual(copy.id, original.id)
+        XCTAssertTrue(canvas.bounds.contains(copy.frame))
+        XCTAssertTrue(canvas.handleKeyDown(Key.keyV, modifiers: .control, isRepeat: true))
+        XCTAssertEqual(canvas.editor.document.annotations, [original, copy])
+
+        XCTAssertTrue(canvas.handleKeyDown(Key.keyX, modifiers: .command))
+        XCTAssertEqual(canvas.editor.document.annotations, [original])
+        XCTAssertTrue(canvas.handleKeyDown(Key.keyV, modifiers: .command))
+        XCTAssertEqual(canvas.editor.document.annotations.count, 2)
+        XCTAssertTrue(events().isEmpty)
+        canvas.perform(.undo)
+        canvas.perform(.undo)
+        XCTAssertEqual(canvas.editor.document.annotations, [original, copy])
+    }
+
     func testKeysActOnTheLongImage() {
         let (canvas, events) = makeCanvas()
         canvas.handleKeyDown(ScreenshotAnnotationTool.counter.keyCode, modifiers: [])

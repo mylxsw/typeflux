@@ -173,7 +173,9 @@ final class ScreenshotLongImageCanvas: NSView {
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         // While typing, ⌘C, ⌘A, ⌘Z and the like belong to the text field.
-        guard event.type == .keyDown, event.modifierFlags.contains(.command), textField == nil else { return false }
+        guard event.type == .keyDown, textField == nil,
+              event.modifierFlags.contains(.command) || ScreenshotAnnotationClipboardCommand(
+                  keyCode: event.keyCode, modifiers: event.modifierFlags) != nil else { return false }
         return handleKeyDown(event.keyCode, modifiers: event.modifierFlags,
                              characters: event.charactersIgnoringModifiers, isRepeat: event.isARepeat)
     }
@@ -183,7 +185,16 @@ final class ScreenshotLongImageCanvas: NSView {
     func handleKeyDown(_ keyCode: UInt16, modifiers: NSEvent.ModifierFlags,
                        characters: String? = nil, isRepeat: Bool = false) -> Bool {
         typealias Key = ScreenshotOverlayView.Key
+        guard textField == nil else { return false }
         let command = modifiers.contains(.command)
+        if let clipboard = ScreenshotAnnotationClipboardCommand(keyCode: keyCode, modifiers: modifiers) {
+            if editor.handleClipboard(clipboard, in: visibleRect, isRepeat: isRepeat) {
+                refresh()
+            } else if clipboard == .copy, command {
+                finish(.copy)
+            }
+            return true
+        }
         let plainKey = modifiers.intersection([.command, .option, .control, .shift]).isEmpty
         if command, let zoom = Self.zoomStep(keyCode: keyCode, characters: characters) {
             onEvent?(.zoom(zoom))
@@ -198,11 +209,9 @@ final class ScreenshotLongImageCanvas: NSView {
             finish(.copyAndSave)
         case Key.returnKey, Key.enter:
             finish(.copy)
-        case Key.keyC where command:
-            finish(.copy)
         case Key.keyS where command:
             finish(.save)
-        case Key.space where textField == nil && !editor.isDragging && plainKey:
+        case Key.space where !editor.isDragging && plainKey:
             if !isRepeat { finish(.save) }
         case Key.keyZ where command:
             if modifiers.contains(.shift) { editor.redo() } else { editor.undo() }
@@ -210,9 +219,9 @@ final class ScreenshotLongImageCanvas: NSView {
             guard !command else { return false }
             editor.deleteSelected()
         default:
-            if !command, let tool = ScreenshotAnnotationTool(keyCode: keyCode) {
+            if plainKey, let tool = ScreenshotAnnotationTool(keyCode: keyCode) {
                 editor.selectTool(tool)
-            } else if !command, editor.handleStyleKey(keyCode) {
+            } else if plainKey, editor.handleStyleKey(keyCode) {
                 // A preset color or a size step.
             } else if !command, editor.selected != nil,
                       let offset = ScreenshotOverlayView.nudgeOffset(for: keyCode, modifiers: modifiers) {
@@ -341,7 +350,7 @@ final class ScreenshotLongImageCanvas: NSView {
         sensitiveInfo.onChange = { [weak self] in
             guard let self else { return }
             refresh()
-            window?.makeFirstResponder(self)
+            if textField == nil { window?.makeFirstResponder(self) }
         }
     }
 
