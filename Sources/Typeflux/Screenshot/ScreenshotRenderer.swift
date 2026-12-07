@@ -157,7 +157,7 @@ enum ScreenshotRenderer {
             context.addPath(ScreenshotAnnotation.polyline(points))
             context.strokePath()
         case let .text(origin, text, fontSize):
-            drawStyledText(text, at: origin, fontSize: fontSize, frame: annotation.frame, style: style, in: context)
+            drawStyledText(text, at: origin, fontSize: fontSize, frame: annotation.frame, style: style, width: annotation.textWrapWidth, in: context)
         case .counter:
             let frame = annotation.frame
             if style.counterShape == .bubble {
@@ -233,7 +233,7 @@ enum ScreenshotRenderer {
             textColor = style.cgColor()
         }
         drawText(text, at: origin, attributes: ScreenshotAnnotation.textAttributes(fontSize: fontSize, color: textColor,
-                                                                                   font: style.font), in: context)
+                                                                                   font: style.font), width: annotation.textWrapWidth, in: context)
     }
 
     /// Dashed outlines and lines; dashes keep round ends, so the gaps are a little longer.
@@ -317,12 +317,12 @@ enum ScreenshotRenderer {
 
     /// Plain colored text, text on a block of the color, or white text outlined in the color.
     private static func drawStyledText(_ text: String, at origin: CGPoint, fontSize: CGFloat, frame: CGRect,
-                                       style: ScreenshotAnnotationStyle, in context: CGContext) {
+                                       style: ScreenshotAnnotationStyle, width: CGFloat?, in context: CGContext) {
         switch style.textStyle {
         case .plain:
             drawText(text, at: origin, attributes: ScreenshotAnnotation.textAttributes(
                 fontSize: fontSize, color: style.cgColor(), font: style.font
-            ), in: context)
+            ), width: width, in: context)
         case .background:
             let radius = min(fontSize * 0.3, frame.height / 2)
             context.addPath(CGPath(roundedRect: frame, cornerWidth: radius, cornerHeight: radius, transform: nil))
@@ -331,7 +331,7 @@ enum ScreenshotRenderer {
                 ?? style.color.contrastingTextColor
             drawText(text, at: origin, attributes: ScreenshotAnnotation.textAttributes(
                 fontSize: fontSize, color: textColor, font: style.font
-            ), in: context)
+            ), width: width, in: context)
         case .outline:
             // A wide stroke in the color first, then the white letters over it, so only the outer
             // half of the stroke shows and the letters stay clean. The width is a percentage of the font size.
@@ -339,19 +339,19 @@ enum ScreenshotRenderer {
                                                               font: style.font)
             outline[.strokeColor] = NSColor(cgColor: style.cgColor())
             outline[.strokeWidth] = outlineStrokePercent
-            drawText(text, at: origin, attributes: outline, in: context)
+            drawText(text, at: origin, attributes: outline, width: width, in: context)
             drawText(text, at: origin, attributes: ScreenshotAnnotation.textAttributes(
                 fontSize: fontSize, color: CGColor(gray: 1, alpha: style.opacity), font: style.font
-            ), in: context)
+            ), width: width, in: context)
         }
     }
 
     /// Text in a top-down context: AppKit is told the context is flipped so glyphs stay upright.
     private static func drawText(_ text: String, at origin: CGPoint, attributes: [NSAttributedString.Key: Any],
-                                 in context: CGContext) {
+                                 width: CGFloat? = nil, in context: CGContext) {
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
-        (text as NSString).draw(with: CGRect(origin: origin, size: CGSize(width: CGFloat.greatestFiniteMagnitude,
+        (text as NSString).draw(with: CGRect(origin: origin, size: CGSize(width: width ?? .greatestFiniteMagnitude,
                                                                           height: .greatestFiniteMagnitude)),
                                 options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: attributes)
         NSGraphicsContext.restoreGraphicsState()

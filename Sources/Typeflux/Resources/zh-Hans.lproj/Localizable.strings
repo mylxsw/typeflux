@@ -4188,6 +4188,8 @@
 "screenshot.tool.arrow" = "箭头";
 "screenshot.tool.pen" = "画笔";
 "screenshot.tool.highlighter" = "荧光笔";
+"screenshot.tool.select" = "选择标注";
+"screenshot.text.editKeys" = "回车换行，⌘回车完成文字编辑";
 "screenshot.tool.text" = "文字";
 "screenshot.tool.counter" = "序号";
 "screenshot.tool.mosaic" = "马赛克";

@@ -74,7 +74,7 @@ final class ScreenshotAnnotationEditorTests: XCTestCase {
             draw(&editor, from: start, to: end)
             XCTAssertEqual(editor.document.annotations.map(\.kind), [kind], "\(tool)")
             XCTAssertNil(editor.draft)
-            XCTAssertNil(editor.selectedID, "Drawing keeps the tool, not a selection")
+            XCTAssertEqual(editor.selectedID, editor.document.annotations.first?.id)
         }
     }
 
@@ -229,6 +229,30 @@ final class ScreenshotAnnotationEditorTests: XCTestCase {
         editor.mouseUp(at: CGPoint(x: 35, y: 25))
     }
 
+    func testPastingAtTheCropEdgeUsesTheCopiedStyleAndKeepsCountersNumbered() throws {
+        var editor = self.editor(with: .counter)
+        let point = CGPoint(x: crop.maxX - 4, y: crop.maxY - 4)
+        draw(&editor, from: point, to: point)
+        _ = editor.mouseDown(at: point, crop: crop, cropHit: .inside)
+        editor.mouseUp(at: point)
+        let original = try XCTUnwrap(editor.selected)
+        XCTAssertTrue(editor.handleClipboard(.copy, in: crop, isRepeat: false))
+        editor.setColor(.blue)
+        editor.deselect()
+        let depth = editor.document.undoDepth
+        XCTAssertTrue(editor.handleClipboard(.paste, in: crop, isRepeat: false))
+        let pasted = try XCTUnwrap(editor.selected)
+        XCTAssertTrue(crop.contains(pasted.frame))
+        XCTAssertEqual(pasted.style, original.style)
+        XCTAssertEqual(editor.document.counterNumber(of: pasted.id), 2)
+        XCTAssertEqual(editor.document.undoDepth, depth + 1)
+        XCTAssertNotEqual(pasted.id, original.id)
+
+        var fresh = ScreenshotAnnotationEditor()
+        XCTAssertTrue(fresh.handleClipboard(.paste, in: crop, isRepeat: false))
+        XCTAssertTrue(fresh.document.isEmpty)
+    }
+
     func testCornerHandlesResizeTheSelection() {
         var editor = self.editor(with: .ellipse)
         draw(&editor, from: CGPoint(x: 10, y: 10), to: CGPoint(x: 60, y: 40))
@@ -282,6 +306,7 @@ final class ScreenshotAnnotationEditorTests: XCTestCase {
     func testDeleteNudgeAndUndoRedo() {
         var editor = self.editor(with: .counter)
         draw(&editor, from: CGPoint(x: 50, y: 50), to: CGPoint(x: 50, y: 50))
+        editor.deselect()
         XCTAssertFalse(editor.deleteSelected(), "Nothing selected")
         XCTAssertFalse(editor.nudgeSelected(by: CGSize(width: 1, height: 0)))
         _ = editor.mouseDown(at: CGPoint(x: 50, y: 50), crop: crop, cropHit: .inside)
@@ -354,7 +379,7 @@ final class ScreenshotAnnotationEditorTests: XCTestCase {
         XCTAssertTrue(editor.visibleAnnotations.isEmpty, "The field shows instead")
         XCTAssertTrue(editor.selectionHandles.isEmpty)
         editor.commitText("Final", at: .zero)
-        XCTAssertEqual(editor.document.annotations[0].kind, .text(origin: CGPoint(x: 20, y: 30), "Final", fontSize: 20))
+        XCTAssertEqual(editor.document.annotations[0].kind, .text(origin: CGPoint(x: 20, y: 30), "Final", fontSize: 14))
         XCTAssertNil(editor.editingTextID)
 
         _ = editor.mouseDown(at: CGPoint(x: 25, y: 35), clickCount: 2, crop: crop, cropHit: .inside)
@@ -386,6 +411,34 @@ final class ScreenshotAnnotationEditorTests: XCTestCase {
         guard case let .text(origin, _, scaled)? = editor.selected?.kind else { return XCTFail("No text") }
         XCTAssertEqual(origin, CGPoint(x: 20, y: 30))
         XCTAssertEqual(scaled, 28, accuracy: 0.01)
+    }
+
+    func testHorizontalTextResizeUpdatesSizeAndKeepsTheOppositeCornerFixed() throws {
+        var editor = self.editor(with: .text)
+        editor.commitText("A\nB", at: CGPoint(x: 50, y: 50), wrapWidth: 150)
+        let original = try XCTUnwrap(editor.selected)
+        let frame = original.frame
+        let handle = CGPoint(x: frame.minX, y: frame.minY)
+        _ = editor.mouseDown(at: handle, crop: crop, cropHit: .inside)
+        let target = CGPoint(x: handle.x - frame.width, y: handle.y)
+        editor.mouseDragged(to: target)
+        editor.mouseUp(at: target)
+        let resized = try XCTUnwrap(editor.selected)
+        XCTAssertEqual(resized.id, original.id)
+        XCTAssertEqual(resized.style.size, original.size * 2)
+        XCTAssertEqual(resized.size, resized.style.size)
+        XCTAssertEqual(resized.frame.maxX, frame.maxX)
+        XCTAssertEqual(resized.frame.maxY, frame.maxY)
+        editor.undo()
+        XCTAssertEqual(editor.selected, original)
+
+        _ = editor.mouseDown(at: handle, crop: crop, cropHit: .inside)
+        let across = CGPoint(x: frame.maxX + 2 * frame.width, y: handle.y)
+        editor.mouseDragged(to: across)
+        editor.mouseUp(at: across)
+        let crossed = try XCTUnwrap(editor.selected)
+        XCTAssertEqual(crossed.frame.minX, frame.maxX)
+        XCTAssertEqual(crossed.frame.maxY, frame.maxY)
     }
 
     func testBrushWidthFollowsTheSizeOfASelectedBrushMosaic() {

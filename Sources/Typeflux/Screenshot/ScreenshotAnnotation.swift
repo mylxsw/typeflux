@@ -135,7 +135,9 @@ struct ScreenshotAnnotation: Equatable, Identifiable {
         case mosaic(ScreenshotMosaic)
     }
 
-    let id: UUID
+    private(set) var id: UUID
+    /// Line wrapping in image points, shared by inline editing, hit testing and export.
+    var textWrapWidth: CGFloat?
     var kind: Kind
     var style: ScreenshotAnnotationStyle
 
@@ -237,7 +239,7 @@ struct ScreenshotAnnotation: Equatable, Identifiable {
         case let .path(points), let .highlight(points):
             return Self.boundingBox(of: points)
         case let .text(origin, text, fontSize):
-            let textRect = CGRect(origin: origin, size: Self.textSize(text, fontSize: fontSize, font: style.font))
+            let textRect = CGRect(origin: origin, size: Self.textSize(text, fontSize: fontSize, font: style.font, width: textWrapWidth))
             guard style.textStyle == .background else { return textRect }
             let padding = Self.textPadding(fontSize: fontSize)
             return textRect.insetBy(dx: -padding.width, dy: -padding.height)
@@ -251,19 +253,32 @@ struct ScreenshotAnnotation: Equatable, Identifiable {
         }
     }
 
+    func duplicate() -> Self {
+        var copy = self
+        copy.id = UUID()
+        return copy
+    }
+
     func offsetBy(dx: CGFloat, dy: CGFloat) -> ScreenshotAnnotation {
         transformed { CGPoint(x: $0.x + dx, y: $0.y + dy) }
     }
 
-    /// Stretches the shape so that `old` becomes `new`; text grows with the height.
-    func resized(from old: CGRect, to new: CGRect) -> ScreenshotAnnotation {
+    /// Stretches the shape so that `old` becomes `new`; text scales uniformly about the opposite corner.
+    func resized(from old: CGRect, to new: CGRect, fixedCorner: CGPoint? = nil) -> ScreenshotAnnotation {
         let scaleX = old.width > 0 ? new.width / old.width : 1
         let scaleY = old.height > 0 ? new.height / old.height : 1
         var result = transformed { point in
             CGPoint(x: new.minX + (point.x - old.minX) * scaleX, y: new.minY + (point.y - old.minY) * scaleY)
         }
-        if case let .text(origin, text, fontSize) = result.kind {
-            result.kind = .text(origin: origin, text, fontSize: max(Self.minimumFontSize, fontSize * scaleY))
+        if case let .text(_, _, fontSize) = kind {
+            let scale = abs(scaleX - 1) > abs(scaleY - 1) ? scaleX : scaleY
+            result.size = max(Self.minimumFontSize, fontSize * scale)
+            result.textWrapWidth = textWrapWidth.map { $0 * result.size / fontSize }
+            let scaled = result.frame
+            let anchor = fixedCorner ?? new.origin
+            let x = anchor.x <= new.midX ? new.minX - scaled.minX : new.maxX - scaled.maxX
+            let y = anchor.y <= new.midY ? new.minY - scaled.minY : new.maxY - scaled.maxY
+            result = result.offsetBy(dx: x, dy: y)
         }
         return result
     }
@@ -467,7 +482,7 @@ struct ScreenshotAnnotation: Equatable, Identifiable {
     /// The callout's box: its text with room around it, at least a square of the font size when empty.
     var calloutBox: CGRect? {
         guard case let .callout(_, origin, text, fontSize) = kind else { return nil }
-        var size = Self.textSize(text, fontSize: fontSize, font: style.font)
+        var size = Self.textSize(text, fontSize: fontSize, font: style.font, width: textWrapWidth)
         size.width = max(size.width, fontSize)
         let padding = Self.textPadding(fontSize: fontSize)
         return CGRect(origin: origin, size: size).insetBy(dx: -padding.width, dy: -padding.height)
@@ -479,17 +494,6 @@ struct ScreenshotAnnotation: Equatable, Identifiable {
         let sides = [CGPoint(x: box.midX, y: box.minY), CGPoint(x: box.maxX, y: box.midY),
                      CGPoint(x: box.midX, y: box.maxY), CGPoint(x: box.minX, y: box.midY)]
         return sides.min { hypot($0.x - anchor.x, $0.y - anchor.y) < hypot($1.x - anchor.x, $1.y - anchor.y) }
-    }
-
-    /// The color of the text while it is typed: a callout's box shows under the field, so its text color
-    /// is the one drawn on the box; text shows in its own color.
-    static func editingTextColor(_ style: ScreenshotAnnotationStyle, callout: Bool) -> CGColor {
-        guard callout else { return style.color.cgColor() }
-        switch style.textStyle {
-        case .background: return style.color.contrastingTextColor
-        case .outline: return CGColor(gray: 1, alpha: 1)
-        case .plain: return style.color.cgColor()
-        }
     }
 
     static func calloutLineWidth(fontSize: CGFloat) -> CGFloat {
@@ -553,10 +557,11 @@ struct ScreenshotAnnotation: Equatable, Identifiable {
 
     /// The size the text takes when drawn; an empty line still has a line's height.
     static func textSize(_ text: String, fontSize: CGFloat,
-                         font family: ScreenshotAnnotationStyle.TextFont = .system) -> CGSize {
+                         font family: ScreenshotAnnotationStyle.TextFont = .system, width: CGFloat? = nil) -> CGSize {
         let attributes = textAttributes(fontSize: fontSize, color: CGColor(gray: 0, alpha: 1), font: family)
-        let measured = (text.isEmpty ? " " : text as NSString)
-            .boundingRect(with: CGSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude),
+        let measuredText = text.isEmpty || text.last?.isNewline == true ? text + "\u{200B}" : text
+        let measured = (measuredText as NSString)
+            .boundingRect(with: CGSize(width: width ?? .greatestFiniteMagnitude, height: .greatestFiniteMagnitude),
                           options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: attributes)
         return CGSize(width: ceil(text.isEmpty ? 0 : measured.width), height: ceil(measured.height))
     }

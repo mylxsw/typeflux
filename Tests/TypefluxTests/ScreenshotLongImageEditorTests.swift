@@ -47,6 +47,38 @@ final class ScreenshotLongImageEditorTests: XCTestCase {
         XCTAssertEqual(marks.map(\.kind), [box])
     }
 
+    func testCutCopyAndPasteOnTheLongCanvas() throws {
+        let (canvas, events) = makeCanvas()
+        let panel = ScreenshotFloatingPanel(frame: canvas.bounds, becomesKey: true)
+        panel.contentView = canvas
+        defer { panel.close() }
+        canvas.perform(.tool(.text))
+        canvas.mouseDown(at: CGPoint(x: 60, y: 1300), clickCount: 1)
+        let field = try XCTUnwrap(canvas.textView)
+        canvas.sensitiveInfo.onChange?()
+        XCTAssertTrue(panel.firstResponder === field)
+        XCTAssertFalse(canvas.handleKeyDown(Key.keyV, modifiers: .control))
+        field.string = "Example"
+        canvas.endTextEditing()
+        let original = try XCTUnwrap(canvas.editor.selected)
+        XCTAssertTrue(canvas.handleKeyDown(Key.keyC, modifiers: .control))
+        XCTAssertTrue(canvas.handleKeyDown(Key.keyV, modifiers: .control))
+        let copy = try XCTUnwrap(canvas.editor.selected)
+        XCTAssertNotEqual(copy.id, original.id)
+        XCTAssertTrue(canvas.bounds.contains(copy.frame))
+        XCTAssertTrue(canvas.handleKeyDown(Key.keyV, modifiers: .control, isRepeat: true))
+        XCTAssertEqual(canvas.editor.document.annotations, [original, copy])
+
+        XCTAssertTrue(canvas.handleKeyDown(Key.keyX, modifiers: .command))
+        XCTAssertEqual(canvas.editor.document.annotations, [original])
+        XCTAssertTrue(canvas.handleKeyDown(Key.keyV, modifiers: .command))
+        XCTAssertEqual(canvas.editor.document.annotations.count, 2)
+        XCTAssertTrue(events().isEmpty)
+        canvas.perform(.undo)
+        canvas.perform(.undo)
+        XCTAssertEqual(canvas.editor.document.annotations, [original, copy])
+    }
+
     func testKeysActOnTheLongImage() {
         let (canvas, events) = makeCanvas()
         canvas.handleKeyDown(ScreenshotAnnotationTool.counter.keyCode, modifiers: [])
@@ -148,39 +180,38 @@ final class ScreenshotLongImageEditorTests: XCTestCase {
         let (canvas, events) = makeCanvas()
         canvas.handleKeyDown(ScreenshotAnnotationTool.text.keyCode, modifiers: [])
         canvas.mouseDown(at: CGPoint(x: 30, y: 1200), clickCount: 1)
-        let field = try XCTUnwrap(canvas.textField)
+        let field = try XCTUnwrap(canvas.textView)
         XCTAssertFalse(canvas.handleKeyDown(Key.space, modifiers: []), "Space belongs to the text annotation")
         XCTAssertTrue(events().isEmpty)
-        field.stringValue = "Long"
-        canvas.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
+        field.insertText("Long", replacementRange: field.selectedRange())
+        field.insertNewline(nil)
+        field.insertText("Image", replacementRange: field.selectedRange())
         XCTAssertGreaterThan(field.frame.width, 20)
-        XCTAssertTrue(canvas.control(field, textView: NSTextView(), doCommandBy: #selector(NSResponder.insertNewline(_:))))
-        XCTAssertNil(canvas.textField)
+        canvas.endTextEditing()
+        XCTAssertNil(canvas.textView)
         guard case let .text(origin, text, _)? = canvas.editor.document.annotations.first?.kind else {
             return XCTFail("No text")
         }
         XCTAssertEqual(origin, CGPoint(x: 30, y: 1200))
-        XCTAssertEqual(text, "Long")
+        XCTAssertEqual(text, "Long\nImage")
 
         // Double click edits it; esc keeps it as it was.
         canvas.handleKeyDown(ScreenshotAnnotationTool.text.keyCode, modifiers: [])
         canvas.mouseDown(at: CGPoint(x: 35, y: 1205), clickCount: 2)
-        let editing = try XCTUnwrap(canvas.textField)
-        XCTAssertEqual(editing.stringValue, "Long")
-        editing.stringValue = "Changed"
-        XCTAssertTrue(canvas.control(editing, textView: NSTextView(),
-                                     doCommandBy: #selector(NSResponder.cancelOperation(_:))))
-        XCTAssertFalse(canvas.control(editing, textView: NSTextView(), doCommandBy: #selector(NSResponder.moveLeft(_:))))
+        let editing = try XCTUnwrap(canvas.textView)
+        XCTAssertEqual(editing.string, "Long\nImage")
+        editing.string = "Changed"
+        editing.cancelOperation(nil)
         guard case let .text(_, kept, _)? = canvas.editor.document.annotations.first?.kind else {
             return XCTFail("No text")
         }
-        XCTAssertEqual(kept, "Long")
+        XCTAssertEqual(kept, "Long\nImage")
         canvas.cancelTextEditing()
 
         // Finishing commits what is being typed. (The key above put the text tool down; this picks it up.)
         canvas.handleKeyDown(ScreenshotAnnotationTool.text.keyCode, modifiers: [])
         canvas.mouseDown(at: CGPoint(x: 30, y: 300), clickCount: 1)
-        canvas.textField?.stringValue = "More"
+        canvas.textView?.string = "More"
         canvas.perform(.copy)
         guard case let .finish(.copy, marks)? = events().last else { return XCTFail("No finish") }
         XCTAssertEqual(marks.count, 2)
