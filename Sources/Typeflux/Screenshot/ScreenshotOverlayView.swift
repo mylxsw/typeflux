@@ -389,9 +389,6 @@ final class ScreenshotOverlayView: NSView {
         } else if keyCode == Key.delete || keyCode == Key.forwardDelete, !command {
             editor.deleteSelected()
             handled = true
-        } else if plainKey, keyCode == Key.keyV {
-            editor.selectTool(nil)
-            handled = true
         } else if plainKey, let tool = ScreenshotAnnotationTool(keyCode: keyCode) {
             editor.selectTool(tool)
             handled = true
@@ -433,7 +430,7 @@ final class ScreenshotOverlayView: NSView {
         onEvent?(self, .colorPicked(hex))
     }
 
-    /// ⌘A, or the shortcut pressed again: the whole display.
+    /// ⌘A chooses the whole display.
     func selectAll() {
         guard onActivate?(self, true) != .blocked else { return }
         _ = selection.selectAll()

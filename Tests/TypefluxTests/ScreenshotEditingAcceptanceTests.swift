@@ -168,6 +168,46 @@ final class ScreenshotEditingAcceptanceTests: XCTestCase {
         try JSONEncoder().encode(samples).write(to: directory.appendingPathComponent("timings.json"))
     }
 
+    func testRepeatedStartLeavesNativeOverlayReadyToFrame() async throws {
+        let directory = try directory()
+        guard #available(macOS 14.4, *) else { throw XCTSkip("Own-window capture requires macOS 14.4") }
+        let display = ScreenSnapshot.Display(id: 1, frame: screen, scale: 1,
+            image: ScreenshotSnapshotSupport.sampleScreen())
+        let overlay = ScreenshotOverlayController(pointerLocation: { .init(x: 100, y: 100) }, modifierFlags: { [] })
+        let capturer = FakeScreenCapturer(.success(.init(displays: [display], windows: [])))
+        let coordinator = ScreenshotCoordinator(
+            capture: capturer, permission: FakeScreenCapturePermission(granted: true), overlay: overlay,
+            permissionGuide: ScreenshotPermissionGuideController(), toast: ScreenshotToastController(),
+            output: ScreenshotOutput(), saveDirectory: { directory }
+        )
+        defer { coordinator.cancel() }
+        coordinator.start()
+        await coordinator.pendingTask?.value
+        let view = try XCTUnwrap(overlay.views.first)
+        let panel = try XCTUnwrap(overlay.panels.first)
+        coordinator.start()
+        XCTAssertEqual(coordinator.state, .selecting)
+        XCTAssertNil(view.selection.rect)
+        XCTAssertTrue(overlay.panels.first === panel)
+
+        let start = CGPoint(x: 120, y: 130)
+        let end = CGPoint(x: 800, y: 520)
+        try mouse(.leftMouseDown, start, in: view)
+        try mouse(.leftMouseDragged, end, in: view)
+        coordinator.start()
+        try mouse(.leftMouseUp, end, in: view)
+        let region = CGRect(x: 120, y: 130, width: 680, height: 390)
+        XCTAssertEqual(view.selection.rect, region)
+        XCTAssertEqual(coordinator.state, .editing)
+        coordinator.start()
+        XCTAssertEqual(view.selection.rect, region)
+        XCTAssertEqual(capturer.requests.count, 1)
+        try ScreenshotSnapshotSupport.write(try await capture(panel), name: "06-region-after-repeat")
+        try send(Key.escape, "\u{1b}", to: panel)
+        XCTAssertEqual(coordinator.state, .idle)
+        XCTAssertTrue(overlay.panels.isEmpty)
+    }
+
     func testLongImageScrollingAndEditing() async throws {
         _ = try directory()
         guard #available(macOS 14.4, *) else { throw XCTSkip("Own-window capture requires macOS 14.4") }

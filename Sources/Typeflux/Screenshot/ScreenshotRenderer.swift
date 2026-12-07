@@ -242,9 +242,9 @@ enum ScreenshotRenderer {
         context.setLineDash(phase: 0, lengths: ScreenshotAnnotationStyle.dashLengths(lineWidth: style.lineWidth))
     }
 
-    /// How much wider the white outline under an arrow is than the arrow.
-    static func arrowOutlineWidth(_ lineWidth: CGFloat) -> CGFloat {
-        max(3, lineWidth * 0.75)
+    /// How far the white outline extends past each edge of the arrow.
+    private static func arrowOutlineWidth(_ lineWidth: CGFloat) -> CGFloat {
+        min(max(0.75, lineWidth * 0.25), 2)
     }
 
     /// The shaft and heads, `outline` points wider all round when drawing the white outline under them.

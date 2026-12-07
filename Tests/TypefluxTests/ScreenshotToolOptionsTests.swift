@@ -21,11 +21,12 @@ final class ScreenshotToolOptionsTests: XCTestCase {
         editor.mouseUp(at: point)
     }
 
-    /// Renders annotations over a mid-gray 1× display and returns its RGBA pixels.
+    /// Renders annotations over a mid-gray display and returns its RGBA pixels.
     private func render(_ annotations: [ScreenshotAnnotation], width: Int = 200,
-                        height: Int = 120) throws -> ScreenshotMosaicEffects.Pixels {
-        let display = ScreenSnapshot.Display(id: 1, frame: CGRect(x: 0, y: 0, width: width, height: height), scale: 1,
-                                             image: ScreenCaptureTestSupport.image(width: width, height: height))
+                        height: Int = 120, scale: Int = 1) throws -> ScreenshotMosaicEffects.Pixels {
+        let display = ScreenSnapshot.Display(id: 1, frame: CGRect(x: 0, y: 0, width: width, height: height),
+                                             scale: CGFloat(scale),
+                                             image: ScreenCaptureTestSupport.image(width: width * scale, height: height * scale))
         let image = try ScreenshotRenderer.render(display, crop: display.frame, annotations: annotations)
         return try XCTUnwrap(ScreenshotMosaicEffects.Pixels(image, space: Self.sRGB))
     }
@@ -95,6 +96,21 @@ final class ScreenshotToolOptionsTests: XCTestCase {
         XCTAssertTrue(editor.toolStyles[.arrow].outlined, "Arrows are outlined by default")
     }
 
+    func testDefaultArrowHasAThinOutlineAtNativeScales() throws {
+        let style = ScreenshotAnnotationTool.arrow.defaultStyle
+        let arrow = ScreenshotAnnotation(kind: .arrow(from: CGPoint(x: 20, y: 60),
+                                                       to: CGPoint(x: 180, y: 60)), style: style)
+        for scale in 1 ... 2 {
+            let pixels = try render([arrow], scale: scale)
+            let center = 60 * scale
+            XCTAssertFalse(isGray(rgb(pixels, 100 * scale, center)), "The colored shaft still renders")
+            XCTAssertGreaterThan(rgb(pixels, 100 * scale, center + 2 * scale)[1], 150,
+                                 "There is still a white edge")
+            XCTAssertTrue(isGray(rgb(pixels, 100 * scale, center + 3 * scale)),
+                          "An outer edge 3 pt from the center would bring back the old thick stroke")
+        }
+    }
+
     func testTheBendHandleBendsTheSelectedArrowInOneUndoStep() throws {
         var editor = ScreenshotAnnotationEditor()
         editor.selectTool(.arrow)
@@ -133,8 +149,9 @@ final class ScreenshotToolOptionsTests: XCTestCase {
                                                                    to: CGPoint(x: 180, y: 60)), style: outlined)])
         let shaft = rgb(pixels, 100, 60)
         XCTAssertGreaterThan(shaft[2], 200, "Blue shaft")
-        let edge = rgb(pixels, 100, 64)
-        XCTAssertTrue(edge.allSatisfy { $0 > 230 }, "White outline beside the shaft: \(edge)")
+        let edge = rgb(pixels, 100, 62)
+        XCTAssertTrue(edge.allSatisfy { $0 > 230 }, "A one-point outline beside the 4 pt shaft: \(edge)")
+        XCTAssertTrue(isGray(rgb(pixels, 100, 63)))
 
         var double = Style(color: .red, size: 4)
         double.arrowHead = .double
