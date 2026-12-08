@@ -91,7 +91,7 @@ struct OnboardingShortcutsPage: View {
         switch target {
         case let .builtIn(key): key.rawValue
         case let .action(key): key.rawValue
-        case .keyword: ""
+        case .keyword, .window: ""
         }
     }
 

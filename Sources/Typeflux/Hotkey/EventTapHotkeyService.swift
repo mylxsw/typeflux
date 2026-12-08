@@ -212,6 +212,7 @@ final class EventTapHotkeyService: HotkeyService {
                                                                name: "Screenshot")
     /// Feature and keyword shortcuts: plain key chords the system delivers.
     private let shortcutPool = SystemHotkeyPool(name: "Shortcuts")
+    private var windowHotkeyRetry: Timer?
     private var hotkeySettingsObserver: NSObjectProtocol?
     private var lastHistoryRequestAt: Date?
     private var lastScreenshotRequestAt: Date?
@@ -247,6 +248,7 @@ final class EventTapHotkeyService: HotkeyService {
 
         refreshBindings()
         registerSystemHotkeys()
+        settingsStore.windowHotkeyFailures = { [weak self] in self?.shortcutPool.failedWindowActions ?? [] }
         hotkeySettingsObserver = NotificationCenter.default.addObserver(
             forName: .hotkeySettingsDidChange,
             object: settingsStore,
@@ -292,6 +294,8 @@ final class EventTapHotkeyService: HotkeyService {
         hotkeySettingsObserver = nil
         historySystemHotkey.unregister()
         screenshotSystemHotkey.unregister()
+        windowHotkeyRetry?.invalidate()
+        windowHotkeyRetry = nil
         shortcutPool.unregisterAll()
         arbiter = HotkeyGestureArbiter()
         modifierDoubleTap = ModifierDoubleTapDetector()
@@ -305,6 +309,12 @@ final class EventTapHotkeyService: HotkeyService {
         historySystemHotkey.register(settingsStore.historyHotkey)
         screenshotSystemHotkey.register(settingsStore.screenshotHotkey)
         shortcutPool.register(Self.shortcutBindings(in: settingsStore))
+        windowHotkeyRetry?.invalidate()
+        windowHotkeyRetry = nil
+        guard !shortcutPool.failedWindowActions.isEmpty else { return }
+        windowHotkeyRetry = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] timer in
+            if self?.shortcutPool.retryWindowFailures().isEmpty != false { timer.invalidate() }
+        }
     }
 
     /// The feature shortcuts and the keyword shortcuts that are switched on. The ring's
@@ -317,6 +327,9 @@ final class EventTapHotkeyService: HotkeyService {
         }
         for hotkey in settingsStore.keywordHotkeys where hotkey.enabled {
             if let binding = hotkey.binding { bindings[.keyword(hotkey.id)] = binding }
+        }
+        if settingsStore.windowManagementEnabled {
+            for (action, binding) in settingsStore.windowHotkeys { bindings[.window(action)] = binding }
         }
         return bindings
     }

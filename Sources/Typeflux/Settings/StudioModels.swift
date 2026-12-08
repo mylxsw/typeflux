@@ -311,6 +311,7 @@ enum LauncherSettingsPane: String, CaseIterable, Identifiable, SettingsPaneItem 
     case translation
     case clipboard
     case workflows
+    case window
 
     var id: String {
         rawValue
@@ -324,6 +325,7 @@ enum LauncherSettingsPane: String, CaseIterable, Identifiable, SettingsPaneItem 
         case .translation: L("ask.plugin.translate.title")
         case .clipboard: L("launcher.pane.clipboard")
         case .workflows: L("ask.workflow.section")
+        case .window: L("window.pane")
         }
     }
 
@@ -335,6 +337,7 @@ enum LauncherSettingsPane: String, CaseIterable, Identifiable, SettingsPaneItem 
         case .translation: "translate"
         case .clipboard: "doc.on.clipboard"
         case .workflows: "point.3.connected.trianglepath.dotted"
+        case .window: "macwindow"
         }
     }
 

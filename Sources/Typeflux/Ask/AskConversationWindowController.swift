@@ -398,6 +398,7 @@ final class AskConversationWindowController: NSObject, NSWindowDelegate {
             tools?.targetApplication = NSWorkspace.shared.frontmostApplication
         }
         let selectionRequest = model.makeLauncherSelectionRequest()
+        model.launcherWindowTarget = model.windowManager?.captureLauncherTarget(pid: selectionRequest.processID)
         ShortcutLatency.record(.contextRequestFinished)
         ShortcutLatency.record(launcher == nil ? .windowUncached : .windowCached)
         let panel = ShortcutLatency.measure(.windowAcquisitionStarted, .windowAcquisitionFinished) { launcherPanel() }

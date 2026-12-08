@@ -37,6 +37,7 @@ final class SystemHotkeyPool {
     private var refs: [UInt32: EventHotKeyRef] = [:]
     private var targets: [UInt32: HotkeyTarget] = [:]
     private var eventHandlerRef: EventHandlerRef?
+    private var heldWindowIDs: Set<UInt32> = []
     private var ringLatency: ShortcutLatencyTrace?
     private let beginShortcutTrace: (FeatureRole) -> ShortcutLatencyTrace?
 
@@ -62,30 +63,70 @@ final class SystemHotkeyPool {
         Set(targets.values)
     }
 
-    /// Replaces every registration with `bindings`. Gestures cannot be system hotkeys and are skipped.
-    func register(_ bindings: [HotkeyTarget: HotkeyBinding]) {
+    private var failures: [HotkeyTarget: HotkeyBinding] = [:]
+    private var nextID: UInt32 = 1
+
+    /// Replaces registrations and returns the bindings rejected by the system.
+    @discardableResult
+    func register(_ bindings: [HotkeyTarget: HotkeyBinding]) -> Set<HotkeyTarget> {
         unregisterAll()
-        var nextID: UInt32 = 1
         for (target, binding) in bindings.sorted(by: { $0.value.signature < $1.value.signature }) {
             guard Self.canRegister(binding) else { continue }
-            var ref: EventHotKeyRef?
-            let status = RegisterEventHotKey(
-                UInt32(binding.keyCode),
-                Self.carbonModifierFlags(from: binding.modifierFlags),
-                EventHotKeyID(signature: systemHotkeyPoolSignature, id: nextID),
-                GetApplicationEventTarget(),
-                0,
-                &ref
-            )
-            if status == noErr, let ref {
-                refs[nextID] = ref
-                targets[nextID] = target
-                nextID += 1
-            } else {
+            if !register(binding, for: target) { failures[target] = binding }
+        }
+        return Set(failures.keys)
+    }
+
+    var failedWindowActions: Set<WindowAction> {
+        Set(failures.keys.compactMap { target in
+            if case let .window(action) = target { return action }
+            return nil
+        })
+    }
+
+    @discardableResult
+    func retryWindowFailures() -> Set<WindowAction> {
+        for (target, binding) in failures {
+            guard case .window = target else { continue }
+            if register(binding, for: target, logFailure: false) { failures.removeValue(forKey: target) }
+        }
+        return failedWindowActions
+    }
+
+    private func register(_ binding: HotkeyBinding, for target: HotkeyTarget, logFailure: Bool = true) -> Bool {
+        let exclusive: Bool
+        if case .window = target { exclusive = true } else { exclusive = false }
+        let id = EventHotKeyID(signature: systemHotkeyPoolSignature, id: nextID)
+        let (status, ref) = Self.request(binding, id: id, exclusive: exclusive)
+        guard status == noErr, let ref else {
+            if logFailure {
                 ErrorLogStore.shared
                     .log("Hotkey: failed to register \(name) \(HotkeyFormat.display(binding)), status \(status)")
             }
+            return false
         }
+        refs[nextID] = ref
+        targets[nextID] = target
+        nextID &+= 1
+        return true
+    }
+
+    static func isWindowShortcutAvailable(_ binding: HotkeyBinding) -> Bool {
+        let id = EventHotKeyID(signature: 0x5459_5750, id: 1) // TYWP
+        let (status, ref) = request(binding, id: id, exclusive: true)
+        if let ref { UnregisterEventHotKey(ref) }
+        return status == noErr && ref != nil
+    }
+
+    private static func request(_ binding: HotkeyBinding, id: EventHotKeyID,
+                                exclusive: Bool) -> (OSStatus, EventHotKeyRef?) {
+        guard let keyCode = UInt32(exactly: binding.keyCode) else { return (OSStatus(paramErr), nil) }
+        var ref: EventHotKeyRef?
+        let status = RegisterEventHotKey(
+            keyCode, carbonModifierFlags(from: binding.modifierFlags), id,
+            GetApplicationEventTarget(), exclusive ? UInt32(kEventHotKeyExclusive) : 0, &ref
+        )
+        return (status, ref)
     }
 
     func unregisterAll() {
@@ -94,11 +135,14 @@ final class SystemHotkeyPool {
         }
         refs = [:]
         targets = [:]
+        failures = [:]
+        heldWindowIDs = []
         ringLatency = nil
     }
 
     func handlePressed(id: UInt32) -> Bool {
         guard let target = targets[id] else { return false }
+        if case .window = target, !heldWindowIDs.insert(id).inserted { return true }
         let role = FeatureHotkeyEvent.destination(for: target)
         let trace = role == .host ? nil : beginShortcutTrace(role)
         if target == .action(.ring) {
@@ -116,6 +160,7 @@ final class SystemHotkeyPool {
 
     func handleReleased(id: UInt32) -> Bool {
         guard let target = targets[id] else { return false }
+        if case .window = target { heldWindowIDs.remove(id) }
         let trace = target == .action(.ring) ? ringLatency : nil
         if target == .action(.ring) {
             ringLatency = nil

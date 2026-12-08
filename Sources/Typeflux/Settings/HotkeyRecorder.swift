@@ -17,6 +17,7 @@ final class HotkeyRecorder: ObservableObject {
 
     @Published var isRecording: Bool = false
 
+    private var acceptChord: ((HotkeyBinding) -> Bool)?
     private var supportsAuxiliaryBindings = false
     private var allowsModifierDoubleTap = false
     private var modifierDoubleTap = ModifierDoubleTapDetector()
@@ -57,6 +58,12 @@ final class HotkeyRecorder: ObservableObject {
         }
     }
 
+    func startChordRecording(onCancel: @escaping () -> Void,
+                             accept: @escaping (HotkeyBinding) -> Bool) {
+        start(onCancel: onCancel) { _ in }
+        acceptChord = accept
+    }
+
     func stop() {
         if let eventTap {
             CGEvent.tapEnable(tap: eventTap, enable: false)
@@ -71,6 +78,7 @@ final class HotkeyRecorder: ObservableObject {
         localMonitor = nil
         eventTap = nil
         runLoopSource = nil
+        acceptChord = nil
         onRecorded = nil
         onCancel = nil
         allowsModifierDoubleTap = false
@@ -147,6 +155,14 @@ final class HotkeyRecorder: ObservableObject {
         if eventType == .keyDown, keyCode == 53, let onCancel {
             stop()
             onCancel()
+            return true
+        }
+        if let acceptChord {
+            guard eventType == .keyDown else { return false }
+            if !isRepeat {
+                let flags = modifierFlags & ~NSEvent.ModifierFlags.function.rawValue
+                if acceptChord(.init(keyCode: keyCode, modifierFlags: flags)) { stop() }
+            }
             return true
         }
         if allowsModifierDoubleTap, !supportsAuxiliaryBindings, !isRepeat,

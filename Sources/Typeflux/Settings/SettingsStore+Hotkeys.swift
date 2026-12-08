@@ -97,6 +97,9 @@ extension SettingsStore {
         for (action, binding) in actionHotkeys {
             result[.action(action)] = binding
         }
+        for (action, binding) in windowHotkeys {
+            result[.window(action)] = binding
+        }
         for hotkey in keywordHotkeys {
             if let binding = hotkey.binding {
                 result[.keyword(hotkey.id)] = binding
