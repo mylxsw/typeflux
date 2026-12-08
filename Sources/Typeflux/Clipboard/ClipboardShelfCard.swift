@@ -130,7 +130,10 @@ struct ClipboardShelfCardHeader: View {
                         .rotationEffect(.degrees(45))
                         .accessibilityLabel(L("clipboard.section.pinned"))
                 }
-                if let icon {
+                if let upload = entry.upload {
+                    ImageHostProviderBadge(provider: upload.provider, size: 30, onColor: true)
+                        .help(upload.hostName)
+                } else if let icon {
                     Image(nsImage: icon)
                         .resizable()
                         .interpolation(.high)
@@ -153,6 +156,7 @@ struct ClipboardShelfCardHeader: View {
     static func color(for entry: ClipboardEntry, icon: NSImage?) -> NSColor {
         if entry.snippet != nil { return ClipboardAppAccent.snippet }
         if entry.kind == .voice { return ClipboardAppAccent.voice }
+        if let upload = entry.upload { return ClipboardAppAccent.readable(upload.provider.nsColor) }
         guard let icon, let bundleID = entry.sourceBundleID else { return ClipboardAppAccent.neutral }
         return ClipboardAppAccent.color(for: bundleID, icon: icon)
     }
@@ -160,6 +164,7 @@ struct ClipboardShelfCardHeader: View {
     /// A snippet shows its name; everything else its kind.
     static func kindTitle(for entry: ClipboardEntry) -> String {
         if let snippet = entry.snippet { return snippet.name }
+        if entry.upload != nil { return L("clipboard.kind.uploadedImage") }
         switch entry.kind {
         case .pdf: return "PDF"
         case .document: return ClipboardContentClassifier.badge(forFilePath: entry.filePaths.first ?? "")
@@ -262,11 +267,38 @@ struct ClipboardShelfCardBody: View {
 
     @ViewBuilder
     private var image: some View {
-        if isMissing {
+        if let upload = entry.upload {
+            uploaded(upload)
+        } else if isMissing {
             ClipboardMissingThumbnail()
         } else {
             ClipboardThumbnailView(url: entry.contentURLs.first, maxPixelSize: 480, placeholder: "photo")
         }
+    }
+
+    /// The thumbnail with the host's name on it, and the link under it.
+    private func uploaded(_ upload: ClipboardUpload) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Group {
+                if isMissing {
+                    ClipboardMissingThumbnail()
+                } else {
+                    ClipboardThumbnailView(url: entry.contentURLs.first, maxPixelSize: 480, placeholder: "photo")
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay(alignment: .bottomTrailing) { ClipboardMediaChip(text: upload.hostName).padding(6) }
+            .clipboardMediaFrame()
+            HStack(spacing: 5) {
+                Image(systemName: "link").font(.system(size: 10, weight: .semibold))
+                Text(upload.shortURL)
+                    .font(.system(size: 11.5))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            .foregroundStyle(Color.accentColor)
+        }
+        .padding(10)
     }
 
     private var images: some View {

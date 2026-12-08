@@ -51,6 +51,8 @@ final class ScreenshotOverlayController: ScreenshotOverlayPresenting {
     /// Each tool's style, shared by every display and kept for the next screenshot.
     private let analytics: FeatureUsageAnalytics
     private let toolStyles: ScreenshotToolStyleStore
+    /// The image hosts the editor's upload menu lists.
+    var uploadTargets: () -> [ScreenshotUploadTarget] = { [] }
 
     init(primaryDisplayHeight: @escaping () -> CGFloat = { NSScreen.screens.first?.frame.height ?? 0 },
          pointerLocation: @escaping () -> CGPoint = {
@@ -158,6 +160,7 @@ final class ScreenshotOverlayController: ScreenshotOverlayPresenting {
                 self?.activate(view, transferSelection: transfer) ?? .active
             }
             view.onEvent = { [weak self] view, event in self?.forward(event, from: view) }
+            view.uploadTargets = { [weak self] in self?.uploadTargets() ?? [] }
             ShortcutLatency.record(.displayPanelStarted, itemIndex: index + 1, itemCount: snapshot.displays.count)
             let frame = ScreenCaptureGeometry.flipped(display.frame, primaryDisplayHeight: primaryHeight)
             let panel = cachedPanel(id: display.id, frame: frame, scale: display.scale,
@@ -250,6 +253,8 @@ final class ScreenshotOverlayController: ScreenshotOverlayPresenting {
             onEvent?(.colorPicked(hex))
         case .cancelled:
             onEvent?(.cancelled)
+        case .openImageHostSettings:
+            onEvent?(.openImageHostSettings)
         }
     }
 }

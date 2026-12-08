@@ -224,6 +224,8 @@ final class ScreenshotLongImageEditorController: ScreenshotLongImagePresenting {
     private let sensitiveScanner: (any ScreenshotSensitiveInfoScanning)?
     private let analytics: FeatureUsageAnalytics
     private let toolStyles: ScreenshotToolStyleStore
+    /// The image hosts the editor's upload menu lists.
+    var uploadTargets: () -> [ScreenshotUploadTarget] = { [] }
 
     init(primaryDisplayHeight: @escaping () -> CGFloat = { NSScreen.screens.first?.frame.height ?? 0 },
          textMeasurer: (any ScreenshotTextHeightMeasuring)? = nil,
@@ -245,6 +247,7 @@ final class ScreenshotLongImageEditorController: ScreenshotLongImagePresenting {
         let canvas = ScreenshotLongImageCanvas(image: image.image, scale: image.scale, textMeasurer: textMeasurer,
                                                sensitiveScanner: sensitiveScanner, toolStyles: toolStyles)
         canvas.onOperation = { [analytics] in analytics.count($0) }
+        canvas.uploadTargets = { [weak self] in self?.uploadTargets() ?? [] }
         let view = ScreenshotLongImageEditorView(frame: CGRect(origin: .zero, size: screen.size), canvas: canvas)
         canvas.onEvent = { [weak view] event in
             switch event {
@@ -253,6 +256,8 @@ final class ScreenshotLongImageEditorController: ScreenshotLongImagePresenting {
                                 beautification: view?.canvas.editor.beautification ?? .init()))
             case .cancelled:
                 onEvent(.cancelled)
+            case .openImageHostSettings:
+                onEvent(.openImageHostSettings)
             case let .zoom(step):
                 view?.zoom(step)
             }

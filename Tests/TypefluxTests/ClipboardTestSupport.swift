@@ -210,6 +210,21 @@ final class InMemoryClipboardHistoryStore: ClipboardHistoryStore {
         return item
     }
 
+    @discardableResult
+    func recordUpload(_ png: Data, pixelWidth: Int, pixelHeight: Int, upload: ClipboardUpload,
+                      source: ClipboardSource?, at date: Date) -> ClipboardItem? {
+        lock.lock()
+        defer { lock.unlock() }
+        let item = ClipboardItem(
+            id: UUID(), payload: .image, date: date, text: upload.text, filePaths: [], imagePath: nil,
+            imagePixelWidth: pixelWidth, imagePixelHeight: pixelHeight, byteSize: Int64(png.count),
+            contentHash: "upload:\(upload.url)", sourceBundleID: source?.bundleID, sourceAppName: source?.appName,
+            isPinned: false, upload: upload
+        )
+        storedItems.append(item)
+        return item
+    }
+
     func items(limit: Int) -> [ClipboardItem] {
         lock.lock()
         defer { lock.unlock() }

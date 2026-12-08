@@ -131,7 +131,7 @@ final class ClipboardFeedTests: XCTestCase {
         var snippet = ClipboardTestSupport.entry(.image, imagePath: "/store/snippet.png")
         snippet.snippet = ClipboardSnippet(name: "Saved", alias: "")
         let entries = [screenshot, images, recording, gif, text, voice, snippet]
-        XCTAssertEqual(ClipboardCategory.allCases, [.all, .snippet, .voice, .screenshot])
+        XCTAssertEqual(ClipboardCategory.allCases, [.all, .snippet, .voice, .screenshot, .uploaded])
         XCTAssertEqual(ClipboardFeed.filter(entries, category: .screenshot, query: "").map(\.id),
                        [screenshot.id, images.id, recording.id, gif.id])
         XCTAssertEqual(ClipboardFeed.filter(entries, category: .screenshot, query: " Typeflux ").map(\.id),

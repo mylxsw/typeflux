@@ -133,7 +133,8 @@ struct ClipboardPanelRow: View, Equatable {
     static func startsMenuGroup(_ action: ClipboardEntryAction, after previous: ClipboardEntryAction) -> Bool {
         switch action {
         case .saveSnippet, .editSnippet, .togglePin: true
-        case .quickLook, .showOnlyApp: previous == .copy
+        case .copyAsURL: previous == .copy
+        case .quickLook, .showOnlyApp: previous == .copy || previous == .openLink
         default: false
         }
     }
@@ -167,6 +168,16 @@ struct ClipboardEntryLeadingIcon: View {
     let entry: ClipboardEntry
 
     var body: some View {
+        if let upload = entry.upload {
+            ImageHostProviderBadge(provider: upload.provider, size: 28)
+                .frame(width: 32, height: 32)
+                .help(upload.hostName)
+        } else {
+            appIcon
+        }
+    }
+
+    private var appIcon: some View {
         AskNativeIconImage(icon: ClipboardAppIconProvider.target(for: entry)) { icon in
             if let icon {
                 Image(nsImage: icon)

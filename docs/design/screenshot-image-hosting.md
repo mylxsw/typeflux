@@ -79,19 +79,19 @@
 
 ### 3.3 密钥
 
-- Secret Access Key 只存在钥匙串（参照 `Auth/KeychainTokenStore+Keychain.swift` 的写法，service 用 `com.typeflux.imagehost`，account 是图床 ID）；设置里只显示末 4 位；编辑时不回显，留空表示不改。
+- Secret Access Key 只存在钥匙串（参照 `Auth/KeychainTokenStore+Keychain.swift` 的写法，沿用 Typeflux 现有的钥匙串 service，account 是 `image-host-<图床 ID>`）；设置里只显示末 4 位；编辑时不回显，留空表示不改。
 - 导出设置、云端数据同步（`Sync/CloudDataSync*`）都**不包含**密钥。复制一份图床时不复制密钥，需要重新粘贴（避免误以为两份是独立凭证）。
 - 日志里只打 Endpoint、Bucket、状态码，不打密钥、签名和预签名 URL 的查询参数。
 
 ## 4. 剪贴板应用（截图 `clipboard` `clipboard-menu` `light-clipboard`）
 
-- 每次上传成功，剪贴板历史里出现一条**已上传图片**（新的 `ClipboardEntryKind`）：
+- 每次上传成功，剪贴板历史里出现一条**已上传图片**（仍是图片条目，附带 `ClipboardUpload` 链接信息）：
   - 卡片头部：「已上传图片」、时间、右侧是图床的服务商图标（不是来源应用图标）。
   - 正文：本地缓存的缩略图（右下角图床名），下面是链接（去掉 `https://`）。
   - 底部：当前格式 · 尺寸 · 大小。
 - **只记一条**：上传时写剪贴板的那次复制由 Typeflux 自己发起，用 `ClipboardCaptureSuppression` 跳过普通捕获，改由上传服务直接插入「已上传图片」条目，避免同时出现一条普通文本 / 链接记录。
 - 粘贴（↩）：粘贴记录里保存的那种格式的链接文本；⌘↩ 粘贴原图（图片保存在 `clipboard-images/`，和普通图片记录一样受容量清理）。
-- 右键：粘贴、复制为 URL / Markdown / HTML、复制图片、在浏览器中打开、再上传到…（选其它图床）、固定、删除记录。删除记录**不删除远端文件**。
+- 右键：粘贴、复制为 URL / Markdown / HTML、复制图片、在浏览器中打开、固定、删除记录。删除记录**不删除远端文件**。
 - 顶部筛选多一个「已上传」，只看上传过的图片。搜索也匹配链接和图床名。
 - 列表样式面板（非 Shelf）同样支持，行里显示缩略图 + 链接。
 
@@ -123,13 +123,13 @@ protocol ImageUploading { func upload(_ image: Data, contentType: String, to hos
 - **上传**：自己实现最小的 S3 PutObject + SigV4 签名（`ImageHostSigner`，纯函数，带 AWS 官方测试向量的单测）和预签名 GET URL，不引入 AWS SDK。`URLSession` 上传任务取进度；单张截图走单次 PUT（最大 5 GB，足够），不做分片。
 - **服务**：`ImageHostUploadService`（`DIContainer` 注入），串起：导出图片 → 生成路径 → 上传 → 拼链接 → 写剪贴板 → 插入剪贴板记录 → 提示条。`ScreenshotCoordinator` 新增 `.upload(hostID:)` 输出，和 `.copy`、`.save`、`.pin` 并列。
 - **存储**：`SettingsStore` 新键 `screenshot.imageHosts.json`；密钥走 Keychain。属于新字段，按 Classic 数据契约（§4.4）评估是否需要同步加入共享清单。
-- **剪贴板**：`ClipboardEntryKind.uploadedImage(url:, format:, hostName:, imagePath:)`，SQLite 表加列（迁移）；Shelf 卡片和列表行的渲染、右键菜单、筛选。
+- **剪贴板**：图片条目加可选的 `upload: ClipboardUpload`（url、格式、图床名、服务商、过期时间），SQLite 表加 `upload_json` 列（迁移）；Shelf 卡片和列表行的渲染、右键菜单、筛选。
 - **本地化**：中、繁、英、日、韩同步。
 
 | 步骤 | 改动 | 主要文件 |
 |---|---|---|
 | U1 图床 + 上传 | 模型与持久化、Keychain、SigV4 / 预签名、上传服务、错误翻译；设置里的列表 / 添加表单 / 测试连接；编辑器分体按钮、选择菜单、敏感信息确认、引导；上传提示条；长图编辑器和贴图浮窗入口；写剪贴板 | 新目录 `Screenshot/Upload/`，`ScreenshotEditorToolbar.swift`、`ScreenshotCoordinator.swift`、`ScreenshotToastController.swift`、`SettingsView.swift`、`SettingsStore.swift` |
-| U2 剪贴板 | 新条目类型 + 迁移、捕获抑制、卡片 / 行渲染、右键换格式复制、「已上传」筛选、搜索 | `Clipboard/ClipboardEntryKind.swift`、`SQLiteClipboardHistoryStore.swift`、`ClipboardShelfCard.swift`、`ClipboardPanelRow.swift`、`ClipboardContentActions.swift` |
+| U2 剪贴板 | 上传信息 + 迁移、捕获抑制、卡片 / 行渲染、右键换格式复制、「已上传」筛选、搜索 | `Clipboard/ClipboardItem.swift`、`SQLiteClipboardHistoryStore.swift`、`ClipboardShelfCard.swift`、`ClipboardPanelRow.swift`、`ClipboardContentActions.swift` |
 
 测试（每个 PR ≥ 90% 改动覆盖率）：SigV4 签名和预签名（官方测试向量）、路径模板展开和随机串、各服务商默认值、链接拼接（公开 / 自定义域名 / Path-style / 预签名）、S3 错误 XML → 可读原因、设置编解码和默认值回退（含删除默认图床）、上传服务全链路（注入假 `URLProtocol`：成功、403、超时、取消，失败时剪贴板不变）、敏感信息确认分支、剪贴板迁移和新条目的粘贴 / 换格式。
 
@@ -149,3 +149,7 @@ protocol ImageUploading { func upload(_ image: Data, contentType: String, to hos
 3. **敏感信息确认**：未打码时拦一下，是否接受？还是只在提示条里提醒、不拦截？
 4. **剪贴板记录**：上传后只记一条「已上传图片」（不再额外记普通链接），是否符合预期？
 5. **非 S3 图床**：SM.MS / GitHub 等是否有需要，要不要排期？
+
+## 实现备注
+
+- 剪贴板右键「再上传到…」本期未实现：上传失败时提示条里已经可以换图床重试，历史条目的重新上传留到后续。

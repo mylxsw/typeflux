@@ -74,6 +74,10 @@ final class ScreenshotCoordinator {
     private var session = 0
     var isRecordingActive: () -> Bool = { false }
     var onRecordingRequested: ((ScreenRecordingFormat, ScreenRecordingTarget?) -> Void)?
+    /// Uploads an encoded screenshot to the host with this id, or to the default host when nil.
+    var onUpload: ((Data, UUID?) -> Void)?
+    /// The editor asked for the image host settings.
+    var onOpenImageHostSettings: (() -> Void)?
 
     func prewarm() {
         guard state == .idle else { return }
@@ -201,6 +205,9 @@ final class ScreenshotCoordinator {
             startScrollCapture(displayID: displayID, rect: rect)
         case .cancelled:
             teardown()
+        case .openImageHostSettings:
+            teardown()
+            onOpenImageHostSettings?()
         case let .colorPicked(hex):
             guard state == .selecting || state == .editing else { return }
             output.copy(text: hex)
@@ -355,6 +362,15 @@ final class ScreenshotCoordinator {
         case .followUp, .pin, .record:
             // Handed over in `finish` without encoding; never delivered here.
             break
+        case let .upload(hostID):
+            // The upload card at the bottom of the screen reports progress and the link from here on.
+            guard let onUpload else {
+                run?.finish(.failed, properties: ["action": "upload", "error_kind": "upload_unavailable"])
+                toast.show(.failed)
+                return
+            }
+            onUpload(png, hostID)
+            run?.finish(.completed, properties: ["action": "upload", "result_type": "upload_started"])
         case .save, .copyAndSave:
             let copied = action == .copyAndSave && output.copy(png)
             do {
@@ -381,6 +397,8 @@ final class ScreenshotCoordinator {
             encodeThenOutput(image, scale: scale, action: .copy)
         case let .save(image, scale):
             encodeThenOutput(image, scale: scale, action: .save)
+        case let .upload(image, scale):
+            encodeThenOutput(image, scale: scale, action: .upload(hostID: nil))
         case let .edit(image, scale, screen):
             guard state == .idle, !isRecordingActive() else {
                 toast.show(.busy)
