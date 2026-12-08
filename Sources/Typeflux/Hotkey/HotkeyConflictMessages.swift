@@ -8,6 +8,8 @@ enum HotkeyConflictMessages {
             return builtIn.title
         case let .action(action):
             return action.title
+        case let .window(action):
+            return action.title
         case let .keyword(id):
             let keyword = settingsStore.keywordHotkeys.first { $0.id == id }?.keyword ?? ""
             return L("hotkeys.keyword.name", keyword)

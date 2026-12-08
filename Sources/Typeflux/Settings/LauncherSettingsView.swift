@@ -41,6 +41,8 @@ struct LauncherSettingsView: View {
                 ClipboardSettingsView(settings: settings, history: clipboardHistory, onEditShortcut: onEditShortcut)
             case .workflows:
                 AskWorkflowSettingsView(store: workflows, settings: settings)
+            case .window:
+                WindowManagementSettingsView(settings: settings)
             }
         }
         .onAppear {

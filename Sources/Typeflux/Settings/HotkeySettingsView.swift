@@ -17,6 +17,13 @@ struct HotkeySettingsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: TFMetrics.sectionSpacing) {
+            TFFormSection {
+                TFFormRow(title: L("window.title"), icon: "macwindow") {
+                    Button(L("window.shortcuts.link")) { viewModel.navigate(toLauncherPane: .window) }
+                        .buttonStyle(.link)
+                        .accessibilityIdentifier("window.shortcuts.link")
+                }
+            }
             ForEach(HotkeyGroup.allCases) { group in
                 let rows = model.rows.filter { $0.group == group }
                 if !rows.isEmpty || group == .keywords {
@@ -101,6 +108,7 @@ struct HotkeySettingsView: View {
         case let .builtIn(value): "builtIn." + value.rawValue
         case let .action(value): "action." + value.rawValue
         case let .keyword(id): "keyword." + id.uuidString
+        case let .window(action): action.id
         }
     }
 
@@ -206,6 +214,8 @@ struct HotkeySettingsView: View {
             }
         case let .action(action):
             report(model.setHotkey(binding, for: action), binding: binding)
+        case let .window(action):
+            model.settingsStore.setWindowHotkey(binding, for: action)
         case let .keyword(id):
             report(model.setBinding(binding, forKeywordHotkey: id), binding: binding)
         }
@@ -234,6 +244,8 @@ struct HotkeySettingsView: View {
             }
         case let .action(action):
             model.unsetHotkey(for: action)
+        case let .window(action):
+            model.settingsStore.setWindowHotkey(nil, for: action)
         case let .keyword(id):
             model.unsetBinding(forKeywordHotkey: id)
         }

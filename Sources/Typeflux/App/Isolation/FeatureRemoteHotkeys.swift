@@ -6,6 +6,7 @@ struct FeatureHotkeyEvent: Codable, Sendable {
     var context: HotkeyEventContext?
     var target: HotkeyTarget?
     var message: String?
+    var sourcePID: pid_t?
 }
 
 /// Feature controllers share one input owner in the host.
@@ -99,10 +100,19 @@ final class FeatureShortcutHost {
         service.onPersonaPickerRequested = { [weak self] in self?.event(.init(name: "onPersonaPickerRequested")) }
         service.onHistoryRequested = { [weak self] in self?.send(.init(destination: .clipboard, action: "toggleClipboard")) }
         service.onScreenshotRequested = { [weak self] in self?.send(.init(destination: .screenshot, action: "screenshot")) }
-        service.onShortcutRequested = { [weak self] value in self?.event(.init(name: "onShortcutRequested", target: value)) }
+        service.onShortcutRequested = { [weak self] target in
+            var event = FeatureHotkeyEvent(name: "onShortcutRequested", target: target)
+            if case .window = target { event.sourcePID = WindowManager.frontmostPID }
+            self?.event(event)
+        }
         service.onShortcutReleased = { [weak self] value in self?.event(.init(name: "onShortcutReleased", target: value)) }
         service.onShortcutCancelled = { [weak self] value in self?.event(.init(name: "onShortcutCancelled", target: value)) }
         service.onError = { [weak self] value in self?.event(.init(name: "onError", message: value)) }
+    }
+
+    func windowHotkeyFailures() -> Set<WindowAction> {
+        try? handle(.init(destination: .shortcuts, action: "settings"))
+        return settings.windowHotkeyFailures?() ?? []
     }
 
     func handle(_ command: FeatureCommand) throws {
@@ -149,7 +159,7 @@ extension FeatureHotkeyEvent {
         case .action(.openWordBook): return .wordBook
         case .action(.openHelp): return .help
         case .action(.translate): return .translation
-        case .keyword: return .launcher
+        case .keyword, .window: return .launcher
         default: return .host
         }
     }

@@ -521,6 +521,8 @@ final class AppCoordinator {
         switch target {
         case .builtIn:
             break
+        case let .window(action):
+            di.windowManager.performShortcut(action, pid: WindowManager.frontmostPID)
         case .action(.openChat):
             di.askConversationWindowController?.showConversation()
         case .action(.screenshotText):

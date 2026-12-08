@@ -59,6 +59,8 @@ final class AskConversationModel: ObservableObject {
     /// Keyword entries reused while typing (`typingLauncherSearchEntries`).
     var launcherSearchEntriesCache: (key: LauncherSearchEntriesKey, entries: [AskLauncherSearchEntry])?
     var browserSearch: any AskBrowserSearching = AskBrowserSearchService()
+    var windowManager: (any WindowManaging)?
+    var launcherWindowTarget: UUID?
     var systemCommandRunner = AskSystemCommandRunner()
     var terminalCommandDispatcher: any TerminalCommandDispatching = TerminalCommandDispatcher()
     /// Opens the built-in terminal windows; tests record the requests instead.

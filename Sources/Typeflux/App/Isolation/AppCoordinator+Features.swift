@@ -411,8 +411,16 @@ extension AppCoordinator {
                 return try await FeatureProcess.route(.init(destination: .voice, action: "hotkey", payload: command.payload, latency: command.latency))
             }
             if let target = event.target {
-                if event.name == "onShortcutRequested" { handleShortcut(target, screenshotCoordinator: di.screenshotCoordinator) }
-                else { (di.hotkeyService as? FeatureRemoteHotkeys)?.receive(event) }
+                if event.name == "onShortcutRequested" {
+                    if case let .window(action) = target {
+                        guard FeatureProcess.owns(.launcher) else { throw FeatureRPC.Failure.invalidMessage }
+                        di.windowManager.performShortcut(action, pid: event.sourcePID)
+                    } else {
+                        handleShortcut(target, screenshotCoordinator: di.screenshotCoordinator)
+                    }
+                } else {
+                    (di.hotkeyService as? FeatureRemoteHotkeys)?.receive(event)
+                }
             } else { (di.hotkeyService as? FeatureRemoteHotkeys)?.receive(event) }
         case "showSettings":
             let request = try JSONDecoder().decode(FeatureSettingsRequest.self, from: command.payload)

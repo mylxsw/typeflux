@@ -696,14 +696,15 @@ final class OverlayController {
         }
     }
 
-    func showNotice(message: String) {
+    func showNotice(message: String, action: OverlayFailureAction? = nil) {
         if !Thread.isMainThread {
-            DispatchQueue.main.async { [weak self] in self?.showNotice(message: message) }
+            DispatchQueue.main.async { [weak self] in self?.showNotice(message: message, action: action) }
             return
         }
         dismissWorkItem?.cancel()
         stopProcessingProgress()
         ensureWindow()
+        model.noticeAction = action.map { wrapFailureActions([$0])[0] }
         model.noticeDismissible = true
         model.presentation = .notice
         model.statusText = L("overlay.notice.title")
@@ -720,6 +721,7 @@ final class OverlayController {
         dismissWorkItem?.cancel()
         stopProcessingProgress()
         ensureWindow()
+        model.noticeAction = nil
         model.noticeDismissible = false
         model.presentation = .notice
         model.statusText = L("overlay.notice.title")
@@ -1730,6 +1732,7 @@ final class OverlayViewModel: ObservableObject {
     @Published var failureActions: [OverlayFailureAction] = []
     @Published var failureTone: OverlayFailureTone = .error
     @Published var failureCountdown: OverlayFailureCountdown?
+    @Published var noticeAction: OverlayFailureAction?
     @Published var noticeDismissible = true
     @Published var interfaceStyle: InterfaceStyle = .liquidGlass
     @Published var glassIntensity = LiquidGlassIntensity()
@@ -1997,7 +2000,26 @@ private struct OverlayView: View {
         .onHover { model.onCapsuleHoverChanged?($0) }
     }
 
-    private var noticeToast: some View {
+    @ViewBuilder private var noticeToast: some View {
+        if let action = model.noticeAction {
+            OverlayCompactToast(width: 474, hostedInWindowChrome: true) {
+                HStack(spacing: 10) {
+                    Text(model.detailText)
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(Color.white.opacity(0.92))
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                    Button(action.title, action: action.handler)
+                        .buttonStyle(.link)
+                        .font(.system(size: 12.5))
+                }
+            }
+        } else {
+            passiveOrDismissibleNotice
+        }
+    }
+
+    private var passiveOrDismissibleNotice: some View {
         OverlayCompactToast(width: NoticeToastLayout.width, hostedInWindowChrome: true) {
             VStack(alignment: .leading, spacing: 8) {
                 cardHeader(
