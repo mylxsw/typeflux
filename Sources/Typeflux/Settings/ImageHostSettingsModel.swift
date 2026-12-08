@@ -28,6 +28,12 @@ struct ImageHostDraft: Equatable {
 
     var canSave: Bool { problems.isEmpty }
 
+    /// Whether the sheet calls the endpoint wrong. An untouched preset template (R2's `<account-id>`) is left
+    /// for the user to fill in rather than flagged; Save stays off until it is valid.
+    var showsEndpointError: Bool {
+        !host.endpoint.isEmpty && host.endpoint != host.provider.preset.endpoint && problems.contains(.endpoint)
+    }
+
     /// Picking another provider fills in its endpoint, region and defaults, unless the user changed them.
     mutating func apply(_ provider: ImageHostProvider) {
         let previous = host.provider.preset

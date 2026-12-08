@@ -82,6 +82,18 @@ final class ImageHostSettingsModelTests: XCTestCase {
         XCTAssertTrue(draft.host.usesPathStyle)
         draft.host.endpoint = "not a url"
         XCTAssertTrue(draft.problems.contains(.endpoint))
+        XCTAssertTrue(draft.showsEndpointError)
+        draft.host.endpoint = ""
+        XCTAssertFalse(draft.showsEndpointError, "an empty field is only required, not wrong")
+
+        draft.apply(.r2)
+        XCTAssertEqual(draft.host.endpoint, ImageHostProvider.r2.preset.endpoint)
+        XCTAssertTrue(draft.problems.contains(.endpoint), "the <account-id> template is not a valid endpoint")
+        XCTAssertFalse(draft.canSave)
+        XCTAssertFalse(draft.showsEndpointError, "the untouched template is not flagged")
+        draft.host.endpoint = "https://abc123.r2.cloudflarestorage.com"
+        XCTAssertFalse(draft.problems.contains(.endpoint))
+        XCTAssertFalse(draft.showsEndpointError)
     }
 
     func testDuplicateDefaultAndDelete() throws {
