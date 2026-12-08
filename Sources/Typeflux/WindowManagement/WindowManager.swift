@@ -8,7 +8,7 @@ protocol WindowManaging: AnyObject {
     func performShortcut(_ action: WindowAction, pid: pid_t?)
 }
 
-private enum WindowInvocation {
+enum WindowInvocation: Sendable {
     case launcher(UUID?)
     case shortcut(pid_t?)
 
@@ -23,7 +23,7 @@ final class WindowManager: WindowManaging {
     private let settings: SettingsStore
     private let permissionNotice: () -> Void
     private let queue = DispatchQueue(label: "ai.typeflux.window-management", qos: .userInitiated)
-    private let worker = WindowAXWorker()
+    private let worker = WindowAXWorker(access: SystemWindowAccessibility())
     private var showedPermissionNotice = false
 
     init(settings: SettingsStore, permissionNotice: @escaping () -> Void) {
@@ -91,29 +91,42 @@ final class WindowManager: WindowManaging {
     }
 }
 
+protocol WindowAccessibility {
+    associatedtype Element: Hashable
+
+    func focusedWindow(pid: pid_t) -> (application: Element, window: Element)?
+    func frame(_ window: Element) -> CGRect?
+    func isFullScreen(_ window: Element) -> Bool
+    func isEnhanced(_ application: Element) -> Bool
+    func setEnhanced(_ enabled: Bool, on application: Element) -> Bool
+    func setPosition(_ position: CGPoint, on window: Element) -> Bool
+    func setSize(_ size: CGSize, on window: Element) -> Bool
+}
+
 /// All AX calls and history access run on the window manager's serial queue.
-private final class WindowAXWorker: @unchecked Sendable {
-    private struct Target {
-        let application: AXUIElement
-        let window: AXUIElement
+final class WindowAXWorker<Access: WindowAccessibility>: @unchecked Sendable {
+    private typealias Target = (application: Access.Element, window: Access.Element)
+    private let access: Access
+    private var launcherTarget: (UUID, Target?)?
+    private var history: [Access.Element: WindowLayout.History] = [:]
+    private var historyOrder: [Access.Element] = []
+
+    init(access: Access) {
+        self.access = access
     }
 
-    private var launcherTarget: (UUID, Target?)?
-    private var history: [AXUIElement: WindowLayout.History] = [:]
-    private var historyOrder: [AXUIElement] = []
-
     func capture(_ token: UUID, pid: pid_t?) {
-        launcherTarget = (token, pid.flatMap(focusedWindow))
+        launcherTarget = (token, pid.flatMap(access.focusedWindow))
     }
 
     func perform(_ action: WindowAction, invocation: WindowInvocation, screens: [WindowLayout.Screen],
                  options: WindowLayout.Options) -> Bool {
         let target: Target? = switch invocation {
         case let .launcher(token): launcherTarget.flatMap { $0.0 == token ? $0.1 : nil }
-        case let .shortcut(pid): pid.flatMap(focusedWindow)
+        case let .shortcut(pid): pid.flatMap(access.focusedWindow)
         }
-        guard let target, let current = frame(target.window),
-              attribute(target.window, "AXFullScreen") as? Bool != true,
+        guard let target, let current = access.frame(target.window),
+              !access.isFullScreen(target.window),
               let decision = WindowLayout.plan(action, frame: current, screens: screens,
                                                history: history[target.window], options: options)
         else { return false }
@@ -122,13 +135,11 @@ private final class WindowAXWorker: @unchecked Sendable {
             remember(pendingHistory, actual: current, for: target.window)
             return true
         }
-        let enhancedUI = "AXEnhancedUserInterface"
-        let wasEnhanced = attribute(target.application, enhancedUI) as? Bool == true
-        let restoreEnhanced = wasEnhanced
-            && AXUIElementSetAttributeValue(target.application, enhancedUI as CFString, kCFBooleanFalse) == .success
+        let restoreEnhanced = access.isEnhanced(target.application)
+            && access.setEnhanced(false, on: target.application)
         defer {
             if restoreEnhanced {
-                AXUIElementSetAttributeValue(target.application, enhancedUI as CFString, kCFBooleanTrue)
+                _ = access.setEnhanced(true, on: target.application)
             }
         }
         guard let result = apply(requested, current: current, anchor: anchor, to: target.window) else { return false }
@@ -138,7 +149,7 @@ private final class WindowAXWorker: @unchecked Sendable {
         return result.succeeded
     }
 
-    private func remember(_ pending: WindowLayout.History?, actual: CGRect, for window: AXUIElement) {
+    private func remember(_ pending: WindowLayout.History?, actual: CGRect, for window: Access.Element) {
         historyOrder.removeAll { $0 == window }
         guard var pending else { history.removeValue(forKey: window); return }
         pending.actual = actual
@@ -149,7 +160,34 @@ private final class WindowAXWorker: @unchecked Sendable {
         }
     }
 
-    private func focusedWindow(pid: pid_t) -> Target? {
+    private func apply(_ target: CGRect, current: CGRect, anchor: CGPoint,
+                       to window: Access.Element) -> (frame: CGRect, succeeded: Bool)? {
+        var position = target.origin
+        let size = target.size
+        // Move first so the destination screen's sizing constraints apply. Read back
+        // after resizing, since an app can accept the request and clamp its dimensions.
+        if !originMatches(current.origin, position) {
+            _ = access.setPosition(position, on: window)
+        }
+        let resized = abs(current.width - size.width) < 1 && abs(current.height - size.height) < 1
+            || access.setSize(size, on: window)
+        guard let measured = access.frame(window) else { return nil }
+        position = WindowLayout.alignedOrigin(target: target, actual: measured.size, anchor: anchor)
+        if originMatches(measured.origin, position) {
+            return (measured, resized)
+        }
+        _ = access.setPosition(position, on: window)
+        guard let actual = access.frame(window) else { return nil }
+        return (actual, resized && originMatches(actual.origin, position))
+    }
+
+    private func originMatches(_ first: CGPoint, _ second: CGPoint) -> Bool {
+        abs(first.x - second.x) < 2 && abs(first.y - second.y) < 2
+    }
+}
+
+private struct SystemWindowAccessibility: WindowAccessibility {
+    func focusedWindow(pid: pid_t) -> (application: AXUIElement, window: AXUIElement)? {
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 0.25)
         guard let value = attribute(app, kAXFocusedWindowAttribute), CFGetTypeID(value) == AXUIElementGetTypeID()
@@ -157,35 +195,33 @@ private final class WindowAXWorker: @unchecked Sendable {
         // swiftlint:disable:next force_cast
         let window = value as! AXUIElement
         AXUIElementSetMessagingTimeout(window, 0.25)
-        return Target(application: app, window: window)
+        return (application: app, window: window)
     }
 
-    private func apply(_ target: CGRect, current: CGRect, anchor: CGPoint,
-                       to window: AXUIElement) -> (frame: CGRect, succeeded: Bool)? {
-        var position = target.origin
-        var size = target.size
-        // Move first so the destination screen's sizing constraints apply. Read back
-        // after resizing, since an app can accept the request and clamp its dimensions.
-        if !originMatches(current.origin, position) {
-            _ = set(window, kAXPositionAttribute, .cgPoint, &position)
-        }
-        let resized = abs(current.width - size.width) < 1 && abs(current.height - size.height) < 1
-            || set(window, kAXSizeAttribute, .cgSize, &size)
-        guard let measured = frame(window) else { return nil }
-        position = WindowLayout.alignedOrigin(target: target, actual: measured.size, anchor: anchor)
-        if originMatches(measured.origin, position) {
-            return (measured, resized)
-        }
-        _ = set(window, kAXPositionAttribute, .cgPoint, &position)
-        guard let actual = frame(window) else { return nil }
-        return (actual, resized && originMatches(actual.origin, position))
+    func isFullScreen(_ window: AXUIElement) -> Bool {
+        attribute(window, "AXFullScreen") as? Bool == true
     }
 
-    private func originMatches(_ first: CGPoint, _ second: CGPoint) -> Bool {
-        abs(first.x - second.x) < 2 && abs(first.y - second.y) < 2
+    func isEnhanced(_ application: AXUIElement) -> Bool {
+        attribute(application, "AXEnhancedUserInterface") as? Bool == true
     }
 
-    private func frame(_ window: AXUIElement) -> CGRect? {
+    func setEnhanced(_ enabled: Bool, on application: AXUIElement) -> Bool {
+        AXUIElementSetAttributeValue(application, "AXEnhancedUserInterface" as CFString,
+                                     enabled ? kCFBooleanTrue : kCFBooleanFalse) == .success
+    }
+
+    func setPosition(_ position: CGPoint, on window: AXUIElement) -> Bool {
+        var position = position
+        return set(window, kAXPositionAttribute, .cgPoint, &position)
+    }
+
+    func setSize(_ size: CGSize, on window: AXUIElement) -> Bool {
+        var size = size
+        return set(window, kAXSizeAttribute, .cgSize, &size)
+    }
+
+    func frame(_ window: AXUIElement) -> CGRect? {
         var position = CGPoint.zero
         var size = CGSize.zero
         guard read(window, kAXPositionAttribute, .cgPoint, &position),
