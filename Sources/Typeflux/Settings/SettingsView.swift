@@ -738,7 +738,7 @@ struct StudioView: View {
     }
 
     /// General settings, grouped by app startup, voice input, text output, memory,
-    /// screenshots, and updates and data.
+    /// and updates and data. Screenshot settings are on the launcher's Screenshots & Recording pane.
     private var generalSettingsPage: some View {
         VStack(alignment: .leading, spacing: TFMetrics.sectionSpacing) {
             TFFormSection(title: L("settings.general.app.title")) {
@@ -834,12 +834,6 @@ struct StudioView: View {
                               isOn: Binding(get: { viewModel.globalSoulMemoryEnabled },
                                             set: viewModel.setGlobalSoulMemoryEnabled))
             }
-
-            TFFormSection(title: L("settings.general.screenshot.title")) {
-                screenshotSaveLocationSetting
-            }
-
-            ImageHostSettingsSection(store: ImageHostSettingsStore(defaults: viewModel.askToolSettings.defaults))
 
             TFFormSection(title: L("settings.general.updatesAndData.title")) {
                 settingSwitch(L("settings.advanced.autoUpdate.title"), detail: L("settings.advanced.autoUpdate.subtitle"),
@@ -1345,22 +1339,6 @@ struct StudioView: View {
         switch server.transport {
         case let .stdio(config): ([config.command] + config.args).joined(separator: " ")
         case let .http(config): HTTPMCPClient.redactedDebugURL(URL(string: config.url))
-        }
-    }
-
-    /// The folder ⌘S saves screenshots into.
-    private var screenshotSaveLocationSetting: some View {
-        TFFormRow(title: L("settings.shortcuts.screenshot.saveLocation.title"),
-                  valueText: viewModel.screenshotSaveDirectory.path) {
-            if viewModel.screenshotSaveDirectory.standardizedFileURL
-                != SettingsStore.defaultScreenshotSaveDirectory.standardizedFileURL {
-                TFButton(title: L("settings.shortcuts.screenshot.saveLocation.reset"), kind: .link) {
-                    viewModel.resetScreenshotSaveDirectory()
-                }
-            }
-            TFButton(title: L("settings.shortcuts.screenshot.saveLocation.choose")) {
-                viewModel.chooseScreenshotSaveDirectory()
-            }
         }
     }
 

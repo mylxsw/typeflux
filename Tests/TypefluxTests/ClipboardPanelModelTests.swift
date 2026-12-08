@@ -83,12 +83,12 @@ final class ClipboardPanelModelTests: XCTestCase {
     func testCycleCategoryWrapsBothWays() {
         model.reset(entries: entries)
         model.cycleCategory(forward: false)
-        XCTAssertEqual(model.category, .uploaded)
-        for category: ClipboardCategory in [.all, .snippet, .voice, .screenshot, .uploaded, .all] {
+        XCTAssertEqual(model.category, .screenshot)
+        for category: ClipboardCategory in [.all, .snippet, .voice, .screenshot, .all] {
             model.cycleCategory(forward: true)
             XCTAssertEqual(model.category, category)
         }
-        for category: ClipboardCategory in [.uploaded, .screenshot, .voice, .snippet, .all] {
+        for category: ClipboardCategory in [.screenshot, .voice, .snippet, .all] {
             model.cycleCategory(forward: false)
             XCTAssertEqual(model.category, category)
         }

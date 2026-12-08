@@ -179,7 +179,7 @@ struct ImageHostVisualTests {
             ))
         }
         entries.append(ClipboardTestSupport.entry(.text, text: "Release notes draft", sourceAppName: "Notes"))
-        for category in [ClipboardCategory.uploaded, .all] {
+        for category in [ClipboardCategory.screenshot, .all] {
             let model = ClipboardPanelModel()
             model.reset(entries: entries)
             model.category = category

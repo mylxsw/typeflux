@@ -441,6 +441,9 @@
 "clipboard.preview.size" = "大小";
 "clipboard.preview.location" = "位置";
 "launcher.pane.clipboard" = "剪貼簿";
+"launcher.pane.capture" = "截圖錄影";
+"capture.settings.recording" = "錄影";
+"capture.recording.sameAsScreenshots" = "與截圖相同";
 "clipboard.settings.subtitle" = "記錄你拷貝的文字、圖片和檔案，用快速鍵隨時找回。密碼不會被記錄，所有內容只存在這台 Mac 上。";
 "clipboard.settings.section.recording" = "記錄";
 "clipboard.settings.section.storage" = "保留與儲存";
@@ -7828,10 +7831,6 @@
 "clipboard.action.openLink" = "在瀏覽器中打開";
 "clipboard.kind.uploadedImage" = "已上傳圖片";
 "clipboard.notice.linkCopied" = "已拷貝 %@ 連結";
-"clipboard.tab.uploaded" = "已上傳";
-"clipboard.tab.uploaded.compact" = "已上傳";
-"clipboard.uploaded.search" = "搜尋已上傳";
-"clipboard.uploaded.empty" = "還沒有上傳過截圖。在截圖編輯器裡按 U 上傳。";
 "imageHost.provider.oss" = "阿里雲 OSS";
 "imageHost.provider.cos" = "騰訊雲 COS";
 "imageHost.provider.qiniu" = "七牛雲 Kodo";
