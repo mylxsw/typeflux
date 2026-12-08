@@ -26,6 +26,16 @@ final class ClipboardPanelModel: ObservableObject {
         }
     }
 
+    /// Whether the Image Hosts tab is offered; it is hidden until an image host is configured.
+    @Published var showsImageHosts = true {
+        didSet { if !showsImageHosts, category == .uploaded { category = .all } }
+    }
+
+    /// The tabs offered, in order.
+    var categories: [ClipboardCategory] {
+        showsImageHosts ? ClipboardCategory.allCases : ClipboardCategory.allCases.filter { $0 != .uploaded }
+    }
+
     @Published var query = "" {
         didSet { if !isResetting, query != oldValue { refilter(resetSelection: true) } }
     }
@@ -150,7 +160,7 @@ final class ClipboardPanelModel: ObservableObject {
     }
 
     func cycleCategory(forward: Bool) {
-        let all = ClipboardCategory.allCases
+        let all = categories
         let current = all.firstIndex(of: category) ?? 0
         category = all[(current + (forward ? 1 : all.count - 1)) % all.count]
     }

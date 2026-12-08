@@ -7831,10 +7831,10 @@
 "clipboard.action.openLink" = "Open in Browser";
 "clipboard.kind.uploadedImage" = "Uploaded Image";
 "clipboard.notice.linkCopied" = "%@ link copied";
-"clipboard.tab.uploaded" = "Uploaded";
-"clipboard.tab.uploaded.compact" = "Uploaded";
-"clipboard.uploaded.search" = "Search uploads";
-"clipboard.uploaded.empty" = "No uploaded screenshots yet. Press U in the screenshot editor to upload one.";
+"clipboard.tab.uploaded" = "Image Hosts";
+"clipboard.tab.uploaded.compact" = "Hosted";
+"clipboard.uploaded.search" = "Search hosted";
+"clipboard.uploaded.empty" = "No screenshots on your image hosts yet. Press U in the screenshot editor to upload one.";
 "imageHost.provider.oss" = "Aliyun OSS";
 "imageHost.provider.cos" = "Tencent COS";
 "imageHost.provider.qiniu" = "Qiniu Kodo";

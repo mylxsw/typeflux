@@ -7831,10 +7831,10 @@
 "clipboard.action.openLink" = "在浏览器中打开";
 "clipboard.kind.uploadedImage" = "已上传图片";
 "clipboard.notice.linkCopied" = "已复制 %@ 链接";
-"clipboard.tab.uploaded" = "已上传";
-"clipboard.tab.uploaded.compact" = "已上传";
-"clipboard.uploaded.search" = "搜索已上传";
-"clipboard.uploaded.empty" = "还没有上传过截图。在截图编辑器里按 U 上传。";
+"clipboard.tab.uploaded" = "图床";
+"clipboard.tab.uploaded.compact" = "图床";
+"clipboard.uploaded.search" = "搜索图床";
+"clipboard.uploaded.empty" = "还没有传到图床的截图。在截图编辑器里按 U 上传。";
 "imageHost.provider.oss" = "阿里云 OSS";
 "imageHost.provider.cos" = "腾讯云 COS";
 "imageHost.provider.qiniu" = "七牛云 Kodo";
