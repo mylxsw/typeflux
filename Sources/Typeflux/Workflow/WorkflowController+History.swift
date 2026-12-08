@@ -137,6 +137,9 @@ extension WorkflowController {
         historyPanelModel.showsPreview = settingsStore.clipboardShowsPreview
         historyPanelModel.isRecordingPaused = settingsStore.isClipboardRecordingPaused()
         historyPanelModel.singleClickPastes = settingsStore.clipboardSingleClickPastes
+        // Read on every open: hosts are added in the settings window, possibly in another process.
+        let imageHosts = ImageHostSettingsStore(defaults: settingsStore.defaults).settings.hosts
+        historyPanelModel.showsImageHosts = !imageHosts.isEmpty
         historyPanelModel.reset(entries: entries, selectFirstUnpinned: settingsStore.clipboardSelectsFirstUnpinned)
         ShortcutLatency.record(.modelUpdateFinished)
         if !isHistoryPickerPresented {
