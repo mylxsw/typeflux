@@ -439,6 +439,9 @@
 "clipboard.preview.size" = "サイズ";
 "clipboard.preview.location" = "場所";
 "launcher.pane.clipboard" = "クリップボード";
+"launcher.pane.capture" = "スクリーンショットと録画";
+"capture.settings.recording" = "録画";
+"capture.recording.sameAsScreenshots" = "スクリーンショットと同じ";
 "clipboard.settings.subtitle" = "コピーしたテキスト、画像、ファイルをショートカットでいつでも呼び出せます。パスワードは記録されず、すべてこの Mac 内に保存されます。";
 "clipboard.settings.section.recording" = "記録";
 "clipboard.settings.section.storage" = "保持とストレージ";
@@ -7823,10 +7826,6 @@
 "clipboard.action.openLink" = "ブラウザで開く";
 "clipboard.kind.uploadedImage" = "アップロード済み画像";
 "clipboard.notice.linkCopied" = "%@ リンクをコピーしました";
-"clipboard.tab.uploaded" = "アップロード済み";
-"clipboard.tab.uploaded.compact" = "アップ済";
-"clipboard.uploaded.search" = "アップロードを検索";
-"clipboard.uploaded.empty" = "アップロードしたスクリーンショットはまだありません。スクリーンショット編集画面で U を押すとアップロードできます。";
 "imageHost.provider.oss" = "Aliyun OSS";
 "imageHost.provider.cos" = "Tencent COS";
 "imageHost.provider.qiniu" = "Qiniu Kodo";

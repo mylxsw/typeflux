@@ -77,7 +77,7 @@ enum ClipboardFeed {
     }
 
     /// `searchText` lets callers pass text built once per entry instead of joining it on every keystroke.
-    static func filter( // swiftlint:disable:this cyclomatic_complexity
+    static func filter(
         _ entries: [ClipboardEntry],
         category: ClipboardCategory,
         query: String,
@@ -96,8 +96,6 @@ enum ClipboardFeed {
             case .screenshot:
                 guard case .clipboard = entry.origin, entry.snippet == nil,
                       entry.kind == .image || entry.kind == .images || entry.kind == .video else { return false }
-            case .uploaded:
-                guard entry.upload != nil, entry.snippet == nil else { return false }
             }
             guard sourceBundleID == nil || entry.sourceBundleID == sourceBundleID else { return false }
             guard !needle.isEmpty else { return true }

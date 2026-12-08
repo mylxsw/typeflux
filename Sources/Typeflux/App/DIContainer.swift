@@ -106,10 +106,10 @@ final class DIContainer {
     }()
     lazy var screenshotUploadToasts = ScreenshotUploadToastController(service: imageHostUploads)
 
-    /// Settings → General, where the image hosts are.
+    /// Launcher › Screenshots & Recording, where the image hosts are.
     func openImageHostSettings() {
-        SettingsWindowController.shared.show(settingsStore: settingsStore, historyStore: historyStore)
-        SettingsWindowController.shared.requestSettingsPane(.general)
+        SettingsWindowController.shared.show(settingsStore: settingsStore, historyStore: historyStore,
+                                             initialSection: .launcher, launcherPane: .capture)
     }
 
     lazy var screenshotCoordinator: ScreenshotCoordinator = { [settingsStore, sensitiveInfoScanner] in

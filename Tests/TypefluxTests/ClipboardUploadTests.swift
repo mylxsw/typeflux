@@ -109,7 +109,7 @@ final class ClipboardUploadTests: XCTestCase {
         return ClipboardFeed.entry(for: item)
     }
 
-    func testFeedShowsUploadsUnderTheirOwnTab() {
+    func testFeedShowsUploadsUnderScreenshots() {
         let uploaded = entry()
         XCTAssertEqual(uploaded.kind, .image)
         XCTAssertEqual(uploaded.upload, upload)
@@ -121,13 +121,11 @@ final class ClipboardUploadTests: XCTestCase {
             sourceAppName: nil, isPinned: false, upload: upload
         ))
         XCTAssertNil(plain.upload, "only image entries carry an upload")
-        XCTAssertEqual(ClipboardFeed.filter([uploaded, plain], category: .uploaded, query: "").map(\.id), [uploaded.id])
         XCTAssertEqual(ClipboardFeed.filter([uploaded, plain], category: .screenshot, query: "").map(\.id), [uploaded.id])
-        XCTAssertEqual(ClipboardFeed.filter([uploaded], category: .uploaded, query: "blog").count, 1)
-        XCTAssertEqual(ClipboardFeed.filter([uploaded], category: .uploaded, query: "a1b2c3").count, 1)
+        XCTAssertEqual(ClipboardFeed.filter([uploaded], category: .screenshot, query: "blog").count, 1)
+        XCTAssertEqual(ClipboardFeed.filter([uploaded], category: .screenshot, query: "a1b2c3").count, 1)
         XCTAssertEqual(ClipboardFeed.filter([uploaded], category: .all, query: "Cloudflare").count, 1)
-        XCTAssertEqual(ClipboardCategory.uploaded.searchPlaceholderKey, "clipboard.uploaded.search")
-        XCTAssertEqual(ClipboardCategory.uploaded.emptyKey, "clipboard.uploaded.empty")
+        XCTAssertEqual(ClipboardCategory.allCases, [.all, .snippet, .voice, .screenshot], "no separate upload tab")
     }
 
     func testUploadedEntriesOfferLinkActions() {

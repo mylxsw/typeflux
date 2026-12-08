@@ -6,13 +6,13 @@
 
 ## 0. 一页结论
 
-截图编辑器多一个**上传**按钮（U）。点了以后编辑器立刻关闭，图片在后台传到 S3 兼容的对象存储；成功后链接按设定的格式（URL / Markdown / HTML）写进系统剪贴板，同时作为一条**已上传图片**记录出现在剪贴板应用里。图床在 设置 › 通用 › 截图 里管理，可以配**多个**，选一个做默认。
+截图编辑器多一个**上传**按钮（U）。点了以后编辑器立刻关闭，图片在后台传到 S3 兼容的对象存储；成功后链接按设定的格式（URL / Markdown / HTML）写进系统剪贴板，同时作为一条**已上传图片**记录出现在剪贴板应用里。图床在 超级搜索 › 截图录屏 里管理，可以配**多个**，选一个做默认。
 
 | 需求 | 方案 |
 |---|---|
 | 支持多个 S3 图床 | 设置里一个图床列表，每个图床一套 Endpoint / Bucket / 密钥 / 链接规则；一个默认。上传按钮是分体按钮：点图标传默认图床，点小箭头（或 ⇧U）选其它图床 |
 | 上传后 URL 进剪贴板 | 写入系统剪贴板，格式可选 URL / Markdown / HTML；提示条里可以换格式再复制 |
-| URL 出现在剪贴板应用 | 新的条目类型「已上传图片」：缩略图 + 链接 + 图床名；粘贴得到链接文本，右键换格式、复制原图、打开链接；顶部「已上传」筛选 |
+| URL 出现在剪贴板应用 | 新的条目类型「已上传图片」：缩略图 + 链接 + 图床名；粘贴得到链接文本，右键换格式、复制原图、打开链接；归在「截图」标签里，不单独设标签 |
 
 **建议分 2 个 PR**：U1 图床设置 + 上传 + 剪贴板写入（可以单独用）→ U2 剪贴板应用的「已上传图片」条目、筛选、换格式复制。
 
@@ -44,7 +44,7 @@
 
 ### 3.1 图床列表
 
-放在 设置 › 通用 › 截图「保存位置」下面，新的一组「图床」：
+放在 超级搜索 › 截图录屏 页，「截图」「录屏」两组下面，新的一组「图床」：
 
 - 每行：服务商图标、名称、「默认」标记、预签名标记；下面一行 服务商 · Bucket · 域名（没配域名时显示 Endpoint）；右侧连接状态（最近一次测试 / 上传的结果）和最近使用时间；⋯ 菜单：设为默认、测试连接、编辑…、复制一份、删除…。
 - 最下面「添加图床…」。第一个添加的图床自动成为默认；删除默认图床时，列表第一个接任。
@@ -92,7 +92,7 @@
 - **只记一条**：上传时写剪贴板的那次复制由 Typeflux 自己发起，用 `ClipboardCaptureSuppression` 跳过普通捕获，改由上传服务直接插入「已上传图片」条目，避免同时出现一条普通文本 / 链接记录。
 - 粘贴（↩）：粘贴记录里保存的那种格式的链接文本；⌘↩ 粘贴原图（图片保存在 `clipboard-images/`，和普通图片记录一样受容量清理）。
 - 右键：粘贴、复制为 URL / Markdown / HTML、复制图片、在浏览器中打开、固定、删除记录。删除记录**不删除远端文件**。
-- 顶部筛选多一个「已上传」，只看上传过的图片。搜索也匹配链接和图床名。
+- 上传过的图片归在「截图」标签里（它本来就是截图），不另设标签；卡片上的图床图标和链接能把它和普通截图区分开。搜索也匹配链接和图床名，在「截图」里搜图床名或链接就能只看上传过的。
 - 列表样式面板（非 Shelf）同样支持，行里显示缩略图 + 链接。
 
 ## 5. 数据与实现（确认设计后）
@@ -128,8 +128,8 @@ protocol ImageUploading { func upload(_ image: Data, contentType: String, to hos
 
 | 步骤 | 改动 | 主要文件 |
 |---|---|---|
-| U1 图床 + 上传 | 模型与持久化、Keychain、SigV4 / 预签名、上传服务、错误翻译；设置里的列表 / 添加表单 / 测试连接；编辑器分体按钮、选择菜单、敏感信息确认、引导；上传提示条；长图编辑器和贴图浮窗入口；写剪贴板 | 新目录 `Screenshot/Upload/`，`ScreenshotEditorToolbar.swift`、`ScreenshotCoordinator.swift`、`ScreenshotToastController.swift`、`SettingsView.swift`、`SettingsStore.swift` |
-| U2 剪贴板 | 上传信息 + 迁移、捕获抑制、卡片 / 行渲染、右键换格式复制、「已上传」筛选、搜索 | `Clipboard/ClipboardItem.swift`、`SQLiteClipboardHistoryStore.swift`、`ClipboardShelfCard.swift`、`ClipboardPanelRow.swift`、`ClipboardContentActions.swift` |
+| U1 图床 + 上传 | 模型与持久化、Keychain、SigV4 / 预签名、上传服务、错误翻译；设置里的列表 / 添加表单 / 测试连接；编辑器分体按钮、选择菜单、敏感信息确认、引导；上传提示条；长图编辑器和贴图浮窗入口；写剪贴板 | 新目录 `Screenshot/Upload/`，`ScreenshotEditorToolbar.swift`、`ScreenshotCoordinator.swift`、`ScreenshotToastController.swift`、`CaptureSettingsView.swift`、`SettingsStore.swift` |
+| U2 剪贴板 | 上传信息 + 迁移、捕获抑制、卡片 / 行渲染、右键换格式复制、归入「截图」标签、搜索 | `Clipboard/ClipboardItem.swift`、`SQLiteClipboardHistoryStore.swift`、`ClipboardShelfCard.swift`、`ClipboardPanelRow.swift`、`ClipboardContentActions.swift` |
 
 测试（每个 PR ≥ 90% 改动覆盖率）：SigV4 签名和预签名（官方测试向量）、路径模板展开和随机串、各服务商默认值、链接拼接（公开 / 自定义域名 / Path-style / 预签名）、S3 错误 XML → 可读原因、设置编解码和默认值回退（含删除默认图床）、上传服务全链路（注入假 `URLProtocol`：成功、403、超时、取消，失败时剪贴板不变）、敏感信息确认分支、剪贴板迁移和新条目的粘贴 / 换格式。
 
@@ -153,3 +153,4 @@ protocol ImageUploading { func upload(_ image: Data, contentType: String, to hos
 ## 实现备注
 
 - 剪贴板右键「再上传到…」本期未实现：上传失败时提示条里已经可以换图床重试，历史条目的重新上传留到后续。
+- 截图、录屏和图床的设置统一放在 超级搜索 › 截图录屏（`LauncherSettingsPane.capture`）：截图保存位置、录屏保存位置（默认与截图相同）、录屏默认的视频尺寸 / 帧率 / 倒计时 / 显示鼠标，以及图床。设置 › 通用 不再有截图分组。
