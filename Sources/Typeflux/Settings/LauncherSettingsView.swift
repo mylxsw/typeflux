@@ -44,6 +44,8 @@ struct LauncherSettingsView: View {
                 CaptureSettingsView(settings: settings)
             case .workflows:
                 AskWorkflowSettingsView(store: workflows, settings: settings)
+            case .window:
+                WindowManagementSettingsView(settings: settings)
             }
         }
         .onAppear {

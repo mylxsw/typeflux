@@ -168,26 +168,38 @@ final class DIContainer {
         controller: translationPanelController, injector: textInjector,
         recognizer: TiledImageTextRecognizer(base: imageTextRecognizer))
 
+    lazy var windowManager: any WindowManaging = WindowManager(settings: settingsStore) { [weak overlayController] in
+        overlayController?.showNotice(message: L("window.permission"), action: .init(
+            title: L("permission.action.openSettings"), isRetry: false, style: .text
+        ) {
+            PrivacyGuard.openSettingsForPermissions([.accessibility])
+        })
+    }
+
     private var initializedAskController = false
     var existingAskConversationWindowController: AskConversationWindowController? {
         initializedAskController ? askConversationWindowController : nil
     }
     lazy var askConversationWindowController: AskConversationWindowController? = {
         initializedAskController = true
-        do { return try AskConversationWindowController(
-            settings: settingsStore,
-            injector: textInjector,
-            registry: mcpRegistry,
-            modelLibrary: modelLibrary,
-            llmService: llmService,
-            translationEngines: translationEngines,
-            screenCapture: screenCapture,
-            screenCapturePermission: screenCapturePermission,
-            clipboardHistoryStore: clipboardHistoryStore,
-            filePreviewLoader: AskFilePreviewLoader(),
-            conversationCache: conversationCache,
-            wordBookStore: wordBookStore, noteStore: noteStore, analyticsReporter: analyticsReporter
-        ) } catch {
+        do {
+            let controller = try AskConversationWindowController(
+                settings: settingsStore,
+                injector: textInjector,
+                registry: mcpRegistry,
+                modelLibrary: modelLibrary,
+                llmService: llmService,
+                translationEngines: translationEngines,
+                screenCapture: screenCapture,
+                screenCapturePermission: screenCapturePermission,
+                clipboardHistoryStore: clipboardHistoryStore,
+                filePreviewLoader: AskFilePreviewLoader(),
+                conversationCache: conversationCache,
+                wordBookStore: wordBookStore, noteStore: noteStore, analyticsReporter: analyticsReporter
+            )
+            controller.model.windowManager = windowManager
+            return controller
+        } catch {
             ErrorLogStore.shared
                 .log("Ask conversation storage could not be initialized: \(error.localizedDescription)"); return nil
         }

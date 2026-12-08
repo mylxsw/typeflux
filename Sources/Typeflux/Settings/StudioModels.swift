@@ -312,6 +312,7 @@ enum LauncherSettingsPane: String, CaseIterable, Identifiable, SettingsPaneItem 
     case clipboard
     case capture
     case workflows
+    case window
 
     var id: String {
         rawValue
@@ -326,6 +327,7 @@ enum LauncherSettingsPane: String, CaseIterable, Identifiable, SettingsPaneItem 
         case .clipboard: L("launcher.pane.clipboard")
         case .capture: L("launcher.pane.capture")
         case .workflows: L("ask.workflow.section")
+        case .window: L("window.pane")
         }
     }
 
@@ -338,6 +340,7 @@ enum LauncherSettingsPane: String, CaseIterable, Identifiable, SettingsPaneItem 
         case .clipboard: "doc.on.clipboard"
         case .capture: "camera.viewfinder"
         case .workflows: "point.3.connected.trianglepath.dotted"
+        case .window: "macwindow"
         }
     }
 
