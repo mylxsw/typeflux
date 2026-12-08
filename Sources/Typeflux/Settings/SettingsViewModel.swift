@@ -265,7 +265,6 @@ final class StudioViewModel: ObservableObject {
     @Published var personaHotkey: HotkeyBinding?
     @Published var historyHotkey: HotkeyBinding?
     @Published var screenshotHotkey: HotkeyBinding?
-    @Published var screenshotSaveDirectory: URL
     @Published var historyRetentionPolicy: HistoryRetentionPolicy
     @Published private(set) var historyRecords: [HistoryRecord]
     @Published private(set) var playingAudioRecordID: UUID?
@@ -469,7 +468,6 @@ final class StudioViewModel: ObservableObject {
         personaHotkey = settingsStore.personaHotkey
         historyHotkey = settingsStore.historyHotkey
         screenshotHotkey = settingsStore.screenshotHotkey
-        screenshotSaveDirectory = settingsStore.screenshotSaveDirectory
         historyRetentionPolicy = settingsStore.historyRetentionPolicy
         historyRecords = []
         displayedHistory = []
@@ -2276,27 +2274,6 @@ final class StudioViewModel: ObservableObject {
         settingsStore.setHotkey(binding, for: builtIn)
         syncHotkeysFromStore()
         return true
-    }
-
-    func setScreenshotSaveDirectory(_ url: URL) {
-        settingsStore.screenshotSaveDirectory = url
-        screenshotSaveDirectory = settingsStore.screenshotSaveDirectory
-    }
-
-    func resetScreenshotSaveDirectory() {
-        setScreenshotSaveDirectory(SettingsStore.defaultScreenshotSaveDirectory)
-    }
-
-    func chooseScreenshotSaveDirectory() {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = false
-        panel.canChooseDirectories = true
-        panel.canCreateDirectories = true
-        panel.allowsMultipleSelection = false
-        panel.directoryURL = screenshotSaveDirectory
-        panel.prompt = L("settings.shortcuts.screenshot.saveLocation.choose")
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        setScreenshotSaveDirectory(url)
     }
 
     private func syncHotkeysFromStore() {

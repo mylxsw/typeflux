@@ -2,7 +2,7 @@ import Carbon.HIToolbox
 import SwiftUI
 
 /// Launcher settings panes: general preferences, results, keywords, translation, the
-/// clipboard and workflows. These run from the launcher without the Agent, so they live on their own page.
+/// clipboard, screenshots and recording, and workflows. These run from the launcher without the Agent, so they live on their own page.
 @MainActor
 struct LauncherSettingsView: View {
     let settings: SettingsStore
@@ -39,6 +39,9 @@ struct LauncherSettingsView: View {
             case .clipboard:
                 TFPaneHeader(systemImage: pane.symbol, title: pane.title)
                 ClipboardSettingsView(settings: settings, history: clipboardHistory, onEditShortcut: onEditShortcut)
+            case .capture:
+                TFPaneHeader(systemImage: pane.symbol, title: pane.title)
+                CaptureSettingsView(settings: settings)
             case .workflows:
                 AskWorkflowSettingsView(store: workflows, settings: settings)
             }

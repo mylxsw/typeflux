@@ -162,10 +162,11 @@ final class StudioModelsTests: XCTestCase {
     }
 
     func testLauncherSettingsPanes() {
-        XCTAssertEqual(LauncherSettingsPane.allCases, [.basics, .search, .keywords, .translation, .clipboard, .workflows])
+        XCTAssertEqual(LauncherSettingsPane.allCases,
+                       [.basics, .search, .keywords, .translation, .clipboard, .capture, .workflows])
         XCTAssertEqual(
             LauncherSettingsPane.sections.map { $0.panes },
-            [[.basics, .search, .keywords, .translation, .clipboard, .workflows]]
+            [[.basics, .search, .keywords, .translation, .clipboard, .capture, .workflows]]
         )
         XCTAssertNil(LauncherSettingsPane.sections.first?.title)
         for pane in LauncherSettingsPane.allCases {
@@ -176,6 +177,7 @@ final class StudioModelsTests: XCTestCase {
         XCTAssertEqual(LauncherSettingsPane.keywords.title, L("ask.settings.plugins.title"))
         XCTAssertEqual(LauncherSettingsPane.workflows.title, L("ask.workflow.section"))
         XCTAssertEqual(LauncherSettingsPane.clipboard.title, L("launcher.pane.clipboard"))
+        XCTAssertEqual(LauncherSettingsPane.capture.title, L("launcher.pane.capture"))
         XCTAssertEqual(StudioSection.launcher.iconName, "command")
         XCTAssertNil(StudioSection.launcher.subheading)
     }

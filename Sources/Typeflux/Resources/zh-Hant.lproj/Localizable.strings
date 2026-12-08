@@ -441,6 +441,9 @@
 "clipboard.preview.size" = "大小";
 "clipboard.preview.location" = "位置";
 "launcher.pane.clipboard" = "剪貼簿";
+"launcher.pane.capture" = "截圖錄影";
+"capture.settings.recording" = "錄影";
+"capture.recording.sameAsScreenshots" = "與截圖相同";
 "clipboard.settings.subtitle" = "記錄你拷貝的文字、圖片和檔案，用快速鍵隨時找回。密碼不會被記錄，所有內容只存在這台 Mac 上。";
 "clipboard.settings.section.recording" = "記錄";
 "clipboard.settings.section.storage" = "保留與儲存";
