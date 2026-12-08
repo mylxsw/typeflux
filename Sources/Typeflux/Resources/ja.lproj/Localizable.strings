@@ -7826,10 +7826,6 @@
 "clipboard.action.openLink" = "ブラウザで開く";
 "clipboard.kind.uploadedImage" = "アップロード済み画像";
 "clipboard.notice.linkCopied" = "%@ リンクをコピーしました";
-"clipboard.tab.uploaded" = "画像ホスト";
-"clipboard.tab.uploaded.compact" = "画像ホスト";
-"clipboard.uploaded.search" = "画像ホストを検索";
-"clipboard.uploaded.empty" = "画像ホストにはまだスクリーンショットがありません。スクリーンショット編集画面で U を押すとアップロードできます。";
 "imageHost.provider.oss" = "Aliyun OSS";
 "imageHost.provider.cos" = "Tencent COS";
 "imageHost.provider.qiniu" = "Qiniu Kodo";

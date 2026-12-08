@@ -149,5 +149,16 @@
   {"table": "OnboardingSpeech", "key": "field.apiKey", "languages": ["ja", "ko", "zh-Hant", "zh-Hans"], "reason": "Credential field name as shown in the provider console; the surrounding translated copy uses the same term."},
   {"table": "OnboardingSpeech", "key": "field.accessToken", "languages": ["ja", "ko", "zh-Hant", "zh-Hans"], "reason": "Credential field name as shown in the provider console; the surrounding translated copy uses the same term."},
   {"table": "OnboardingSpeech", "key": "field.appId", "languages": ["ja", "ko", "zh-Hant", "zh-Hans"], "reason": "Credential field name as shown in the provider console; the surrounding translated copy uses the same term."},
+  {"table": "Localizable", "key": "imageHost.format.url", "languages": ["ja", "ko", "zh-Hant", "zh-Hans"], "reason": "Link format name, the same in every language."},
+  {"table": "Localizable", "key": "imageHost.format.markdown", "languages": ["ja", "ko", "zh-Hant", "zh-Hans"], "reason": "Link format name, the same in every language."},
+  {"table": "Localizable", "key": "imageHost.format.html", "languages": ["ja", "ko", "zh-Hant", "zh-Hans"], "reason": "Link format name, the same in every language."},
+  {"table": "Localizable", "key": "imageHost.settings.jpeg", "languages": ["ja", "ko", "zh-Hant", "zh-Hans"], "reason": "Image format name and quality, the same in every language."},
+  {"table": "Localizable", "key": "imageHost.editor.cacheControl", "languages": ["ja", "ko", "zh-Hant", "zh-Hans"], "reason": "HTTP header name written to the uploaded object."},
+  {"table": "Localizable", "key": "imageHost.provider.oss", "languages": ["ja", "ko"], "reason": "Product name as the provider markets it outside China."},
+  {"table": "Localizable", "key": "imageHost.provider.cos", "languages": ["ja", "ko"], "reason": "Product name as the provider markets it outside China."},
+  {"table": "Localizable", "key": "imageHost.provider.qiniu", "languages": ["ja", "ko"], "reason": "Product name as the provider markets it outside China."},
+  {"table": "Localizable", "key": "imageHost.editor.endpoint", "languages": ["zh-Hant", "zh-Hans"], "reason": "Credential field name as shown in the provider console; Chinese consoles use the English term."},
+  {"table": "Localizable", "key": "imageHost.editor.accessKeyID", "languages": ["zh-Hant", "zh-Hans"], "reason": "Credential field name as shown in the provider console; Chinese consoles use the English term."},
+  {"table": "Localizable", "key": "imageHost.editor.secret", "languages": ["zh-Hant", "zh-Hans"], "reason": "Credential field name as shown in the provider console; Chinese consoles use the English term."},
   {"table": "OnboardingTry", "key": "launcher.query", "languages": ["ja", "ko", "zh-Hant", "zh-Hans"], "reason": "Text typed as a command or example input, or its sample output."}
 ]

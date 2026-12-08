@@ -179,25 +179,22 @@ struct ImageHostVisualTests {
             ))
         }
         entries.append(ClipboardTestSupport.entry(.text, text: "Release notes draft", sourceAppName: "Notes"))
-        // The last pass has no image host configured: the Image Hosts tab is hidden.
-        for (category, hosts) in [(ClipboardCategory.uploaded, true), (.all, true), (.all, false)] {
+        for category in [ClipboardCategory.screenshot, .all] {
             let model = ClipboardPanelModel()
-            model.showsImageHosts = hosts
             model.reset(entries: entries)
             model.category = category
-            let variant = "\(category.rawValue)\(hosts ? "" : "-nohosts")"
             model.select(index: 0)
             let thumbnails = ClipboardThumbnailSession()
             thumbnails.begin(model)
             defer { thumbnails.end() }
             try render(ClipboardShelfView(thumbnails: thumbnails, model: model, focusRequest: 0)
                 .environment(\.clipboardThumbnailCache, thumbnails.cache), width: 1200,
-                       height: ClipboardShelfView.height, name: "clipboard-shelf-\(variant)-\(tag)",
+                       height: ClipboardShelfView.height, name: "clipboard-shelf-\(category.rawValue)-\(tag)",
                        root: root, dark: true, settle: 1.5)
             try render(ClipboardPanelView(thumbnails: thumbnails, model: model, focusRequest: 0)
                 .environment(\.clipboardThumbnailCache, thumbnails.cache),
                        width: ClipboardPanelView.size(showsPreview: false).width, height: ClipboardPanelView.height,
-                       name: "clipboard-list-\(variant)-\(tag)", root: root, dark: true, settle: 1.5)
+                       name: "clipboard-list-\(category.rawValue)-\(tag)", root: root, dark: true, settle: 1.5)
         }
     }
 

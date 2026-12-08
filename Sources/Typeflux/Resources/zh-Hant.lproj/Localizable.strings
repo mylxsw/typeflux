@@ -7831,10 +7831,6 @@
 "clipboard.action.openLink" = "在瀏覽器中打開";
 "clipboard.kind.uploadedImage" = "已上傳圖片";
 "clipboard.notice.linkCopied" = "已拷貝 %@ 連結";
-"clipboard.tab.uploaded" = "圖床";
-"clipboard.tab.uploaded.compact" = "圖床";
-"clipboard.uploaded.search" = "搜尋圖床";
-"clipboard.uploaded.empty" = "還沒有傳到圖床的截圖。在截圖編輯器裡按 U 上傳。";
 "imageHost.provider.oss" = "阿里雲 OSS";
 "imageHost.provider.cos" = "騰訊雲 COS";
 "imageHost.provider.qiniu" = "七牛雲 Kodo";
