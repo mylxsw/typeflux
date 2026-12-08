@@ -8,6 +8,9 @@ struct AskLauncherSearchEntry: Equatable, Sendable, Identifiable {
     var symbol: String
     var command: AskSystemCommand?
     var alternateNames: [String] = []
+    var shortcutLabel: String?
+
+    var windowAction: WindowAction? { WindowAction(commandID: keyword.pluginID) }
 
     var id: String {
         keyword.pluginID + ":" + keyword.id

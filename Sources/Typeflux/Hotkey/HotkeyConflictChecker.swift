@@ -110,6 +110,7 @@ enum HotkeyConflictChecker {
         let commandKeys = [0, 1, 2, 3, 6, 7, 8, 9, 12, 13, 17, 45, 31, 35, 4, 46, 43, 48, 49, 50]
         return commandKeys.map { SystemShortcut(keyCode: $0, flags: command) }
             + [20, 21, 23, 6].map { SystemShortcut(keyCode: $0, flags: commandShift) }
+            + [123, 124, 125, 126].map { SystemShortcut(keyCode: $0, flags: .control) }
             + [SystemShortcut(keyCode: 49, flags: .control), SystemShortcut(keyCode: 49, flags: [.control, .command]),
                SystemShortcut(keyCode: 49, flags: [.command, .option]), SystemShortcut(
                    keyCode: 53,
@@ -127,6 +128,8 @@ enum HotkeyConflictChecker {
             "0\(BuiltInHotkey.allCases.firstIndex(of: builtIn) ?? 0)"
         case let .action(action):
             "1\(AppHotkeyAction.allCases.firstIndex(of: action) ?? 0)"
+        case let .window(action):
+            "3" + action.rawValue
         case let .keyword(id):
             "2\(id.uuidString)"
         }

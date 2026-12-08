@@ -179,10 +179,23 @@ struct AskQuickResultsView: View {
                                selected: highlighted, emphasized: true, height: Self.appHeight) { onRun(row, true) }
     }
 
+    @ViewBuilder private func windowCommandLabels(_ entry: AskLauncherSearchEntry) -> some View {
+        Text(entry.detail)
+            .font(.system(size: AskTheme.launcherResultDetailSize))
+            .foregroundStyle(AskTheme.launcherResultDetail)
+        if let shortcut = entry.shortcutLabel {
+            Text(shortcut).font(.system(size: AskTheme.launcherResultDetailSize, design: .monospaced))
+                .foregroundStyle(AskTheme.launcherResultDetail)
+        }
+    }
+
     private func featureRow(_ entry: AskLauncherSearchEntry, row: AskQuickResults.Row, highlighted: Bool) -> some View {
         Button { onRun(row, true) } label: {
             HStack(spacing: 12) {
-                if let name = AskLauncherFeatureIcons.name(for: entry.keyword),
+                if let action = entry.windowAction {
+                    WindowActionIcon(action: action).foregroundStyle(AskTheme.accent)
+                        .frame(width: AskTheme.launcherResultIconSize, height: AskTheme.launcherResultIconSize)
+                } else if let name = AskLauncherFeatureIcons.name(for: entry.keyword),
                    let image = AskLauncherFeatureIcons.image(for: name, style: featureIconStyle) {
                     Image(nsImage: image).resizable().interpolation(.high).scaledToFit()
                         .frame(width: AskTheme.launcherResultIconSize, height: AskTheme.launcherResultIconSize)
@@ -199,7 +212,9 @@ struct AskQuickResultsView: View {
                 if let command = entry.command, command.isPowerControl {
                     PowerControlStatusBadge(command: command)
                 }
-                if entry.keyword.pluginID == AskCalendarPlugin.id {
+                if entry.windowAction != nil {
+                    windowCommandLabels(entry)
+                } else if entry.keyword.pluginID == AskCalendarPlugin.id {
                     CalendarHintSummary(options: entry.keyword.options, provider: calendarProvider)
                 } else if entry.keyword.pluginID == AskWorldClockPlugin.id, !highlighted {
                     WorldClockHintSummary(options: entry.keyword.options)
@@ -220,6 +235,7 @@ struct AskQuickResultsView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(entry.title)
+        .accessibilityValue(entry.shortcutLabel ?? "")
         .accessibilityValue(entry.keyword.keyword)
         .accessibilityAddTraits(highlighted ? .isSelected : [])
         .accessibilityIdentifier("ask.quick.feature")

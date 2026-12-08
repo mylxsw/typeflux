@@ -9,6 +9,8 @@ extension AskConversationModel {
         var available: [AskKeyword]
         var workflows: [AskWorkflow]
         var secondLanguage: String?
+        var windowsEnabled: Bool
+        var windowHotkeys: [WindowAction: HotkeyBinding]
     }
 
     /// `launcherSearchEntries(language:)` for typing. Building the directory reads
@@ -22,7 +24,9 @@ extension AskConversationModel {
         let key = LauncherSearchEntriesKey(language: language, presentation: launcherPresentationID,
                                            keywords: settings.effectiveAskLauncherKeywords(reserving: workflows),
                                            available: plugins.availableKeywords, workflows: workflows,
-                                           secondLanguage: settings.askTranslationSecondLanguage)
+                                           secondLanguage: settings.askTranslationSecondLanguage,
+                                           windowsEnabled: settings.windowManagementEnabled,
+                                           windowHotkeys: settings.windowHotkeys)
         if let cached = launcherSearchEntriesCache, cached.key == key { return cached.entries }
         let entries = launcherSearchEntries(language: language)
         launcherSearchEntriesCache = (key, entries)
@@ -39,6 +43,19 @@ extension AskConversationModel {
         for command in AskSystemCommand.allCases where !entries.contains(where: { $0.command == command }) {
             entries.append(.init(keyword: .init(keyword: "", pluginID: command.id), title: command.title,
                                  detail: L("ask.system.title"), symbol: command.symbol, command: command))
+        }
+        let settings = modelLibrary.settings
+        if settings.windowManagementEnabled {
+            let bindings = settings.windowHotkeys
+            let strings = AppLocalization.shared
+            for action in WindowAction.allCases {
+                let aliases: [AppLanguage] = [.english, .simplifiedChinese, .traditionalChinese]
+                entries.append(.init(keyword: .init(keyword: "", pluginID: action.id),
+                                     title: strings.string(action.id, in: language),
+                                     detail: strings.string("window.title", in: language), symbol: "macwindow",
+                                     alternateNames: aliases.map { strings.string(action.id, in: $0) },
+                                     shortcutLabel: bindings[action].map(HotkeyFormat.display)))
+            }
         }
         return entries
     }
@@ -90,6 +107,13 @@ extension AskConversationModel {
     func enterLauncherSearchEntry(_ entry: AskLauncherSearchEntry, run: Bool = false) -> PluginActionOutcome {
         guard let current = launcherSearchEntries(language: AppLocalization.shared.language).first(where: { $0.id == entry.id })
         else { return .stay }
+        if let action = current.windowAction {
+            guard let windowManager else { return .stay }
+            let target = launcherWindowTarget
+            finishPluginResult()
+            windowManager.perform(action, launcherTarget: target)
+            return .close
+        }
         return enterSelectedLauncherKeyword(current.keyword, run: run)
     }
 

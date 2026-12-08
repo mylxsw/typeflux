@@ -47,9 +47,10 @@ enum AppHotkeyAction: String, CaseIterable, Codable, Sendable {
     static let translation: [Self] = [.translate, .screenshotTranslation]
 }
 
-/// Anything on the Shortcuts page that can own a key combination.
+/// A feature or command that can own a global shortcut.
 enum HotkeyTarget: Hashable, Codable, Sendable {
     case builtIn(BuiltInHotkey)
     case action(AppHotkeyAction)
     case keyword(UUID)
+    case window(WindowAction)
 }

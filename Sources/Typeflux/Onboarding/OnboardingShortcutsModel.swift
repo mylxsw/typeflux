@@ -147,7 +147,7 @@ final class OnboardingShortcutsModel: ObservableObject {
         switch target {
         case let .builtIn(key): shortcuts.settingsStore.setHotkey(binding, for: key)
         case let .action(key): shortcuts.settingsStore.setHotkey(binding, for: key)
-        case .keyword: break
+        case .keyword, .window: break
         }
     }
 
