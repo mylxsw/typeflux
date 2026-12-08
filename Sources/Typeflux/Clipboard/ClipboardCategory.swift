@@ -5,9 +5,8 @@ enum ClipboardCategory: String, CaseIterable, Identifiable {
     case all
     case snippet
     case voice
+    /// Screen captures, including the ones uploaded to an image host.
     case screenshot
-    /// Screenshots uploaded to an image host, with their links.
-    case uploaded
 
     var id: String { rawValue }
 
@@ -19,7 +18,6 @@ enum ClipboardCategory: String, CaseIterable, Identifiable {
         case .voice: L("clipboard.tab.transcription")
         case .snippet: L("clipboard.tab.snippet")
         case .screenshot: L("clipboard.tab.screenshot")
-        case .uploaded: L("clipboard.tab.uploaded")
         }
     }
 
@@ -29,7 +27,6 @@ enum ClipboardCategory: String, CaseIterable, Identifiable {
         case .voice: "clipboard.transcription.search"
         case .snippet: "clipboard.snippet.search"
         case .screenshot: "clipboard.screenshot.search"
-        case .uploaded: "clipboard.uploaded.search"
         }
     }
 
@@ -39,7 +36,6 @@ enum ClipboardCategory: String, CaseIterable, Identifiable {
         case .voice: "clipboard.transcription.empty"
         case .snippet: "clipboard.snippet.empty"
         case .screenshot: "clipboard.screenshot.empty"
-        case .uploaded: "clipboard.uploaded.empty"
         }
     }
 }

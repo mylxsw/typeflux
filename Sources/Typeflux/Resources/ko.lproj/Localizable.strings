@@ -7826,10 +7826,6 @@
 "clipboard.action.openLink" = "브라우저에서 열기";
 "clipboard.kind.uploadedImage" = "업로드한 이미지";
 "clipboard.notice.linkCopied" = "%@ 링크를 복사했습니다";
-"clipboard.tab.uploaded" = "이미지 호스트";
-"clipboard.tab.uploaded.compact" = "호스팅";
-"clipboard.uploaded.search" = "이미지 호스트 검색";
-"clipboard.uploaded.empty" = "이미지 호스트에 올린 스크린샷이 아직 없습니다. 스크린샷 편집기에서 U를 눌러 업로드하세요.";
 "imageHost.provider.oss" = "Aliyun OSS";
 "imageHost.provider.cos" = "Tencent COS";
 "imageHost.provider.qiniu" = "Qiniu Kodo";

@@ -4983,26 +4983,6 @@ extension WorkflowControllerProcessingTests {
         XCTAssertEqual(harness.presenter.dismissCount, 1)
     }
 
-    func testHistoryPanelOffersImageHostsTabOnlyWithAnImageHost() {
-        let harness = makeClipboardPanelHarness(voiceTexts: ["spoken"], configure: seed)
-        let defaults = harness.controller.settingsStore.defaults
-        defaults.removeObject(forKey: ImageHostSettingsStore.defaultsKey)
-        defer { defaults.removeObject(forKey: ImageHostSettingsStore.defaultsKey) }
-
-        harness.controller.handleHistoryPickerRequested()
-        XCTAssertFalse(harness.model.showsImageHosts)
-        XCTAssertFalse(harness.model.categories.contains(.uploaded))
-        harness.controller.handleHistoryPickerRequested()
-
-        ImageHostSettingsStore(defaults: defaults, secrets: InMemoryImageHostSecrets()).update {
-            $0.save(ImageHost(name: "Blog images", provider: .r2, endpoint: "https://a.r2.cloudflarestorage.com",
-                              bucket: "blog", accessKeyID: "key"))
-        }
-        harness.controller.handleHistoryPickerRequested()
-        XCTAssertTrue(harness.model.showsImageHosts, "a host added while closed shows on the next open")
-        XCTAssertEqual(harness.model.categories.last, .uploaded)
-    }
-
     @MainActor func testClipboardDuringRecordingPreservesAudioAndFinalDictation() async throws {
         let audioURL = try writeTestAudio(samples: sineWaveSamples(amplitude: 0.1, frameCount: 16_000))
         defer { try? FileManager.default.removeItem(at: audioURL) }

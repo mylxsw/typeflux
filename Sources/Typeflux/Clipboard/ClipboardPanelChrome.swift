@@ -179,7 +179,7 @@ struct ClipboardCategoryTabs: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            ForEach(model.categories) { category in
+            ForEach(ClipboardCategory.allCases) { category in
                 let selected = model.category == category
                 Text(category.title)
                     .font(.system(size: 12, weight: .medium))
