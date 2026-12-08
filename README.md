@@ -10,7 +10,7 @@ An AI productivity app for Mac. Launch apps, find information, type with your vo
 
 macOS 13+ · Apple silicon & Intel · Free and open source
 
-English | [简体中文](./README.zh-CN.md)
+English | [简体中文](./README.zh-CN.md) | [Türkçe](./README.tr.md)
 
 </div>
 
