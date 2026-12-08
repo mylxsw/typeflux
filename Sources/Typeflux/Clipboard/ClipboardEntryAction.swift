@@ -10,6 +10,12 @@ enum ClipboardEntryAction: String, Equatable, CaseIterable {
     case saveSnippet
     case editSnippet
     case copy
+    /// Uploaded screenshots: copy the link in another format, copy the image itself, open the link.
+    case copyAsURL
+    case copyAsMarkdown
+    case copyAsHTML
+    case copyImage
+    case openLink
     case quickLook
     case revealInFinder
     case saveToDownloads
@@ -25,7 +31,9 @@ enum ClipboardEntryAction: String, Equatable, CaseIterable {
     /// Actions that need the entry's files to still exist.
     var requiresContent: Bool {
         switch self {
-        case .paste, .pastePlainText, .copy, .quickLook, .revealInFinder, .saveToDownloads, .copyImageText: true
+        case .paste, .pastePlainText, .copy, .quickLook, .revealInFinder, .saveToDownloads, .copyImageText,
+             .copyImage: true
+        case .copyAsURL, .copyAsMarkdown, .copyAsHTML, .openLink: false
         case .saveSnippet, .editSnippet, .editBeforePaste, .retryTranscription, .showOnlyApp,
              .togglePin, .delete, .deleteAllFromApp: false
         }
@@ -34,13 +42,16 @@ enum ClipboardEntryAction: String, Equatable, CaseIterable {
     /// The actions offered for an entry, in menu order.
     static func available(for entry: ClipboardEntry) -> [ClipboardEntryAction] {
         var actions: [ClipboardEntryAction] = [.paste]
-        if entry.kind.isTextual || !entry.filePaths.isEmpty {
+        if entry.kind.isTextual || !entry.filePaths.isEmpty || entry.upload != nil {
             actions.append(.pastePlainText)
         }
         if entry.kind.isTextual, entry.text != nil {
             actions.append(.editBeforePaste)
         }
         actions.append(.copy)
+        if entry.upload != nil {
+            actions += [.copyAsURL, .copyAsMarkdown, .copyAsHTML, .copyImage, .openLink]
+        }
         actions += contentActions(for: entry)
         if entry.kind.isTextual, entry.text != nil {
             actions.append(entry.snippet == nil ? .saveSnippet : .editSnippet)
@@ -78,7 +89,26 @@ enum ClipboardEntryAction: String, Equatable, CaseIterable {
         return actions
     }
 
+    /// The link format an uploaded screenshot's copy action writes.
+    var linkFormat: UploadLinkFormat? {
+        switch self {
+        case .copyAsURL: .url
+        case .copyAsMarkdown: .markdown
+        case .copyAsHTML: .html
+        default: nil
+        }
+    }
+
     func title(for entry: ClipboardEntry) -> String {
+        if entry.upload != nil {
+            // Enter pastes the link; ⌘↩ the image.
+            switch self {
+            case .paste: return L("clipboard.action.pasteLink")
+            case .pastePlainText: return L("clipboard.action.pasteImage")
+            case .copy: return L("clipboard.action.copyLink")
+            default: break
+            }
+        }
         if self == .pastePlainText, !entry.kind.isTextual { return L("clipboard.action.pastePath") }
         if self == .togglePin, entry.isPinned { return L("clipboard.action.unpin") }
         if self == .showOnlyApp || self == .deleteAllFromApp {
@@ -105,7 +135,7 @@ enum ClipboardEntryAction: String, Equatable, CaseIterable {
         case .togglePin: "⌘P"
         case .delete: "⌘⌫"
         case .saveSnippet, .editSnippet, .revealInFinder, .saveToDownloads, .copyImageText, .retryTranscription,
-             .showOnlyApp, .deleteAllFromApp: nil
+             .showOnlyApp, .deleteAllFromApp, .copyAsURL, .copyAsMarkdown, .copyAsHTML, .copyImage, .openLink: nil
         }
     }
 }

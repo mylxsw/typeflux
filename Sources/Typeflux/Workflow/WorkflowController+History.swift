@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 /// The clipboard panel opened by the history hotkey: voice results plus clipboard history.
@@ -334,6 +335,8 @@ extension WorkflowController {
             saveHistoryImageToDownloads(entry)
         case .copyImageText:
             copyHistoryImageText(entry)
+        case .copyAsURL, .copyAsMarkdown, .copyAsHTML, .copyImage, .openLink:
+            performUploadedEntryAction(action, on: entry)
         case .saveSnippet, .editSnippet, .retryTranscription, .togglePin, .delete, .editBeforePaste,
              .showOnlyApp, .deleteAllFromApp:
             performHistoryManagementAction(action, on: entry)
@@ -432,8 +435,36 @@ extension WorkflowController {
 
     // MARK: - Actions
 
+    /// The menu of an uploaded screenshot: its link in another format, the image itself, or the link opened.
+    private func performUploadedEntryAction(_ action: ClipboardEntryAction, on entry: ClipboardEntry) {
+        switch action {
+        case .copyImage:
+            runHistoryClipboardAction(entry, plainText: false, paste: false)
+        case .openLink:
+            guard let link = entry.upload.flatMap({ URL(string: $0.url) }) else { return }
+            dismissHistoryPicker()
+            NSWorkspace.shared.open(link)
+        default:
+            guard let upload = entry.upload, let format = action.linkFormat else { return }
+            UploadedLinkPasteboard.write(upload.text(in: format))
+            soundEffectPlayer.playAsync(.tip)
+            historyPanelModel.showNotice(L("clipboard.notice.linkCopied", format.title))
+        }
+    }
+
     private func pasteHistoryEntry(_ entry: ClipboardEntry, plainText: Bool) {
         soundEffectPlayer.playAsync(.tip)
+
+        if let upload = entry.upload {
+            // Enter pastes the link in the format it was copied as; ⌘↩ pastes the image.
+            if plainText {
+                runHistoryClipboardAction(entry, plainText: false, paste: true)
+            } else {
+                dismissHistoryPicker()
+                deliverHistoryText(upload.text, write: UploadedLinkPasteboard.write)
+            }
+            return
+        }
 
         if entry.kind.isTextual, let text = entry.text {
             dismissHistoryPicker()
@@ -453,8 +484,10 @@ extension WorkflowController {
     }
 
     /// Puts text on the clipboard and inserts it into the app that was frontmost.
-    private func deliverHistoryText(_ text: String) {
-        clipboard.write(text: text)
+    /// - Parameter write: how the text goes onto the pasteboard; an uploaded link is marked so it is
+    ///   not recorded a second time.
+    private func deliverHistoryText(_ text: String, write: ((String) -> Void)? = nil) {
+        if let write { write(text) } else { clipboard.write(text: text) }
         Task { [weak self] in
             guard let self else { return }
             await sleep(Self.historyPanelFocusReturnDelay)
@@ -467,7 +500,9 @@ extension WorkflowController {
     }
 
     private func copyHistoryEntry(_ entry: ClipboardEntry) {
-        if entry.kind.isTextual, let text = entry.text {
+        if let upload = entry.upload {
+            UploadedLinkPasteboard.write(upload.text)
+        } else if entry.kind.isTextual, let text = entry.text {
             clipboard.write(text: text)
         } else {
             runHistoryClipboardAction(entry, plainText: false, paste: false)

@@ -62,6 +62,11 @@ final class ScreenshotOverlayView: NSView {
     /// The eyedropper is on: the next click takes the color under the pointer.
     private(set) var isPickingColor = false
     private(set) var showsMoreMenu = false
+    /// The upload menu and the questions asked before an upload.
+    private(set) var uploadFlow = ScreenshotUploadFlow()
+    /// The image hosts the upload menu offers; set by the controller, read once per screenshot.
+    var uploadTargets: () -> [ScreenshotUploadTarget] = { [] }
+    private lazy var targets: [ScreenshotUploadTarget] = uploadTargets()
     /// How far the toolbar was dragged from its place, for the rest of this screenshot.
     private(set) var toolbarOffset: CGSize = .zero
     /// The offset when the current drag of the grip began.
@@ -86,6 +91,7 @@ final class ScreenshotOverlayView: NSView {
         case scroll(CGRect)
         case colorPicked(String)
         case cancelled
+        case openImageHostSettings
     }
 
     private let imageLayer = CALayer()
@@ -342,6 +348,7 @@ final class ScreenshotOverlayView: NSView {
             return true
         }
         let plainKey = modifiers.intersection([.command, .option, .control, .shift]).isEmpty
+        if handleUploadKey(keyCode, modifiers: modifiers) { return true }
         if handleEditingKey(keyCode, modifiers: modifiers) { return true }
         if let offset = Self.nudgeOffset(for: keyCode, modifiers: modifiers) {
             nudge(offset)
@@ -507,6 +514,21 @@ final class ScreenshotOverlayView: NSView {
         case .toggleMoreMenu:
             showsMoreMenu.toggle()
             showsColorPanel = false
+            uploadFlow.dismiss()
+        case let .upload(hostID):
+            showsMoreMenu = false
+            runUpload(uploadFlow.request(hostID, targets: targets, uncovered: uncoveredSensitiveCount))
+        case .toggleUploadMenu:
+            showsMoreMenu = false
+            showsColorPanel = false
+            targets = uploadTargets()
+            uploadFlow.toggleMenu(targets: targets)
+        case let .confirmUpload(redact):
+            runUpload(uploadFlow.confirm(redact: redact))
+        case .dismissUploadPrompt:
+            uploadFlow.dismiss()
+        case .openImageHostSettings:
+            runUpload(uploadFlow.openSettings())
         case .toggleSensitivePanel:
             sensitiveInfo.setPanelShown(!sensitiveInfo.isPanelShown)
             showsMoreMenu = false
@@ -769,6 +791,9 @@ final class ScreenshotOverlayView: NSView {
                                                        canShowSensitivePanel: sensitiveInfo.hasFindings,
                                                        showsSensitivePanel: sensitiveInfo.isPanelShown,
                                                        mosaicPreparation: mosaicPreparation.state)
+        state.uploadTargets = uploadFlow.isActive || selection.rect != nil ? targets : []
+        state.showsUploadMenu = uploadFlow.showsMenu
+        state.uploadPrompt = uploadFlow.prompt
         state.showsBackgroundRemoval = true
         state.hasRemovedBackground = backgroundRemoval.image != nil
         state.isRemovingBackground = backgroundRemoval.isProcessing
@@ -864,6 +889,39 @@ final class ScreenshotOverlayView: NSView {
 
     private func location(of event: NSEvent) -> CGPoint {
         convert(event.locationInWindow, from: nil)
+    }
+}
+
+// MARK: - Uploading
+
+extension ScreenshotOverlayView {
+    /// Findings in the region that no mosaic covers yet.
+    var uncoveredSensitiveCount: Int {
+        sensitiveInfo.uncoveredCount(in: selection.rect)
+    }
+
+    /// U, ⇧U, and the keys of the upload menu and its questions; only once a region is chosen.
+    fileprivate func handleUploadKey(_ keyCode: UInt16, modifiers: NSEvent.ModifierFlags) -> Bool {
+        guard selection.rect != nil, !selection.isDragging, !editor.isDragging else { return false }
+        let relevant = keyCode == ScreenshotUploadFlow.keyU || uploadFlow.isActive
+        guard relevant, let step = uploadFlow.handleKey(keyCode, modifiers: modifiers, targets: targets,
+                                                        uncovered: uncoveredSensitiveCount) else { return false }
+        showsMoreMenu = false
+        runUpload(step)
+        refresh()
+        return true
+    }
+
+    fileprivate func runUpload(_ step: ScreenshotUploadFlow.Step) {
+        switch step {
+        case .none:
+            break
+        case let .upload(hostID, redact):
+            if redact { sensitiveInfo.perform(.applyAll, crop: selection.rect) }
+            finish(.upload(hostID: hostID))
+        case .openSettings:
+            onEvent?(self, .openImageHostSettings)
+        }
     }
 }
 

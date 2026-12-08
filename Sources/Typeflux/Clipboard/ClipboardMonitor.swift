@@ -128,6 +128,22 @@ final class ClipboardMonitor {
         Self.applyLimits(of: policy, to: store)
     }
 
+    /// Adds an uploaded screenshot as one entry holding the image and its link. With "plain text
+    /// only" on, only the link is kept.
+    @discardableResult
+    func recordUpload(_ png: Data, pixelWidth: Int, pixelHeight: Int, upload: ClipboardUpload,
+                      source: ClipboardSource) -> ClipboardItem? {
+        let policy = policy()
+        guard isEnabled(), policy.isRecording,
+              source.bundleID.map({ !policy.ignoredBundleIDs.contains($0) }) ?? true else { return nil }
+        let item = policy.plainTextOnly
+            ? store.record(.text(upload.text), source: source, at: now())
+            : store.recordUpload(png, pixelWidth: pixelWidth, pixelHeight: pixelHeight, upload: upload,
+                                 source: source, at: now())
+        Self.applyLimits(of: policy, to: store)
+        return item
+    }
+
     private func enqueue(_ worker: any ClipboardCaptureWorking, changeCount: Int, generation: UUID,
                          policy: ClipboardCapturePolicy, source: ClipboardSource?) {
         let date = now(), store = store, budget = workBudget

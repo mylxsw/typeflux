@@ -87,27 +87,64 @@ final class DIContainer {
         return sessions
     }()
 
+    /// Image hosts for screenshot uploads; the secrets are in the Keychain.
+    lazy var imageHostSettings = ImageHostSettingsStore(defaults: settingsStore.defaults)
+    lazy var imageHostUploads: ImageHostUploadService = {
+        let source = ClipboardSource(bundleID: Bundle.main.bundleIdentifier, appName: "Typeflux")
+        let service = ImageHostUploadService(
+            settings: imageHostSettings,
+            recordClipboard: { [clipboardMonitor] job, upload in
+                clipboardMonitor.recordUpload(job.png, pixelWidth: job.pixelWidth, pixelHeight: job.pixelHeight,
+                                              upload: upload, source: source)
+            },
+            saveLocally: { [settingsStore, screenshotOutput] png, date in
+                try screenshotOutput.save(png, in: settingsStore.screenshotSaveDirectory, date: date)
+            }
+        )
+        service.onOpenSettings = { [weak self] in self?.openImageHostSettings() }
+        return service
+    }()
+    lazy var screenshotUploadToasts = ScreenshotUploadToastController(service: imageHostUploads)
+
+    /// Settings → General, where the image hosts are.
+    func openImageHostSettings() {
+        SettingsWindowController.shared.show(settingsStore: settingsStore, historyStore: historyStore)
+        SettingsWindowController.shared.requestSettingsPane(.general)
+    }
+
     lazy var screenshotCoordinator: ScreenshotCoordinator = { [settingsStore, sensitiveInfoScanner] in
         // One store, so a style picked in the region editor is there in the long image editor too.
         let toolStyles = ScreenshotToolStyleStore(defaults: settingsStore.defaults)
+        let hostSettings = imageHostSettings
+        let uploadTargets = { ScreenshotUploadTarget.targets(from: hostSettings.settings) }
+        let overlay = ScreenshotOverlayController(textMeasurer: VisionTextHeightMeasurer(),
+                                                  sensitiveScanner: sensitiveInfoScanner, toolStyles: toolStyles,
+                                                  analytics: FeatureUsageAnalytics(reporter: analyticsReporter))
+        overlay.uploadTargets = uploadTargets
+        let longImageEditor = ScreenshotLongImageEditorController(
+            textMeasurer: VisionTextHeightMeasurer(), sensitiveScanner: sensitiveInfoScanner, toolStyles: toolStyles,
+            analytics: FeatureUsageAnalytics(reporter: analyticsReporter)
+        )
+        longImageEditor.uploadTargets = uploadTargets
         let coordinator = ScreenshotCoordinator(
             capture: screenCapture,
             permission: screenCapturePermission,
-            overlay: ScreenshotOverlayController(textMeasurer: VisionTextHeightMeasurer(),
-                                                 sensitiveScanner: sensitiveInfoScanner, toolStyles: toolStyles,
-                                                 analytics: FeatureUsageAnalytics(reporter: analyticsReporter)),
+            overlay: overlay,
             permissionGuide: ScreenshotPermissionGuideController(),
             toast: ScreenshotToastController(),
             output: screenshotOutput,
             saveDirectory: { settingsStore.screenshotSaveDirectory },
             relaunch: { ScreenshotAppRelauncher.relaunch() },
-            longImageEditor: ScreenshotLongImageEditorController(textMeasurer: VisionTextHeightMeasurer(),
-                                                                 sensitiveScanner: sensitiveInfoScanner,
-                                                                 toolStyles: toolStyles,
-                                                                 analytics: FeatureUsageAnalytics(reporter: analyticsReporter)),
+            longImageEditor: longImageEditor,
             makeScrollCapture: ScreenshotCoordinator.scrollCapture(for:)
         )
         coordinator.analytics = FeatureUsageAnalytics(reporter: analyticsReporter)
+        coordinator.onUpload = { [unowned self] png, hostID in
+            _ = screenshotUploadToasts
+            let size = PNGPixelSize(png)
+            imageHostUploads.upload(png, pixelWidth: size?.width ?? 0, pixelHeight: size?.height ?? 0, to: hostID)
+        }
+        coordinator.onOpenImageHostSettings = { [unowned self] in openImageHostSettings() }
         return coordinator
     }()
 

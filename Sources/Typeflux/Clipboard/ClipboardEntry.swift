@@ -21,6 +21,8 @@ struct ClipboardEntry: Identifiable, Equatable, Sendable {
     let sourceAppName: String?
     let isPinned: Bool
     var snippet: ClipboardSnippet?
+    /// Set on a screenshot uploaded to an image host.
+    var upload: ClipboardUpload?
 
     var id: String {
         switch origin {
@@ -56,6 +58,7 @@ struct ClipboardEntry: Identifiable, Equatable, Sendable {
     /// The name shown next to an inline preview: the file name or image count; `nil` for an image
     /// that only lives in the store (a screenshot), whose preview needs no caption.
     var mediaCaption: String? {
+        if let upload { return upload.shortURL }
         if kind == .images, filePaths.count > 1 { return title }
         return filePaths.first.map { ($0 as NSString).lastPathComponent }
     }
@@ -64,6 +67,7 @@ struct ClipboardEntry: Identifiable, Equatable, Sendable {
     var title: String {
         if let snippet { return snippet.name }
         if let text { return text }
+        if let upload { return upload.text }
         switch kind {
         case .images where filePaths.count > 1:
             return L("clipboard.entry.imageCount", filePaths.count)
