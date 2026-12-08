@@ -439,6 +439,9 @@
 "clipboard.preview.size" = "サイズ";
 "clipboard.preview.location" = "場所";
 "launcher.pane.clipboard" = "クリップボード";
+"launcher.pane.capture" = "スクリーンショットと録画";
+"capture.settings.recording" = "録画";
+"capture.recording.sameAsScreenshots" = "スクリーンショットと同じ";
 "clipboard.settings.subtitle" = "コピーしたテキスト、画像、ファイルをショートカットでいつでも呼び出せます。パスワードは記録されず、すべてこの Mac 内に保存されます。";
 "clipboard.settings.section.recording" = "記録";
 "clipboard.settings.section.storage" = "保持とストレージ";

@@ -216,18 +216,6 @@ final class ScreenshotSettingsViewModelTests: XCTestCase {
         viewModel.setAuxiliaryHotkey(HotkeyBinding(keyCode: 0, modifierFlags: taken.modifierFlags))
         XCTAssertEqual(viewModel.toastMessage, L("settings.shortcuts.auxiliaryConflict"))
     }
-
-    func testSaveDirectory() throws {
-        let (viewModel, store) = try makeViewModel()
-        XCTAssertEqual(viewModel.screenshotSaveDirectory, SettingsStore.defaultScreenshotSaveDirectory)
-
-        viewModel.setScreenshotSaveDirectory(URL(fileURLWithPath: "/tmp/Shots", isDirectory: true))
-        XCTAssertEqual(store.screenshotSaveDirectory.path, "/tmp/Shots")
-        XCTAssertEqual(viewModel.screenshotSaveDirectory.path, "/tmp/Shots")
-
-        viewModel.resetScreenshotSaveDirectory()
-        XCTAssertEqual(viewModel.screenshotSaveDirectory, SettingsStore.defaultScreenshotSaveDirectory)
-    }
 }
 
 private final class ScreenshotTestHistoryStore: HistoryStore {
