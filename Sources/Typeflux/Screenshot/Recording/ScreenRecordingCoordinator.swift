@@ -43,7 +43,7 @@ final class ScreenRecordingCoordinator: ObservableObject {
     @Published var outputDirectory: URL? {
         didSet {
             if let outputDirectory {
-                defaults.set(outputDirectory.path, forKey: "screenshot.recording.directory")
+                defaults.set(outputDirectory.path, forKey: CaptureSettingsModel.recordingDirectoryKey)
             }
         }
     }
@@ -586,7 +586,7 @@ extension ScreenRecordingCoordinator {
         permissionFailure = nil
         savedURL = nil
         fileName = ""
-        outputDirectory = defaults.string(forKey: "screenshot.recording.directory").map { URL(
+        outputDirectory = defaults.string(forKey: CaptureSettingsModel.recordingDirectoryKey).map { URL(
             fileURLWithPath: $0,
             isDirectory: true
         ) }
