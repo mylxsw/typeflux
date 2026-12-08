@@ -217,8 +217,7 @@ struct ImageHostEditorSheet: View {
     @ViewBuilder
     private func connectionFields(_ draft: ImageHostDraft) -> some View {
         field(L("imageHost.editor.endpoint"), required: true,
-              error: draft.problems.contains(.endpoint) && !draft.host.endpoint.isEmpty
-                  ? L("imageHost.editor.endpoint.invalid") : nil) {
+              error: draft.showsEndpointError ? L("imageHost.editor.endpoint.invalid") : nil) {
             TextField(draft.host.provider.preset.endpoint.isEmpty ? "https://s3.example.com"
                       : draft.host.provider.preset.endpoint,
                       text: binding(\.host.endpoint, fallback: ""))
