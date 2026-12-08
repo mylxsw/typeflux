@@ -145,10 +145,13 @@ struct HotkeySettingsViewTests {
                             $0.value("accessibilityIdentifier") as? String == identifier
                         })
                     }
-                    let controlTitles = ["settings.general.app.title", "settings.instantVoiceInput.title",
-                                         "settings.general.screenshot.title", "settings.shortcuts.screenshot.saveLocation.title"]
+                    let controlTitles = ["settings.general.app.title", "settings.instantVoiceInput.title"]
                     for title in controlTitles {
                         #expect(SettingsBehaviorTestSupport.contains(L(title), in: window))
+                    }
+                    // Screenshot settings live on the launcher's Screenshots & Recording pane.
+                    for title in ["settings.shortcuts.screenshot.saveLocation.title", "imageHost.settings.title"] {
+                        #expect(!SettingsBehaviorTestSupport.contains(L(title), in: window))
                     }
                     // The launcher position lives on the launcher's own general pane now.
                     #expect(!SettingsBehaviorTestSupport.contains(L("settings.shortcuts.launcherPosition.title"), in: window))

@@ -443,6 +443,9 @@
 "clipboard.preview.size" = "Size";
 "clipboard.preview.location" = "Location";
 "launcher.pane.clipboard" = "Clipboard";
+"launcher.pane.capture" = "Screenshots & Recording";
+"capture.settings.recording" = "Recording";
+"capture.recording.sameAsScreenshots" = "Same as screenshots";
 "clipboard.settings.subtitle" = "Copied text, images and files you can find again with a shortcut. Passwords are never recorded; everything stays on this Mac.";
 "clipboard.settings.section.recording" = "Recording";
 "clipboard.settings.section.storage" = "Retention and storage";
