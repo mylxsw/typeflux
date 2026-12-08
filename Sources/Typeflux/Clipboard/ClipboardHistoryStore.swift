@@ -18,6 +18,11 @@ protocol ClipboardHistoryStore: AnyObject {
     /// Throws on validation or persistence failure; successful saves are never pinned.
     func saveSnippet(id: UUID?, name: String, text: String, alias: String,
                      source: ClipboardSource?, at date: Date) throws -> ClipboardItem
+    /// Stores an uploaded screenshot as its own entry: the image plus the link it was copied as.
+    @discardableResult
+    // swiftlint:disable:next function_parameter_count
+    func recordUpload(_ png: Data, pixelWidth: Int, pixelHeight: Int, upload: ClipboardUpload,
+                      source: ClipboardSource?, at date: Date) -> ClipboardItem?
     func setPinned(_ pinned: Bool, id: UUID)
     func delete(id: UUID)
     /// Removes non-snippet, unpinned items copied before `cutoff`.

@@ -5,6 +5,8 @@ import SwiftUI
 enum ScreenshotPinEvent {
     case copy(CGImage, scale: CGFloat)
     case save(CGImage, scale: CGFloat)
+    /// Upload it to the default image host.
+    case upload(CGImage, scale: CGFloat)
     /// Mark it up again in the editor; `screen` is the display it was on, in global Quartz points.
     case edit(CGImage, scale: CGFloat, screen: CGRect)
 }
@@ -94,6 +96,8 @@ final class ScreenshotPinController: ScreenshotPinPresenting {
             onEvent(.copy(image, scale: scale))
         case .save:
             onEvent(.save(image, scale: scale))
+        case .upload:
+            onEvent(.upload(image, scale: scale))
         case .edit:
             let screen = (panel.screen ?? NSScreen.main)?.frame ?? panel.frame
             close(panel)
@@ -164,7 +168,7 @@ final class ScreenshotPinController: ScreenshotPinPresenting {
 @MainActor
 final class ScreenshotPinView: NSView {
     enum Action: Equatable {
-        case close, copy, save, edit
+        case close, copy, save, upload, edit
         case changed(ScreenshotPinState)
     }
 
@@ -253,7 +257,7 @@ final class ScreenshotPinView: NSView {
         return handleKey(event.keyCode, modifiers: event.modifierFlags)
     }
 
-    /// Esc and delete close the pin, ⌘C copies, ⌘S saves, ⌘0 goes back to 100 %.
+    /// Esc and delete close the pin, ⌘C copies, ⌘S saves, U uploads, ⌘0 goes back to 100 %.
     @discardableResult
     func handleKey(_ keyCode: UInt16, modifiers: NSEvent.ModifierFlags) -> Bool {
         typealias Key = ScreenshotOverlayView.Key
@@ -262,6 +266,8 @@ final class ScreenshotPinView: NSView {
         case Key.escape, Key.delete, Key.forwardDelete: onAction?(.close)
         case Key.keyC where command: onAction?(.copy)
         case Key.keyS where command: onAction?(.save)
+        case ScreenshotUploadFlow.keyU where modifiers.isDisjoint(with: [.command, .option, .control, .shift]):
+            onAction?(.upload)
         case Self.zeroKeyCode where command: state.zoom = 1
         default: return false
         }
@@ -286,6 +292,7 @@ final class ScreenshotPinView: NSView {
         }
         item(L("screenshot.edit.copy"), #selector(copyFromMenu), key: "c")
         item(L("screenshot.edit.save"), #selector(saveFromMenu), key: "s")
+        item(L("screenshot.upload.title"), #selector(uploadFromMenu))
         item(L("screenshot.pin.edit"), #selector(editFromMenu))
         menu.addItem(.separator())
         item(L("screenshot.pin.actualSize"), #selector(actualSizeFromMenu), key: "0")
@@ -297,6 +304,7 @@ final class ScreenshotPinView: NSView {
 
     @objc private func copyFromMenu() { onAction?(.copy) }
     @objc private func saveFromMenu() { onAction?(.save) }
+    @objc private func uploadFromMenu() { onAction?(.upload) }
     @objc private func editFromMenu() { onAction?(.edit) }
     @objc private func actualSizeFromMenu() { state.zoom = 1 }
     @objc private func clickThroughFromMenu() { state.clickThrough = true }
@@ -312,6 +320,7 @@ final class ScreenshotPinView: NSView {
         case .edit: onAction?(.edit)
         case .copy: onAction?(.copy)
         case .save: onAction?(.save)
+        case .upload: onAction?(.upload)
         case .close: onAction?(.close)
         }
     }
@@ -351,7 +360,7 @@ final class ScreenshotPinView: NSView {
 /// The controls along the bottom of a hovered pin.
 struct ScreenshotPinBar: View {
     enum Action: CaseIterable {
-        case zoomOut, zoomIn, opacity, clickThrough, edit, copy, save, close
+        case zoomOut, zoomIn, opacity, clickThrough, edit, copy, save, upload, close
     }
 
     let state: ScreenshotPinState
@@ -372,6 +381,7 @@ struct ScreenshotPinBar: View {
             button("square.and.pencil", help: L("screenshot.pin.edit")) { perform(.edit) }
             button("doc.on.doc", help: L("screenshot.edit.copy")) { perform(.copy) }
             button("square.and.arrow.down", help: L("screenshot.edit.save")) { perform(.save) }
+            button("icloud.and.arrow.up", help: "\(L("screenshot.upload.title"))  U") { perform(.upload) }
             button("xmark", help: L("screenshot.pin.close")) { perform(.close) }
         }
         .padding(3)

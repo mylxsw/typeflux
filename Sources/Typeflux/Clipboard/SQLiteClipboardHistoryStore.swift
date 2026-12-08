@@ -255,7 +255,7 @@ final class SQLiteClipboardHistoryStore: ClipboardHistoryStore {
 
     private func insert(_ item: ClipboardItem) throws {
         let sql = """
-        INSERT INTO clipboard_items (\(Self.columns)) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+        INSERT INTO clipboard_items (\(Self.columns)) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
         """
         try execute(sql: sql) { statement in
             self.bind(item.id.uuidString, at: 1, in: statement)
@@ -275,6 +275,7 @@ final class SQLiteClipboardHistoryStore: ClipboardHistoryStore {
             self.bind(item.snippet?.alias, at: 15, in: statement)
             let alias = item.snippet.map { ClipboardSnippet.normalizedAlias($0.alias) }
             self.bind(alias?.isEmpty == false ? alias : nil, at: 16, in: statement)
+            self.bind(Self.encodeUpload(item.upload), at: 17, in: statement)
         }
     }
 
@@ -300,7 +301,8 @@ final class SQLiteClipboardHistoryStore: ClipboardHistoryStore {
 
     private static let columns = """
     id, payload, date, text, file_paths, image_path, image_width, image_height, byte_size, \
-    content_hash, source_bundle_id, source_app_name, pinned, snippet_name, snippet_alias, snippet_alias_key
+    content_hash, source_bundle_id, source_app_name, pinned, snippet_name, snippet_alias, snippet_alias_key, \
+    upload_json
     """
 
     private func openDatabase() throws {
@@ -341,7 +343,8 @@ final class SQLiteClipboardHistoryStore: ClipboardHistoryStore {
                 if let name = string(at: 1, in: statement) { columns.insert(name) }
             }
             sqlite3_finalize(statement)
-            for name in ["snippet_name", "snippet_alias", "snippet_alias_key"] where !columns.contains(name) {
+            let added = ["snippet_name", "snippet_alias", "snippet_alias_key", "upload_json"]
+            for name in added where !columns.contains(name) {
                 try execute(sql: "ALTER TABLE clipboard_items ADD COLUMN \(name) TEXT;")
             }
             try execute(sql: "CREATE UNIQUE INDEX IF NOT EXISTS idx_clipboard_snippet_alias ON clipboard_items(snippet_alias_key);")
@@ -357,6 +360,40 @@ final class SQLiteClipboardHistoryStore: ClipboardHistoryStore {
             pinned_at REAL NOT NULL
         );
         """)
+    }
+}
+
+// MARK: - Uploaded screenshots
+
+extension SQLiteClipboardHistoryStore {
+    @discardableResult
+    // swiftlint:disable:next function_parameter_count
+    func recordUpload(_ png: Data, pixelWidth: Int, pixelHeight: Int, upload: ClipboardUpload,
+                      source: ClipboardSource?, at date: Date) -> ClipboardItem? {
+        let id = UUID()
+        let url = imagesDirectory.appendingPathComponent("\(id.uuidString).png")
+        // Every upload is its own entry: the same image uploaded twice has two links.
+        let item = ClipboardItem(
+            id: id, payload: .image, date: date, text: upload.text, filePaths: [], imagePath: url.path,
+            imagePixelWidth: pixelWidth, imagePixelHeight: pixelHeight, byteSize: Int64(png.count),
+            contentHash: "upload:\(ClipboardCapture.text(upload.url).contentHash)",
+            sourceBundleID: source?.bundleID, sourceAppName: source?.appName, isPinned: false, upload: upload
+        )
+        let stored: Bool = queue.sync {
+            do {
+                try png.write(to: url, options: .atomic)
+                try insert(item)
+                return true
+            } catch {
+                try? FileManager.default.removeItem(at: url)
+                ErrorLogStore.shared.log("Clipboard upload record failed: \(error.localizedDescription)")
+                return false
+            }
+        }
+        guard stored else { return nil }
+        notifyChange()
+        thumbnailPreparation?(item)
+        return item
     }
 }
 
@@ -476,7 +513,8 @@ private extension SQLiteClipboardHistoryStore {
             isPinned: sqlite3_column_int(statement, 12) != 0,
             snippet: string(at: 13, in: statement).map {
                 ClipboardSnippet(name: $0, alias: string(at: 14, in: statement) ?? "")
-            }
+            },
+            upload: Self.decodeUpload(string(at: 16, in: statement))
         )
     }
 
@@ -524,6 +562,16 @@ private extension SQLiteClipboardHistoryStore {
     static func encodePaths(_ paths: [String]) -> String? {
         guard !paths.isEmpty, let data = try? JSONEncoder().encode(paths) else { return nil }
         return String(data: data, encoding: .utf8)
+    }
+
+    static func encodeUpload(_ upload: ClipboardUpload?) -> String? {
+        guard let upload, let data = try? JSONEncoder().encode(upload) else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    static func decodeUpload(_ json: String?) -> ClipboardUpload? {
+        guard let json else { return nil }
+        return try? JSONDecoder().decode(ClipboardUpload.self, from: Data(json.utf8))
     }
 
     static func decodePaths(_ json: String?) -> [String] {

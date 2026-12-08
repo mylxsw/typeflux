@@ -148,6 +148,7 @@ final class ScreenshotPinTests: XCTestCase {
             case .copy: events.append("copy")
             case .save: events.append("save")
             case let .edit(_, scale, _): events.append("edit@\(Int(scale))")
+            case .upload: events.append("upload")
             }
         }
         defer { controller.closeAll() }
@@ -177,9 +178,13 @@ final class ScreenshotPinTests: XCTestCase {
         XCTAssertEqual(view.state.zoom, 1)
         XCTAssertFalse(view.handleKey(Key.keyC, modifiers: []))
         XCTAssertEqual(events, ["copy", "save"])
+        XCTAssertFalse(view.handleKey(ScreenshotUploadFlow.keyU, modifiers: [.command]))
+        XCTAssertTrue(view.handleKey(ScreenshotUploadFlow.keyU, modifiers: []))
+        view.perform(.upload)
+        XCTAssertEqual(events, ["copy", "save", "upload", "upload"])
 
         view.perform(.edit)
-        XCTAssertEqual(events, ["copy", "save", "edit@2"])
+        XCTAssertEqual(events, ["copy", "save", "upload", "upload", "edit@2"])
         XCTAssertEqual(controller.pinCount, 0, "Marking up again takes the pin down")
     }
 
@@ -219,13 +224,13 @@ final class ScreenshotPinTests: XCTestCase {
         XCTAssertEqual(wide.bar?.isHidden, true, "No bar on a pin that lets clicks through")
 
         let menu = narrow.contextMenu()
-        XCTAssertEqual(menu.items.filter { !$0.isSeparatorItem }.count, 6)
+        XCTAssertEqual(menu.items.filter { !$0.isSeparatorItem }.count, 7)
         let close = try XCTUnwrap(menu.items.last)
         menu.performActionForItem(at: menu.index(of: close))
         XCTAssertEqual(controller.pinCount, 1, "Closed from its menu")
         XCTAssertTrue(wide.handleKey(Key.escape, modifiers: []))
         XCTAssertEqual(controller.pinCount, 0)
-        XCTAssertEqual(ScreenshotPinBar.Action.allCases.count, 8)
+        XCTAssertEqual(ScreenshotPinBar.Action.allCases.count, 9)
         _ = NSHostingView(rootView: ScreenshotPinBar(state: ScreenshotPinState()) { _ in }).fittingSize
     }
 

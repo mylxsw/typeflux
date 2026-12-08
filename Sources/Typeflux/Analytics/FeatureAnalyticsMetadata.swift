@@ -63,6 +63,7 @@ extension ScreenshotOutputAction {
         case .record: "record"
         case .pin: "pin"
         case let .followUp(action): action.rawValue
+        case .upload: "upload"
         }
     }
 }

@@ -59,7 +59,8 @@ enum ClipboardFeed {
             origin: .clipboard(item.id), kind: kind, date: item.date, text: item.payload == .text ? item.text : nil,
             filePaths: item.filePaths, imagePath: item.imagePath, imagePixelSize: pixelSize,
             byteSize: item.byteSize, sourceBundleID: item.sourceBundleID,
-            sourceAppName: item.sourceAppName, isPinned: item.isPinned, snippet: item.snippet
+            sourceAppName: item.sourceAppName, isPinned: item.isPinned, snippet: item.snippet,
+            upload: item.payload == .image ? item.upload : nil
         )
     }
 
@@ -76,7 +77,7 @@ enum ClipboardFeed {
     }
 
     /// `searchText` lets callers pass text built once per entry instead of joining it on every keystroke.
-    static func filter(
+    static func filter( // swiftlint:disable:this cyclomatic_complexity
         _ entries: [ClipboardEntry],
         category: ClipboardCategory,
         query: String,
@@ -95,6 +96,8 @@ enum ClipboardFeed {
             case .screenshot:
                 guard case .clipboard = entry.origin, entry.snippet == nil,
                       entry.kind == .image || entry.kind == .images || entry.kind == .video else { return false }
+            case .uploaded:
+                guard entry.upload != nil, entry.snippet == nil else { return false }
             }
             guard sourceBundleID == nil || entry.sourceBundleID == sourceBundleID else { return false }
             guard !needle.isEmpty else { return true }
@@ -122,6 +125,8 @@ enum ClipboardFeed {
 
     static func searchableText(of entry: ClipboardEntry) -> String {
         let fileNames = entry.filePaths.map { ($0 as NSString).lastPathComponent }
-        return ([entry.text ?? entry.title, entry.snippet?.name ?? "", entry.snippet?.alias ?? "", entry.sourceAppName ?? ""] + fileNames).joined(separator: "\n")
+        let upload = entry.upload.map { [$0.url, $0.hostName, $0.provider.displayName] } ?? []
+        return ([entry.text ?? entry.title, entry.snippet?.name ?? "", entry.snippet?.alias ?? "", entry.sourceAppName ?? ""]
+            + fileNames + upload).joined(separator: "\n")
     }
 }

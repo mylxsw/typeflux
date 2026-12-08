@@ -10,10 +10,14 @@ enum ClipboardEntryFormatter {
                     L("clipboard.entry.characters", entry.text?.count ?? 0), entry.sourceAppName].compactMap { $0 }
         }
         var parts = kindDetails(for: entry) + mediaDetails(for: entry, info: info)
-        if !entry.kind.isTextual, entry.byteSize > 0 {
+        // An uploaded image is described by its link format, size and host; its byte count says little.
+        if !entry.kind.isTextual, entry.byteSize > 0, entry.upload == nil {
             parts.append(ByteCountFormatter.string(fromByteCount: entry.byteSize, countStyle: .file))
         }
-        if let app = entry.sourceAppName, !app.isEmpty {
+        if let upload = entry.upload {
+            // Where it was uploaded matters more than which app uploaded it (always Typeflux).
+            parts.append(upload.hostName)
+        } else if let app = entry.sourceAppName, !app.isEmpty {
             parts.append(app)
         }
         parts.append(relativeTime(from: entry.date, to: now))
@@ -39,6 +43,10 @@ enum ClipboardEntryFormatter {
         case .code:
             return [L("clipboard.kind.code")]
         case .image:
+            if let upload = entry.upload {
+                return [upload.format.title] + [entry.imagePixelSize.map { "\(Int($0.width))×\(Int($0.height))" }]
+                    .compactMap { $0 }
+            }
             let format = entry.filePaths.first.map(ClipboardContentClassifier.badge(forFilePath:)) ?? "PNG"
             let size = entry.imagePixelSize.map { "\(Int($0.width))×\(Int($0.height))" }
             return [format] + [size].compactMap { $0 }

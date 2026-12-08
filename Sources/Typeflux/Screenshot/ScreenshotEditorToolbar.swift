@@ -50,6 +50,10 @@ final class ScreenshotEditorToolbarModel {
         /// Sensitive information was found, so the More menu can show or hide its panel.
         var canShowSensitivePanel = false
         var showsSensitivePanel = false
+        /// The image hosts the upload menu lists; empty when none is set up.
+        var uploadTargets: [ScreenshotUploadTarget] = []
+        var showsUploadMenu = false
+        var uploadPrompt: ScreenshotUploadPrompt?
 
         init() {}
 
@@ -135,6 +139,13 @@ final class ScreenshotEditorToolbarModel {
         case record
         case toggleMoreMenu
         case toggleSensitivePanel
+        /// Upload to this host, or to the default host when nil.
+        case upload(UUID?)
+        case toggleUploadMenu
+        /// Answers the sensitive-information question: mosaic what is uncovered first, or upload as is.
+        case confirmUpload(redact: Bool)
+        case dismissUploadPrompt
+        case openImageHostSettings
         case toggleToolbarPlacement
         case resetStyles
         /// The grip is dragged by `translation` since the drag began; `ended` when it is let go.
@@ -311,6 +322,16 @@ struct ScreenshotEditorToolbar: View {
             if state.showsOptions, state.showsColorPanel {
                 colorPanel
             }
+            if state.showsUploadMenu {
+                uploadMenu
+                    .fixedSize()
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+            if let prompt = state.uploadPrompt {
+                uploadPrompt(prompt)
+                    .fixedSize()
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
             if state.showsMoreMenu {
                 // As wide as its rows, under the More button at the right end.
                 moreMenu
@@ -376,6 +397,7 @@ struct ScreenshotEditorToolbar: View {
             iconButton("square.and.arrow.down",
                        help: "\(L("screenshot.edit.save"))  \(L("screenshot.key.space")) / ⌘S",
                        shortcut: "⌘S") { perform(.save) }
+            uploadButton
             separator
             iconButton("ellipsis", help: L("screenshot.edit.more"), isOn: state.showsMoreMenu) {
                 perform(.toggleMoreMenu)
@@ -413,6 +435,133 @@ struct ScreenshotEditorToolbar: View {
                 .onEnded { perform(.dragToolbar($0.translation, ended: true)) })
             .screenshotTooltip(L("screenshot.edit.dragToolbar"))
             .accessibilityLabel(L("screenshot.edit.dragToolbar"))
+    }
+
+    /// Upload, with a narrow chevron beside it that lists the hosts.
+    private var uploadButton: some View {
+        HStack(spacing: 0) {
+            iconButton("icloud.and.arrow.up", help: uploadHelp, shortcut: "U",
+                       isOn: state.uploadPrompt != nil) { perform(.upload(nil)) }
+                .accessibilityIdentifier("screenshot.upload")
+            Button { perform(.toggleUploadMenu) } label: {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 8, weight: .bold))
+                    .foregroundStyle(state.showsUploadMenu ? AskTheme.accent : Color.primary.opacity(0.6))
+                    .frame(width: 14, height: 30)
+                    .background(RoundedRectangle(cornerRadius: 6)
+                        .fill(state.showsUploadMenu ? AskTheme.accentSoft : Color.clear))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .screenshotTooltip("\(L("screenshot.upload.choose"))  ⇧U")
+            .accessibilityLabel(L("screenshot.upload.choose"))
+            .accessibilityIdentifier("screenshot.uploadMenu")
+        }
+    }
+
+    private var uploadHelp: String {
+        guard let host = state.uploadTargets.first(where: \.isDefault) else {
+            return "\(L("screenshot.upload.title"))  U"
+        }
+        return "\(L("screenshot.upload.to", host.name))  U"
+    }
+
+    /// The hosts, numbered 1–9, then a way to manage them.
+    private var uploadMenu: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(L("screenshot.upload.menuTitle"))
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 8)
+                .padding(.top, 3)
+                .padding(.bottom, 2)
+            ForEach(Array(state.uploadTargets.enumerated()), id: \.element.id) { index, target in
+                Button { perform(.upload(target.id)) } label: {
+                    HStack(spacing: 8) {
+                        ImageHostProviderBadge(provider: target.provider, size: 18)
+                        Text(target.name).font(.system(size: 12.5)).lineLimit(1).fixedSize()
+                        if target.isDefault {
+                            Text(L("screenshot.upload.default"))
+                                .font(.system(size: 10, weight: .medium))
+                                .foregroundStyle(AskTheme.accent)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1)
+                                .background(Capsule().fill(AskTheme.accentSoft))
+                        }
+                        Spacer(minLength: 12)
+                        if index < 9 {
+                            Text(verbatim: "\(index + 1)").font(.system(size: 12)).foregroundStyle(.secondary)
+                        }
+                    }
+                    .foregroundStyle(Color.primary.opacity(0.85))
+                    .padding(.horizontal, 8)
+                    .frame(height: 28)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("screenshot.upload.host.\(index + 1)")
+            }
+            Divider().padding(.vertical, 3)
+            menuRow("gearshape", L("screenshot.upload.manage")) { perform(.openImageHostSettings) }
+        }
+        .padding(5)
+        .frame(minWidth: 240, alignment: .leading)
+        .background(glass(cornerRadius: 10))
+    }
+
+    /// Asked before an upload: add a host first, or mosaic what is still readable.
+    private func uploadPrompt(_ prompt: ScreenshotUploadPrompt) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            switch prompt {
+            case .noHost:
+                Label(L("screenshot.upload.noHost.title"), systemImage: "icloud.and.arrow.up")
+                    .font(.system(size: 13, weight: .semibold))
+                Text(L("screenshot.upload.noHost.detail"))
+                    .font(.system(size: 12)).foregroundStyle(.secondary)
+                    .frame(width: 280, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 8) {
+                    Spacer()
+                    promptButton(L("screenshot.upload.cancel")) { perform(.dismissUploadPrompt) }
+                    promptButton(L("screenshot.upload.noHost.add"), primary: true) { perform(.openImageHostSettings) }
+                        .accessibilityIdentifier("screenshot.upload.addHost")
+                }
+            case let .sensitive(count, _):
+                Label(L("screenshot.upload.sensitive.title", count), systemImage: "exclamationmark.shield")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Color.orange)
+                Text(L("screenshot.upload.sensitive.detail"))
+                    .font(.system(size: 12)).foregroundStyle(.secondary)
+                    .frame(width: 300, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 8) {
+                    promptButton(L("screenshot.upload.cancel")) { perform(.dismissUploadPrompt) }
+                    Spacer()
+                    promptButton(L("screenshot.upload.sensitive.anyway")) { perform(.confirmUpload(redact: false)) }
+                        .accessibilityIdentifier("screenshot.upload.anyway")
+                    promptButton(L("screenshot.upload.sensitive.redact"), primary: true) {
+                        perform(.confirmUpload(redact: true))
+                    }
+                    .accessibilityIdentifier("screenshot.upload.redact")
+                }
+            }
+        }
+        .padding(12)
+        .background(glass(cornerRadius: 10))
+    }
+
+    private func promptButton(_ title: String, primary: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 12, weight: primary ? .semibold : .regular))
+                .foregroundStyle(primary ? Color.white : Color.primary.opacity(0.85))
+                .padding(.horizontal, 10)
+                .frame(height: 24)
+                .background(RoundedRectangle(cornerRadius: 6)
+                    .fill(primary ? AskTheme.accent : Color.primary.opacity(0.08)))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     /// Less used actions, as a short list under the toolbar.

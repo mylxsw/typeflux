@@ -271,11 +271,11 @@ final class ClipboardPanelRenderingTests: XCTestCase {
         XCTAssertEqual(model.selectedIndex, 1)
         XCTAssertTrue(key(126, ""))
         XCTAssertEqual(model.selectedIndex, 0)
-        for category: ClipboardCategory in [.snippet, .voice, .screenshot, .all] {
+        for category: ClipboardCategory in [.snippet, .voice, .screenshot, .uploaded, .all] {
             XCTAssertTrue(key(48, "\t"))
             XCTAssertEqual(model.category, category)
         }
-        for category: ClipboardCategory in [.screenshot, .voice, .snippet, .all] {
+        for category: ClipboardCategory in [.uploaded, .screenshot, .voice, .snippet, .all] {
             XCTAssertTrue(key(48, "\t", .shift))
             XCTAssertEqual(model.category, category)
         }
