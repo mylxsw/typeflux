@@ -443,6 +443,9 @@
 "clipboard.preview.size" = "Size";
 "clipboard.preview.location" = "Location";
 "launcher.pane.clipboard" = "Clipboard";
+"launcher.pane.capture" = "Screenshots & Recording";
+"capture.settings.recording" = "Recording";
+"capture.recording.sameAsScreenshots" = "Same as screenshots";
 "clipboard.settings.subtitle" = "Copied text, images and files you can find again with a shortcut. Passwords are never recorded; everything stays on this Mac.";
 "clipboard.settings.section.recording" = "Recording";
 "clipboard.settings.section.storage" = "Retention and storage";
@@ -7828,10 +7831,6 @@
 "clipboard.action.openLink" = "Open in Browser";
 "clipboard.kind.uploadedImage" = "Uploaded Image";
 "clipboard.notice.linkCopied" = "%@ link copied";
-"clipboard.tab.uploaded" = "Uploaded";
-"clipboard.tab.uploaded.compact" = "Uploaded";
-"clipboard.uploaded.search" = "Search uploads";
-"clipboard.uploaded.empty" = "No uploaded screenshots yet. Press U in the screenshot editor to upload one.";
 "imageHost.provider.oss" = "Aliyun OSS";
 "imageHost.provider.cos" = "Tencent COS";
 "imageHost.provider.qiniu" = "Qiniu Kodo";
