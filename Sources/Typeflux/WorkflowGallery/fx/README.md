@@ -5,4 +5,5 @@
 - `rate` — one US dollar in each currency of the keyword's `to` option; `rate eur` uses euros as the base.
 
 `fx` runs `main.py`, `rate` runs `table.py`; both import `rates.py`, which fetches rates from
-open.er-api.com and caches them for an hour in the workflow's cache folder.
+open.er-api.com and caches them for an hour in the workflow's cache folder. If open.er-api.com
+can't be reached, it asks allratestoday.com (ECB reference currencies only) and doesn't cache that answer.
