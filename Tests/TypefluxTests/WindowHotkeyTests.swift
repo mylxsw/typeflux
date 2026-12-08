@@ -15,6 +15,10 @@ struct WindowHotkeyTests {
             #expect(settings.windowManagementGap == 0)
             #expect(settings.windowShortcutRepeat == .cycle)
             #expect(settings.windowHotkeys.isEmpty)
+            settings.windowManagementGap = -2
+            #expect(settings.windowManagementGap == 0)
+            settings.windowManagementGap = 3
+            #expect(settings.windowManagementGap == 2)
             settings.windowManagementGap = 41
             settings.windowShortcutRepeat = .display
             let binding = HotkeyBinding(keyCode: 123, modifierFlags: modifiers)
@@ -97,7 +101,10 @@ struct WindowHotkeyTests {
         }
         #expect(!SystemHotkeyPool.isWindowShortcutAvailable(binding))
         #expect(pool.register([target: binding]) == [target])
-        #expect(pool.retryWindowFailures() == [.leftHalf])
+        let occupied = pool.retryWindowFailures()
+        #expect(occupied == [.leftHalf])
+        #expect(WindowManagementSettingsView.warningKeys(binding: binding, occupied: occupied.contains(.leftHalf))
+            == ["window.occupied"])
         #expect(pool.registeredTargets.isEmpty)
         UnregisterEventHotKey(try #require(blocker))
         blocker = nil
@@ -114,6 +121,16 @@ struct WindowHotkeyTests {
         #expect(pool.handlePressed(id: id))
         await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } }
         #expect(presses == 2)
+
+        try withDefaults { defaults in
+            let settings = SettingsStore(defaults: defaults)
+            settings.setWindowHotkey(binding, for: .leftHalf)
+            settings.windowManagementEnabled = false
+            pool.register(EventTapHotkeyService.shortcutBindings(in: settings).filter { $0.key == target })
+            #expect(pool.registrationID(of: target) == nil)
+            #expect(SystemHotkeyPool.isWindowShortcutAvailable(binding))
+            #expect(settings.windowHotkeys[.leftHalf] == binding)
+        }
     }
 
     private func withDefaults(_ body: (UserDefaults) -> Void) throws {

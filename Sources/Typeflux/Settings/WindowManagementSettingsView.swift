@@ -118,12 +118,16 @@ struct WindowManagementSettingsView: View {
             case .gesture: return HotkeyConflictMessages.describe(problem, in: settings)
             }
         }
-        var warnings: [String] = []
-        if let binding = bindings[action], HotkeyConflictChecker.isCommonSystemShortcut(binding) {
-            warnings.append(L("window.systemShortcut"))
-        }
-        if failures.contains(action) { warnings.append(L("window.occupied")) }
+        let warnings = Self.warningKeys(binding: bindings[action], occupied: failures.contains(action)).map { L($0) }
         return warnings.isEmpty ? nil : warnings.joined(separator: " · ")
+    }
+
+    static func warningKeys(binding: HotkeyBinding?, occupied: Bool) -> [String] {
+        guard let binding else { return [] }
+        var keys: [String] = []
+        if HotkeyConflictChecker.isCommonSystemShortcut(binding) { keys.append("window.systemShortcut") }
+        if occupied { keys.append("window.occupied") }
+        return keys
     }
 
     private func startRecording(_ action: WindowAction) {
