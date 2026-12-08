@@ -164,14 +164,23 @@ final class WindowAXWorker<Access: WindowAccessibility>: @unchecked Sendable {
                        to window: Access.Element) -> (frame: CGRect, succeeded: Bool)? {
         var position = target.origin
         let size = target.size
-        // Move first so the destination screen's sizing constraints apply. Read back
-        // after resizing, since an app can accept the request and clamp its dimensions.
-        if !originMatches(current.origin, position) {
-            _ = access.setPosition(position, on: window)
+        var staged = current
+        // Shrink before moving so a tall or wide window fits at the destination.
+        let smallerSize = CGSize(width: min(current.width, size.width), height: min(current.height, size.height))
+        if smallerSize != current.size {
+            _ = access.setSize(smallerSize, on: window)
+            guard let shrunk = access.frame(window) else { return nil }
+            staged = shrunk
         }
-        let resized = abs(current.width - size.width) < 1 && abs(current.height - size.height) < 1
-            || access.setSize(size, on: window)
-        guard let measured = access.frame(window) else { return nil }
+        if !originMatches(staged.origin, position) {
+            _ = access.setPosition(position, on: window)
+            guard let moved = access.frame(window) else { return nil }
+            staged = moved
+        }
+        // Apply any remaining size change under the destination's constraints.
+        let sizeMatches = abs(staged.width - size.width) < 1 && abs(staged.height - size.height) < 1
+        let resized = sizeMatches || access.setSize(size, on: window)
+        guard let measured = sizeMatches ? staged : access.frame(window) else { return nil }
         position = WindowLayout.alignedOrigin(target: target, actual: measured.size, anchor: anchor)
         if originMatches(measured.origin, position) {
             return (measured, resized)
