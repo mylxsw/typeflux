@@ -11,6 +11,8 @@ enum ScreenshotOutputAction: Equatable {
     case pin
     /// Hand the image to the launcher: recognize its text, translate it or ask about it.
     case followUp(ScreenshotFollowUp)
+    /// Upload it to an image host, the default one when nil, and copy the link.
+    case upload(hostID: UUID?)
 }
 
 /// What happens in the full-screen overlay, reported to the coordinator.
@@ -25,6 +27,8 @@ enum ScreenshotOverlayEvent: Equatable {
     /// ⇧ while the loupe shows: the color under the pointer, as hex.
     case colorPicked(String)
     case cancelled
+    /// "Add image host" or "Manage image hosts" in the upload menu: close the editor and open Settings.
+    case openImageHostSettings
 }
 
 /// The frozen displays with the framing interface over them, one panel per display.

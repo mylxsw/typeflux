@@ -118,6 +118,7 @@ extension AppCoordinator {
         case .chat: return di.existingAskConversationWindowController?.model.allowsFeatureRetirement ?? true
         case .screenshot:
             return di.screenshotCoordinator.state == .idle && di.screenshotCoordinator.pins.pinCount == 0 && !di.screenRecordingSessions.isBusy
+                && di.imageHostUploads.isIdle
         default: return false
         }
     }

@@ -839,6 +839,8 @@ struct StudioView: View {
                 screenshotSaveLocationSetting
             }
 
+            ImageHostSettingsSection(store: ImageHostSettingsStore(defaults: viewModel.askToolSettings.defaults))
+
             TFFormSection(title: L("settings.general.updatesAndData.title")) {
                 settingSwitch(L("settings.advanced.autoUpdate.title"), detail: L("settings.advanced.autoUpdate.subtitle"),
                               isOn: Binding(get: { viewModel.autoUpdateEnabled }, set: viewModel.setAutoUpdateEnabled))

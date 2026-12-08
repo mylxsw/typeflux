@@ -9,6 +9,7 @@ final class ScreenshotLongImageCanvas: NSView {
     enum Event: Equatable {
         case finish(ScreenshotOutputAction, [ScreenshotAnnotation])
         case cancelled
+        case openImageHostSettings
         /// ⌘+ (positive), ⌘− (negative) or ⌘0 (zero, back to the width).
         case zoom(Int)
     }
@@ -27,6 +28,11 @@ final class ScreenshotLongImageCanvas: NSView {
     /// The eyedropper is on: the next click takes the color under the pointer.
     private(set) var isPickingColor = false
     private(set) var showsMoreMenu = false
+    /// The upload menu and the questions asked before an upload.
+    private(set) var uploadFlow = ScreenshotUploadFlow()
+    /// The image hosts the upload menu offers; read once per image.
+    var uploadTargets: () -> [ScreenshotUploadTarget] = { [] }
+    private lazy var targets: [ScreenshotUploadTarget] = uploadTargets()
     private let canvas: ScreenshotAnnotationCanvasView
     let mosaicPreparation = ScreenshotMosaicPreparation()
     let beautificationPanel = ScreenshotBeautificationPanel()
@@ -197,6 +203,7 @@ final class ScreenshotLongImageCanvas: NSView {
             onEvent?(.zoom(zoom))
             return true
         }
+        if handleUploadKey(keyCode, modifiers: modifiers) { return true }
         switch keyCode {
         case Key.escape where isPickingColor:
             isPickingColor = false
@@ -267,6 +274,9 @@ final class ScreenshotLongImageCanvas: NSView {
         case .toggleMoreMenu:
             showsMoreMenu.toggle()
             showsColorPanel = false
+            uploadFlow.dismiss()
+        case .upload, .toggleUploadMenu, .confirmUpload, .dismissUploadPrompt, .openImageHostSettings:
+            performUpload(action)
         case .toggleSensitivePanel:
             sensitiveInfo.setPanelShown(!sensitiveInfo.isPanelShown)
             showsMoreMenu = false
@@ -390,16 +400,6 @@ final class ScreenshotLongImageCanvas: NSView {
         onChange?()
     }
 
-    /// The toolbar for the editor's current state; there is no scrolling capture from a long image.
-    var toolbarState: ScreenshotEditorToolbarModel.State {
-        ScreenshotEditorToolbarModel.State(editor: editor, showsColorPanel: showsColorPanel,
-                                           isPickingColor: isPickingColor, showsScrollCapture: false, showsPin: false,
-                                           showsMoreMenu: showsMoreMenu,
-                                           canShowSensitivePanel: sensitiveInfo.hasFindings,
-                                           showsSensitivePanel: sensitiveInfo.isPanelShown,
-                                                       mosaicPreparation: mosaicPreparation.state)
-    }
-
     /// The eyedropper's click: the color of the image under the pointer becomes the color.
     private func pickColor(at point: CGPoint) {
         isPickingColor = false
@@ -418,5 +418,67 @@ final class ScreenshotLongImageCanvas: NSView {
 
     private func location(of event: NSEvent) -> CGPoint {
         convert(event.locationInWindow, from: nil)
+    }
+}
+
+// MARK: - Upload
+
+extension ScreenshotLongImageCanvas {
+    /// The toolbar for the editor's current state; there is no scrolling capture from a long image.
+    var toolbarState: ScreenshotEditorToolbarModel.State {
+        var state = ScreenshotEditorToolbarModel.State(editor: editor, showsColorPanel: showsColorPanel,
+                                                       isPickingColor: isPickingColor, showsScrollCapture: false,
+                                                       showsPin: false, showsMoreMenu: showsMoreMenu,
+                                                       canShowSensitivePanel: sensitiveInfo.hasFindings,
+                                                       showsSensitivePanel: sensitiveInfo.isPanelShown,
+                                                       mosaicPreparation: mosaicPreparation.state)
+        state.uploadTargets = targets
+        state.showsUploadMenu = uploadFlow.showsMenu
+        state.uploadPrompt = uploadFlow.prompt
+        return state
+    }
+
+    /// U uploads, ⇧U opens the host menu; while the menu or the sensitive-info prompt is shown, it takes the keys.
+    /// - Returns: whether the key belonged to the upload.
+    func handleUploadKey(_ keyCode: UInt16, modifiers: NSEvent.ModifierFlags) -> Bool {
+        guard keyCode == ScreenshotUploadFlow.keyU || uploadFlow.isActive, !editor.isDragging,
+              let step = uploadFlow.handleKey(keyCode, modifiers: modifiers, targets: targets,
+                                              uncovered: sensitiveInfo.uncoveredCount(in: nil)) else { return false }
+        showsMoreMenu = false
+        runUpload(step)
+        refresh()
+        return true
+    }
+
+    /// The toolbar's upload button, its host menu and the sensitive-info prompt.
+    func performUpload(_ action: ScreenshotEditorToolbarModel.Action) {
+        switch action {
+        case let .upload(hostID):
+            showsMoreMenu = false
+            runUpload(uploadFlow.request(hostID, targets: targets, uncovered: sensitiveInfo.uncoveredCount(in: nil)))
+        case .toggleUploadMenu:
+            showsMoreMenu = false
+            showsColorPanel = false
+            targets = uploadTargets()
+            uploadFlow.toggleMenu(targets: targets)
+        case let .confirmUpload(redact):
+            runUpload(uploadFlow.confirm(redact: redact))
+        case .dismissUploadPrompt:
+            uploadFlow.dismiss()
+        case .openImageHostSettings:
+            runUpload(uploadFlow.openSettings())
+        default: break
+        }
+    }
+
+    private func runUpload(_ step: ScreenshotUploadFlow.Step) {
+        switch step {
+        case .none: break
+        case let .upload(hostID, redact):
+            if redact { sensitiveInfo.perform(.applyAll, crop: nil) }
+            finish(.upload(hostID: hostID))
+        case .openSettings:
+            onEvent?(.openImageHostSettings)
+        }
     }
 }

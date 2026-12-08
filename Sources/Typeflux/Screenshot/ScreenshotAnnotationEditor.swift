@@ -882,7 +882,8 @@ extension ScreenshotAnnotationEditor {
         case .toggleToolbarPlacement: toggleToolbarPlacement()
         case .beautify, .toggleBackgroundRemoval, .toggleColorPanel, .pickColor, .cancel, .save, .copy,
              .copyAndSave, .pin, .scrollCapture, .record, .followUp,
-             .toggleMoreMenu, .toggleSensitivePanel, .dragToolbar:
+             .toggleMoreMenu, .toggleSensitivePanel, .dragToolbar, .upload, .toggleUploadMenu, .confirmUpload,
+             .dismissUploadPrompt, .openImageHostSettings:
             return false
         }
         return true
