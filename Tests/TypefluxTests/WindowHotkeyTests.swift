@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import SwiftUI
 import Testing
 @testable import Typeflux
 
@@ -70,19 +71,155 @@ struct WindowHotkeyTests {
         #expect(HotkeyConflictChecker.check(functionKey, for: .window(.leftHalf), among: [:]).canSave)
     }
 
-    @Test func recorderKeepsListeningAfterRejectionAndEscapeCancels() {
+    @Test func recorderDefersValidationAndStopsBeforeSaving() async {
         let recorder = HotkeyRecorder()
         defer { recorder.stop() }
         var attempts: [Int] = []
-        var cancelled = false
-        recorder.startChordRecording(onCancel: { cancelled = true }, accept: { binding in
+        var saved: HotkeyBinding?
+        recorder.startChordRecording(onCancel: { Issue.record("Unexpected cancellation") }, accept: { binding in
             attempts.append(binding.keyCode)
             return binding.modifierFlags != 0
+        }, onRecorded: { binding in
+            #expect(!recorder.isRecording)
+            saved = binding
         })
-        #expect(recorder.processRecordedEvent(eventType: .keyDown, keyCode: 0, modifierFlags: 0, isRepeat: false))
-        #expect(recorder.isRecording && attempts == [0])
-        #expect(recorder.processRecordedEvent(eventType: .keyDown, keyCode: 53, modifierFlags: 0, isRepeat: false))
-        #expect(!recorder.isRecording && cancelled && attempts == [0])
+
+        #expect(recorder.processRecordedEvent(eventType: .keyDown, keyCode: kVK_ANSI_A,
+                                              modifierFlags: 0, isRepeat: false))
+        #expect(attempts.isEmpty)
+        await nextMainQueueTurn()
+        #expect(recorder.isRecording && attempts == [kVK_ANSI_A])
+
+        #expect(recorder.processRecordedEvent(eventType: .keyDown, keyCode: kVK_LeftArrow,
+                                              modifierFlags: modifiers, isRepeat: true))
+        await nextMainQueueTurn()
+        #expect(recorder.isRecording && attempts == [kVK_ANSI_A])
+
+        #expect(recorder.processRecordedEvent(eventType: .keyDown, keyCode: kVK_LeftArrow,
+                                              modifierFlags: modifiers | NSEvent.ModifierFlags.function.rawValue,
+                                              isRepeat: false))
+        #expect(saved == nil && recorder.isRecording)
+        await nextMainQueueTurn()
+        #expect(saved?.signature == HotkeyBinding(keyCode: kVK_LeftArrow, modifierFlags: modifiers).signature)
+        #expect(!recorder.isRecording)
+    }
+
+    @Test func escapeAndStoppingDiscardPendingChordWork() async {
+        let recorder = HotkeyRecorder()
+        defer { recorder.stop() }
+        var cancelled = false
+        recorder.startChordRecording(onCancel: { cancelled = true }, accept: { _ in
+            Issue.record("Cancelled recording validated a chord")
+            return true
+        }, onRecorded: { _ in Issue.record("Cancelled recording saved a chord") })
+        _ = recorder.processRecordedEvent(eventType: .keyDown, keyCode: kVK_ANSI_A, modifierFlags: modifiers,
+                                          isRepeat: false)
+        #expect(recorder.processRecordedEvent(eventType: .keyDown, keyCode: kVK_Escape,
+                                              modifierFlags: 0, isRepeat: false))
+        #expect(!cancelled)
+        await nextMainQueueTurn()
+        #expect(!recorder.isRecording && cancelled)
+
+        recorder.startChordRecording(onCancel: { Issue.record("Unexpected cancellation") }, accept: { _ in
+            Issue.record("Stopped recording validated a chord")
+            return true
+        }, onRecorded: { _ in Issue.record("Stopped recording saved a chord") })
+        _ = recorder.processRecordedEvent(eventType: .keyDown, keyCode: kVK_ANSI_A, modifierFlags: modifiers,
+                                          isRepeat: false)
+        recorder.stop()
+        await nextMainQueueTurn()
+        #expect(!recorder.isRecording)
+    }
+
+    @Test func windowShortcutControlsRecordCancelAndClear() async throws {
+        try await SettingsBehaviorTestSupport.withFixture { store in
+            AppLocalization.shared.setLanguage(.simplifiedChinese)
+            let recorder = HotkeyRecorder()
+            defer { recorder.stop() }
+            let left = HotkeyBinding(keyCode: kVK_LeftArrow, modifierFlags: modifiers)
+            let right = HotkeyBinding(keyCode: kVK_RightArrow, modifierFlags: modifiers)
+            store.setWindowHotkey(left, for: .leftHalf)
+            store.setWindowHotkey(right, for: .rightHalf)
+
+            let pane = ScrollView {
+                VStack { WindowManagementSettingsView(settings: store, recorder: recorder) }.padding(20)
+            }
+            .background(StudioTheme.windowBackground)
+            .environment(\.colorScheme, .dark)
+            try await SettingsBehaviorTestSupport.withWindow(pane, width: 560, height: 620) { window, host in
+                try await waitForLeftShortcut(HotkeyFormat.display(left), in: window)
+                #expect(shortcutControl(.topHalf, in: window)?.text == L("settings.shortcuts.none"))
+                let unset = shortcutMenu(.topHalf, in: host)?.item(withTitle: L("settings.shortcuts.unset"))
+                #expect(unset?.isEnabled == false)
+
+                try #require(shortcutControl(.leftHalf, in: window)).press()
+                try await waitForLeftShortcut(L("hotkeys.recording"), in: window)
+                try SettingsBehaviorTestSupport.snapshot(host, name: "window-shortcut-recording")
+                try #require(shortcutControl(.leftHalf, in: window)).press()
+                try await waitForLeftShortcut(HotkeyFormat.display(left), in: window)
+                #expect(store.windowHotkeys[.leftHalf] == left)
+
+                try selectShortcutAction("hotkeys.menu.record", for: .leftHalf, in: host)
+                try await waitForLeftShortcut(L("hotkeys.recording"), in: window)
+                try selectShortcutAction("common.cancel", for: .leftHalf, in: host)
+                try await waitForLeftShortcut(HotkeyFormat.display(left), in: window)
+
+                try selectShortcutAction("settings.shortcuts.unset", for: .leftHalf, in: host)
+                try await waitForLeftShortcut(L("settings.shortcuts.none"), in: window)
+                #expect(store.windowHotkeys[.leftHalf] == nil)
+                try SettingsBehaviorTestSupport.snapshot(host, name: "window-shortcuts-after-clearing")
+
+                try #require(shortcutControl(.leftHalf, in: window)).press()
+                try await SettingsBehaviorTestSupport.wait { recorder.isRecording }
+                _ = recorder.processRecordedEvent(eventType: .keyDown, keyCode: right.keyCode,
+                                                  modifierFlags: modifiers, isRepeat: false)
+                await nextMainQueueTurn()
+                #expect(recorder.isRecording && store.windowHotkeys[.leftHalf] == nil)
+
+                _ = recorder.processRecordedEvent(eventType: .keyDown, keyCode: left.keyCode,
+                                                  modifierFlags: modifiers, isRepeat: false)
+                try await waitForLeftShortcut(HotkeyFormat.display(left), in: window)
+                #expect(store.windowHotkeys[.leftHalf]?.signature == left.signature)
+
+                try #require(shortcutControl(.leftHalf, in: window)).press()
+                try await SettingsBehaviorTestSupport.wait { recorder.isRecording }
+                _ = recorder.processRecordedEvent(eventType: .keyDown, keyCode: kVK_ForwardDelete,
+                                                  modifierFlags: 0, isRepeat: false)
+                try await waitForLeftShortcut(L("settings.shortcuts.none"), in: window)
+                #expect(store.windowHotkeys == [.rightHalf: right])
+            }
+        }
+    }
+
+    private func waitForLeftShortcut(_ text: String, in window: NSWindow) async throws {
+        try await SettingsBehaviorTestSupport.wait {
+            shortcutControl(.leftHalf, in: window)?.text == text
+        }
+    }
+
+    private func shortcutControl(_ action: WindowAction, in window: NSWindow) -> SettingsBehaviorTestSupport.Element? {
+        SettingsBehaviorTestSupport.elements(in: window).first {
+            $0.value("accessibilityIdentifier") as? String == "window.binding." + action.rawValue
+        }
+    }
+
+    private func shortcutMenu(_ action: WindowAction, in host: NSView) -> NSMenu? {
+        func buttons(_ view: NSView) -> [NSPopUpButton] {
+            (view as? NSPopUpButton).map { [$0] } ?? view.subviews.flatMap(buttons)
+        }
+        let identifier = "window.menu." + action.rawValue
+        return buttons(host).first { $0.accessibilityIdentifier() == identifier }?.menu
+    }
+
+    private func selectShortcutAction(_ key: String, for action: WindowAction, in host: NSView) throws {
+        let menu = try #require(shortcutMenu(action, in: host))
+        let item = try #require(menu.item(withTitle: L(key)))
+        try #require(item.isEnabled)
+        menu.performActionForItem(at: menu.index(of: item))
+    }
+
+    private func nextMainQueueTurn() async {
+        await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } }
     }
 
     @Test func rejectedWindowRegistrationRecoversAfterItsOwnerReleasesIt() async throws {

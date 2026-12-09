@@ -65,18 +65,12 @@ struct HotkeySettingsView: View {
         HStack(spacing: 10) {
             HotkeySettingsName(row: row, edit: edit)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Button { toggleRecording(row) } label: {
-                HotkeyKeysView(binding: row.binding, isRecording: recordingTarget == row.target)
-                    .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
-                    .contentShape(Rectangle())
+            HotkeyRecordingButton(title: row.title, binding: row.binding, isRecording: recordingTarget == row.target,
+                                  help: recordingHelp(for: row),
+                                  identifier: "hotkeys.binding." + identifier(row.target)) {
+                toggleRecording(row)
             }
-            .buttonStyle(.plain)
             .frame(width: keyColumnWidth)
-            .help(recordingHelp(for: row))
-            .accessibilityLabel(L("hotkeys.recordAccessibility", row.title))
-            .accessibilityValue(recordingTarget == row.target
-                ? L("hotkeys.recording") : row.binding.map(HotkeyFormat.display) ?? L("settings.shortcuts.none"))
-            .accessibilityIdentifier("hotkeys.binding." + identifier(row.target))
             Group {
                 if case let .keyword(id) = row.target {
                     TFSwitch(title: L("ask.settings.keywords.enabled") + " " + row.title, isOn: Binding(
@@ -91,7 +85,7 @@ struct HotkeySettingsView: View {
                 }
             }
             .frame(width: enabledColumnWidth)
-            menu(for: row)
+            HotkeyRowMenu(actions: menuActions(for: row))
         }
         .padding(.horizontal, 14).frame(minHeight: 44)
         .accessibilityElement(children: .contain)
@@ -110,11 +104,6 @@ struct HotkeySettingsView: View {
         case let .keyword(id): "keyword." + id.uuidString
         case let .window(action): action.id
         }
-    }
-
-    private func menu(for row: HotkeyRow) -> some View {
-        TFMenuButton(title: L("hotkeys.menu.more"), systemImage: "ellipsis", kind: .plain, size: .small,
-                     iconOnly: true, actions: menuActions(for: row))
     }
 
     private func menuActions(for row: HotkeyRow) -> [TFMenuAction] {
