@@ -3,111 +3,104 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Typeflux · 再次编辑与截图拼接（可交互设计稿）</title>
+<title>Typeflux · 截图再次编辑与拼接（可交互设计稿 v2）</title>
 <style>
+/* Tokens copied from the app: AskTheme / StudioTheme (dark first, light under body.light). */
 :root {
-  --text: #eeeeef; --text2: #b8b8bb; --text3: #85858a; --accent: #2f8cff; --accent-soft: #15263e;
-  --border: rgba(255,255,255,.10); --glass: rgba(44,44,52,.96); --press: rgba(255,255,255,.12); --hover: rgba(255,255,255,.08);
-  --tile: rgba(255,255,255,.07); --pop: #2c2c34; --stage: #0e0e10; --danger: #ff4d4f; --ok: #29c76e; --warn: #ff9f0a;
-  --win: #1f1f24; --win2: #26262c; --winLine: rgba(255,255,255,.08); --canvas: #141417;
+  --accent: #178cff; --accentSoft: #15263e; --border: rgba(255,255,255,.10); --press: rgba(255,255,255,.12); --hover: rgba(255,255,255,.07);
+  --surface: rgba(28,28,28,.92); --text: rgba(255,255,255,.92); --text2: rgba(255,255,255,.6); --text3: rgba(255,255,255,.4);
+  --panelBg: #131313; --cardLine: rgba(255,255,255,.08); --red: #ff453a; --green: #32d74b; --orange: #ff9f0a;
   --desk: radial-gradient(1200px 600px at 20% 10%, #3b4f7d, transparent 60%), radial-gradient(900px 600px at 90% 90%, #6d3b6f, transparent 60%), #1b2133;
-  --app: #17181c; --app2: #202127; --appText: #e6e6ea; --appText2: #9a9aa3; --appLine: rgba(255,255,255,.08);
-  --card: #2a2a2d; --cardBody: #232325; --shelf: rgba(30,30,32,.82);
+  --app: #1e1e22; --app2: #26262b; --appText: #e6e6ea; --appText2: #9a9aa3; --appLine: rgba(255,255,255,.08);
+  --cardBody: #232325; --shelf: rgba(30,30,32,.82);
 }
 body.light {
-  --text: #141414; --text2: #474747; --text3: #85868a; --accent: #1f6fe0; --accent-soft: #e7efff;
-  --border: #e2e5ea; --glass: rgba(255,255,255,.97); --press: rgba(0,0,0,.09); --hover: rgba(0,0,0,.06);
-  --tile: #eef0f3; --pop: #fff; --stage: #d9dde3;
-  --win: #f6f6f8; --win2: #ffffff; --winLine: rgba(0,0,0,.08); --canvas: #e4e6ea;
+  --accent: #2563eb; --accentSoft: #e7efff; --border: rgba(15,23,42,.08); --press: rgba(0,0,0,.09); --hover: rgba(0,0,0,.05);
+  --surface: rgba(246,247,250,.94); --text: rgba(0,0,0,.86); --text2: rgba(0,0,0,.55); --text3: rgba(0,0,0,.38);
+  --panelBg: #eceef2; --cardLine: rgba(0,0,0,.08);
   --desk: radial-gradient(1200px 600px at 20% 10%, #9fc0f5, transparent 60%), radial-gradient(900px 600px at 90% 90%, #f0b7d3, transparent 60%), #c9d4ea;
   --app: #ffffff; --app2: #f4f5f7; --appText: #1d1d1f; --appText2: #6e6e73; --appLine: rgba(0,0,0,.08);
-  --card: #fff; --cardBody: #fff; --shelf: rgba(246,246,249,.86);
+  --cardBody: #fff; --shelf: rgba(246,246,249,.86);
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; }
-body { font: 13px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
-  color: var(--text); background: var(--stage); display: flex; flex-direction: column; align-items: center; min-height: 100vh; }
+body { font: 13px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif; color: var(--text);
+  background: #0b0b0d; display: flex; flex-direction: column; align-items: center; min-height: 100vh; }
+body.light { background: #d9dde4; }
 button { font: inherit; color: inherit; }
 svg { flex: none; display: block; }
-kbd { font: 11px -apple-system, sans-serif; padding: 0 5px; border-radius: 4px; background: var(--tile); border: 1px solid var(--border); color: var(--text2); }
+kbd { font: 11px -apple-system, sans-serif; padding: 0 5px; border-radius: 4px; background: rgba(127,127,127,.2); }
 
-/* ---------- Stage (prototype chrome, not product) ---------- */
-.stagebar { width: 1280px; max-width: calc(100vw - 32px); display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 18px 0 6px; color: var(--text2); }
-.stagebar b { color: var(--text); font-size: 14px; margin-right: 6px; }
+/* ---------- prototype chrome (not product) ---------- */
+.stagebar { width: 1280px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 18px 0 6px; color: #bbb; }
+body.light .stagebar { color: #444; }
+.stagebar b { font-size: 14px; margin-right: 6px; color: inherit; }
 .stagebar .sp { flex: 1; }
-.pill { border: 1px solid var(--border); background: var(--tile); border-radius: 999px; padding: 4px 11px; cursor: pointer; font-size: 12px; }
+.pill { border: 1px solid rgba(127,127,127,.3); background: rgba(127,127,127,.14); border-radius: 999px; padding: 4px 11px; cursor: pointer; font-size: 12px; }
 .pill.on { background: var(--accent); border-color: var(--accent); color: #fff; }
-.caption { width: 1280px; max-width: calc(100vw - 32px); color: var(--text3); font-size: 12px; padding: 0 0 12px; min-height: 30px; }
-.caption b { color: var(--text2); font-weight: 600; }
+.caption { width: 1280px; color: #888; font-size: 12px; padding: 0 0 12px; min-height: 30px; }
+.caption b { color: #bbb; } body.light .caption b { color: #333; }
 body.solo .stagebar, body.solo .caption { display: none; }
 
 .desk { width: 1280px; height: 800px; border-radius: 14px; background: var(--desk); position: relative; overflow: hidden; box-shadow: 0 30px 80px rgba(0,0,0,.4); flex: none; user-select: none; }
 body.solo .desk { border-radius: 0; box-shadow: none; }
-.menubar { height: 26px; display: flex; align-items: center; gap: 18px; padding: 0 14px; font-size: 13px; color: #fff; background: rgba(20,20,24,.35); backdrop-filter: blur(20px); position: relative; z-index: 1; }
+.menubar { height: 26px; display: flex; align-items: center; gap: 18px; padding: 0 14px; font-size: 13px; color: #fff; background: rgba(20,20,24,.35); backdrop-filter: blur(20px); position: relative; z-index: 2; }
 body.light .menubar { color: #111; background: rgba(255,255,255,.45); }
-.menubar .right { margin-left: auto; display: flex; gap: 14px; opacity: .85; align-items: center; }
+.menubar .right { margin-left: auto; display: flex; gap: 14px; opacity: .85; }
 .screen { display: none; position: absolute; inset: 26px 0 0 0; }
 .screen.on { display: block; }
 
-/* ---------- generic window ---------- */
-.win { position: absolute; background: var(--win); border-radius: 12px; overflow: hidden; color: var(--text);
-  box-shadow: 0 24px 70px rgba(0,0,0,.45), 0 0 0 .5px rgba(255,255,255,.14); display: flex; flex-direction: column; }
-body.light .win { box-shadow: 0 24px 60px rgba(0,0,0,.22), 0 0 0 .5px rgba(0,0,0,.16); }
-.titlebar { height: 44px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 12px 0 16px; border-bottom: 1px solid var(--winLine); background: var(--win2); }
-.lights { display: flex; gap: 8px; } .lights i { width: 12px; height: 12px; border-radius: 6px; display: block; background: #ff5f57; cursor: pointer; }
-.lights i:nth-child(2) { background: #febc2e; } .lights i:nth-child(3) { background: #28c840; }
-.wtitle { font-weight: 600; font-size: 13px; display: flex; align-items: center; gap: 6px; min-width: 0; }
-.wtitle .sub { font-weight: 400; color: var(--text3); font-size: 12px; white-space: nowrap; }
-.dirty { width: 7px; height: 7px; border-radius: 50%; background: var(--text3); display: none; }
-.isdirty .dirty { display: block; }
-.srcchip { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 7px; border-radius: 6px; background: var(--tile); color: var(--text2); font-size: 11.5px; font-weight: 500; }
-
-/* ---------- toolbar bits (same language as the capture editor) ---------- */
-.bar { display: flex; align-items: center; gap: 2px; padding: 4px; border-radius: 12px; background: var(--glass); border: 1px solid var(--border); box-shadow: 0 8px 28px rgba(0,0,0,.28); }
+/* ---------- shared app components ---------- */
+/* ScreenshotSurface: launcherSurface glass, used by the toolbar, menus, prompts and toasts. */
+.glass { background: var(--surface); backdrop-filter: blur(30px) saturate(1.5); border: .5px solid var(--border); box-shadow: 0 10px 30px rgba(0,0,0,.35); }
+/* iconButton: 30×30, radius 8, 14pt symbol; on = accent on accentSoft. */
 .ib { width: 30px; height: 30px; border-radius: 8px; border: 0; background: transparent; display: grid; place-items: center; cursor: pointer; color: var(--text); opacity: .78; position: relative; }
 .ib:hover { background: var(--hover); opacity: 1; }
-.ib.on { background: var(--accent-soft); color: var(--accent); opacity: 1; }
-.ib.dis { opacity: .3; cursor: default; }
-.ib.new::after { content: ""; position: absolute; right: 3px; top: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
+.ib.on { background: var(--accentSoft); color: var(--accent); opacity: 1; }
+.ib.dis { opacity: .3; pointer-events: none; }
+.ib.red { color: var(--red); opacity: 1; } .ib.green { color: var(--green); opacity: 1; } .ib.ai { color: #ffd60a; opacity: 1; }
+.ib.new::after { content: ""; position: absolute; right: 3px; top: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--green); }
 body.nonew .ib.new::after, body.nonew .newtag { display: none; }
-.newtag { font-size: 10px; color: var(--ok); border: 1px solid rgba(41,199,110,.45); border-radius: 4px; padding: 0 4px; line-height: 15px; font-weight: 500; }
+.newtag { font-size: 10px; color: var(--green); border: 1px solid rgba(50,215,75,.45); border-radius: 4px; padding: 0 4px; line-height: 14px; font-weight: 500; }
 .sep { width: 1px; height: 18px; background: var(--border); margin: 0 4px; flex: none; }
-.btn { height: 28px; padding: 0 12px; border-radius: 7px; border: 1px solid var(--border); background: var(--tile); display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-size: 12.5px; font-weight: 500; white-space: nowrap; }
-.btn:hover { background: var(--press); }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
-.btn.primary:hover { filter: brightness(1.08); }
-.btn.dis { opacity: .4; pointer-events: none; }
-.btn .k { opacity: .7; font-size: 11.5px; font-weight: 400; }
-.seg { display: inline-flex; background: var(--tile); border-radius: 7px; padding: 2px; gap: 2px; }
-.seg button { border: 0; background: transparent; min-width: 28px; height: 24px; padding: 0 8px; border-radius: 5px; cursor: pointer; color: var(--text2); font-size: 12px; display: inline-flex; align-items: center; justify-content: center; gap: 5px; white-space: nowrap; flex: 1; }
-.seg button.on { background: var(--press); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.18); }
-.seg button:disabled { opacity: .35; cursor: default; }
-body.light .seg button.on { background: #fff; }
-.tog { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: 12.5px; color: var(--text); white-space: nowrap; }
-.tog i { width: 30px; height: 18px; border-radius: 999px; background: var(--tile); border: 1px solid var(--border); position: relative; display: block; flex: none; }
-.tog i::after { content: ""; position: absolute; top: 1px; left: 1px; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.3); transition: left .12s; }
-.tog.on i { background: var(--accent); border-color: var(--accent); }
-.tog.on i::after { left: 13px; }
-.tog.dis { opacity: .4; pointer-events: none; }
-.stepper { display: inline-flex; align-items: center; background: var(--tile); border-radius: 7px; height: 26px; }
-.stepper button { border: 0; background: transparent; width: 26px; height: 26px; cursor: pointer; color: var(--text2); font-size: 14px; }
-.stepper span { min-width: 22px; text-align: center; font: 12px ui-monospace, Menlo, monospace; }
-input[type=range] { accent-color: var(--accent); }
-
-.pop { position: absolute; background: var(--pop); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 18px 50px rgba(0,0,0,.45); z-index: 50; }
-.menu { padding: 5px; min-width: 230px; }
-.menu .mi { display: flex; align-items: center; gap: 9px; padding: 5px 9px; border-radius: 6px; font-size: 13px; cursor: default; white-space: nowrap; }
-.menu .mi:hover, .menu .mi.hl { background: var(--accent); color: #fff; }
-.menu .mi .k { margin-left: auto; color: var(--text3); font-size: 12px; padding-left: 18px; }
-.menu .mi:hover .k, .menu .mi.hl .k { color: rgba(255,255,255,.8); }
-.menu .mi.dis { opacity: .4; } .menu .mi.dis:hover { background: transparent; color: inherit; }
-.menu .ms { height: 1px; background: var(--border); margin: 4px 6px; }
-.menu .mh { font-size: 11px; color: var(--text3); padding: 4px 9px 2px; font-weight: 600; }
-.tip { position: absolute; background: rgba(0,0,0,.82); color: #fff; font-size: 11.5px; padding: 4px 8px; border-radius: 6px; white-space: nowrap; pointer-events: none; z-index: 60; }
+.mainbar { display: flex; align-items: center; gap: 2px; padding: 4px; border-radius: 12px; }
+.optbar { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 10px; min-height: 38px; }
+.cap { font-size: 12px; color: var(--text2); white-space: nowrap; }
+/* segment: 2pt padding on pressFill .6; option on = accent text on accentSoft. */
+.seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: 7px; background: rgba(255,255,255,.072); }
+body.light .seg { background: rgba(0,0,0,.054); }
+.seg button { border: 0; background: transparent; height: 22px; min-width: 24px; padding: 0 7px; border-radius: 6px; cursor: pointer; color: var(--text2); font-size: 12px; display: inline-flex; align-items: center; justify-content: center; gap: 4px; white-space: nowrap; }
+.seg button.on { background: var(--accentSoft); color: var(--accent); font-weight: 600; }
+.colorbtn { width: 22px; height: 22px; border-radius: 50%; border: 1px solid rgba(0,0,0,.2); cursor: pointer; padding: 0; margin: 0 2px; }
+.mini { width: 96px; height: 4px; accent-color: var(--accent); }
+.val { font-size: 11px; color: var(--text2); font-variant-numeric: tabular-nums; min-width: 18px; }
+/* menus and prompts under the toolbar */
+.menu { padding: 5px; border-radius: 10px; min-width: 230px; }
+.mrow { display: flex; align-items: center; gap: 8px; height: 26px; padding: 0 8px; border-radius: 6px; font-size: 12.5px; color: var(--text); cursor: default; white-space: nowrap; }
+.mrow:hover { background: var(--hover); }
+.mrow .k { margin-left: auto; padding-left: 14px; color: var(--text2); font-size: 12px; }
+.mrow svg { opacity: .85; }
+.mdiv { height: 1px; background: var(--border); margin: 3px 6px; }
+.mtitle { font-size: 11px; font-weight: 600; color: var(--text2); padding: 3px 8px 2px; }
+.prompt { padding: 12px; border-radius: 10px; width: 312px; }
+.prompt h5 { margin: 0 0 4px; font-size: 13px; }
+.prompt p { margin: 0 0 10px; font-size: 12px; color: var(--text2); }
+.prompt .row { display: flex; gap: 8px; }
+.pb { height: 24px; padding: 0 10px; border-radius: 6px; border: 0; background: rgba(255,255,255,.08); font-size: 12px; cursor: pointer; color: var(--text); white-space: nowrap; }
+body.light .pb { background: rgba(0,0,0,.08); }
+.pb.primary { background: var(--accent); color: #fff; font-weight: 600; }
+.tip { position: absolute; background: rgba(0,0,0,.82); color: #fff; font-size: 11.5px; padding: 4px 8px; border-radius: 6px; white-space: nowrap; pointer-events: none; z-index: 90; display: none; }
+/* ScreenshotToastView */
+.hud { position: absolute; left: 50%; bottom: 72px; transform: translateX(-50%); display: none; align-items: center; gap: 10px; padding: 10px 16px; border-radius: 12px; font-size: 13px; font-weight: 500; z-index: 80; white-space: nowrap; }
+.hud.on { display: flex; }
+.hud .sym { color: var(--accent); }
+.hud a { color: var(--accent); cursor: pointer; font-weight: 400; }
 
 /* ---------- fake app behind ---------- */
 .bgapp { position: absolute; left: 150px; top: 60px; width: 900px; height: 460px; background: var(--app); border-radius: 12px; overflow: hidden; box-shadow: 0 20px 60px rgba(0,0,0,.35); color: var(--appText); }
-.bgapp .tb { height: 38px; background: var(--app2); border-bottom: 1px solid var(--appLine); display: flex; align-items: center; padding: 0 14px; gap: 8px; }
+.bgapp .tb { height: 38px; background: var(--app2); border-bottom: 1px solid var(--appLine); display: flex; align-items: center; padding: 0 14px; }
+.lights { display: flex; gap: 8px; } .lights i { width: 12px; height: 12px; border-radius: 6px; display: block; background: #ff5f57; }
+.lights i:nth-child(2) { background: #febc2e; } .lights i:nth-child(3) { background: #28c840; }
 .bgapp .doc { padding: 24px 32px; font-size: 15px; line-height: 1.7; color: var(--appText2); }
 .bgapp .doc b { color: var(--appText); }
 
@@ -116,7 +109,6 @@ input[type=range] { accent-color: var(--accent); }
 .chat { position: absolute; left: 0; top: 0; width: 100%; background: #f2f3f5; }
 .chat .hdr { height: 44px; background: #fafafa; border-bottom: 1px solid #e3e3e6; display: flex; align-items: center; justify-content: center; font-weight: 600; font-size: 13px; position: relative; }
 .chat .hdr::before { content: "‹"; position: absolute; left: 14px; font-size: 22px; color: #2f8cff; font-weight: 400; top: 6px; }
-.chat .flow { position: relative; }
 .msg { position: absolute; max-width: 70%; padding: 8px 11px; border-radius: 14px; font-size: 12.5px; line-height: 1.45; }
 .msg.l { left: 44px; background: #fff; box-shadow: 0 1px 1px rgba(0,0,0,.06); }
 .msg.r { right: 14px; background: #2f8cff; color: #fff; }
@@ -135,182 +127,192 @@ input[type=range] { accent-color: var(--accent); }
 .fw-web h4 { margin: 18px 22px 6px; font-size: 17px; }
 .fw-web p { margin: 0 22px 8px; color: #555; line-height: 1.6; font-size: 12px; }
 .fw-web .hero { margin: 10px 22px; height: 120px; border-radius: 10px; background: linear-gradient(120deg,#ffd38a,#ff8fa3,#9b8cff); }
+.thumbwrap { position: relative; overflow: hidden; border-radius: 4px; box-shadow: 0 1px 4px rgba(0,0,0,.25); }
 
-/* ---------- 1 · Clipboard shelf ---------- */
+/* ---------- ① clipboard shelf (existing panel) ---------- */
 .shelf { position: absolute; left: 8px; right: 8px; bottom: 8px; height: 348px; border-radius: 18px; background: var(--shelf); backdrop-filter: blur(40px) saturate(1.6);
   border: .5px solid rgba(255,255,255,.16); box-shadow: 0 -10px 60px rgba(0,0,0,.45); display: flex; flex-direction: column; }
 body.light .shelf { border-color: rgba(0,0,0,.12); box-shadow: 0 -10px 50px rgba(0,0,0,.16); }
 .shelf .top { height: 52px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 14px 0 16px; }
-.search { display: flex; align-items: center; gap: 8px; width: 300px; height: 32px; padding: 0 10px; border-radius: 9px; background: var(--tile); color: var(--text3); }
-.tabs { display: flex; padding: 2px; border-radius: 8px; background: var(--tile); }
+.search { display: flex; align-items: center; gap: 8px; width: 300px; height: 32px; padding: 0 10px; border-radius: 9px; background: var(--hover); color: var(--text3); }
+.tabs { display: flex; padding: 2px; border-radius: 8px; background: var(--hover); }
 .tabs span { font-size: 12px; font-weight: 500; padding: 5px 12px; border-radius: 6px; color: var(--text2); }
 .tabs span.on { color: var(--text); background: var(--press); }
 .rail { flex: 1; display: flex; gap: 12px; padding: 10px 16px 4px; overflow: hidden; }
 .glabel { writing-mode: vertical-rl; font-size: 11px; font-weight: 600; color: var(--text3); letter-spacing: 2px; padding: 8px 0; flex: none; }
 .card { width: 224px; height: 240px; flex: none; border-radius: 14px; overflow: hidden; display: flex; flex-direction: column; position: relative; background: var(--cardBody);
-  box-shadow: 0 1px 2px rgba(0,0,0,.25), 0 0 0 .5px var(--border); transition: transform .14s ease, box-shadow .14s ease; cursor: default; }
+  box-shadow: 0 1px 2px rgba(0,0,0,.25), 0 0 0 .5px var(--border); transition: transform .14s ease, box-shadow .14s ease; }
 .card:hover { transform: translateY(-2px); }
-.card.sel { box-shadow: 0 0 0 3px var(--accent), 0 10px 26px rgba(10,132,255,.25); transform: translateY(-4px); }
+.card.sel, .card.checked { box-shadow: 0 0 0 3px var(--accent), 0 10px 26px rgba(10,132,255,.25); transform: translateY(-4px); }
 .card .head { height: 50px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 10px 0 12px; color: #fff; }
 .card .head .k { font-size: 13px; font-weight: 600; line-height: 16px; } .card .head .t { font-size: 11px; opacity: .8; line-height: 14px; }
 .card .head .ico { margin-left: auto; width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; font-size: 12px; font-weight: 800; background: rgba(255,255,255,.95); }
 .card .body { flex: 1; min-height: 0; position: relative; overflow: hidden; }
 .card .body.text { padding: 10px 12px; font-size: 12.5px; line-height: 17px; color: var(--text); }
-.card .body.media { display: grid; place-items: center; background: var(--tile); }
+.card .body.media { display: grid; place-items: center; background: var(--hover); }
 .card .foot { height: 26px; flex: none; display: flex; align-items: center; justify-content: center; font-size: 11px; color: var(--text3); }
-.thumbwrap { position: relative; overflow: hidden; border-radius: 4px; box-shadow: 0 1px 4px rgba(0,0,0,.25); }
-.card .check { position: absolute; left: 10px; top: 60px; width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid rgba(255,255,255,.9); background: rgba(0,0,0,.28);
-  display: none; place-items: center; z-index: 3; cursor: pointer; box-shadow: 0 1px 3px rgba(0,0,0,.35); }
+.card .check { position: absolute; left: 10px; top: 60px; width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid rgba(255,255,255,.9); background: rgba(0,0,0,.28); display: none; place-items: center; z-index: 3; cursor: pointer; color: #fff; }
 .card.img:hover .check, body.multi .card.img .check { display: grid; }
-.card.checked .check { display: grid; background: var(--accent); border-color: var(--accent); }
-.card.checked .check svg { opacity: 1; } .card .check svg { opacity: 0; }
-.card.checked { box-shadow: 0 0 0 3px var(--accent), 0 10px 26px rgba(10,132,255,.25); }
-.card .order { position: absolute; right: 10px; top: 60px; min-width: 22px; height: 22px; border-radius: 11px; background: var(--accent); color: #fff; font-size: 12px; font-weight: 700;
-  display: none; place-items: center; padding: 0 6px; z-index: 3; }
+.card.checked .check { background: var(--accent); border-color: var(--accent); }
+.card .check svg { opacity: 0; } .card.checked .check svg { opacity: 1; }
+.card .order { position: absolute; right: 10px; top: 60px; min-width: 22px; height: 22px; border-radius: 11px; background: var(--accent); color: #fff; font-size: 12px; font-weight: 700; display: none; place-items: center; padding: 0 6px; z-index: 3; }
 .card.checked .order { display: grid; }
-.card .quick { position: absolute; right: 10px; bottom: 34px; display: none; gap: 4px; z-index: 3; }
+.card .quick { position: absolute; right: 10px; bottom: 34px; display: none; z-index: 3; }
 .card.img:hover .quick { display: flex; } body.multi .card .quick { display: none !important; }
-.card .quick button { height: 26px; padding: 0 9px; border-radius: 7px; border: 0; background: rgba(20,20,24,.78); color: #fff; font-size: 12px; display: inline-flex; align-items: center; gap: 5px; cursor: pointer; backdrop-filter: blur(10px); }
+.card .quick button { height: 26px; padding: 0 9px; border-radius: 7px; border: 0; background: rgba(20,20,24,.78); color: #fff; font-size: 12px; display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
 .card .quick button:hover { background: var(--accent); }
 .card.dimmed { opacity: .45; }
-.selbar { position: absolute; left: 50%; bottom: 372px; transform: translate(-50%, 12px); opacity: 0; pointer-events: none; transition: all .16s ease;
-  display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 14px; border-radius: 12px; background: var(--glass); border: 1px solid var(--border); box-shadow: 0 12px 34px rgba(0,0,0,.4); z-index: 20; }
+.selbar { position: absolute; left: 50%; bottom: 372px; transform: translate(-50%, 10px); opacity: 0; pointer-events: none; transition: all .16s ease; display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 14px; border-radius: 12px; z-index: 20; }
 .selbar.on { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
-.selbar .n { font-weight: 600; font-size: 13px; margin-right: 4px; white-space: nowrap; }
-.ctx { left: 0; top: 0; display: none; }
+.selbar .n { font-weight: 600; font-size: 13px; margin-right: 2px; white-space: nowrap; }
+.ctx { position: absolute; display: none; z-index: 30; }
 
-/* ---------- 2 · Toast ---------- */
-.toast { position: absolute; left: 50%; transform: translateX(-50%); bottom: 110px; display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 14px; border-radius: 14px;
-  background: var(--glass); border: 1px solid var(--border); box-shadow: 0 12px 34px rgba(0,0,0,.35); font-size: 13px; z-index: 5; }
-.toast .ok { color: var(--ok); }
-
-/* ---------- 3 · Finder ---------- */
-.finder { left: 170px; top: 50px; width: 860px; height: 520px; }
-.finder .body { flex: 1; display: flex; min-height: 0; }
-.finder .side { width: 170px; background: var(--win2); border-right: 1px solid var(--winLine); padding: 12px 10px; font-size: 12.5px; color: var(--text2); }
-.finder .side div { padding: 4px 10px; border-radius: 6px; } .finder .side div.on { background: var(--press); color: var(--text); }
-.finder .side h6 { margin: 10px 10px 4px; font-size: 11px; color: var(--text3); }
-.finder .grid { flex: 1; display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px 10px; padding: 18px; align-content: start; }
-.file { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 11.5px; text-align: center; }
+/* ---------- ③ Finder ---------- */
+.fwin { position: absolute; left: 170px; top: 50px; width: 860px; height: 520px; background: var(--app); border-radius: 12px; overflow: hidden; box-shadow: 0 24px 70px rgba(0,0,0,.45); display: flex; flex-direction: column; color: var(--appText); }
+.fwin .tb { height: 44px; display: flex; align-items: center; gap: 14px; padding: 0 16px; border-bottom: 1px solid var(--appLine); background: var(--app2); font-weight: 600; }
+.fwin .body { flex: 1; display: flex; }
+.fwin .side { width: 170px; background: var(--app2); border-right: 1px solid var(--appLine); padding: 12px 10px; font-size: 12.5px; color: var(--appText2); }
+.fwin .side div { padding: 4px 10px; border-radius: 6px; } .fwin .side div.on { background: var(--press); color: var(--appText); }
+.fwin .grid { flex: 1; display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px 10px; padding: 18px; align-content: start; }
+.file { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 11.5px; }
 .file .fth { width: 110px; height: 80px; display: grid; place-items: center; border-radius: 6px; }
-.file.sel .fth { background: var(--press); }
-.file.sel .fn { background: var(--accent); color: #fff; border-radius: 4px; padding: 0 5px; }
-.file .fn { line-height: 16px; max-width: 150px; color: var(--text); }
+.file.sel .fth { background: var(--press); } .file.sel .fn { background: var(--accent); color: #fff; border-radius: 4px; padding: 0 5px; }
+.sysmenu { position: absolute; background: rgba(40,40,44,.92); backdrop-filter: blur(30px); border: .5px solid rgba(255,255,255,.14); border-radius: 9px; padding: 5px; min-width: 220px; box-shadow: 0 18px 50px rgba(0,0,0,.45); color: #fff; font-size: 13px; }
+body.light .sysmenu { background: rgba(246,246,246,.94); color: #111; border-color: rgba(0,0,0,.12); }
+.sysmenu div { padding: 3px 10px; border-radius: 5px; display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.sysmenu div.hl, .sysmenu div:hover { background: #0a64d6; color: #fff; }
+.sysmenu div .k { margin-left: auto; opacity: .7; }
+.sysmenu hr { border: 0; height: 1px; background: rgba(127,127,127,.3); margin: 4px 8px; }
 
-/* ---------- 4 · Image editor window ---------- */
-.editor { left: 90px; top: 24px; width: 1100px; height: 700px; }
-.ed-tools { height: 48px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 12px; border-bottom: 1px solid var(--winLine); background: var(--win2); }
-.ed-tools .grp { display: flex; align-items: center; gap: 2px; }
-.ed-opts { height: 40px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 14px; border-bottom: 1px solid var(--winLine); font-size: 12px; color: var(--text2); }
-.colordot { width: 20px; height: 20px; border-radius: 50%; box-shadow: 0 0 0 2px var(--win), 0 0 0 3.5px var(--border); cursor: pointer; }
-.ed-stage { flex: 1; min-height: 0; position: relative; background: var(--canvas); overflow: hidden; }
-.ed-img { position: absolute; box-shadow: 0 10px 40px rgba(0,0,0,.35); }
-.ed-svg { position: absolute; inset: 0; overflow: visible; }
-.ed-foot { height: 48px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 12px 0 16px; border-top: 1px solid var(--winLine); background: var(--win2); font-size: 12px; color: var(--text3); }
-.ed-foot .meta { font: 11.5px ui-monospace, Menlo, monospace; }
-.ed-foot .sp { flex: 1; }
-.cropbox { position: absolute; border: 1.5px solid #fff; box-shadow: 0 0 0 9999px rgba(0,0,0,.55); display: none; }
-.cropbox.on { display: block; }
-.cropbox .h { position: absolute; width: 14px; height: 14px; border: 3px solid #fff; }
-.cropbox .h.tl { left: -3px; top: -3px; border-right: 0; border-bottom: 0; cursor: nwse-resize; }
-.cropbox .h.tr { right: -3px; top: -3px; border-left: 0; border-bottom: 0; cursor: nesw-resize; }
-.cropbox .h.bl { left: -3px; bottom: -3px; border-right: 0; border-top: 0; cursor: nesw-resize; }
-.cropbox .h.br { right: -3px; bottom: -3px; border-left: 0; border-top: 0; cursor: nwse-resize; }
-.cropbox .thirds { position: absolute; inset: 0; background:
-  linear-gradient(to right, transparent 33.2%, rgba(255,255,255,.35) 33.3%, transparent 33.5%, transparent 66.5%, rgba(255,255,255,.35) 66.6%, transparent 66.8%),
-  linear-gradient(to bottom, transparent 33.2%, rgba(255,255,255,.35) 33.3%, transparent 33.5%, transparent 66.5%, rgba(255,255,255,.35) 66.6%, transparent 66.8%); pointer-events: none; }
-.cropbox .dim { position: absolute; left: 0; top: -26px; background: rgba(0,0,0,.72); color: #fff; font: 11px ui-monospace, Menlo, monospace; padding: 3px 7px; border-radius: 5px; white-space: nowrap; }
-.sheet { position: absolute; left: 50%; top: 44px; transform: translateX(-50%); width: 400px; background: var(--pop); border-radius: 0 0 12px 12px; padding: 18px 20px 16px;
-  box-shadow: 0 20px 50px rgba(0,0,0,.45); border: 1px solid var(--border); border-top: 0; z-index: 40; display: none; }
-.sheet.on { display: block; }
-.sheet h4 { margin: 0 0 6px; font-size: 13.5px; } .sheet p { margin: 0 0 16px; color: var(--text2); font-size: 12.5px; }
-.sheet .row { display: flex; gap: 8px; justify-content: flex-end; }
-.sheetdim { position: absolute; inset: 44px 0 0 0; background: rgba(0,0,0,.18); display: none; z-index: 39; }
-.sheetdim.on { display: block; }
+/* ---------- ④ long image editor surface (ScreenshotLongImageEditorView) ---------- */
+#s-editor { background: rgba(0,0,0,.62); }
+.ed-info { position: absolute; left: 48px; top: 28px; height: 20px; font: 500 12px -apple-system, sans-serif; font-variant-numeric: tabular-nums; color: rgba(255,255,255,.8); display: flex; align-items: center; gap: 8px; }
+.ed-info .src { color: rgba(255,255,255,.55); }
+.ed-info .dot { width: 6px; height: 6px; border-radius: 3px; background: rgba(255,255,255,.7); display: none; }
+.isdirty .ed-info .dot { display: block; }
+.ed-scroll { position: absolute; left: 48px; top: 54px; width: 1100px; height: 624px; overflow: hidden; }
+.ed-img { position: absolute; overflow: hidden; }
+.ed-svg { position: absolute; left: 0; top: 0; width: 1100px; height: 624px; overflow: visible; pointer-events: none; }
+.ed-mini { position: absolute; left: 1160px; top: 54px; width: 72px; height: 624px; border-radius: 6px; background: rgba(255,255,255,.08); overflow: hidden; }
+.ed-mini .vp { position: absolute; left: 0; right: 0; border: 1.5px solid var(--accent); border-radius: 3px; }
+.ed-tb { position: absolute; top: 684px; left: 0; right: 0; display: flex; flex-direction: column; align-items: center; z-index: 10; }
+.ed-tb .col { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; position: relative; }
+.ed-tb .below { position: absolute; bottom: calc(100% + 6px); right: 0; display: none; z-index: 12; }
+/* region chrome reused from the capture overlay */
+.crop { position: absolute; border: 1.5px solid var(--accent); box-shadow: 0 0 0 9999px rgba(0,0,0,.45); display: none; cursor: move; }
+.crop.on { display: block; }
+.crop .h { position: absolute; width: 8px; height: 8px; border-radius: 50%; background: #fff; border: 1.5px solid var(--accent); transform: translate(-50%,-50%); }
+.crop .size { position: absolute; left: 0; top: -26px; background: rgba(0,0,0,.72); color: #fff; font: 11px ui-monospace, Menlo, monospace; padding: 3px 7px; border-radius: 5px; white-space: nowrap; }
 
-/* ---------- 5 · Stitch window ---------- */
-.stitch { left: 30px; top: 16px; width: 1220px; height: 726px; }
-.st-body { flex: 1; display: flex; min-height: 0; }
-.st-lib { width: 208px; flex: none; border-right: 1px solid var(--winLine); background: var(--win2); display: flex; flex-direction: column; }
-.st-lib .lh { height: 40px; display: flex; align-items: center; padding: 0 12px; gap: 6px; font-size: 12px; color: var(--text3); font-weight: 600; flex: none; }
-.st-lib .lh .seg { margin-left: auto; }
-.st-list { flex: 1; overflow: auto; padding: 0 10px 10px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-content: start; }
-.st-list::-webkit-scrollbar { width: 0; }
-.lt { position: relative; height: 92px; border-radius: 8px; background: var(--tile); display: grid; place-items: center; cursor: pointer; border: 2px solid transparent; overflow: hidden; }
-.lt:hover { border-color: var(--border); }
-.lt.in { border-color: var(--accent); }
-.lt .badge { position: absolute; right: 4px; top: 4px; min-width: 18px; height: 18px; border-radius: 9px; background: var(--accent); color: #fff; font-size: 11px; font-weight: 700; display: none; place-items: center; padding: 0 5px; }
-.lt.in .badge { display: grid; }
-.lt .ago { position: absolute; left: 4px; bottom: 3px; font-size: 10px; color: #fff; background: rgba(0,0,0,.5); border-radius: 4px; padding: 0 4px; }
-.st-lib .lf { padding: 10px; display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--winLine); flex: none; }
-.st-lib .lf .btn { justify-content: center; }
-.st-canvas { flex: 1; min-width: 0; position: relative; background: var(--canvas); overflow: hidden; }
-.st-zoom { position: absolute; right: 12px; top: 10px; display: flex; gap: 4px; align-items: center; font: 11.5px ui-monospace, Menlo, monospace; color: var(--text3); z-index: 5; }
-.st-result { position: absolute; transform-origin: 0 0; box-shadow: 0 10px 40px rgba(0,0,0,.35); }
-.checker { background-color: #fff; background-image: linear-gradient(45deg,#d8d8d8 25%,transparent 25%),linear-gradient(-45deg,#d8d8d8 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#d8d8d8 75%),linear-gradient(-45deg,transparent 75%,#d8d8d8 75%);
-  background-size: 20px 20px; background-position: 0 0,0 10px,10px -10px,-10px 0; }
-.tilebox { position: absolute; overflow: hidden; cursor: grab; }
-.tilebox.dragging { opacity: .35; }
-.tile-ov { position: absolute; z-index: 4; pointer-events: none; }
-.tile-ov.sel { outline: 2px solid var(--accent); outline-offset: 0; }
-.tile-ov .num { position: absolute; left: 6px; top: 6px; min-width: 20px; height: 20px; border-radius: 10px; background: var(--accent); color: #fff; font-size: 11px; font-weight: 700; display: grid; place-items: center; padding: 0 6px; }
-.tile-ov .bar2 { position: absolute; right: 6px; top: 6px; display: none; gap: 2px; padding: 2px; border-radius: 8px; background: rgba(20,20,24,.82); pointer-events: auto; }
-.tile-ov.hov .bar2, .tile-ov.sel .bar2 { display: flex; }
-.tile-ov .bar2 button { width: 24px; height: 24px; border: 0; border-radius: 6px; background: transparent; color: #fff; display: grid; place-items: center; cursor: pointer; }
-.tile-ov .bar2 button:hover { background: rgba(255,255,255,.18); }
-.tile-ov .ch { position: absolute; left: 50%; width: 44px; height: 8px; margin-left: -22px; border-radius: 4px; background: #fff; box-shadow: 0 0 0 1.5px var(--accent), 0 2px 6px rgba(0,0,0,.4); pointer-events: auto; cursor: ns-resize; display: none; }
-.tile-ov .ch.v { top: 50%; width: 8px; height: 44px; margin: -22px 0 0; cursor: ew-resize; }
-.tile-ov.sel .ch { display: block; }
-.seam { position: absolute; z-index: 3; pointer-events: none; display: flex; align-items: center; justify-content: center; }
-.seam::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; border-top: 1.5px dashed var(--ok); }
-.seam span { position: absolute; left: calc(100% + 10px); transform-origin: 0 50%; background: var(--ok); color: #05240f; font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; white-space: nowrap; }
-.insert { position: absolute; background: var(--accent); z-index: 6; border-radius: 2px; display: none; box-shadow: 0 0 0 2px rgba(47,140,255,.3); }
+/* ---------- ⑤ stitch panel (ScreenshotBeautificationView shell) ---------- */
+#s-stitch { background: rgba(0,0,0,.35); }
+.bp { position: absolute; left: 160px; top: 14px; width: 960px; height: 740px; background: var(--panelBg); border-radius: 12px; overflow: hidden; display: flex; flex-direction: column;
+  box-shadow: 0 30px 80px rgba(0,0,0,.5), 0 0 0 .5px rgba(255,255,255,.14); color: var(--text); }
+body.light .bp { box-shadow: 0 30px 80px rgba(0,0,0,.25), 0 0 0 .5px rgba(0,0,0,.14); }
+.bp-head { display: flex; align-items: center; gap: 10px; padding: 10px 24px 6px; height: 40px; flex: none; }
+.bp-head .t { font-size: 14px; font-weight: 600; } .bp-head .n { font-size: 12px; color: var(--text2); }
+.bp-head .ico { color: var(--text2); }
+.bp-prev { flex: 1; min-height: 0; margin: 10px 24px 18px; position: relative; }
+.bp-card { margin: 0 24px 16px; border-radius: 16px; background: var(--surface); border: 1px solid rgba(255,255,255,.09); box-shadow: 0 6px 16px rgba(0,0,0,.2); flex: none; }
+body.light .bp-card { border-color: rgba(0,0,0,.08); }
+.bp-hr { height: 1px; background: var(--cardLine); }
+.bp-strip { display: flex; align-items: center; gap: 8px; padding: 10px 20px; }
+.bp-strip .lab { font-size: 11px; font-weight: 500; color: var(--text2); margin-right: 6px; white-space: nowrap; }
+.th { position: relative; height: 56px; padding: 3px; border-radius: 10px; cursor: grab; border: 1.5px solid transparent; flex: none; }
+.th.sel { border-color: rgba(255,255,255,.9); } body.light .th.sel { border-color: rgba(0,0,0,.75); }
+.th .in { height: 47px; border-radius: 7px; overflow: hidden; box-shadow: inset 0 0 0 1px rgba(255,255,255,.2); position: relative; background: #fff; }
+.th .no { position: absolute; left: -4px; top: -5px; width: 17px; height: 17px; border-radius: 9px; background: var(--accent); color: #fff; font-size: 10.5px; font-weight: 700; display: grid; place-items: center; z-index: 2; }
+.th .x { position: absolute; right: -5px; top: -5px; width: 17px; height: 17px; border-radius: 9px; background: rgba(60,60,64,.95); color: #fff; display: none; place-items: center; z-index: 2; cursor: pointer; }
+.th:hover .x { display: grid; }
+.th.drag { opacity: .3; }
+.addth { width: 47px; height: 47px; margin: 3px; border-radius: 7px; border: 1.5px dashed rgba(255,255,255,.25); display: grid; place-items: center; color: var(--text2); cursor: pointer; flex: none; }
+body.light .addth { border-color: rgba(0,0,0,.25); }
+.addth:hover { color: var(--text); border-color: var(--text2); }
+.bp-opts { display: flex; gap: 22px; padding: 14px 20px; align-items: stretch; min-height: 150px; }
+.bp-vr { width: 1px; background: var(--cardLine); flex: none; }
+.col1 { width: 236px; flex: none; display: flex; flex-direction: column; gap: 12px; }
+.col2 { width: 236px; flex: none; display: flex; flex-direction: column; gap: 10px; }
+.col3 { flex: 1; display: flex; flex-direction: column; gap: 12px; justify-content: center; }
+.lbl { font-size: 11px; font-weight: 500; color: var(--text2); }
+.lbl2 { font-size: 10px; color: var(--text); }
+.modes { display: flex; gap: 8px; }
+.mode { flex: 1; padding: 3px; border-radius: 10px; border: 1.5px solid transparent; cursor: pointer; }
+.mode.on { border-color: rgba(255,255,255,.9); } body.light .mode.on { border-color: rgba(0,0,0,.75); }
+.mode .pic { height: 46px; border-radius: 7px; box-shadow: inset 0 0 0 1px rgba(255,255,255,.2); display: flex; align-items: center; justify-content: center; gap: 4px; position: relative; }
+.mode .pic i { display: block; width: 22px; height: 28px; border-radius: 3px; background: #fff; }
+.mode .pic.gap { background: linear-gradient(135deg,#c3ef96,#66d3f6); }
+.mode .pic.gap i { box-shadow: 0 2px 5px rgba(0,0,0,.25); }
+.mode .pic.flush { background: #2b2b30; gap: 0; } body.light .mode .pic.flush { background: #d8dbe0; }
+.mode .pic.flush i { border-radius: 0; width: 26px; } .mode .pic.flush i + i { box-shadow: inset 1px 0 0 #ddd; }
+.mode .pic .ck { position: absolute; right: 5px; top: 5px; width: 16px; height: 16px; border-radius: 8px; background: rgba(0,0,0,.55); color: #fff; display: none; place-items: center; }
+.mode.on .pic .ck { display: grid; }
+.mode .nm { font-size: 11.5px; text-align: center; margin-top: 4px; color: var(--text2); }
+.mode.on .nm { color: var(--text); font-weight: 600; }
+.row { display: flex; align-items: center; gap: 8px; }
+.sw { padding: 3px; border-radius: 10px; border: 1.5px solid transparent; cursor: pointer; flex: none; }
+.sw.on { border-color: rgba(255,255,255,.9); } body.light .sw.on { border-color: rgba(0,0,0,.75); }
+.sw .in { width: 32px; height: 32px; border-radius: 7px; box-shadow: inset 0 0 0 1px rgba(255,255,255,.2); display: grid; place-items: center; color: #fff; }
+.sw.round { border-radius: 16px; } .sw.round .in { width: 26px; height: 26px; border-radius: 13px; }
+.sw .in svg { opacity: 0; } .sw.on .in svg { opacity: 1; }
+.checker { background-color: #3a3a3e; background-image: linear-gradient(45deg,#4c4c50 25%,transparent 25%),linear-gradient(-45deg,#4c4c50 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#4c4c50 75%),linear-gradient(-45deg,transparent 75%,#4c4c50 75%);
+  background-size: 10px 10px; background-position: 0 0,0 5px,5px -5px,-5px 0; }
+.swgrid { display: grid; grid-template-columns: repeat(5, 38px); gap: 6px; }
+.srow { display: flex; align-items: center; gap: 10px; font-size: 11px; }
+.srow .ic { width: 14px; color: var(--text3); display: grid; place-items: center; }
+.srow .nm { width: 34px; color: var(--text); opacity: .75; }
+.srow input { flex: 1; accent-color: #d8d8d8; height: 4px; }
+body.light .srow input { accent-color: #555; }
+.srow .vb { width: 50px; text-align: right; font: 500 10px ui-monospace, Menlo, monospace; color: var(--text2); padding: 3px 6px; background: rgba(255,255,255,.05); border-radius: 5px; }
+body.light .srow .vb { background: rgba(0,0,0,.05); }
+.note { font-size: 11px; color: var(--text2); line-height: 1.45; }
+.note.ok { color: var(--green); }
+.swrow { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+/* the beautify header's mini switch */
+.switch { width: 30px; height: 18px; border-radius: 9px; background: var(--press); position: relative; cursor: pointer; flex: none; }
+.switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 7px; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.3); transition: left .12s; }
+.switch.on { background: var(--accent); } .switch.on::after { left: 14px; }
+.switch.dis { opacity: .4; pointer-events: none; }
+.bp-act { display: flex; align-items: center; gap: 10px; padding: 10px 20px; font-size: 12px; }
+.lnk { border: 0; background: transparent; cursor: pointer; color: var(--text2); display: inline-flex; align-items: center; gap: 5px; padding: 6px 0; }
+.plain { border: 0; background: transparent; cursor: pointer; color: var(--text); padding: 8px 12px; border-radius: 8px; display: inline-flex; align-items: center; gap: 5px; }
+.plain:hover { background: var(--hover); }
+.plain.dis, .apply.dis { opacity: .35; pointer-events: none; }
+.apply { border: 0; cursor: pointer; padding: 8px 16px; border-radius: 8px; background: rgba(255,255,255,.95); color: #1a1a1a; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; }
+body.light .apply { background: #1d1d1f; color: #fff; }
+.res { position: absolute; transform-origin: 0 0; }
+.res .tile { position: absolute; overflow: hidden; cursor: grab; }
+.res .tile.dragging { opacity: .35; }
+.tov { position: absolute; z-index: 4; pointer-events: none; }
+.tov.sel { outline: 2px solid var(--accent); }
+.tov .ch { position: absolute; left: 50%; width: 44px; height: 8px; margin-left: -22px; border-radius: 4px; background: #fff; box-shadow: 0 0 0 1.5px var(--accent), 0 2px 6px rgba(0,0,0,.4); pointer-events: auto; cursor: ns-resize; display: none; }
+.tov .ch.v { top: 50%; left: auto; width: 8px; height: 44px; margin: -22px 0 0; cursor: ew-resize; }
+.tov.sel .ch { display: block; }
+.seam { position: absolute; z-index: 3; pointer-events: none; }
+.seam::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; border-top: 1.5px dashed var(--green); }
+.seam span { position: absolute; left: calc(100% + 10px); top: 50%; transform-origin: 0 0; background: var(--green); color: #05240f; font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; white-space: nowrap; display: inline-flex; gap: 3px; align-items: center; }
+.pins { position: absolute; z-index: 6; background: var(--accent); border-radius: 2px; display: none; }
 .ghost { position: absolute; z-index: 70; pointer-events: none; opacity: .85; box-shadow: 0 16px 40px rgba(0,0,0,.45); border-radius: 6px; overflow: hidden; display: none; }
-.empty { position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: var(--text3); }
+.empty { position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: var(--text2); font-size: 13px; }
 .empty.on { display: flex; }
-.empty .drop { width: 360px; height: 200px; border: 1.5px dashed var(--border); border-radius: 14px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; }
-.st-insp { width: 256px; flex: none; border-left: 1px solid var(--winLine); background: var(--win2); padding: 14px 16px; display: flex; flex-direction: column; gap: 16px; overflow: auto; }
-.field { display: flex; flex-direction: column; gap: 7px; }
-.field > label { font-size: 11.5px; color: var(--text3); font-weight: 600; display: flex; align-items: center; gap: 6px; }
-.field > label .v { margin-left: auto; font: 11px ui-monospace, Menlo, monospace; font-weight: 400; }
-.field .seg { width: 100%; }
-.field input[type=range] { width: 100%; }
-.field .note { font-size: 11.5px; color: var(--text3); line-height: 1.45; }
-.field .note.ok { color: var(--ok); }
-.swatches { display: flex; gap: 8px; }
-.sw { width: 26px; height: 26px; border-radius: 7px; border: 1px solid var(--border); cursor: pointer; padding: 0; position: relative; }
-.sw.on { box-shadow: 0 0 0 2px var(--win2), 0 0 0 4px var(--accent); }
-.st-foot { height: 52px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 12px 0 16px; border-top: 1px solid var(--winLine); background: var(--win2); font-size: 12px; color: var(--text3); }
-.st-foot .meta { font: 11.5px ui-monospace, Menlo, monospace; color: var(--text2); }
-.st-foot .warn { color: var(--warn); display: none; align-items: center; gap: 5px; }
-.st-foot .warn.on { display: inline-flex; }
-.st-foot .sp { flex: 1; }
-.hud { position: absolute; left: 50%; top: 18px; transform: translateX(-50%); background: rgba(0,0,0,.8); color: #fff; font-size: 12.5px; padding: 7px 14px; border-radius: 10px; z-index: 80; display: none; white-space: nowrap; }
-.hud.on { display: block; }
-
-/* ---------- 6 · Launcher ---------- */
-.launcher { position: absolute; left: 50%; top: 150px; transform: translateX(-50%); width: 680px; border-radius: 16px; background: var(--glass); border: 1px solid var(--border); box-shadow: 0 30px 80px rgba(0,0,0,.45); overflow: hidden; }
-.launcher .in { height: 56px; display: flex; align-items: center; gap: 10px; padding: 0 18px; font-size: 20px; border-bottom: 1px solid var(--border); }
-.launcher .in .cur { width: 2px; height: 22px; background: var(--accent); animation: blink 1s steps(1) infinite; }
-@keyframes blink { 50% { opacity: 0; } }
-.launcher .res { padding: 6px; }
-.launcher .r { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-radius: 10px; }
-.launcher .r.on { background: var(--accent-soft); }
-.launcher .r .ri { width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; background: var(--tile); color: var(--accent); }
-.launcher .r .rt { font-size: 14px; font-weight: 500; } .launcher .r .rs { font-size: 12px; color: var(--text3); }
-.launcher .r .kw { margin-left: auto; font-size: 11.5px; color: var(--text3); display: flex; gap: 6px; align-items: center; }
-.launcher .foot { height: 34px; display: flex; align-items: center; gap: 14px; padding: 0 16px; border-top: 1px solid var(--border); font-size: 11.5px; color: var(--text3); }
+.pmeta { position: absolute; font: 500 11px -apple-system, sans-serif; color: var(--text2); font-variant-numeric: tabular-nums; display: flex; gap: 10px; white-space: nowrap; }
+.pmeta .warn { color: var(--orange); }
+.addpop { position: absolute; z-index: 40; display: none; width: 360px; }
+.addpop .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; padding: 4px 6px 6px; }
+.addpop .it { height: 72px; border-radius: 7px; background: var(--hover); display: grid; place-items: center; cursor: pointer; position: relative; border: 1.5px solid transparent; overflow: hidden; }
+.addpop .it.in { border-color: var(--accent); }
+.addpop .it .no { position: absolute; right: 3px; top: 3px; min-width: 16px; height: 16px; border-radius: 8px; background: var(--accent); color: #fff; font-size: 10px; font-weight: 700; display: none; place-items: center; padding: 0 4px; }
+.addpop .it.in .no { display: grid; }
+.addpop .it .ago { position: absolute; left: 3px; bottom: 2px; font-size: 9.5px; color: #fff; background: rgba(0,0,0,.5); border-radius: 3px; padding: 0 3px; }
 </style>
 </head>
 <body>
 <div class="stagebar">
-  <b>再次编辑 · 截图拼接</b>
+  <b>再次编辑 · 截图拼接 v2</b>
   <span class="pill" data-s="shelf">① 剪贴板选图</span>
   <span class="pill" data-s="toast">② 保存后编辑</span>
   <span class="pill" data-s="finder">③ Finder</span>
-  <span class="pill" data-s="launcher">④ 启动器</span>
-  <span class="pill" data-s="editor">⑤ 图片编辑器</span>
-  <span class="pill" data-s="stitch">⑥ 拼接窗口</span>
+  <span class="pill" data-s="editor">④ 图片编辑</span>
+  <span class="pill" data-s="stitch">⑤ 拼接</span>
   <span class="sp"></span>
   <span class="pill" id="lightBtn">浅色</span>
   <span class="pill" id="newBtn">隐藏「新增」标记</span>
@@ -318,210 +320,160 @@ body.light .shelf { border-color: rgba(0,0,0,.12); box-shadow: 0 -10px 50px rgba
 <div class="caption" id="caption"></div>
 
 <div class="desk" id="desk">
-  <div class="menubar"><b></b><b>Notes</b><span>文件</span><span>编辑</span><span>显示</span><span class="right"><span>⌁</span><span>Typeflux</span><span>12月9日 周三 14:36</span></span></div>
+  <div class="menubar"><b></b><b>Notes</b><span>文件</span><span>编辑</span><span>显示</span><span class="right"><span>Typeflux</span><span>12月9日 周三 14:36</span></span></div>
 
   <!-- ① Shelf -->
   <section class="screen" id="s-shelf">
     <div class="bgapp"><div class="tb"><span class="lights"><i></i><i></i><i></i></span></div>
       <div class="doc"><b>周报 · 第 49 周</b><br>本周完成了支付模块的重构，客服对话里有几条用户反馈需要附上截图……</div></div>
-    <div class="selbar" id="selbar">
-      <span class="n" id="selN">已选 0 张</span>
-      <button class="btn primary" id="selStitch">${ic('stitch',14)} 拼接 <span class="k">⌘J</span></button>
-      <button class="btn" id="selPaste">逐张粘贴</button>
-      <button class="btn" id="selDel">删除</button>
+    <div class="selbar glass" id="selbar">
+      <span class="n" id="selN"></span>
+      <button class="pb primary" id="selStitch">拼接 ⌘J</button>
+      <button class="pb" id="selPaste">逐张粘贴</button>
+      <button class="pb" id="selDel">删除</button>
       <span class="sep"></span>
-      <button class="btn" id="selCancel">取消 <span class="k">esc</span></button>
+      <button class="pb" id="selCancel">取消 esc</button>
     </div>
     <div class="shelf">
       <div class="top">
-        <div class="search">${ic('search',14)}<span>搜索</span></div>
-        <div class="tabs"><span class="on">剪贴板 <em style="font-style:normal;opacity:.6">128</em></span><span>转写</span><span>片段</span></div>
+        <div class="search">@search13@<span>搜索</span></div>
+        <div class="tabs"><span class="on">剪贴板</span><span>转写</span><span>片段</span></div>
         <span style="flex:1"></span>
-        <span style="font-size:11.5px;color:var(--text3)" id="shelfHint">⌘ 单击可多选图片</span>
+        <span style="font-size:11.5px;color:var(--text3)" id="shelfHint"></span>
       </div>
       <div class="rail" id="rail"></div>
       <div style="height:26px;display:flex;align-items:center;gap:14px;padding:0 18px;font-size:11px;color:var(--text3)">
         <span>↩ 粘贴</span><span>⌘E 编辑图片</span><span>⌘ 单击 多选</span><span>⌘J 拼接所选</span><span style="margin-left:auto">128 条</span>
       </div>
     </div>
-    <div class="pop menu ctx" id="ctx"></div>
+    <div class="ctx menu glass" id="ctx"></div>
   </section>
 
-  <!-- ② Toast -->
+  <!-- ② Toast (ScreenshotToastView) -->
   <section class="screen" id="s-toast">
     <div class="bgapp"><div class="tb"><span class="lights"><i></i><i></i><i></i></span></div>
-      <div class="doc"><b>截图已存好，过一会儿再标注。</b><br>保存提示多停留 6 秒，带「编辑」按钮；错过了也能从剪贴板、Finder、启动器回来编辑。</div></div>
-    <div class="toast" id="toastBox">
-      <span class="ok">${ic('check',16)}</span><span>已保存到「截图」</span>
-      <button class="btn primary" data-go="editor" data-src="file">${ic('pen',13)} 编辑</button>
-      <button class="btn">在 Finder 中显示</button>
+      <div class="doc"><b>截图已存好，过一会儿再标注。</b></div></div>
+    <div class="hud glass on">
+      <span class="sym">@checkcircle16@</span><span>已保存到「截图」</span>
+      <a data-go="editor" data-src="file">编辑</a>
+      <a>在 Finder 中显示</a>
     </div>
   </section>
 
   <!-- ③ Finder -->
   <section class="screen" id="s-finder">
-    <div class="win finder">
-      <div class="titlebar"><span class="lights"><i></i><i></i><i></i></span><span class="wtitle" style="margin-left:14px">截图</span></div>
-      <div class="body">
-        <div class="side"><h6>个人收藏</h6><div>最近使用</div><div>应用程序</div><div>桌面</div><div>下载</div><div class="on">截图</div></div>
-        <div class="grid" id="fgrid"></div>
-      </div>
+    <div class="fwin">
+      <div class="tb"><span class="lights"><i></i><i></i><i></i></span><span>截图</span></div>
+      <div class="body"><div class="side"><div>最近使用</div><div>桌面</div><div>下载</div><div class="on">截图</div></div><div class="grid" id="fgrid"></div></div>
     </div>
-    <div class="pop menu" id="fmenu" style="left:640px;top:300px">
-      <div class="mi">打开</div>
-      <div class="mi" id="openWith">打开方式 <span class="k">›</span></div>
-      <div class="ms"></div>
-      <div class="mi">移到废纸篓</div>
-      <div class="ms"></div>
-      <div class="mi">显示简介</div><div class="mi">重新命名…</div><div class="mi">压缩 3 项</div><div class="mi">复制</div>
-      <div class="ms"></div>
-      <div class="mi hl" id="qa">快速操作 <span class="k">›</span></div>
-      <div class="mi">服务 <span class="k">›</span></div>
+    <div class="sysmenu" style="left:640px;top:300px">
+      <div>打开</div><div>打开方式 <span class="k">›</span></div><hr><div>移到废纸篓</div><hr><div>显示简介</div><div>重新命名…</div><div>压缩 3 项</div><div>复制</div><hr>
+      <div class="hl">快速操作 <span class="k">›</span></div><div>服务 <span class="k">›</span></div>
     </div>
-    <div class="pop menu" id="qamenu" style="left:858px;top:542px">
-      <div class="mi" data-go="stitch">${ic('stitch',14)} 用 Typeflux 拼接 <span class="newtag">新增</span></div>
-      <div class="mi" data-go="editor" data-src="file">${ic('pen',14)} 用 Typeflux 编辑 <span class="newtag">新增</span></div>
-      <div class="ms"></div>
-      <div class="mi">创建 PDF</div><div class="mi">旋转向左</div><div class="mi">自定…</div>
+    <div class="sysmenu" style="left:858px;top:542px">
+      <div data-go="stitch">用 Typeflux 拼接 <span class="newtag">新增</span></div>
+      <div data-go="editor" data-src="file">用 Typeflux 编辑 <span class="newtag">新增</span></div>
+      <hr><div>创建 PDF</div><div>旋转向左</div><div>自定…</div>
     </div>
   </section>
 
-  <!-- ④ Launcher -->
-  <section class="screen" id="s-launcher">
-    <div class="bgapp"><div class="tb"><span class="lights"><i></i><i></i><i></i></span></div><div class="doc"><b>周报 · 第 49 周</b></div></div>
-    <div class="launcher">
-      <div class="in"><span style="color:var(--text3)">${ic('search',20)}</span><span>pj</span><span class="cur"></span></div>
-      <div class="res" id="lres">
-        <div class="r on" data-go="stitch"><span class="ri">${ic('stitch',18)}</span><div><div class="rt">拼接图片</div><div class="rs">从最近的截图和复制的图片里选</div></div><span class="kw">pj · 拼图 <kbd>↩</kbd></span></div>
-        <div class="r" data-go="editor" data-src="clip"><span class="ri">${ic('pen',18)}</span><div><div class="rt">编辑最近的图片</div><div class="rs">剪贴板里最新的一张 · 2 分钟前 · 1170 × 2532</div></div><span class="kw">bj · 编辑图片</span></div>
-        <div class="r"><span class="ri" style="color:var(--text2)">${ic('img',18)}</span><div><div class="rt">客服对话 3.png</div><div class="rs">~/Pictures/截图 · <kbd>⌘E</kbd> 编辑 · <kbd>⌘J</kbd> 加入拼接</div></div></div>
-      </div>
-      <div class="foot"><span><kbd>↩</kbd> 打开</span><span><kbd>⌘E</kbd> 编辑图片文件</span><span><kbd>⌘J</kbd> 拼接所选图片文件</span></div>
-    </div>
-  </section>
-
-  <!-- ⑤ Editor -->
+  <!-- ④ Editor: the long image editor surface -->
   <section class="screen" id="s-editor">
-    <div class="win editor" id="edWin">
-      <div class="titlebar">
-        <span class="lights" id="edLights"><i title="关闭"></i><i></i><i></i></span>
-        <span class="wtitle" style="margin-left:12px"><span class="dirty"></span><span id="edName">客服对话 2.png</span><span class="srcchip" id="edSrc"></span></span>
-        <span style="flex:1"></span>
-        <span class="sub" style="font-size:11.5px;color:var(--text3)" id="edInfo"></span>
-      </div>
-      <div class="ed-tools" id="edTools"></div>
-      <div class="ed-opts" id="edOpts"></div>
-      <div class="ed-stage" id="edStage">
-        <div class="ed-img shot" id="edImg"></div>
-        <svg class="ed-svg" id="edSvg"></svg>
-        <div class="cropbox" id="crop"><div class="thirds"></div><span class="dim" id="cropDim"></span><i class="h tl" data-h="tl"></i><i class="h tr" data-h="tr"></i><i class="h bl" data-h="bl"></i><i class="h br" data-h="br"></i></div>
-      </div>
-      <div class="ed-foot">
-        <span class="meta" id="edMeta"></span>
-        <span class="sp"></span>
-        <span id="cropActs" style="display:none;gap:8px"><button class="btn" id="cropCancel">取消 <span class="k">esc</span></button><button class="btn primary" id="cropApply">裁剪 <span class="k">↩</span></button></span>
-        <span id="edActs" style="display:inline-flex;gap:8px;align-items:center">
-          <button class="ib" id="edMore" title="更多">${ic('more',16)}</button>
-          <button class="btn" id="edSave">${ic('save',13)} <span id="edSaveLabel">存为副本</span> <span class="k">⌘S</span></button>
-          <button class="btn primary" id="edCopy">${ic('copy',13)} 复制 <span class="k">↩</span></button>
-        </span>
-      </div>
-      <div class="sheetdim" id="sheetDim"></div>
-      <div class="sheet" id="sheet">
-        <h4 id="sheetT"></h4><p id="sheetP"></p>
-        <div class="row"><button class="btn" id="sheetDiscard">不保存</button><span style="flex:1"></span><button class="btn" id="sheetCancel">取消</button><button class="btn primary" id="sheetOk"></button></div>
-      </div>
+    <div class="ed-info"><span class="dot"></span><span id="edName"></span><span class="src" id="edSrc"></span><span id="edSize"></span></div>
+    <div class="ed-scroll" id="edScroll">
+      <div class="ed-img" id="edImg"></div>
+      <svg class="ed-svg" id="edSvg"></svg>
+      <div class="crop" id="crop"></div>
     </div>
-    <div class="pop menu" id="edMenu" style="display:none"></div>
+    <div class="ed-mini" id="edMini"></div>
+    <div class="ed-tb"><div class="col" id="edCol">
+      <div class="mainbar glass" id="edBar"></div>
+      <div class="optbar glass" id="edOpts"></div>
+      <div class="below menu glass" id="edMore"></div>
+      <div class="below prompt glass" id="edPrompt"></div>
+    </div></div>
   </section>
 
-  <!-- ⑥ Stitch -->
+  <!-- ⑤ Stitch: the beautify panel's shell -->
   <section class="screen" id="s-stitch">
-    <div class="win stitch" id="stWin">
-      <div class="titlebar"><span class="lights"><i></i><i></i><i></i></span><span class="wtitle" style="margin-left:12px">拼接图片 <span class="sub" id="stSub"></span></span><span style="flex:1"></span>
-        <button class="ib" id="stUndo" title="撤销 ⌘Z">${ic('undo',16)}</button><button class="ib" id="stRedo" title="重做 ⇧⌘Z">${ic('redo',16)}</button></div>
-      <div class="st-body">
-        <aside class="st-lib">
-          <div class="lh">最近<div class="seg" id="libFilter"><button class="on" data-f="all">全部</button><button data-f="shot">截图</button></div></div>
-          <div class="st-list" id="lib"></div>
-          <div class="lf"><button class="btn" id="capOne">${ic('cam',13)} 截一张加入 <span class="k">⌘N</span></button><button class="btn" id="addFile">${ic('plus',13)} 从文件添加…</button></div>
-        </aside>
-        <main class="st-canvas" id="cv">
-          <div class="st-zoom"><span id="zoomTxt"></span></div>
-          <div class="st-result" id="res"></div>
-          <div class="insert" id="ins"></div>
-          <div class="empty" id="empty"><div class="drop">${ic('stitch',28)}<div style="font-size:13.5px;color:var(--text2)">从左侧选两张以上的图片</div><div style="font-size:12px">也可以把图片文件拖到这里</div></div></div>
-        </main>
-        <aside class="st-insp" id="insp">
-          <div class="field"><label>排列</label><div class="seg" id="fDir"><button data-v="v">${ic('vstack',14)} 竖向</button><button data-v="h">${ic('hstack',14)} 横向</button><button data-v="g">${ic('grid',14)} 网格</button></div></div>
-          <div class="field" id="fColsF"><label>每行 <span class="v" id="colsV"></span></label><div class="stepper" style="width:max-content"><button id="colsM">−</button><span id="colsN">2</span><button id="colsP">+</button></div></div>
-          <div class="field"><label>尺寸</label><div class="seg" id="fSize"><button data-v="fit">统一宽度</button><button data-v="orig">原尺寸</button></div><div class="note" id="sizeNote"></div></div>
-          <div class="field" id="fAlignF"><label>对齐</label><div class="seg" id="fAlign"><button data-v="start">${ic('alS',14)}</button><button data-v="center">${ic('alC',14)}</button><button data-v="end">${ic('alE',14)}</button></div></div>
-          <div class="field" id="fDedupF"><label>重叠 <span class="newtag" style="margin-left:2px">新增</span></label>
-            <span class="tog" id="fDedup"><i></i>去掉重复的部分</span><div class="note" id="dedupNote"></div></div>
-          <div class="field"><label>间距 <span class="v" id="gapV"></span></label><input type="range" min="0" max="48" id="fGap"></div>
-          <div class="field"><label>边距 <span class="v" id="padV"></span></label><input type="range" min="0" max="64" id="fPad"></div>
-          <div class="field"><label>圆角 <span class="v" id="radV"></span></label><input type="range" min="0" max="24" id="fRad"></div>
-          <div class="field"><label>背景</label><div class="swatches" id="fBg"></div></div>
-        </aside>
+    <div class="bp" id="bp">
+      <div class="bp-head"><span class="ico">@stitch15@</span><span class="t">拼接截图</span><span class="n" id="bpN"></span><span style="flex:1"></span>
+        <button class="ib" id="stUndo" data-tip="撤销 ⌘Z">@undo14@</button><button class="ib" id="stRedo" data-tip="重做 ⇧⌘Z">@redo14@</button></div>
+      <div class="bp-prev" id="cv">
+        <div class="res" id="res"></div>
+        <div class="pins" id="pins"></div>
+        <div class="pmeta" id="pmeta"></div>
+        <div class="empty" id="empty">@stitch28@<span>从下方添加两张以上的图片</span></div>
       </div>
-      <div class="st-foot">
-        <span class="meta" id="stMeta"></span>
-        <span class="warn" id="stWarn">${ic('warn',13)}<span id="stWarnT"></span></span>
-        <span class="sp"></span>
-        <button class="ib" id="stMore" title="更多">${ic('more',16)}</button>
-        <button class="btn" id="stEdit">${ic('pen',13)} 标注 <span class="k">⌘E</span></button>
-        <button class="btn" id="stSave">${ic('save',13)} 保存 <span class="k">⌘S</span></button>
-        <button class="btn primary" id="stCopy">${ic('copy',13)} 复制 <span class="k">↩</span></button>
+      <div class="bp-card">
+        <div class="bp-strip" id="strip"></div>
+        <div class="bp-hr"></div>
+        <div class="bp-opts">
+          <div class="col1">
+            <div><div class="lbl" style="margin-bottom:6px">拼接方式</div>
+              <div class="modes" id="modes">
+                <div class="mode" data-m="gap"><div class="pic gap"><i></i><i></i><span class="ck">@check10@</span></div><div class="nm">带间隙</div></div>
+                <div class="mode" data-m="seam"><div class="pic flush"><i></i><i></i><span class="ck">@check10@</span></div><div class="nm">无痕</div></div>
+              </div></div>
+            <div class="row"><span class="lbl" style="width:30px">排列</span><div class="seg" id="fDir"><button data-v="v" data-tip="竖向">@vstack14@</button><button data-v="h" data-tip="横向">@hstack14@</button><button data-v="g" data-tip="网格">@grid14@</button></div>
+              <span id="colsWrap" class="row" style="gap:4px"><span class="cap">每行</span><div class="seg"><button id="colsM">−</button><button class="on" id="colsN" style="min-width:20px">2</button><button id="colsP">+</button></div></span></div>
+            <div class="swrow"><span class="lbl" id="fitLbl">统一宽度</span><span class="switch" id="fFit"></span></div>
+          </div>
+          <div class="bp-vr"></div>
+          <div class="col2" id="col2"></div>
+          <div class="bp-vr" id="vr3"></div>
+          <div class="col3" id="col3"></div>
+        </div>
+        <div class="bp-hr"></div>
+        <div class="bp-act">
+          <button class="lnk" id="stReset">@reset12@ 重置</button>
+          <span style="flex:1"></span>
+          <button class="plain" id="stCancel">取消</button>
+          <button class="plain" id="stEdit">标注 ⌘E</button>
+          <button class="plain" id="stSave">保存 ⌘S</button>
+          <button class="apply" id="stCopy">@check12@ 复制</button>
+        </div>
       </div>
     </div>
-    <div class="pop menu" id="stMenu" style="display:none"></div>
+    <div class="addpop menu glass" id="addpop"></div>
     <div class="ghost" id="ghost"></div>
   </section>
-  <div class="hud" id="hud"></div>
-  <div class="tip" id="tip" style="display:none"></div>
+
+  <div class="hud glass" id="hud"><span class="sym">@checkcircle16@</span><span id="hudT"></span></div>
+  <div class="tip" id="tip"></div>
 </div>
 
 <script>
-/* ======================= icons ======================= */
-function ic(n, s = 16) {
+/* ======================= icons (SF Symbols look-alikes, as used by the toolbar) ======================= */
+function ic(n, s = 14, sw = 1.5) {
   const P = {
-    stitch: '<rect x="3" y="2.5" width="10" height="5" rx="1.2"/><rect x="3" y="8.5" width="10" height="5" rx="1.2"/><path d="M6 8h4" stroke-dasharray="1 1.4"/>',
-    search: '<circle cx="7" cy="7" r="4.2"/><path d="M10.2 10.2L13.5 13.5"/>',
-    check: '<path d="M3.5 8.4l3 3 6-6.8"/>',
-    pen: '<path d="M10.8 2.8l2.4 2.4-7.4 7.4-3.1.7.7-3.1z"/><path d="M9.4 4.2l2.4 2.4"/>',
-    img: '<rect x="2" y="3" width="12" height="10" rx="1.6"/><circle cx="5.6" cy="6.4" r="1.1"/><path d="M2.5 11.5l3.6-3.4 2.6 2.4 1.9-1.7 3 2.6"/>',
-    more: '<circle cx="3.5" cy="8" r=".9" fill="currentColor"/><circle cx="8" cy="8" r=".9" fill="currentColor"/><circle cx="12.5" cy="8" r=".9" fill="currentColor"/>',
-    save: '<path d="M8 2.5v7.5M4.8 7l3.2 3.2L11.2 7"/><path d="M3 11.5v1.6c0 .5.4.9.9.9h8.2c.5 0 .9-.4.9-.9v-1.6"/>',
-    copy: '<rect x="5" y="5" width="8.5" height="8.5" rx="1.6"/><path d="M11 5V3.6c0-.6-.5-1.1-1.1-1.1H3.6c-.6 0-1.1.5-1.1 1.1v6.3c0 .6.5 1.1 1.1 1.1H5"/>',
-    undo: '<path d="M5.5 4L2.8 6.7l2.7 2.7"/><path d="M3 6.7h6.4a3.6 3.6 0 010 7.2H6.5"/>',
-    redo: '<path d="M10.5 4l2.7 2.7-2.7 2.7"/><path d="M13 6.7H6.6a3.6 3.6 0 000 7.2h2.9"/>',
-    cam: '<rect x="2" y="4.5" width="12" height="9" rx="1.8"/><circle cx="8" cy="9" r="2.4"/><path d="M5.8 4.5l1-1.8h2.4l1 1.8"/>',
-    plus: '<path d="M8 3v10M3 8h10"/>',
-    vstack: '<rect x="4" y="2" width="8" height="5" rx="1"/><rect x="4" y="9" width="8" height="5" rx="1"/>',
-    hstack: '<rect x="2" y="4" width="5" height="8" rx="1"/><rect x="9" y="4" width="5" height="8" rx="1"/>',
+    rect: '<rect x="2.5" y="3.5" width="11" height="9" rx="1.2"/>', ellipse: '<circle cx="8" cy="8" r="5.6"/>', line: '<path d="M3 13L13 3"/>',
+    arrow: '<path d="M3.5 12.5L12.5 3.5M6 3.5h6.5V10"/>', pen: '<path d="M2 11c1.5-2 2.8-5 4.2-5 1.6 0-.6 6 1.2 6 1.4 0 1.7-4 3.2-4 1 0 .4 3 1.2 3 .6 0 1.2-1 1.7-1.8"/>',
+    hl: '<path d="M4 12l1.5-3.6 4.8-5 2.4 2.4-5 4.8z"/><path d="M3 14h6"/>', text: '<text x="1" y="12" font-size="10.5" font-weight="600" fill="currentColor" stroke="none" font-family="-apple-system">Aa</text>',
+    counter: '<circle cx="8" cy="8" r="5.8"/><path d="M7 6.2l1.3-.9V11"/>', callout: '<path d="M3 3.5h10a1 1 0 011 1v5.5a1 1 0 01-1 1H7l-3 2.5V11H3a1 1 0 01-1-1V4.5a1 1 0 011-1z"/><path d="M5 6.5h6M5 8.5h4"/>',
+    mosaic: '<rect x="2" y="2" width="12" height="12" rx="1.5"/><rect x="2" y="2" width="4" height="4" fill="currentColor"/><rect x="10" y="2" width="4" height="4" fill="currentColor"/><rect x="6" y="6" width="4" height="4" fill="currentColor"/><rect x="2" y="10" width="4" height="4" fill="currentColor"/><rect x="10" y="10" width="4" height="4" fill="currentColor"/>',
+    crop: '<path d="M4.5 1.5v10h10"/><path d="M1.5 4.5h10v10"/>', undo: '<path d="M6 4L3 7l3 3"/><path d="M3.3 7H10a3.3 3.3 0 010 6.6H7.5"/>', redo: '<path d="M10 4l3 3-3 3"/><path d="M12.7 7H6a3.3 3.3 0 000 6.6h2.5"/>',
+    beautify: '<path d="M2 4.5h12M2 8h12M2 11.5h12"/><circle cx="10.5" cy="4.5" r="1.4" fill="currentColor"/><circle cx="5" cy="8" r="1.4" fill="currentColor"/><circle cx="9" cy="11.5" r="1.4" fill="currentColor"/>',
+    ocr: '<path d="M2 5V3.5A1.5 1.5 0 013.5 2H5M11 2h1.5A1.5 1.5 0 0114 3.5V5M14 11v1.5a1.5 1.5 0 01-1.5 1.5H11M5 14H3.5A1.5 1.5 0 012 12.5V11"/><path d="M5 6h6M5 8h6M5 10h4"/>',
+    translate: '<path d="M2.5 3h7a1 1 0 011 1v5a1 1 0 01-1 1H6l-2.5 2v-2h-1a1 1 0 01-1-1V4a1 1 0 011-1z"/><path d="M5 8.2l1.5-3.6L8 8.2M5.5 7h2"/><path d="M11 6h2.5a1 1 0 011 1v4a1 1 0 01-1 1h-.5v1.6L11 12"/>',
+    ai: '<path d="M8 1.5l1.3 3.7L13 6.5 9.3 7.8 8 11.5 6.7 7.8 3 6.5l3.7-1.3z" fill="currentColor" stroke="none"/><path d="M12.5 10l.6 1.6 1.4.4-1.4.5-.6 1.5-.5-1.5-1.5-.5 1.5-.4z" fill="currentColor" stroke="none"/>',
+    pin: '<path d="M5 2.5h6M6 2.5v4L4 9h8l-2-2.5v-4M8 9v5"/>', save: '<path d="M8 2v8M5 7l3 3 3-3"/><path d="M3 9.5V13h10V9.5"/>',
+    upload: '<path d="M4.5 12.5H4a3 3 0 01-.4-6A4 4 0 0111.4 5a3 3 0 01.6 6"/><path d="M8 8v6M6 10l2-2 2 2"/>', more: '<circle cx="3.5" cy="8" r="1.1" fill="currentColor"/><circle cx="8" cy="8" r="1.1" fill="currentColor"/><circle cx="12.5" cy="8" r="1.1" fill="currentColor"/>',
+    x: '<path d="M4 4l8 8M12 4l-8 8"/>', check: '<path d="M3 8.5l3.2 3L13 4.5"/>', checkcircle: '<circle cx="8" cy="8" r="6.3"/><path d="M5.3 8.2l2 2 3.6-4"/>',
+    search: '<circle cx="7" cy="7" r="4.2"/><path d="M10.2 10.2L13.5 13.5"/>', stitch: '<rect x="3" y="2" width="10" height="5.2" rx="1.2"/><rect x="3" y="8.8" width="10" height="5.2" rx="1.2"/>',
+    vstack: '<rect x="4" y="2" width="8" height="5" rx="1"/><rect x="4" y="9" width="8" height="5" rx="1"/>', hstack: '<rect x="2" y="4" width="5" height="8" rx="1"/><rect x="9" y="4" width="5" height="8" rx="1"/>',
     grid: '<rect x="2.5" y="2.5" width="4.5" height="4.5" rx=".8"/><rect x="9" y="2.5" width="4.5" height="4.5" rx=".8"/><rect x="2.5" y="9" width="4.5" height="4.5" rx=".8"/><rect x="9" y="9" width="4.5" height="4.5" rx=".8"/>',
-    alS: '<path d="M3 2v12"/><rect x="5" y="4" width="8" height="3" rx=".8"/><rect x="5" y="9" width="5" height="3" rx=".8"/>',
-    alC: '<path d="M8 2v12"/><rect x="3" y="4" width="10" height="3" rx=".8"/><rect x="4.8" y="9" width="6.4" height="3" rx=".8"/>',
-    alE: '<path d="M13 2v12"/><rect x="3" y="4" width="8" height="3" rx=".8"/><rect x="6" y="9" width="5" height="3" rx=".8"/>',
-    warn: '<path d="M8 2.5l6 10.5H2z"/><path d="M8 6.6v3M8 11.3v.2"/>',
-    x: '<path d="M4 4l8 8M12 4l-8 8"/>',
-    up: '<path d="M8 13V3M4 7l4-4 4 4"/>', down: '<path d="M8 3v10M4 9l4 4 4-4"/>', left: '<path d="M13 8H3M7 4L3 8l4 4"/>', right: '<path d="M3 8h10M9 4l4 4-4 4"/>',
-    rect: '<rect x="2.5" y="3.5" width="11" height="9" rx="1"/>', ellipse: '<ellipse cx="8" cy="8" rx="5.6" ry="4.6"/>', line: '<path d="M3 13L13 3"/>',
-    arrow: '<path d="M3 13L12.5 3.5M6.5 3.5h6v6"/>', pencil: '<path d="M2.5 12.5c2-3 3-6 5-6s1 5 3 5 2-4 3-6"/>', hl: '<path d="M3 12.5h10" stroke-width="3.2" opacity=".55"/><path d="M5 9l4-5 2.5 2-4 5z"/>',
-    text: '<path d="M3.5 4V3h9v1M8 3v10M6 13h4"/>', counter: '<circle cx="8" cy="8" r="5.5"/><path d="M7 6.2l1.4-.9V11"/>', callout: '<rect x="2.5" y="2.5" width="11" height="7.5" rx="1.6"/><path d="M5.5 10l-1.8 3.5 4-3.5"/>',
-    mosaic: '<rect x="2.5" y="2.5" width="3.6" height="3.6"/><rect x="9.9" y="2.5" width="3.6" height="3.6"/><rect x="6.2" y="6.2" width="3.6" height="3.6"/><rect x="2.5" y="9.9" width="3.6" height="3.6"/><rect x="9.9" y="9.9" width="3.6" height="3.6"/>',
-    crop: '<path d="M4.5 1.5v10h10"/><path d="M1.5 4.5h10v10"/>', pin: '<path d="M10 2.5l3.5 3.5-2.4 1.2-2.5 2.5.3 3-1.4 1.4L4.4 11 2 13.5M5 7.6l3.4-2.5 1.2-2.6z"/>',
-    ocr: '<path d="M2.5 5V3.4c0-.5.4-.9.9-.9H5M11 2.5h1.6c.5 0 .9.4.9.9V5M13.5 11v1.6c0 .5-.4.9-.9.9H11M5 13.5H3.4c-.5 0-.9-.4-.9-.9V11"/><path d="M5.5 6h5M5.5 8h5M5.5 10h3"/>',
-    tr: '<path d="M2.5 4h6M5.5 2.5V4c0 3-1.5 5-3.5 6M4 6.5c.7 1.5 2 2.7 3.5 3.2"/><path d="M8.5 13.5l2.5-6 2.5 6M9.3 11.6h3.4"/>',
-    beauty: '<rect x="2" y="2" width="12" height="12" rx="3"/><rect x="5" y="5" width="6" height="6" rx="1"/>',
-    upload: '<path d="M8 11V3M4.8 6.2L8 3l3.2 3.2"/><path d="M3 11.5v1.6c0 .5.4.9.9.9h8.2c.5 0 .9-.4.9-.9v-1.6"/>',
-    trash: '<path d="M3 4.5h10M6.2 4.5V3h3.6v1.5M4.4 4.5l.6 9h6l.6-9"/>',
+    reset: '<path d="M3 8a5 5 0 105-5H5.5"/><path d="M6.5 1L4.5 3l2 2"/>', plus: '<path d="M8 3v10M3 8h10"/>', cam: '<rect x="2" y="4.5" width="12" height="9" rx="1.8"/><circle cx="8" cy="9" r="2.4"/><path d="M5.8 4.5l1-1.8h2.4l1 1.8"/>',
+    folder: '<path d="M2 4.5A1.5 1.5 0 013.5 3h3l1.5 1.5h4.5A1.5 1.5 0 0114 6v5.5a1.5 1.5 0 01-1.5 1.5h-9A1.5 1.5 0 012 11.5z"/>',
+    copysave: '<rect x="5" y="5" width="8.5" height="8.5" rx="1.6"/><path d="M11 5V3.6c0-.6-.5-1.1-1.1-1.1H3.6c-.6 0-1.1.5-1.1 1.1v6.3c0 .6.5 1.1 1.1 1.1H5"/>',
+    overwrite: '<path d="M3 8a5 5 0 019-3M13 8a5 5 0 01-9 3"/><path d="M12 2v3H9M4 14v-3h3"/>', shield: '<path d="M8 1.8l5 2v4c0 3-2.2 5.3-5 6.4-2.8-1.1-5-3.4-5-6.4v-4z"/><path d="M5.8 8l1.6 1.6L10.5 6.5"/>',
+    finder: '<rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M8 2.5v11M5 6v1.5M11 6v1.5M5 10.5c1.8 1 4.2 1 6 0"/>',
+    radius: '<path d="M2.5 13.5V7a4.5 4.5 0 014.5-4.5h6.5"/>', shadow: '<rect x="2" y="2" width="9" height="9" rx="1.5"/><path d="M13.5 5v7a1.5 1.5 0 01-1.5 1.5H5"/>',
+    gap: '<rect x="2" y="2" width="12" height="4.5" rx="1"/><rect x="2" y="9.5" width="12" height="4.5" rx="1"/>', pad: '<rect x="2" y="2" width="12" height="12" rx="2"/><rect x="5" y="5" width="6" height="6" rx="1"/>',
   };
-  return `<svg width="${s}" height="${s}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">${P[n] || ''}</svg>`;
+  return `<svg width="${s}" height="${s}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round">${P[n] || ''}</svg>`;
 }
-// Expand ${ic()} placeholders written in the static markup.
-document.body.innerHTML = document.body.innerHTML.replace(/\$\{ic\('(\w+)',(\d+)\)\}/g, (_, n, s) => ic(n, +s));
+document.getElementById('desk').innerHTML = document.getElementById('desk').innerHTML.replace(/@([a-z]+?)(\d+)@/g, (_, n, s) => ic(n, +s));
 
 const $ = id => document.getElementById(id);
 const Q = new URLSearchParams(location.search);
@@ -530,480 +482,439 @@ if (Q.get('nonew') === '1') document.body.classList.add('nonew');
 if (Q.get('solo')) document.body.classList.add('solo');
 
 /* ======================= sample images ======================= */
-// One long chat; three screenshots are windows onto it, so the overlaps are real.
 const CHAT_W = 390, HDR = 44, VIEW = 420;
 const CHAT = [
-  { y: 14, t: 'time', s: '今天 10:02' },
-  { y: 40, t: 'l', s: '你好，我昨天下的订单一直显示"待发货"，能帮我看一下吗？' },
-  { y: 104, t: 'r', s: '您好，麻烦提供一下订单号，我这边帮您查询。' },
-  { y: 160, t: 'l', s: '订单号 20261208-7781，付款截图在这里', img: true },
-  { y: 300, t: 'r', s: '收到，已经帮您加急，今天下午会发出。' },
-  { y: 356, t: 'l', s: '好的，那物流单号什么时候能看到？' },
-  { y: 420, t: 'r', s: '发货后 2 小时内会同步到订单详情，也会短信通知您。' },
-  { y: 492, t: 'time', s: '今天 14:18' },
-  { y: 518, t: 'l', s: '已经收到短信了，谢谢！不过地址好像写错了一个字。' },
-  { y: 582, t: 'r', s: '没关系，快递员会电话联系您确认，也可以在 App 里修改一次。' },
-  { y: 660, t: 'l', s: '改好了 👍' },
-  { y: 706, t: 'r', s: '好的，还有其他问题随时找我～' },
-  { y: 760, t: 'l', s: '另外问一下，发票怎么开？' },
-  { y: 816, t: 'r', s: '订单详情 → 申请开票，填写抬头后 1 个工作日内发到邮箱。' },
-  { y: 892, t: 'l', s: '好的，谢谢！' },
-  { y: 940, t: 'r', s: '不客气，祝您生活愉快！' },
+  { y: 14, t: 'time', s: '今天 10:02' }, { y: 40, t: 'l', s: '你好，我昨天下的订单一直显示"待发货"，能帮我看一下吗？' },
+  { y: 104, t: 'r', s: '您好，麻烦提供一下订单号，我这边帮您查询。' }, { y: 160, t: 'l', s: '订单号 20261208-7781，付款截图在这里', img: true },
+  { y: 300, t: 'r', s: '收到，已经帮您加急，今天下午会发出。' }, { y: 356, t: 'l', s: '好的，那物流单号什么时候能看到？' },
+  { y: 420, t: 'r', s: '发货后 2 小时内会同步到订单详情，也会短信通知您。' }, { y: 492, t: 'time', s: '今天 14:18' },
+  { y: 518, t: 'l', s: '已经收到短信了，谢谢！不过地址好像写错了一个字。' }, { y: 582, t: 'r', s: '没关系，快递员会电话联系您确认，也可以在 App 里修改一次。' },
+  { y: 660, t: 'l', s: '改好了 👍' }, { y: 706, t: 'r', s: '好的，还有其他问题随时找我～' }, { y: 760, t: 'l', s: '另外问一下，发票怎么开？' },
+  { y: 816, t: 'r', s: '订单详情 → 申请开票，填写抬头后 1 个工作日内发到邮箱。' }, { y: 892, t: 'l', s: '好的，谢谢！' }, { y: 940, t: 'r', s: '不客气，祝您生活愉快！' },
 ];
 function chatHTML(offset) {
-  return `<div class="chat" style="height:${HDR + VIEW}px"><div class="hdr">在线客服</div><div class="flow" style="height:${VIEW}px;overflow:hidden"><div style="position:absolute;left:0;right:0;top:${-offset}px;height:1100px">` +
+  return `<div class="chat" style="height:${HDR + VIEW}px"><div class="hdr">在线客服</div><div style="position:relative;height:${VIEW}px;overflow:hidden"><div style="position:absolute;left:0;right:0;top:${-offset}px;height:1100px">` +
     CHAT.map(m => m.t === 'time' ? `<div class="msg time" style="top:${m.y}px">${m.s}</div>`
       : `<div class="msg ${m.t}" style="top:${m.y}px">${m.t === 'l' ? '<span class="av"></span>' : ''}${m.s}${m.img ? '<div class="img"></div>' : ''}</div>`).join('') + '</div></div></div>';
 }
 const IMAGES = [
-  { id: 'c1', name: '客服对话 1.png', w: CHAT_W, h: HDR + VIEW, chat: 0, ago: '3 分钟前', kind: 'shot' },
-  { id: 'c2', name: '客服对话 2.png', w: CHAT_W, h: HDR + VIEW, chat: 300, ago: '2 分钟前', kind: 'shot' },
-  { id: 'c3', name: '客服对话 3.png', w: CHAT_W, h: HDR + VIEW, chat: 620, ago: '1 分钟前', kind: 'shot' },
-  { id: 'set', name: '设置.png', w: 520, h: 300, ago: '12 分钟前', kind: 'shot',
+  { id: 'c1', name: '客服对话 1.png', w: CHAT_W, h: HDR + VIEW, chat: 0, ago: '3 分钟前' },
+  { id: 'c2', name: '客服对话 2.png', w: CHAT_W, h: HDR + VIEW, chat: 300, ago: '2 分钟前' },
+  { id: 'c3', name: '客服对话 3.png', w: CHAT_W, h: HDR + VIEW, chat: 620, ago: '1 分钟前' },
+  { id: 'set', name: '设置.png', w: 520, h: 300, ago: '12 分钟前',
     html: '<div class="fakewin"><div class="t"><i></i><i></i><i></i><span>支付设置</span></div>' +
       [['默认支付方式', '招商银行 储蓄卡 (8812)'], ['免密支付', '已开启 · 单笔 ≤ 200 元'], ['发票抬头', '杭州某某科技有限公司'], ['自动续费', '2 项'], ['账单日', '每月 1 日'], ['安全手机', '138 **** 2208']]
         .map(r => `<div class="fw-row"><em>${r[0]}</em><span>${r[1]}</span></div>`).join('') + '</div>' },
-  { id: 'chart', name: '转化率.png', w: 440, h: 260, ago: '20 分钟前', kind: 'shot',
+  { id: 'chart', name: '转化率.png', w: 440, h: 260, ago: '20 分钟前',
     html: '<div class="fakewin"><div class="t"><i></i><i></i><i></i><span>本周转化率</span></div><div class="fw-bars">' + [40, 62, 55, 80, 72, 95, 66].map(v => `<i style="height:${v}%"></i>`).join('') + '</div></div>' },
-  { id: 'web', name: '活动页.jpg', w: 600, h: 360, ago: '昨天', kind: 'copied',
+  { id: 'web', name: '活动页.jpg', w: 600, h: 360, ago: '昨天',
     html: '<div class="fakewin fw-web"><div class="t"><i></i><i></i><i></i><span>example.com/campaign</span></div><div class="hero"></div><h4>冬季上新 · 全场 8 折</h4><p>活动时间 12 月 10 日至 12 月 20 日，会员额外叠加 95 折。</p></div>' },
 ];
-const byId = id => IMAGES.find(i => i.id === id) || EXTRA.find(i => i.id === id);
 const EXTRA = [];
-function shotHTML(img) { return img.chat !== undefined ? chatHTML(img.chat) : img.html; }
-function thumb(img, maxW, maxH) {
-  const k = Math.min(maxW / img.w, maxH / img.h);
-  return `<div class="thumbwrap" style="width:${img.w * k}px;height:${img.h * k}px"><div class="shot" style="width:${img.w}px;height:${img.h}px;transform:scale(${k});transform-origin:0 0">${shotHTML(img)}</div></div>`;
+const byId = id => EXTRA.find(i => i.id === id) || IMAGES.find(i => i.id === id);
+const shotHTML = img => img.composedHTML || (img.chat !== undefined ? chatHTML(img.chat) : img.html);
+function thumb(img, maxW, maxH, fill) {
+  const k = fill ? Math.max(maxW / img.w, maxH / img.h) : Math.min(maxW / img.w, maxH / img.h);
+  return `<div class="${fill ? '' : 'thumbwrap'}" style="width:${fill ? maxW : img.w * k}px;height:${fill ? maxH : img.h * k}px;overflow:hidden;position:relative"><div class="shot" style="width:${img.w}px;height:${img.h}px;transform:scale(${k});transform-origin:0 0">${shotHTML(img)}</div></div>`;
 }
 
-/* ======================= screen switching ======================= */
+/* ======================= screens ======================= */
 const CAPTIONS = {
-  shelf: '<b>剪贴板 · 卡片架</b>：每张截图复制后都在这里。悬停图片卡片出现 <b>编辑 / 选择</b>；<kbd>⌘</kbd> 单击或点左上角圆圈多选，按选中顺序编号，<b>拼接 ⌘J</b> 打开拼接窗口。选中里有非图片时「拼接」不可用。右键图片卡片也有「编辑」「拼接」。',
-  toast: '<b>保存后</b>：保存提示带「编辑」按钮，点它用图片编辑器打开刚存下的文件；编辑后 <kbd>⌘S</kbd> 默认存为副本，不覆盖原图。',
-  finder: '<b>Finder</b>：选中图片 → 右键 › 快速操作 › <b>用 Typeflux 拼接 / 编辑</b>（App 在 Info.plist 里注册系统服务，装好即有）；单张图片也出现在「打开方式」里。多张时「编辑」会分别打开。',
-  launcher: '<b>启动器</b>：<kbd>pj</kbd> / 拼图 打开拼接窗口；<kbd>bj</kbd> / 编辑图片 打开剪贴板里最新的图片；文件搜索命中图片时 <kbd>⌘E</kbd> 编辑、<kbd>⌘J</kbd> 拼接。',
-  editor: '<b>图片编辑器</b>：普通窗口，复用截图编辑器的全部标注工具，新增 <b>裁剪 X</b>。来源决定保存方式：文件 → <kbd>⌘S</kbd> 存为副本、⋯ 里「覆盖原文件」（原图先进废纸篓）；剪贴板 → <kbd>↩</kbd> 复制为新条目。可同时开多个窗口，不阻塞新的截图。<span style="color:var(--text2)">试试：画矩形/箭头、按 X 裁剪、点红色关闭按钮。</span>',
-  stitch: '<b>拼接窗口</b>：左侧最近图片点一下加入 / 移出；画布里拖动换顺序，选中后拖上下边缘裁掉多余部分。竖向拼接同宽截图时自动 <b>去掉重复的顶栏和重叠内容</b>（绿色虚线处），可关闭。<span style="color:var(--text2)">试试：切换排列、拖动排序、调间距、关掉「去掉重复的部分」。</span>',
+  shelf: '<b>剪贴板卡片架</b>（现有面板）：悬停图片卡片出现「编辑」；<kbd>⌘</kbd> 单击或点左上角圆圈多选，按选中顺序编号；浮动条沿用工具栏的玻璃面和提示按钮，<b>拼接 ⌘J</b> 打开拼接面板。',
+  toast: '<b>保存提示</b>（现有 ScreenshotToastView）：在「在 Finder 中显示」前加一个同样样式的链接按钮「编辑」。',
+  finder: '<b>Finder</b>：右键 › 快速操作 › 用 Typeflux 拼接 / 编辑（系统服务）；单张图片也出现在「打开方式」里。',
+  editor: '<b>图片编辑</b>：直接用现有的<b>长图编辑器</b>（贴图「继续标注」已经在用）——同样的遮罩、左上角尺寸、右侧小地图、同一条工具栏和第二行。只新增<b>裁剪 X</b>（选框沿用截图选区样式）；文件来源在 ⋯ 里多「覆盖原文件」。<span style="color:#999">试试：画矩形 / 箭头、按 X 裁剪、点 ⋯、点 ✕。</span>',
+  stitch: '<b>拼接面板</b>：外壳、预览区、底部玻璃卡片、背景色板、滑块行、「重置 / 取消 / 应用」都取自现有的<b>截图美化</b>面板。<b>拼接方式</b>二选一：<b>带间隙</b>（放进一个带背景的框里，间距 / 留白 / 圆角 / 阴影可调，适合发给别人沟通）或<b>无痕</b>（直接接在一起；竖向同宽时可去掉重复的顶栏和重叠）。<span style="color:#999">试试：切换方式和排列、拖缩略图排序、点 + 加图、选中预览里的图后拖上下边缘裁剪。</span>',
 };
 let current = 'shelf';
 function show(id, opts = {}) {
   current = id;
   document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id === 's-' + id));
   document.querySelectorAll('.pill[data-s]').forEach(p => p.classList.toggle('on', p.dataset.s === id));
-  $('caption').innerHTML = CAPTIONS[id];
-  closePops();
+  $('caption').innerHTML = CAPTIONS[id]; closePops();
   if (id === 'editor') openEditor(opts);
   if (id === 'stitch') { if (opts.items) setItems(opts.items); renderStitch(); }
   const u = new URL(location); u.searchParams.set('s', id); history.replaceState(null, '', u);
 }
-document.querySelectorAll('.pill[data-s]').forEach(p => p.onclick = () => show(p.dataset.s));
-$('lightBtn').onclick = () => { document.body.classList.toggle('light'); $('lightBtn').classList.toggle('on'); };
+document.querySelectorAll('.pill[data-s]').forEach(p => p.onclick = () => show(p.dataset.s, p.dataset.s === 'editor' ? { src: 'file' } : {}));
+$('lightBtn').onclick = () => { document.body.classList.toggle('light'); $('lightBtn').classList.toggle('on'); if (current === 'stitch') renderStitch(); };
 $('newBtn').onclick = () => { document.body.classList.toggle('nonew'); $('newBtn').classList.toggle('on'); };
-document.addEventListener('click', e => {
-  const g = e.target.closest('[data-go]');
-  if (g) { show(g.dataset.go, g.dataset.go === 'editor' ? { src: g.dataset.src || 'clip' } : g.dataset.go === 'stitch' ? { items: ['c1', 'c2', 'c3'] } : {}); }
-});
-function closePops() { ['ctx', 'edMenu', 'stMenu'].forEach(i => { const el = $(i); if (el) el.style.display = 'none'; }); }
-function hud(t) { const h = $('hud'); h.textContent = t; h.classList.add('on'); clearTimeout(hud.t); hud.t = setTimeout(() => h.classList.remove('on'), 1600); }
+document.addEventListener('click', e => { const g = e.target.closest('[data-go]'); if (g) show(g.dataset.go, g.dataset.go === 'editor' ? { src: g.dataset.src || 'clip' } : g.dataset.go === 'stitch' ? { items: ['c1', 'c2', 'c3'] } : {}); });
+function closePops() { ['ctx', 'addpop', 'edMore', 'edPrompt'].forEach(i => $(i).style.display = 'none'); }
+function hud(t) { $('hudT').textContent = t; $('hud').classList.add('on'); clearTimeout(hud.t); hud.t = setTimeout(() => $('hud').classList.remove('on'), 1600); }
 
 /* ======================= ① shelf ======================= */
 const SHELF = [
-  { id: 'c3', type: 'img' }, { id: 'c2', type: 'img' }, { id: 'c1', type: 'img' },
-  { type: 'text', app: 'N', color: '#e0a72e', k: '文本', t: '5 分钟前', s: '订单号 20261208-7781，用户反馈待发货超过 24 小时，已加急。' },
-  { id: 'set', type: 'img' }, { id: 'chart', type: 'img' },
-  { type: 'link', app: 'S', color: '#2f6fd6', k: '链接', t: '1 小时前', s: 'docs.example.com/refund-policy' },
+  { id: 'c3' }, { id: 'c2' }, { id: 'c1' },
+  { text: true, app: 'N', color: '#e0a72e', k: '文本', t: '5 分钟前', s: '订单号 20261208-7781，用户反馈待发货超过 24 小时，已加急。' },
+  { id: 'set' }, { id: 'chart' }, { text: true, app: 'S', color: '#2f6fd6', k: '链接', t: '1 小时前', s: 'docs.example.com/refund-policy' },
 ];
 let checked = [];
 function renderShelf() {
-  const rail = $('rail');
-  rail.innerHTML = '<div class="glabel">今天</div>' + SHELF.map((c, i) => {
-    if (c.type !== 'img') return `<div class="card" data-i="${i}"><div class="head" style="background:${c.color}"><div><div class="k">${c.k}</div><div class="t">${c.t}</div></div><span class="ico" style="color:${c.color}">${c.app}</span></div><div class="body text">${c.s}</div><div class="foot">${c.s.length} 字</div></div>`;
+  $('rail').innerHTML = '<div class="glabel">今天</div>' + SHELF.map(c => {
+    if (c.text) return `<div class="card"><div class="head" style="background:${c.color}"><div><div class="k">${c.k}</div><div class="t">${c.t}</div></div><span class="ico" style="color:${c.color}">${c.app}</span></div><div class="body text">${c.s}</div><div class="foot">${c.s.length} 字</div></div>`;
     const img = byId(c.id), n = checked.indexOf(c.id);
-    return `<div class="card img ${n >= 0 ? 'checked' : ''}" data-i="${i}" data-id="${c.id}">
-      <div class="head" style="background:linear-gradient(135deg,#ff8a3d,#ff5f6d)"><div><div class="k">图片 · 截图</div><div class="t">${img.ago}</div></div><span class="ico" style="color:#ff6a4d">T</span></div>
-      <span class="check">${ic('check', 13)}</span><span class="order">${n + 1}</span>
+    return `<div class="card img ${n >= 0 ? 'checked' : ''}" data-id="${c.id}">
+      <div class="head" style="background:linear-gradient(135deg,#ff8a3d,#ff5f6d)"><div><div class="k">图片</div><div class="t">${img.ago}</div></div><span class="ico" style="color:#ff6a4d">T</span></div>
+      <span class="check">${ic('check', 12, 2)}</span><span class="order">${n + 1}</span>
       <div class="body media">${thumb(img, 196, 150)}</div>
-      <div class="quick"><button data-act="edit">${ic('pen', 12)} 编辑</button></div>
+      <div class="quick"><button data-act="edit">编辑 ⌘E</button></div>
       <div class="foot">${img.w * 3} × ${img.h * 3} · ${Math.round(img.w * img.h / 900)} KB</div></div>`;
   }).join('');
   const multi = checked.length > 0;
   document.body.classList.toggle('multi', multi);
-  rail.querySelectorAll('.card:not(.img)').forEach(c => c.classList.toggle('dimmed', multi));
+  $('rail').querySelectorAll('.card:not(.img)').forEach(c => c.classList.toggle('dimmed', multi));
   $('selbar').classList.toggle('on', multi);
   $('selN').textContent = `已选 ${checked.length} 张`;
-  $('selStitch').classList.toggle('dis', checked.length < 2);
+  $('selStitch').style.opacity = checked.length < 2 ? .4 : 1;
   $('shelfHint').textContent = multi ? '单击继续选择 · esc 退出多选' : '⌘ 单击可多选图片';
 }
 $('rail').addEventListener('click', e => {
-  const card = e.target.closest('.card'); if (!card) return;
-  const id = card.dataset.id;
+  const card = e.target.closest('.card'); if (!card) return; const id = card.dataset.id;
   if (e.target.closest('[data-act=edit]')) { show('editor', { src: 'clip', id }); return; }
-  if (!id) { if (!checked.length) { $('rail').querySelectorAll('.card').forEach(c => c.classList.remove('sel')); card.classList.add('sel'); } return; }
-  if (e.metaKey || e.ctrlKey || e.target.closest('.check') || checked.length) {
-    const n = checked.indexOf(id); n >= 0 ? checked.splice(n, 1) : checked.push(id);
-  } else { $('rail').querySelectorAll('.card').forEach(c => c.classList.remove('sel')); card.classList.add('sel'); return; }
-  renderShelf();
+  if (!id) return;
+  if (e.metaKey || e.ctrlKey || e.target.closest('.check') || checked.length) { const n = checked.indexOf(id); n >= 0 ? checked.splice(n, 1) : checked.push(id); renderShelf(); }
+  else { $('rail').querySelectorAll('.card').forEach(c => c.classList.remove('sel')); card.classList.add('sel'); }
 });
-$('rail').addEventListener('dblclick', e => { const c = e.target.closest('.card.img'); if (c && !checked.length) hud('已粘贴到「Notes」'); });
 $('rail').addEventListener('contextmenu', e => {
   const card = e.target.closest('.card.img'); if (!card) return; e.preventDefault();
-  const id = card.dataset.id, desk = $('desk').getBoundingClientRect(), ctx = $('ctx');
-  const many = checked.length >= 2 && checked.includes(id);
-  ctx.innerHTML = many
-    ? `<div class="mi" data-m="stitch">${ic('stitch', 14)} 拼接 ${checked.length} 张图片<span class="k">⌘J</span></div><div class="mi">逐张粘贴</div><div class="ms"></div><div class="mi">删除 ${checked.length} 项<span class="k">⌘⌫</span></div>`
-    : `<div class="mi">粘贴图片<span class="k">↩</span></div><div class="mi" data-m="edit">${ic('pen', 14)} 编辑图片<span class="k">⌘E</span></div><div class="mi" data-m="select">${ic('stitch', 14)} 选择以拼接…</div><div class="mi">复制<span class="k">⌘C</span></div><div class="ms"></div><div class="mi">快速查看<span class="k">⌘Y</span></div><div class="mi">存到下载</div><div class="mi">复制图中文字</div><div class="ms"></div><div class="mi">固定<span class="k">⌘P</span></div><div class="mi">删除<span class="k">⌘⌫</span></div>`;
-  ctx.style.display = 'block';
-  ctx.style.left = Math.min(e.clientX - desk.left, 1020) + 'px'; ctx.style.top = Math.max(e.clientY - desk.top - (many ? 120 : 300), 40) + 'px';
-  ctx.onclick = ev => {
-    const m = ev.target.closest('[data-m]')?.dataset.m; ctx.style.display = 'none';
-    if (m === 'edit') show('editor', { src: 'clip', id });
-    if (m === 'select') { checked = [id]; renderShelf(); }
-    if (m === 'stitch') show('stitch', { items: [...checked] });
-  };
+  const id = card.dataset.id, d = $('desk').getBoundingClientRect(), many = checked.length >= 2 && checked.includes(id);
+  $('ctx').innerHTML = many ? `<div class="mrow" data-m="stitch">${ic('stitch', 12)}拼接 ${checked.length} 张图片<span class="k">⌘J</span></div><div class="mrow">逐张粘贴</div><div class="mdiv"></div><div class="mrow">删除 ${checked.length} 项<span class="k">⌘⌫</span></div>`
+    : `<div class="mrow">粘贴图片<span class="k">↩</span></div><div class="mrow" data-m="edit">编辑图片<span class="k">⌘E</span></div><div class="mrow" data-m="select">选择以拼接…</div><div class="mrow">复制<span class="k">⌘C</span></div><div class="mdiv"></div><div class="mrow">快速查看<span class="k">⌘Y</span></div><div class="mrow">复制图中文字</div><div class="mdiv"></div><div class="mrow">固定<span class="k">⌘P</span></div><div class="mrow">删除<span class="k">⌘⌫</span></div>`;
+  Object.assign($('ctx').style, { display: 'block', left: Math.min(e.clientX - d.left, 1020) + 'px', top: Math.max(e.clientY - d.top - (many ? 110 : 290), 40) + 'px' });
+  $('ctx').onclick = ev => { const m = ev.target.closest('[data-m]')?.dataset.m; $('ctx').style.display = 'none';
+    if (m === 'edit') show('editor', { src: 'clip', id }); if (m === 'select') { checked = [id]; renderShelf(); } if (m === 'stitch') show('stitch', { items: [...checked] }); };
 });
-$('selStitch').onclick = () => show('stitch', { items: [...checked] });
+$('selStitch').onclick = () => checked.length >= 2 && show('stitch', { items: [...checked] });
 $('selCancel').onclick = () => { checked = []; renderShelf(); };
 $('selDel').onclick = () => { hud(`已删除 ${checked.length} 项`); checked = []; renderShelf(); };
 $('selPaste').onclick = () => { hud(`已依次粘贴 ${checked.length} 张图片`); checked = []; renderShelf(); };
+$('fgrid').innerHTML = ['c1', 'c2', 'c3', 'set', 'chart', 'web'].map((id, i) => `<div class="file ${i < 3 ? 'sel' : ''}"><div class="fth">${thumb(byId(id), 100, 72)}</div><span class="fn">${byId(id).name}</span></div>`).join('');
 
-/* ======================= ③ finder ======================= */
-$('fgrid').innerHTML = ['c1', 'c2', 'c3', 'set', 'chart', 'web'].map((id, i) => {
-  const img = byId(id); return `<div class="file ${i < 3 ? 'sel' : ''}"><div class="fth">${thumb(img, 100, 72)}</div><span class="fn">${img.name}</span></div>`;
-}).join('') + '<div class="file"><div class="fth" style="font-size:34px">📄</div><span class="fn">说明.pdf</span></div>';
-
-/* ======================= ⑤ editor ======================= */
-const TOOLS = [['rect', 'R', '矩形'], ['ellipse', 'O', '椭圆'], ['line', 'L', '直线'], ['arrow', 'A', '箭头'], ['pencil', 'P', '画笔'], ['hl', 'H', '荧光笔'], ['text', 'T', '文字'], ['counter', 'N', '序号'], ['callout', 'C', '标注'], ['mosaic', 'M', '马赛克']];
-const ed = { tool: 'rect', color: '#ff3b30', annos: [], undo: [], redo: [], src: 'clip', img: null, crop: null, cropping: false, k: 1, dirty: false, saved: false };
-function edToolsHTML() {
-  return '<div class="grp">' + TOOLS.map(([n, k, t]) => `<button class="ib ${ed.tool === n ? 'on' : ''}" data-tool="${n}" title="${t} ${k}">${ic(n, 16)}</button>`).join('') +
-    `</div><span class="sep"></span><div class="grp"><button class="ib new ${ed.cropping ? 'on' : ''}" id="tCrop" title="裁剪 X">${ic('crop', 16)}</button><button class="ib" title="美化">${ic('beauty', 16)}</button><button class="ib" title="贴图 F">${ic('pin', 16)}</button></div>` +
-    `<span class="sep"></span><div class="grp"><button class="ib ${ed.undo.length ? '' : 'dis'}" id="tUndo" title="撤销 ⌘Z">${ic('undo', 16)}</button><button class="ib ${ed.redo.length ? '' : 'dis'}" id="tRedo" title="重做 ⇧⌘Z">${ic('redo', 16)}</button></div>` +
-    `<span class="sep"></span><div class="grp"><button class="ib" title="取字">${ic('ocr', 16)}</button><button class="ib" title="翻译">${ic('tr', 16)}</button><button class="btn" style="border:0;background:transparent;color:var(--accent);height:30px">问 AI</button></div>`;
-}
-function edOptsHTML() {
-  if (ed.cropping) return `<span>比例</span><div class="seg"><button class="on">自由</button><button>原比例</button><button>1:1</button><button>4:3</button><button>16:9</button></div><span class="sep"></span><span>拖动四角调整，<kbd>↩</kbd> 确认，<kbd>esc</kbd> 取消</span>`;
-  const cs = ['#ff3b30', '#ff9f0a', '#ffd60a', '#30d158', '#0a84ff', '#bf5af2', '#ffffff', '#1d1d1f'];
-  return `<span class="colordot" style="background:${ed.color}"></span><div style="display:flex;gap:6px">${cs.map(c => `<span data-c="${c}" style="width:16px;height:16px;border-radius:50%;background:${c};cursor:pointer;border:1px solid rgba(0,0,0,.2);${c === ed.color ? 'box-shadow:0 0 0 2px var(--win),0 0 0 3.5px var(--accent)' : ''}"></span>`).join('')}</div>
-    <span class="sep"></span><span>粗细</span><input type="range" min="1" max="16" value="4" style="width:90px"><span class="sep"></span><span>样式</span><div class="seg"><button class="on">描边</button><button>半透明</button><button>实心</button></div>`;
-}
+/* ======================= ④ editor (long image editor surface) ======================= */
+const TOOLS = [['rect', 'R', '矩形'], ['ellipse', 'O', '椭圆'], ['line', 'L', '直线'], ['arrow', 'A', '箭头'], ['pen', 'P', '画笔'], ['hl', 'H', '荧光笔'], ['text', 'T', '文字'], ['counter', 'N', '序号'], ['callout', 'C', '标注'], ['mosaic', 'M', '马赛克']];
+const ed = { tool: 'rect', color: '#ff3b30', annos: [], undo: [], redo: [], src: 'file', img: null, crop: null, cropping: false, dirty: false, more: false, prompt: false };
 function openEditor(opts) {
-  ed.src = opts.src || 'clip';
-  ed.img = opts.composed ? opts.composed : byId(opts.id || 'c2');
+  ed.src = opts.src || 'file'; ed.img = opts.composed || byId(opts.id || 'c2');
   ed.annos = opts.composed ? [] : [{ t: 'rect', x: 122, y: 158, w: 262, h: 58, c: '#ff3b30' }, { t: 'arrow', x1: 70, y1: 330, x2: 140, y2: 228, c: '#ff3b30' }];
-  ed.undo = []; ed.redo = []; ed.crop = null; ed.cropping = false; ed.dirty = false; ed.saved = false;
-  const names = { clip: ['剪贴板 · 2 分钟前', '复制', null], file: ['~/Pictures/截图', '存为副本', '覆盖原文件'], stitch: ['拼接结果', '保存', null], pin: ['贴图', '更新贴图', null] };
-  const n = names[ed.src];
-  $('edName').textContent = ed.src === 'clip' ? '图片' : ed.src === 'stitch' ? '拼接图片' : ed.img.name;
-  $('edSrc').textContent = n[0];
-  $('edSaveLabel').textContent = ed.src === 'file' ? '存为副本' : '保存';
+  ed.undo = []; ed.redo = []; ed.crop = null; ed.cropping = false; ed.dirty = false; ed.more = false; ed.prompt = false;
+  const src = { file: [ed.img.name, '~/Pictures/截图'], clip: ['剪贴板图片', ed.img.ago], stitch: ['拼接结果', ''], pin: ['贴图', ''] }[ed.src];
+  $('edName').textContent = src[0]; $('edSrc').textContent = src[1] || '';
   renderEditor();
 }
-function edImgSize() { const c = ed.crop || { x: 0, y: 0, w: ed.img.w, h: ed.img.h }; return c; }
+const cropArea = () => ed.crop || { x: 0, y: 0, w: ed.img.w, h: ed.img.h };
 function renderEditor() {
-  $('edTools').innerHTML = edToolsHTML(); $('edOpts').innerHTML = edOptsHTML();
-  $('edWin').classList.toggle('isdirty', ed.dirty);
-  const st = $('edStage').getBoundingClientRect(), c = edImgSize();
-  const sw = 1100, sh = 700 - 44 - 48 - 40 - 48;
-  const k = Math.min((sw - 80) / c.w, (sh - 60) / c.h, 1.25); ed.k = k;
-  const ox = (sw - c.w * k) / 2, oy = (sh - c.h * k) / 2; ed.ox = ox; ed.oy = oy;
-  const el = $('edImg');
-  const full = ed.cropping ? { x: 0, y: 0, w: ed.img.w, h: ed.img.h } : c;
-  const kk = ed.cropping ? Math.min((sw - 80) / ed.img.w, (sh - 60) / ed.img.h, 1.25) : k;
-  if (ed.cropping) { ed.k = kk; ed.ox = (sw - ed.img.w * kk) / 2; ed.oy = (sh - ed.img.h * kk) / 2; }
-  el.style.left = ed.ox + 'px'; el.style.top = ed.oy + 'px'; el.style.width = full.w * ed.k + 'px'; el.style.height = full.h * ed.k + 'px';
-  el.innerHTML = `<div class="shot" style="width:${ed.img.w}px;height:${ed.img.h}px;transform:scale(${ed.k}) translate(${-full.x}px,${-full.y}px);transform-origin:0 0">${ed.img.composedHTML || shotHTML(ed.img)}</div>`;
+  const file = ed.src === 'file';
+  const tools = TOOLS.map(([n, k, t]) => `<button class="ib ${!ed.cropping && ed.tool === n ? 'on' : ''}" data-tool="${n}" data-tip="${t}  ${k}">${ic(n)}</button>`).join('');
+  $('edBar').innerHTML = tools + `<button class="ib new ${ed.cropping ? 'on' : ''}" id="tCrop" data-tip="裁剪  X">${ic('crop')}</button><span class="sep"></span>
+    <button class="ib ${ed.undo.length ? '' : 'dis'}" id="tUndo" data-tip="撤销  ⌘Z">${ic('undo')}</button><button class="ib ${ed.redo.length ? '' : 'dis'}" id="tRedo" data-tip="重做  ⇧⌘Z">${ic('redo')}</button><span class="sep"></span>
+    <button class="ib" data-tip="截图美化">${ic('beautify')}</button><span class="sep"></span>
+    <button class="ib" data-tip="取字">${ic('ocr')}</button><button class="ib" data-tip="翻译">${ic('translate')}</button><button class="ib ai" data-tip="问 AI">${ic('ai')}</button><span class="sep"></span>
+    <button class="ib" data-tip="贴图  F">${ic('pin')}</button><button class="ib" id="tSave" data-tip="${file ? '存为副本  ⌘S' : '保存  ⌘S'}">${ic('save')}</button><button class="ib" data-tip="上传  U">${ic('upload')}</button><span class="sep"></span>
+    <button class="ib ${ed.more ? 'on' : ''}" id="tMore" data-tip="更多">${ic('more')}</button><span class="sep"></span>
+    <button class="ib red" id="tCancel" data-tip="取消  esc">${ic('x')}</button><button class="ib green" id="tCopy" data-tip="复制  ↩">${ic('check')}</button>`;
+  $('edOpts').innerHTML = ed.cropping
+    ? `<div class="seg">${['自由', '原比例', '1:1', '4:3', '16:9'].map((t, i) => `<button class="${i ? '' : 'on'}">${t}</button>`).join('')}</div><span class="sep"></span><span class="cap">拖动边框调整 · ↩ 裁剪 · esc 取消</span>`
+    : `<button class="colorbtn" style="background:${ed.color}"></button><span class="sep"></span><span class="cap">粗细</span><input type="range" class="mini" min="1" max="16" value="4"><span class="val">4</span><span class="sep"></span>
+       <div class="seg"><button class="on">${ic('rect', 13)}</button><button><svg width="13" height="13" viewBox="0 0 16 16"><rect x="2.5" y="3.5" width="11" height="9" rx="1.2" fill="currentColor" opacity=".35" stroke="currentColor" stroke-width="1.5"/></svg></button><button><svg width="13" height="13" viewBox="0 0 16 16"><rect x="2.5" y="3.5" width="11" height="9" rx="1.2" fill="currentColor"/></svg></button></div>
+       <div class="seg"><button class="on">${ic('line', 13)}</button><button><svg width="13" height="13" viewBox="0 0 16 16"><path d="M3 13L13 3" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2.2 2"/></svg></button></div>`;
+  // fitted to the width, never enlarged; while cropping the whole image is shown
+  const area = ed.cropping ? { x: 0, y: 0, w: ed.img.w, h: ed.img.h } : cropArea();
+  const k = Math.min(1, 1100 / area.w, ed.cropping ? 590 / area.h : 99); ed.k = k;
+  ed.ox = (1100 - area.w * k) / 2; ed.oy = Math.max(ed.cropping ? 20 : 0, (624 - area.h * k) / 2);
+  Object.assign($('edImg').style, { left: ed.ox + 'px', top: ed.oy + 'px', width: area.w * k + 'px', height: Math.min(area.h * k, 624) + 'px' });
+  $('edImg').innerHTML = `<div class="shot" style="width:${ed.img.w}px;height:${ed.img.h}px;transform:scale(${k}) translate(${-area.x}px,${-area.y}px);transform-origin:0 0">${shotHTML(ed.img)}</div>`;
   drawAnnos();
-  const cb = $('crop');
-  cb.classList.toggle('on', ed.cropping);
-  if (ed.cropping) { const r = ed.cropDraft; Object.assign(cb.style, { left: ed.ox + r.x * ed.k + 'px', top: ed.oy + r.y * ed.k + 'px', width: r.w * ed.k + 'px', height: r.h * ed.k + 'px' }); $('cropDim').textContent = `${Math.round(r.w * 3)} × ${Math.round(r.h * 3)}`; }
-  $('cropActs').style.display = ed.cropping ? 'inline-flex' : 'none'; $('edActs').style.display = ed.cropping ? 'none' : 'inline-flex';
-  $('edMeta').textContent = `${Math.round(c.w * 3)} × ${Math.round(c.h * 3)} px · @3x · ${Math.round(ed.k * 100)}%`;
-  $('edInfo').textContent = ed.saved ? '已存为「客服对话 2 编辑.png」' : '';
+  $('edSize').textContent = `${Math.round(cropArea().w * 3)} × ${Math.round(cropArea().h * 3)} px · ${Math.round(k * 100)}%`;
+  $('s-editor').classList.toggle('isdirty', ed.dirty);
+  $('edMini').innerHTML = `<div style="position:absolute;left:0;top:0">${thumb(ed.img, 72, 9999)}</div><div class="vp" style="top:0;height:${Math.min(72 * ed.img.h / ed.img.w, 624)}px"></div>`;
+  const c = $('crop'); c.classList.toggle('on', ed.cropping);
+  if (ed.cropping) { const r = ed.draft; Object.assign(c.style, { left: ed.ox + r.x * k + 'px', top: ed.oy + r.y * k + 'px', width: r.w * k + 'px', height: r.h * k + 'px' });
+    c.innerHTML = `<span class="size">${Math.round(r.w * 3)} × ${Math.round(r.h * 3)}</span>` + ['tl', 'tm', 'tr', 'ml', 'mr', 'bl', 'bm', 'br'].map(h => `<i class="h" data-h="${h}" style="left:${h[1] === 'l' ? 0 : h[1] === 'm' ? 50 : 100}%;top:${h[0] === 't' ? 0 : h[0] === 'm' ? 50 : 100}%;cursor:${{ tl: 'nwse', br: 'nwse', tr: 'nesw', bl: 'nesw', tm: 'ns', bm: 'ns', ml: 'ew', mr: 'ew' }[h]}-resize"></i>`).join(''); }
+  const more = $('edMore');
+  more.style.display = ed.more ? 'block' : 'none';
+  more.innerHTML = `${file ? `<div class="mrow" data-m="overwrite">${ic('overwrite', 12)}覆盖原文件<span class="k">⌥⌘S</span></div>` : ''}<div class="mrow" data-m="saveas">${ic('save', 12)}另存为…<span class="k">⇧⌘S</span></div>
+    <div class="mrow" data-m="copysave">${ic('copysave', 12)}复制并保存<span class="k">⌥↩</span></div><div class="mrow" data-m="stitch">${ic('stitch', 12)}加入拼接<span class="k">⌘J</span></div>
+    <div class="mrow">${ic('shield', 12)}显示敏感信息面板</div>${file ? `<div class="mrow">${ic('finder', 12)}在 Finder 中显示</div>` : ''}<div class="mrow">${ic('reset', 12)}恢复默认样式</div>`;
+  const p = $('edPrompt'); p.style.display = ed.prompt ? 'block' : 'none';
+  p.innerHTML = file ? `<h5>放弃对「${ed.img.name}」的修改？</h5><p>原图不会改变。</p><div class="row"><button class="pb" data-p="back">继续编辑</button><span style="flex:1"></span><button class="pb" data-p="discard">放弃</button><button class="pb primary" data-p="save">存为副本</button></div>`
+    : `<h5>放弃这次的标注？</h5><p>没有复制或保存的话，标注会丢失。</p><div class="row"><button class="pb" data-p="back">继续编辑</button><span style="flex:1"></span><button class="pb" data-p="discard">放弃</button><button class="pb primary" data-p="copy">复制</button></div>`;
 }
 function drawAnnos() {
-  const off = ed.cropping ? { x: 0, y: 0 } : edImgSize();
-  const P = (x, y) => [ed.ox + (x - off.x) * ed.k, ed.oy + (y - off.y) * ed.k];
-  $('edSvg').innerHTML = `<defs><marker id="ah" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="4" markerHeight="4" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="context-stroke"/></marker></defs>` + ed.annos.map(a => {
-    if (a.t === 'rect' || a.t === 'ellipse' || a.t === 'mosaic') { const [x, y] = P(Math.min(a.x, a.x + a.w), Math.min(a.y, a.y + a.h)); const w = Math.abs(a.w) * ed.k, h = Math.abs(a.h) * ed.k;
-      if (a.t === 'ellipse') return `<ellipse cx="${x + w / 2}" cy="${y + h / 2}" rx="${w / 2}" ry="${h / 2}" fill="none" stroke="${a.c}" stroke-width="3"/>`;
-      if (a.t === 'mosaic') return `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="url(#mz)" style="fill:#9aa0a8"/><rect x="${x}" y="${y}" width="${w}" height="${h}" fill="none" stroke="rgba(0,0,0,.15)"/>`;
-      return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="3" fill="none" stroke="${a.c}" stroke-width="3"/>`; }
-    if (a.t === 'arrow' || a.t === 'line') { const [x1, y1] = P(a.x1, a.y1), [x2, y2] = P(a.x2, a.y2); return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#fff" stroke-width="7" stroke-linecap="round"/><line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${a.c}" stroke-width="4" stroke-linecap="round" ${a.t === 'arrow' ? 'marker-end="url(#ah)"' : ''}/>`; }
-    if (a.t === 'pencil' || a.t === 'hl') return `<polyline points="${a.pts.map(p => P(p[0], p[1]).join(',')).join(' ')}" fill="none" stroke="${a.t === 'hl' ? '#ffd60a' : a.c}" stroke-opacity="${a.t === 'hl' ? .5 : 1}" stroke-width="${a.t === 'hl' ? 16 : 3}" stroke-linecap="round" stroke-linejoin="round"/>`;
+  const off = ed.cropping ? { x: 0, y: 0 } : cropArea(); const P = (x, y) => [ed.ox + (x - off.x) * ed.k, ed.oy + (y - off.y) * ed.k];
+  $('edSvg').innerHTML = '<defs><marker id="ah" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0L10 5L0 10z" fill="#ff3b30"/></marker></defs>' + ed.annos.map(a => {
+    if (a.w !== undefined) { const [x, y] = P(Math.min(a.x, a.x + a.w), Math.min(a.y, a.y + a.h)), w = Math.abs(a.w) * ed.k, h = Math.abs(a.h) * ed.k;
+      return a.t === 'ellipse' ? `<ellipse cx="${x + w / 2}" cy="${y + h / 2}" rx="${w / 2}" ry="${h / 2}" fill="none" stroke="${a.c}" stroke-width="3"/>`
+        : a.t === 'mosaic' ? `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#9aa0a8"/>` : `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="3" fill="none" stroke="${a.c}" stroke-width="3"/>`; }
+    if (a.x2 !== undefined) { const [x1, y1] = P(a.x1, a.y1), [x2, y2] = P(a.x2, a.y2); return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#fff" stroke-width="7" stroke-linecap="round"/><line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${a.c}" stroke-width="4" stroke-linecap="round" ${a.t === 'arrow' ? 'marker-end="url(#ah)"' : ''}/>`; }
+    if (a.pts) return `<polyline points="${a.pts.map(p => P(...p).join(',')).join(' ')}" fill="none" stroke="${a.t === 'hl' ? '#ffd60a' : a.c}" stroke-opacity="${a.t === 'hl' ? .5 : 1}" stroke-width="${a.t === 'hl' ? 16 : 3}" stroke-linecap="round" stroke-linejoin="round"/>`;
     if (a.t === 'counter') { const [x, y] = P(a.x, a.y); return `<circle cx="${x}" cy="${y}" r="13" fill="${a.c}"/><text x="${x}" y="${y + 4.5}" text-anchor="middle" fill="#fff" font-size="13" font-weight="700">${a.n}</text>`; }
-    if (a.t === 'text') { const [x, y] = P(a.x, a.y); return `<text x="${x}" y="${y}" fill="${a.c}" font-size="18" font-weight="700" stroke="#fff" stroke-width="3" paint-order="stroke">${a.s}</text>`; }
+    if (a.t === 'text') { const [x, y] = P(a.x, a.y); return `<text x="${x}" y="${y}" fill="${a.c}" font-size="18" font-weight="700">这里</text>`; }
     return '';
   }).join('');
 }
-function edPoint(e) { const r = $('edStage').getBoundingClientRect(), off = edImgSize(); return [(e.clientX - r.left - ed.ox) / ed.k + off.x, (e.clientY - r.top - ed.oy) / ed.k + off.y]; }
-function edCommit() { ed.undo.push(JSON.stringify(ed.annos)); ed.redo = []; ed.dirty = true; }
-$('edTools').addEventListener('click', e => {
-  const t = e.target.closest('[data-tool]'); if (t) { ed.tool = t.dataset.tool; if (ed.cropping) endCrop(false); renderEditor(); return; }
-  if (e.target.closest('#tCrop')) { ed.cropping ? endCrop(false) : startCrop(); }
-  if (e.target.closest('#tUndo')) edUndo(); if (e.target.closest('#tRedo')) edRedo();
+const edPoint = e => { const r = $('edScroll').getBoundingClientRect(), off = ed.cropping ? { x: 0, y: 0 } : cropArea(); return [(e.clientX - r.left - ed.ox) / ed.k + off.x, (e.clientY - r.top - ed.oy) / ed.k + off.y]; };
+const edSnap = () => JSON.stringify({ a: ed.annos, c: ed.crop });
+function edCommit() { ed.undo.push(edSnap()); ed.redo = []; ed.dirty = true; }
+function edRestore(s) { const o = JSON.parse(s); ed.annos = o.a; ed.crop = o.c; }
+function edUndo() { if (!ed.undo.length) return; ed.redo.push(edSnap()); edRestore(ed.undo.pop()); ed.dirty = ed.undo.length > 0; renderEditor(); }
+function edRedo() { if (!ed.redo.length) return; ed.undo.push(edSnap()); edRestore(ed.redo.pop()); ed.dirty = true; renderEditor(); }
+function startCrop() { ed.cropping = true; ed.more = false; ed.prompt = false; ed.draft = { ...cropArea() }; renderEditor(); }
+function endCrop(apply) { if (apply) { edCommit(); ed.crop = { ...ed.draft }; } ed.cropping = false; renderEditor(); }
+function cancelEditor() { if (ed.dirty) { ed.prompt = true; ed.more = false; renderEditor(); } else hud('已关闭'); }
+$('edBar').addEventListener('click', e => {
+  const t = e.target.closest('[data-tool]'); if (t) { ed.tool = t.dataset.tool; if (ed.cropping) endCrop(false); else renderEditor(); return; }
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.id === 'tCrop') ed.cropping ? endCrop(false) : startCrop();
+  if (b.id === 'tUndo') edUndo(); if (b.id === 'tRedo') edRedo();
+  if (b.id === 'tMore') { ed.more = !ed.more; ed.prompt = false; renderEditor(); }
+  if (b.id === 'tCancel') cancelEditor();
+  if (b.id === 'tCopy') { hud(ed.src === 'clip' ? '已复制，剪贴板里多了一条编辑后的图片' : '已复制'); ed.dirty = false; renderEditor(); }
+  if (b.id === 'tSave') { ed.dirty = false; hud(ed.src === 'file' ? `已存为「${ed.img.name.replace(/\.\w+$/, '')} 编辑.png」` : '已保存到「截图」'); renderEditor(); }
 });
-$('edOpts').addEventListener('click', e => { const c = e.target.closest('[data-c]'); if (c) { ed.color = c.dataset.c; renderEditor(); } });
-function edUndo() { if (!ed.undo.length) return; ed.redo.push(JSON.stringify(ed.annos)); ed.annos = JSON.parse(ed.undo.pop()); renderEditor(); }
-function edRedo() { if (!ed.redo.length) return; ed.undo.push(JSON.stringify(ed.annos)); ed.annos = JSON.parse(ed.redo.pop()); renderEditor(); }
-function startCrop() { ed.cropping = true; ed.cropDraft = { ...(ed.crop || { x: 0, y: 0, w: ed.img.w, h: ed.img.h }) }; renderEditor(); }
-function endCrop(apply) { if (apply) { ed.undo.push(JSON.stringify(ed.annos)); ed.crop = { ...ed.cropDraft }; ed.dirty = true; } ed.cropping = false; renderEditor(); }
-$('cropApply').onclick = () => endCrop(true); $('cropCancel').onclick = () => endCrop(false);
+$('edMore').addEventListener('click', e => { const m = e.target.closest('[data-m]')?.dataset.m; ed.more = false;
+  if (m === 'overwrite') { ed.dirty = false; hud('已覆盖原文件，原图移到了废纸篓'); }
+  if (m === 'stitch') { show('stitch', { items: ['c1', 'c2', 'c3'] }); return; }
+  renderEditor(); });
+$('edPrompt').addEventListener('click', e => { const p = e.target.closest('[data-p]')?.dataset.p; if (!p) return; ed.prompt = false;
+  if (p !== 'back') { ed.dirty = false; hud(p === 'save' ? '已存为副本并关闭' : p === 'copy' ? '已复制并关闭' : '已关闭，未保存'); } renderEditor(); });
 let drag = null;
-$('edStage').addEventListener('mousedown', e => {
-  if (current !== 'editor') return;
-  const h = e.target.closest('.h');
-  if (ed.cropping) { if (h) drag = { crop: h.dataset.h, p: edPoint(e), r: { ...ed.cropDraft } }; return; }
-  const p = edPoint(e); const t = ed.tool; edCommit();
-  if (t === 'text') { ed.annos.push({ t, x: p[0], y: p[1], s: '这里', c: ed.color }); renderEditor(); return; }
-  if (t === 'counter') { ed.annos.push({ t, x: p[0], y: p[1], n: ed.annos.filter(a => a.t === 'counter').length + 1, c: ed.color }); renderEditor(); return; }
-  const a = ['rect', 'ellipse', 'mosaic', 'callout'].includes(t) ? { t: t === 'callout' ? 'rect' : t, x: p[0], y: p[1], w: 0, h: 0, c: ed.color }
-    : ['arrow', 'line'].includes(t) ? { t, x1: p[0], y1: p[1], x2: p[0], y2: p[1], c: ed.color } : { t, pts: [p], c: ed.color };
-  ed.annos.push(a); drag = { a, p };
+$('edScroll').addEventListener('mousedown', e => {
+  if (current !== 'editor') return; ed.more = false; ed.prompt = false; $('edMore').style.display = 'none'; $('edPrompt').style.display = 'none';
+  if (ed.cropping) { const h = e.target.closest('.h'); drag = { crop: h ? h.dataset.h : 'move', p: edPoint(e), r: { ...ed.draft } }; return; }
+  const p = edPoint(e), t = ed.tool; edCommit();
+  if (t === 'text' || t === 'counter') { ed.annos.push({ t, x: p[0], y: p[1], n: ed.annos.filter(a => a.t === 'counter').length + 1, c: ed.color }); renderEditor(); return; }
+  const a = ['rect', 'ellipse', 'mosaic', 'callout'].includes(t) ? { t, x: p[0], y: p[1], w: 0, h: 0, c: ed.color } : ['arrow', 'line'].includes(t) ? { t, x1: p[0], y1: p[1], x2: p[0], y2: p[1], c: ed.color } : { t, pts: [p], c: ed.color };
+  ed.annos.push(a); drag = { a };
 });
 window.addEventListener('mousemove', e => {
   if (!drag || current !== 'editor') return; const p = edPoint(e);
-  if (drag.crop) { const r = { ...drag.r }, dx = p[0] - drag.p[0], dy = p[1] - drag.p[1], W = ed.img.w, H = ed.img.h;
-    if (drag.crop.includes('l')) { r.x = Math.max(0, Math.min(r.x + dx, r.x + r.w - 40)); r.w = drag.r.x + drag.r.w - r.x; }
-    if (drag.crop.includes('r')) r.w = Math.max(40, Math.min(r.w + dx, W - r.x));
-    if (drag.crop.includes('t')) { r.y = Math.max(0, Math.min(r.y + dy, r.y + r.h - 40)); r.h = drag.r.y + drag.r.h - r.y; }
-    if (drag.crop.includes('b')) r.h = Math.max(40, Math.min(r.h + dy, H - r.y));
-    ed.cropDraft = r; renderEditor(); return; }
+  if (drag.crop) { const r = { ...drag.r }, dx = p[0] - drag.p[0], dy = p[1] - drag.p[1], W = ed.img.w, H = ed.img.h, h = drag.crop;
+    if (h === 'move') { r.x = Math.max(0, Math.min(W - r.w, r.x + dx)); r.y = Math.max(0, Math.min(H - r.h, r.y + dy)); }
+    else {
+      if (h[1] === 'l') { r.x = Math.max(0, Math.min(drag.r.x + dx, drag.r.x + drag.r.w - 40)); r.w = drag.r.x + drag.r.w - r.x; }
+      if (h[1] === 'r') r.w = Math.max(40, Math.min(drag.r.w + dx, W - r.x));
+      if (h[0] === 't') { r.y = Math.max(0, Math.min(drag.r.y + dy, drag.r.y + drag.r.h - 40)); r.h = drag.r.y + drag.r.h - r.y; }
+      if (h[0] === 'b') r.h = Math.max(40, Math.min(drag.r.h + dy, H - r.y));
+    }
+    ed.draft = r; renderEditor(); return; }
   const a = drag.a; if (a.w !== undefined) { a.w = p[0] - a.x; a.h = p[1] - a.y; } else if (a.x2 !== undefined) { a.x2 = p[0]; a.y2 = p[1]; } else a.pts.push(p);
   drawAnnos();
 });
 window.addEventListener('mouseup', () => {
-  if (drag && drag.a) { const a = drag.a; const tiny = (a.w !== undefined && Math.abs(a.w) + Math.abs(a.h) < 6) || (a.x2 !== undefined && Math.hypot(a.x2 - a.x1, a.y2 - a.y1) < 6) || (a.pts && a.pts.length < 3);
-    if (tiny) { ed.annos.pop(); ed.undo.pop(); } renderEditor(); }
+  if (current !== 'editor' || !drag) return;
+  if (drag.a) { const a = drag.a; if ((a.w !== undefined && Math.abs(a.w) + Math.abs(a.h) < 6) || (a.x2 !== undefined && Math.hypot(a.x2 - a.x1, a.y2 - a.y1) < 6) || (a.pts && a.pts.length < 3)) { edRestore(ed.undo.pop()); ed.dirty = ed.undo.length > 0; } renderEditor(); }
   drag = null;
 });
-$('edMore').onclick = e => {
-  const m = $('edMenu'), file = ed.src === 'file';
-  m.innerHTML = `${file ? `<div class="mi" data-m="overwrite">覆盖原文件<span class="k">⌥⌘S</span></div>` : ''}<div class="mi" data-m="saveas">存储为…<span class="k">⇧⌘S</span></div><div class="mi" data-m="copy">复制<span class="k">⌘C</span></div>
-    <div class="ms"></div><div class="mi" data-m="stitch">${ic('stitch', 14)} 加入拼接…<span class="k">⌘J</span></div><div class="mi">贴到屏幕<span class="k">F</span></div><div class="mi">上传到图床<span class="k">U</span></div>
-    <div class="ms"></div><div class="mi">显示敏感信息面板</div>${file ? '<div class="mi">在 Finder 中显示</div>' : ''}`;
-  m.style.display = 'block'; m.style.left = '880px'; m.style.top = file ? '470px' : '500px';
-  m.onclick = ev => { const k = ev.target.closest('[data-m]')?.dataset.m; m.style.display = 'none';
-    if (k === 'overwrite') { hud('已覆盖原文件 · 原图已移到废纸篓'); ed.dirty = false; renderEditor(); }
-    if (k === 'stitch') show('stitch', { items: ['c1', 'c2', 'c3'] });
-    if (k === 'copy') hud('已复制'); };
-  e.stopPropagation();
-};
-$('edSave').onclick = () => { if (ed.src === 'file') { ed.saved = true; ed.dirty = false; hud('已存为「客服对话 2 编辑.png」'); } else hud('已保存到「截图」'); renderEditor(); };
-$('edCopy').onclick = () => { hud(ed.src === 'clip' ? '已复制 · 剪贴板里多了一条编辑后的图片' : '已复制'); ed.dirty = false; renderEditor(); };
-$('edLights').querySelector('i').onclick = () => {
-  if (!ed.dirty) { hud('窗口已关闭'); return; }
-  const file = ed.src === 'file';
-  $('sheetT').textContent = file ? `要保存对「${ed.img.name}」的修改吗？` : '要复制编辑后的图片吗？';
-  $('sheetP').textContent = file ? '修改会存为副本，原图保持不变。' : '不复制的话，这次的标注会丢失。';
-  $('sheetOk').textContent = file ? '存为副本' : '复制';
-  $('sheet').classList.add('on'); $('sheetDim').classList.add('on');
-};
-['sheetDiscard', 'sheetCancel', 'sheetOk'].forEach(id => $(id).onclick = () => { $('sheet').classList.remove('on'); $('sheetDim').classList.remove('on'); if (id !== 'sheetCancel') { ed.dirty = false; renderEditor(); hud(id === 'sheetOk' ? '已保存并关闭' : '已关闭，未保存'); } });
 
-/* ======================= ⑥ stitch ======================= */
-const S = { items: ['c1', 'c2', 'c3'], dir: 'v', cols: 2, size: 'fit', align: 'center', dedup: true, gap: 0, pad: 0, rad: 0, bg: '#ffffff', sel: null, crops: {}, filter: 'all' };
+/* ======================= ⑤ stitch ======================= */
+const BG = { transparent: null, white: ['#fff', '#fff'], charcoal: ['#1f1f1f', '#1f1f1f'], sky: ['#5368ED', '#74DDF0'], mint: ['#C3EF96', '#66D3F6'], sunset: ['#FF737D', '#FFD18B'], lavender: ['#9267D9', '#EABDEB'],
+  ocean: ['#0A284F', '#2596A6'], peach: ['#F7B99A', '#F4DBB8'], graphite: ['#202633', '#677383'], sonoma: ['#5A7891', '#C59C76'], macBlue: ['#112B70', '#69A8E5'], radialSkyBlue: ['#183B78', '#78C8F0'] };
+const BGN = { transparent: '透明', white: '白色', charcoal: '深灰', sky: '天空', mint: '薄荷', sunset: '日落', lavender: '薰衣草', ocean: '深海', peach: '蜜桃', graphite: '石墨', sonoma: 'macOS 索诺玛', macBlue: 'Mac 蓝色', radialSkyBlue: '放射天蓝' };
+const bgCSS = b => !BG[b] ? 'transparent' : b === 'radialSkyBlue' ? `radial-gradient(circle at 30% 30%, ${BG[b][1]}, ${BG[b][0]})` : `linear-gradient(135deg, ${BG[b][0]}, ${BG[b][1]})`;
+const DEF = { mode: 'gap', dir: 'v', cols: 2, fit: true, dedup: true, gap: 16, pad: 48, rad: 12, shadow: .3, bg: 'mint' };
+const S = { items: ['c1', 'c2', 'c3'], ...DEF, sel: null, crops: {} };
 const hist = [], fut = [];
-const snap = () => JSON.stringify({ items: S.items, dir: S.dir, cols: S.cols, size: S.size, align: S.align, dedup: S.dedup, gap: S.gap, pad: S.pad, rad: S.rad, bg: S.bg, crops: S.crops });
+const snap = () => JSON.stringify({ items: S.items, mode: S.mode, dir: S.dir, cols: S.cols, fit: S.fit, dedup: S.dedup, gap: S.gap, pad: S.pad, rad: S.rad, shadow: S.shadow, bg: S.bg, crops: S.crops });
 function change(fn) { hist.push(snap()); fut.length = 0; fn(); renderStitch(); }
 function setItems(items) { S.items = items; S.sel = null; S.crops = {}; hist.length = 0; fut.length = 0; }
 $('stUndo').onclick = () => { if (!hist.length) return; fut.push(snap()); Object.assign(S, JSON.parse(hist.pop())); renderStitch(); };
 $('stRedo').onclick = () => { if (!fut.length) return; hist.push(snap()); Object.assign(S, JSON.parse(fut.pop())); renderStitch(); };
-const BGS = [['#ffffff', '白'], ['#f2f3f5', '浅灰'], ['#1d1d1f', '黑'], ['transparent', '透明']];
 
-// Overlap "detection": adjacent chat shots of the same width share content. In the app this comes from the
-// scrolling-capture stitcher (fixed header rows + vertical shift), run on the two images.
+// Overlap of consecutive frames from the same window (the prototype knows the scroll offsets; the app uses ScrollStitcher).
 function overlapTrim(a, b) {
   if (a.chat === undefined || b.chat === undefined || a.w !== b.w) return null;
-  const aEnd = a.chat + VIEW - (S.crops[a.id]?.b || 0);
-  const shift = aEnd - b.chat; if (shift <= 0 || b.chat <= a.chat) return null;
-  return { header: HDR, overlap: shift, total: HDR + shift };
+  const shift = a.chat + VIEW - (S.crops[a.id]?.b || 0) - b.chat; if (shift <= 0 || b.chat <= a.chat) return null;
+  return { overlap: shift, total: HDR + shift };
 }
-function dedupApplicable() {
-  if (S.dir !== 'v') return { ok: false, why: '只有竖向拼接时可用' };
+function dedupState() {
+  if (S.mode !== 'seam') return { ok: false, why: '' };
+  if (S.dir !== 'v') return { ok: false, why: '只有竖向排列时可用' };
   const imgs = S.items.map(byId); if (imgs.length < 2) return { ok: false, why: '' };
-  const w = new Set(imgs.map(i => i.w)); if (w.size > 1 && !imgs.some((im, i) => i && overlapTrim(imgs[i - 1], im))) return { ok: false, why: '图片宽度不同，没有可去掉的重叠' };
+  if (!imgs.some((im, i) => i && overlapTrim(imgs[i - 1], im))) return { ok: false, why: new Set(imgs.map(i => i.w)).size > 1 ? '图片宽度不同，没有可去掉的重叠' : '没有找到重叠' };
   return { ok: true };
 }
 function layout() {
-  const imgs = S.items.map(byId); const n = imgs.length; if (!n) return null;
-  const dd = S.dedup && dedupApplicable().ok;
-  const seams = [];
-  const eff = imgs.map((im, i) => {
-    const c = S.crops[im.id] || { t: 0, b: 0 };
-    let t = c.t; let trim = null;
+  const imgs = S.items.map(byId).filter(Boolean); const n = imgs.length; if (!n) return null;
+  const seam = S.mode === 'seam', dd = seam && S.dedup && dedupState().ok, seams = [];
+  const eff = imgs.map((im, i) => { const c = S.crops[im.id] || { t: 0, b: 0 }; let t = c.t, trim = null;
     if (dd && i) { trim = overlapTrim(imgs[i - 1], im); if (trim) t = Math.max(t, trim.total); }
-    return { im, t, b: c.b, w: im.w, h: im.h - t - c.b, trim };
-  });
-  const minW = Math.min(...eff.map(e => e.w)), minH = Math.min(...eff.map(e => e.h));
-  const boxes = []; let W = 0, H = 0; const g = dd ? 0 : S.gap, p = S.pad;
-  if (S.dir === 'v') {
-    const scales = eff.map(e => S.size === 'fit' ? minW / e.w : 1); const cw = Math.max(...eff.map((e, i) => e.w * scales[i]));
-    let y = p; eff.forEach((e, i) => { const k = scales[i], w = e.w * k, h = e.h * k;
-      const x = p + (S.align === 'start' ? 0 : S.align === 'center' ? (cw - w) / 2 : cw - w);
-      if (i && e.trim) seams.push({ y, x: p, w: cw, trim: e.trim });
-      boxes.push({ e, x, y, w, h, k }); y += h + (i < n - 1 ? (dd && eff[i + 1]?.trim ? 0 : S.gap) : 0); });
-    W = cw + p * 2; H = y + p;
-  } else if (S.dir === 'h') {
-    const scales = eff.map(e => S.size === 'fit' ? minH / e.h : 1); const ch = Math.max(...eff.map((e, i) => e.h * scales[i]));
-    let x = p; eff.forEach((e, i) => { const k = scales[i], w = e.w * k, h = e.h * k;
-      const y = p + (S.align === 'start' ? 0 : S.align === 'center' ? (ch - h) / 2 : ch - h);
-      boxes.push({ e, x, y, w, h, k }); x += w + S.gap; });
-    W = x - S.gap + p; H = ch + p * 2;
-  } else {
-    const cols = Math.min(S.cols, n), cellW = S.size === 'fit' ? minW : Math.max(...eff.map(e => e.w));
-    const rows = Math.ceil(n / cols); let y = p;
-    for (let r = 0; r < rows; r++) {
-      const row = eff.slice(r * cols, r * cols + cols); const ks = row.map(e => S.size === 'fit' ? cellW / e.w : 1);
-      const rh = Math.max(...row.map((e, i) => e.h * ks[i]));
-      row.forEach((e, i) => { const k = ks[i], w = e.w * k, h = e.h * k; const x = p + i * (cellW + S.gap) + (cellW - w) / 2;
-        const yy = y + (S.align === 'start' ? 0 : S.align === 'center' ? (rh - h) / 2 : rh - h); boxes.push({ e, x, y: yy, w, h, k }); });
-      y += rh + S.gap;
-    }
-    W = p * 2 + cols * cellW + (cols - 1) * S.gap; H = y - S.gap + p;
-  }
-  return { boxes, W, H, seams, dd };
+    return { im, t, w: im.w, h: im.h - t - c.b, trim }; });
+  const g = seam ? 0 : S.gap, p = seam ? 0 : S.pad, minW = Math.min(...eff.map(e => e.w)), minH = Math.min(...eff.map(e => e.h));
+  const boxes = []; let W, H;
+  if (S.dir === 'v') { const ks = eff.map(e => S.fit ? minW / e.w : 1), cw = Math.max(...eff.map((e, i) => e.w * ks[i])); let y = p;
+    eff.forEach((e, i) => { const w = e.w * ks[i], h = e.h * ks[i]; if (i && e.trim) seams.push({ y, x: p, w: cw, trim: e.trim }); boxes.push({ e, x: p + (cw - w) / 2, y, w, h, k: ks[i] }); y += h + g; });
+    W = cw + p * 2; H = y - g + p; }
+  else if (S.dir === 'h') { const ks = eff.map(e => S.fit ? minH / e.h : 1), ch = Math.max(...eff.map((e, i) => e.h * ks[i])); let x = p;
+    eff.forEach((e, i) => { const w = e.w * ks[i], h = e.h * ks[i]; boxes.push({ e, x, y: p + (ch - h) / 2, w, h, k: ks[i] }); x += w + g; }); W = x - g + p; H = ch + p * 2; }
+  else { const cols = Math.min(S.cols, n), cw = S.fit ? minW : Math.max(...eff.map(e => e.w)); let y = p;
+    for (let r = 0; r * cols < n; r++) { const row = eff.slice(r * cols, r * cols + cols), ks = row.map(e => S.fit ? cw / e.w : Math.min(1, cw / e.w)), rh = Math.max(...row.map((e, i) => e.h * ks[i]));
+      row.forEach((e, i) => { const w = e.w * ks[i], h = e.h * ks[i]; boxes.push({ e, x: p + i * (cw + g) + (cw - w) / 2, y: y + (rh - h) / 2, w, h, k: ks[i] }); }); y += rh + g; }
+    W = p * 2 + cols * cw + (cols - 1) * g; H = y - g + p; }
+  return { boxes, W, H, seams, dd, seam };
 }
-function renderLib() {
-  const list = [...EXTRA, ...IMAGES].filter(i => S.filter === 'all' || i.kind === 'shot');
-  $('lib').innerHTML = list.map(im => { const n = S.items.indexOf(im.id); return `<div class="lt ${n >= 0 ? 'in' : ''}" data-id="${im.id}" title="${im.name}">${thumb(im, 84, 76)}<span class="badge">${n + 1}</span><span class="ago">${im.ago}</span></div>`; }).join('');
+function sliderRow(key, icon, name, val, min, max, step, pct) {
+  return `<div class="srow"><span class="ic">${ic(icon, 13)}</span><span class="nm">${name}</span><input type="range" min="${min}" max="${max}" step="${step}" value="${val}" data-k="${key}"><span class="vb">${pct ? Math.round(val * 100) + ' %' : val + ' pt'}</span></div>`;
+}
+function swatch(b, round) {
+  return `<span class="sw ${round ? 'round' : ''} ${S.bg === b ? 'on' : ''}" data-bg="${b}" data-tip="${BGN[b]}"><span class="in ${b === 'transparent' ? 'checker' : ''}" style="${b === 'transparent' ? '' : 'background:' + bgCSS(b) + ';'}${['white', 'mint', 'peach'].includes(b) ? 'color:#000' : ''}">${ic('check', 11, 2)}</span></span>`;
 }
 function renderStitch() {
-  renderLib();
+  const L = layout(), seam = S.mode === 'seam';
+  $('bpN').textContent = S.items.length ? `· ${S.items.length} 张` : '';
+  document.querySelectorAll('#modes .mode').forEach(m => m.classList.toggle('on', m.dataset.m === S.mode));
   document.querySelectorAll('#fDir button').forEach(b => b.classList.toggle('on', b.dataset.v === S.dir));
-  document.querySelectorAll('#fSize button').forEach(b => b.classList.toggle('on', b.dataset.v === S.size));
-  document.querySelectorAll('#fAlign button').forEach(b => b.classList.toggle('on', b.dataset.v === S.align));
-  $('fSize').children[0].textContent = S.dir === 'h' ? '统一高度' : '统一宽度';
-  $('sizeNote').textContent = S.size === 'fit' ? (S.dir === 'h' ? '按最矮的一张缩放，不放大' : '按最窄的一张缩放，不放大') : '';
-  $('fColsF').style.display = S.dir === 'g' ? '' : 'none'; $('colsN').textContent = S.cols; $('colsV').textContent = '';
-  const da = dedupApplicable();
-  $('fDedup').classList.toggle('on', S.dedup && da.ok); $('fDedup').classList.toggle('dis', !da.ok);
-  $('fGap').value = S.gap; $('gapV').textContent = S.gap + ' pt'; $('fPad').value = S.pad; $('padV').textContent = S.pad + ' pt'; $('fRad').value = S.rad; $('radV').textContent = S.rad + ' pt';
-  $('fBg').innerHTML = BGS.map(([c, t]) => `<button class="sw ${S.bg === c ? 'on' : ''} ${c === 'transparent' ? 'checker' : ''}" data-c="${c}" title="${t}" style="${c === 'transparent' ? '' : 'background:' + c}"></button>`).join('');
-  const L = layout(); const res = $('res'), cv = $('cv').getBoundingClientRect();
-  $('empty').classList.toggle('on', S.items.length < 2 && !L);
-  $('stSub').textContent = S.items.length ? `· ${S.items.length} 张` : '';
+  $('colsWrap').style.display = S.dir === 'g' ? '' : 'none'; $('colsN').textContent = S.cols;
+  $('fitLbl').textContent = S.dir === 'h' ? '统一高度' : '统一宽度'; $('fFit').classList.toggle('on', S.fit);
+  $('stUndo').classList.toggle('dis', !hist.length); $('stRedo').classList.toggle('dis', !fut.length);
+  // image strip
+  $('strip').innerHTML = '<span class="lab">图片</span>' + S.items.map((id, i) => { const im = byId(id), w = Math.round(47 * Math.min(1.6, Math.max(.6, im.w / im.h)));
+    return `<div class="th ${S.sel === id ? 'sel' : ''}" data-id="${id}"><span class="no">${i + 1}</span><span class="x" data-x="${id}">${ic('x', 9, 2)}</span><div class="in" style="width:${w}px">${thumb(im, w, 47, true)}</div></div>`; }).join('') +
+    `<span class="addth" id="addBtn" data-tip="添加图片">${ic('plus', 16)}</span><span style="flex:1"></span><span class="note">拖动缩略图调整顺序</span>`;
+  // columns 2 and 3 follow the mode
+  const ds = dedupState();
+  if (!seam) {
+    $('col2').innerHTML = `<div class="row" style="justify-content:space-between"><div><div class="lbl">背景</div><div class="lbl2">${BGN[S.bg]}</div></div><div class="row" style="gap:4px">${['transparent', 'white', 'charcoal'].map(b => swatch(b, true)).join('')}</div></div>
+      <div class="swgrid">${['sky', 'mint', 'sunset', 'lavender', 'ocean', 'peach', 'graphite', 'sonoma', 'macBlue', 'radialSkyBlue'].map(b => swatch(b)).join('')}</div>`;
+    $('col3').innerHTML = sliderRow('gap', 'gap', '间距', S.gap, 0, 64, 1) + sliderRow('pad', 'pad', '留白', S.pad, 0, 160, 1) + sliderRow('rad', 'radius', '圆角', S.rad, 0, 80, 1) + sliderRow('shadow', 'shadow', '阴影', S.shadow, 0, 1, .05, true);
+    $('col3').style.display = ''; $('vr3').style.display = '';
+  } else {
+    const tot = L ? L.seams.reduce((s, x) => s + x.trim.total, 0) * 3 : 0, on = S.dedup && ds.ok;
+    $('col2').style.width = '420px';
+    $('col2').innerHTML = `<div class="swrow"><span class="lbl" style="color:var(--text)">去掉重复的顶栏和重叠 <span class="newtag">新增</span></span><span class="switch ${on ? 'on' : ''} ${ds.ok ? '' : 'dis'}" id="fDedup"></span></div>
+      <div class="note ${on ? 'ok' : ''}" id="dedupNote">${!ds.ok ? (ds.why || '') : !S.dedup ? '关闭后保留每张图的完整内容' : `已找到 ${L.seams.length} 处，共去掉 ${tot} px`}</div>
+      <div class="note">同一个窗口分几次截的长内容（聊天记录、网页）适合无痕拼接；只是想把几张图放在一起发给别人，用「带间隙」。</div>`;
+    $('col3').innerHTML = ''; $('col3').style.display = 'none'; $('vr3').style.display = 'none';
+  }
+  if (!seam) $('col2').style.width = '';
+  // preview
+  const res = $('res'); $('empty').classList.toggle('on', !L);
   ['stCopy', 'stSave', 'stEdit'].forEach(id => $(id).classList.toggle('dis', !L));
-  if (!L) { res.style.display = 'none'; $('stMeta').textContent = ''; $('stWarn').classList.remove('on'); $('dedupNote').textContent = ''; return; }
+  if (!L) { res.style.display = 'none'; $('pmeta').innerHTML = ''; return; }
   res.style.display = 'block';
-  $('dedupNote').className = 'note' + (L.dd && L.seams.length ? ' ok' : '');
-  $('dedupNote').textContent = !da.ok ? da.why : !S.dedup ? '关闭后保留每张截图的完整内容' : L.seams.length ? `已找到 ${L.seams.length} 处重叠，共去掉 ${L.seams.reduce((s, x) => s + x.trim.total, 0) * 3} px` : '没有找到重叠';
-  const vw = 1220 - 208 - 256, vh = 726 - 44 - 52;
-  const k = Math.min((vw - 60) / L.W, (vh - 50) / L.H, 1); S.k = k;
-  const ox = (vw - L.W * k) / 2, oy = Math.max(25, (vh - L.H * k) / 2); S.ox = ox; S.oy = oy;
-  res.className = 'st-result' + (S.bg === 'transparent' ? ' checker' : '');
-  Object.assign(res.style, { left: ox + 'px', top: oy + 'px', width: L.W + 'px', height: L.H + 'px', transform: `scale(${k})`, background: S.bg === 'transparent' ? '' : S.bg });
-  res.innerHTML = L.boxes.map((b, i) => `<div class="tilebox" data-id="${b.e.im.id}" style="left:${b.x}px;top:${b.y}px;width:${b.w}px;height:${b.h}px;border-radius:${L.dd && S.dir === 'v' ? 0 : S.rad}px">
+  const vw = 960 - 48, vh = $('cv').clientHeight || 330, k = Math.min(vw / L.W, (vh - 16) / L.H, 1); S.k = k;
+  S.ox = (vw - L.W * k) / 2; S.oy = Math.max(0, (vh - 16 - L.H * k) / 2);
+  Object.assign(res.style, { left: S.ox + 'px', top: S.oy + 'px', width: L.W + 'px', height: L.H + 'px', transform: `scale(${k})`, background: seam ? '#fff' : bgCSS(S.bg), boxShadow: '0 8px 18px rgba(0,0,0,.3)' });
+  res.className = 'res' + (!seam && S.bg === 'transparent' ? ' checker' : '');
+  const rad = seam ? 0 : S.rad, sh = seam ? 'none' : `0 ${8 + S.shadow * 10}px ${S.shadow * 60}px rgba(0,0,0,${S.shadow * .65})`;
+  res.innerHTML = L.boxes.map(b => `<div class="tile" data-id="${b.e.im.id}" style="left:${b.x}px;top:${b.y}px;width:${b.w}px;height:${b.h}px;border-radius:${rad}px;box-shadow:${sh}">
       <div class="shot" style="width:${b.e.im.w}px;height:${b.e.im.h}px;transform:scale(${b.k}) translateY(${-b.e.t}px);transform-origin:0 0">${shotHTML(b.e.im)}</div></div>`).join('') +
-    L.seams.map(s => `<div class="seam" style="left:${s.x}px;top:${s.y - 11}px;width:${s.w}px;height:22px"><span style="transform:scale(${1 / k})">${ic('check', 11).replace('<svg', '<svg style="display:inline;vertical-align:-1px;margin-right:3px"')}顶栏 + ${s.trim.overlap * 3} px 重叠</span></div>`).join('') +
-    L.boxes.map((b, i) => { const sel = S.sel === b.e.im.id; return `<div class="tile-ov ${sel ? 'sel' : ''}" data-id="${b.e.im.id}" style="left:${b.x}px;top:${b.y}px;width:${b.w}px;height:${b.h}px">
-      <div style="transform:scale(${1 / k});transform-origin:0 0;position:absolute;left:0;top:0"><span class="num" style="position:relative;left:6px;top:6px;display:inline-grid">${i + 1}</span></div>
-      <div class="bar2" style="transform:scale(${1 / k});transform-origin:100% 0">
-        <button data-a="prev" title="前移">${ic(S.dir === 'h' ? 'left' : 'up', 13)}</button><button data-a="next" title="后移">${ic(S.dir === 'h' ? 'right' : 'down', 13)}</button>
-        <button data-a="edit" title="单独编辑">${ic('pen', 13)}</button><button data-a="del" title="移出 ⌫">${ic('x', 13)}</button></div>
-      ${S.dir !== 'h' ? `<i class="ch" data-e="t" style="top:-4px;transform:scale(${1 / k})"></i><i class="ch" data-e="b" style="bottom:-4px;transform:scale(${1 / k})"></i>` : `<i class="ch v" data-e="t" style="left:-4px;transform:scale(${1 / k})"></i>`}</div>`; }).join('');
+    L.seams.map(s => `<div class="seam" style="left:${s.x}px;top:${s.y - 1}px;width:${s.w}px;height:2px"><span style="transform:scale(${1 / k}) translateY(-50%)">${ic('check', 10, 2)}顶栏 + ${s.trim.overlap * 3} px 重叠</span></div>`).join('') +
+    L.boxes.map(b => `<div class="tov ${S.sel === b.e.im.id ? 'sel' : ''}" data-id="${b.e.im.id}" style="left:${b.x}px;top:${b.y}px;width:${b.w}px;height:${b.h}px;border-radius:${rad}px">
+      ${S.dir !== 'h' ? `<i class="ch" data-e="t" style="top:-4px;transform:scale(${1 / k})"></i><i class="ch" data-e="b" style="bottom:-4px;transform:scale(${1 / k})"></i>` : `<i class="ch v" data-e="t" style="left:-4px;transform:scale(${1 / k})"></i><i class="ch v" data-e="b" style="right:-4px;transform:scale(${1 / k})"></i>`}</div>`).join('');
   S.boxes = L.boxes;
   const px = [Math.round(L.W * 3), Math.round(L.H * 3)], big = Math.max(...px) > 16384;
-  $('stMeta').textContent = `${px[0]} × ${px[1]} px · ${S.items.length} 张 · ${Math.round(k * 100)}%`;
-  $('stWarn').classList.toggle('on', big || S.items.length === 1);
-  $('stWarnT').textContent = big ? `超过 16384 px，导出时等比缩小到 ${Math.round(px[0] * 16384 / Math.max(...px))} × ${Math.round(px[1] * 16384 / Math.max(...px))}` : '只有一张图片';
-  $('zoomTxt').textContent = '';
+  Object.assign($('pmeta').style, { left: S.ox + 'px', top: S.oy + L.H * k + 4 + 'px' });
+  $('pmeta').innerHTML = `<span>${px[0]} × ${px[1]} px · ${Math.round(k * 100)}%</span>${big ? `<span class="warn">超过 16384 px，导出时等比缩小</span>` : ''}`;
 }
-$('lib').addEventListener('click', e => { const t = e.target.closest('.lt'); if (!t) return; const id = t.dataset.id;
-  change(() => { const n = S.items.indexOf(id); if (n >= 0) S.items.splice(n, 1); else if (S.items.length >= 20) hud('最多 20 张'); else S.items.push(id); }); });
-document.querySelectorAll('#libFilter button').forEach(b => b.onclick = () => { S.filter = b.dataset.f; document.querySelectorAll('#libFilter button').forEach(x => x.classList.toggle('on', x === b)); renderLib(); });
-$('fDir').onclick = e => { const b = e.target.closest('button'); if (b) change(() => S.dir = b.dataset.v); };
-$('fSize').onclick = e => { const b = e.target.closest('button'); if (b) change(() => S.size = b.dataset.v); };
-$('fAlign').onclick = e => { const b = e.target.closest('button'); if (b) change(() => S.align = b.dataset.v); };
-$('fDedup').onclick = () => change(() => S.dedup = !S.dedup);
+let sdrag = null;
+// strip: select, remove, drag to reorder, add
+$('strip').addEventListener('mousedown', e => {
+  if (e.target.closest('[data-x]')) { const id = e.target.closest('[data-x]').dataset.x; change(() => { S.items.splice(S.items.indexOf(id), 1); if (S.sel === id) S.sel = null; }); return; }
+  if (e.target.closest('#addBtn')) { openAdd(); return; }
+  const th = e.target.closest('.th'); if (!th) return;
+  sdrag = { strip: true, id: th.dataset.id, x: e.clientX, y: e.clientY, moving: false }; S.sel = th.dataset.id; renderStitch();
+});
+function openAdd() {
+  const pop = $('addpop'), list = [...EXTRA, ...IMAGES];
+  pop.innerHTML = `<div class="mtitle">剪贴板里的图片</div><div class="grid">${list.map(im => { const n = S.items.indexOf(im.id); return `<div class="it ${n >= 0 ? 'in' : ''}" data-add="${im.id}">${thumb(im, 76, 64)}<span class="no">${n + 1}</span><span class="ago">${im.ago}</span></div>`; }).join('')}</div>
+    <div class="mdiv"></div><div class="mrow" id="capOne">${ic('cam', 12)}截一张加入<span class="k">⌘N</span></div><div class="mrow" id="addFile">${ic('folder', 12)}从文件添加…<span class="k">⌘O</span></div>`;
+  const a = $('addBtn').getBoundingClientRect(), d = $('desk').getBoundingClientRect();
+  Object.assign(pop.style, { display: 'block', left: a.left - d.left - 10 + 'px', top: a.top - d.top - 8 + 'px', transform: 'translateY(-100%)' });
+}
+$('addpop').addEventListener('click', e => {
+  const it = e.target.closest('[data-add]');
+  if (it) { const id = it.dataset.add; change(() => { const n = S.items.indexOf(id); n >= 0 ? S.items.splice(n, 1) : S.items.length >= 20 ? hud('最多 20 张') : S.items.push(id); }); openAdd(); return; }
+  if (e.target.closest('#capOne')) { $('addpop').style.display = 'none'; hud('框选后直接加入，拼接面板保持打开'); setTimeout(() => { const id = 'x' + (EXTRA.length + 1); EXTRA.unshift({ ...IMAGES.find(i => i.id === 'chart'), id, name: `截图 ${EXTRA.length + 1}.png`, ago: '刚刚' }); change(() => S.items.push(id)); }, 600); }
+  if (e.target.closest('#addFile')) { $('addpop').style.display = 'none'; hud('打开文件面板：PNG / JPEG / HEIC / TIFF / WebP，可多选'); }
+});
+$('modes').onclick = e => { const m = e.target.closest('.mode'); if (m && m.dataset.m !== S.mode) change(() => S.mode = m.dataset.m); };
+$('fDir').onclick = e => { const b = e.target.closest('button'); if (b && b.dataset.v !== S.dir) change(() => S.dir = b.dataset.v); };
 $('colsM').onclick = () => change(() => S.cols = Math.max(2, S.cols - 1)); $('colsP').onclick = () => change(() => S.cols = Math.min(6, S.cols + 1));
-[['fGap', 'gap'], ['fPad', 'pad'], ['fRad', 'rad']].forEach(([id, k]) => { $(id).onpointerdown = () => hist.push(snap()); $(id).oninput = e => { S[k] = +e.target.value; renderStitch(); }; });
-$('fBg').onclick = e => { const b = e.target.closest('[data-c]'); if (b) change(() => S.bg = b.dataset.c); };
-let extraN = 0;
-$('capOne').onclick = () => { hud('框选后自动加入，拼接窗口保持打开'); setTimeout(() => { const id = 'x' + (++extraN); EXTRA.unshift({ ...byId('chart'), id, name: `截图 ${extraN}.png`, ago: '刚刚' }); change(() => S.items.push(id)); }, 700); };
-$('addFile').onclick = () => hud('打开文件面板：可多选 PNG / JPEG / HEIC / TIFF / WebP');
+$('fFit').onclick = () => change(() => S.fit = !S.fit);
+$('col2').addEventListener('click', e => { const b = e.target.closest('[data-bg]'); if (b) change(() => S.bg = b.dataset.bg); if (e.target.closest('#fDedup')) change(() => S.dedup = !S.dedup); });
+$('col3').addEventListener('pointerdown', e => { if (e.target.dataset.k) { hist.push(snap()); fut.length = 0; } });
+$('col3').addEventListener('input', e => { const k = e.target.dataset.k; if (k) { S[k] = +e.target.value; renderStitch(); } });
+$('stReset').onclick = () => change(() => { Object.assign(S, DEF); S.crops = {}; });
+$('stCancel').onclick = () => hud('已关闭拼接');
 $('stCopy').onclick = () => hud('已复制拼接后的图片');
 $('stSave').onclick = () => hud('已保存到「截图」');
-$('stEdit').onclick = () => { const res = $('res').cloneNode(true); const L = layout();
-  show('editor', { src: 'stitch', composed: { name: '拼接图片', w: L.W, h: L.H, composedHTML: `<div style="position:relative;width:${L.W}px;height:${L.H}px;background:${S.bg === 'transparent' ? '#fff' : S.bg}">${[...res.querySelectorAll('.tilebox')].map(t => t.outerHTML).join('')}</div>` } }); };
-$('stMore').onclick = e => { const m = $('stMenu');
-  m.innerHTML = '<div class="mi">存储为…<span class="k">⇧⌘S</span></div><div class="mi">贴到屏幕<span class="k">F</span></div><div class="mi">上传到图床<span class="k">U</span></div><div class="mi">问 AI</div><div class="ms"></div><div class="mi">反转顺序</div><div class="mi">清空</div>';
-  m.style.display = 'block'; m.style.left = '900px'; m.style.top = '540px'; m.onclick = ev => { m.style.display = 'none'; if (ev.target.textContent.startsWith('反转')) change(() => S.items.reverse()); if (ev.target.textContent.startsWith('清空')) change(() => S.items = []); }; e.stopPropagation(); };
+$('stEdit').onclick = () => { const L = layout(), seam = S.mode === 'seam'; const html = [...$('res').querySelectorAll('.tile')].map(t => t.outerHTML).join('');
+  show('editor', { src: 'stitch', composed: { name: '拼接结果', w: L.W, h: L.H, composedHTML: `<div class="${!seam && S.bg === 'transparent' ? 'checker' : ''}" style="position:relative;width:${L.W}px;height:${L.H}px;background:${seam ? '#fff' : bgCSS(S.bg)}">${html}</div>` } }); };
 
-// Canvas: select, reorder by dragging, crop by dragging the edge handles, toolbar actions.
-let sdrag = null;
-$('cv').addEventListener('mouseover', e => { document.querySelectorAll('.tile-ov').forEach(o => o.classList.remove('hov')); const id = tileAt(e)?.dataset.id; if (id) document.querySelector(`.tile-ov[data-id="${id}"]`)?.classList.add('hov'); });
-function tileAt(e) { const p = cvPoint(e); const b = S.boxes?.find(b => p[0] >= b.x && p[0] <= b.x + b.w && p[1] >= b.y && p[1] <= b.y + b.h); return b ? { dataset: { id: b.e.im.id }, b } : null; }
-function cvPoint(e) { const r = $('cv').getBoundingClientRect(); return [(e.clientX - r.left - S.ox) / S.k, (e.clientY - r.top - S.oy) / S.k]; }
+const cvPoint = e => { const r = $('cv').getBoundingClientRect(); return [(e.clientX - r.left - S.ox) / S.k, (e.clientY - r.top - S.oy) / S.k]; };
+const tileAt = e => { const p = cvPoint(e); return S.boxes?.find(b => p[0] >= b.x && p[0] <= b.x + b.w && p[1] >= b.y && p[1] <= b.y + b.h); };
 $('cv').addEventListener('mousedown', e => {
-  if (current !== 'stitch') return;
-  const a = e.target.closest('[data-a]');
-  if (a) { const id = a.closest('.tile-ov').dataset.id, i = S.items.indexOf(id);
-    if (a.dataset.a === 'del') change(() => { S.items.splice(i, 1); S.sel = null; });
-    if (a.dataset.a === 'prev' && i > 0) change(() => S.items.splice(i - 1, 0, S.items.splice(i, 1)[0]));
-    if (a.dataset.a === 'next' && i < S.items.length - 1) change(() => S.items.splice(i + 1, 0, S.items.splice(i, 1)[0]));
-    if (a.dataset.a === 'edit') show('editor', { src: 'stitch', id });
-    e.stopPropagation(); return; }
+  if (current !== 'stitch') return; $('addpop').style.display = 'none';
   const h = e.target.closest('.ch');
-  if (h) { const id = h.closest('.tile-ov').dataset.id, b = S.boxes.find(b => b.e.im.id === id); hist.push(snap()); sdrag = { crop: h.dataset.e, id, y: e.clientY, x: e.clientX, c: { ...(S.crops[id] || { t: 0, b: 0 }) }, k: b.k }; return; }
-  const t = tileAt(e); if (!t) { S.sel = null; renderStitch(); return; }
-  S.sel = t.dataset.id; sdrag = { id: t.dataset.id, x: e.clientX, y: e.clientY, moving: false, b: t.b }; renderStitch();
+  if (h) { const id = h.closest('.tov').dataset.id, b = S.boxes.find(b => b.e.im.id === id); hist.push(snap()); fut.length = 0; sdrag = { crop: h.dataset.e, id, x: e.clientX, y: e.clientY, c: { ...(S.crops[id] || { t: 0, b: 0 }) }, k: b.k }; return; }
+  const b = tileAt(e); if (!b) { S.sel = null; renderStitch(); return; }
+  S.sel = b.e.im.id; sdrag = { id: S.sel, x: e.clientX, y: e.clientY, moving: false }; renderStitch();
 });
 window.addEventListener('mousemove', e => {
   if (!sdrag || current !== 'stitch') return;
-  if (sdrag.crop) { const im = byId(sdrag.id), d = (sdrag.crop === 't' && S.dir === 'h' ? e.clientX - sdrag.x : e.clientY - sdrag.y) / S.k / sdrag.k; const c = { ...sdrag.c };
+  if (sdrag.crop) { const im = byId(sdrag.id), d = (S.dir === 'h' ? e.clientX - sdrag.x : e.clientY - sdrag.y) / S.k / sdrag.k, c = { ...sdrag.c };
     if (sdrag.crop === 't') c.t = Math.max(0, Math.min(im.h - c.b - 40, sdrag.c.t + d)); else c.b = Math.max(0, Math.min(im.h - c.t - 40, sdrag.c.b - d));
     S.crops[sdrag.id] = c; renderStitch(); return; }
   if (!sdrag.moving && Math.hypot(e.clientX - sdrag.x, e.clientY - sdrag.y) < 5) return;
   sdrag.moving = true;
-  const g = $('ghost'), desk = $('desk').getBoundingClientRect(), b = sdrag.b, w = Math.min(160, b.w * S.k), h = w * b.h / b.w;
-  g.style.display = 'block'; g.style.width = w + 'px'; g.style.height = Math.min(h, 200) + 'px';
-  if (!g.dataset.id || g.dataset.id !== sdrag.id) { g.dataset.id = sdrag.id; g.innerHTML = thumb(byId(sdrag.id), w, 200); }
-  g.style.left = e.clientX - desk.left + 8 + 'px'; g.style.top = e.clientY - desk.top - 26 + 8 + 'px';
-  document.querySelector(`.tilebox[data-id="${sdrag.id}"]`)?.classList.add('dragging');
-  const p = cvPoint(e), axis = S.dir === 'h' ? 0 : 1; let idx = S.boxes.length;
+  const g = $('ghost'), d = $('desk').getBoundingClientRect(), cvr = $('cv').getBoundingClientRect(), pins = $('pins');
+  if (g.dataset.id !== sdrag.id) { g.dataset.id = sdrag.id; g.innerHTML = thumb(byId(sdrag.id), 120, 120); }
+  Object.assign(g.style, { display: 'block', left: e.clientX - d.left + 8 + 'px', top: e.clientY - d.top - 18 + 'px' });
+  if (sdrag.strip) {
+    const ths = [...document.querySelectorAll('#strip .th')]; let idx = ths.length;
+    for (let i = 0; i < ths.length; i++) { const r = ths[i].getBoundingClientRect(); if (e.clientX < r.left + r.width / 2) { idx = i; break; } }
+    sdrag.idx = idx; ths.forEach(t => t.classList.toggle('drag', t.dataset.id === sdrag.id));
+    const ref = ths[Math.min(idx, ths.length - 1)].getBoundingClientRect();
+    Object.assign(pins.style, { display: 'block', width: '3px', height: '50px', left: (idx >= ths.length ? ref.right + 2 : ref.left - 5) - cvr.left + 'px', top: ref.top - cvr.top + 3 + 'px' });
+    return;
+  }
+  document.querySelector(`.tile[data-id="${sdrag.id}"]`)?.classList.add('dragging');
+  const p = cvPoint(e), ax = S.dir === 'h' ? 0 : 1; let idx = S.boxes.length;
   if (S.dir === 'g') { idx = S.boxes.findIndex(b => p[1] < b.y + b.h && p[0] < b.x + b.w / 2); if (idx < 0) idx = S.boxes.length; }
-  else for (let i = 0; i < S.boxes.length; i++) { const b = S.boxes[i]; if (p[axis] < (axis ? b.y + b.h / 2 : b.x + b.w / 2)) { idx = i; break; } }
+  else for (let i = 0; i < S.boxes.length; i++) { const b = S.boxes[i]; if (p[ax] < (ax ? b.y + b.h / 2 : b.x + b.w / 2)) { idx = i; break; } }
   sdrag.idx = idx;
-  const ins = $('ins'), cvr = $('cv').getBoundingClientRect(), ref = S.boxes[Math.min(idx, S.boxes.length - 1)], after = idx >= S.boxes.length;
-  if (S.dir === 'h') Object.assign(ins.style, { display: 'block', width: '4px', height: ref.h * S.k + 'px', left: S.ox + (after ? ref.x + ref.w : ref.x) * S.k - 4 + 'px', top: S.oy + ref.y * S.k + 'px' });
-  else Object.assign(ins.style, { display: 'block', height: '4px', width: ref.w * S.k + 'px', left: S.ox + ref.x * S.k + 'px', top: S.oy + (after ? ref.y + ref.h : ref.y) * S.k - 2 + 'px' });
+  const ref = S.boxes[Math.min(idx, S.boxes.length - 1)], after = idx >= S.boxes.length;
+  if (S.dir === 'h') Object.assign(pins.style, { display: 'block', width: '3px', height: ref.h * S.k + 'px', left: S.ox + (after ? ref.x + ref.w : ref.x) * S.k - 3 + 'px', top: S.oy + ref.y * S.k + 'px' });
+  else Object.assign(pins.style, { display: 'block', height: '3px', width: ref.w * S.k + 'px', left: S.ox + ref.x * S.k + 'px', top: S.oy + (after ? ref.y + ref.h : ref.y) * S.k - 2 + 'px' });
 });
 window.addEventListener('mouseup', () => {
-  if (!sdrag || current !== 'stitch') { sdrag = null; return; }
+  if (current !== 'stitch' || !sdrag) return;
   if (sdrag.moving && sdrag.idx !== undefined) { const from = S.items.indexOf(sdrag.id); let to = sdrag.idx; if (to > from) to--; if (to !== from) change(() => S.items.splice(to, 0, S.items.splice(from, 1)[0])); else renderStitch(); }
-  $('ghost').style.display = 'none'; $('ghost').dataset.id = ''; $('ins').style.display = 'none'; sdrag = null;
+  else if (sdrag.crop) renderStitch();
+  $('ghost').style.display = 'none'; $('ghost').dataset.id = ''; $('pins').style.display = 'none'; sdrag = null;
 });
 
-/* ======================= keyboard ======================= */
+/* ======================= tooltips & keys ======================= */
+document.addEventListener('mouseover', e => { const t = e.target.closest('[data-tip]'), tip = $('tip');
+  if (!t) { tip.style.display = 'none'; return; } const r = t.getBoundingClientRect(), d = $('desk').getBoundingClientRect();
+  tip.textContent = t.dataset.tip; tip.style.display = 'block'; tip.style.left = r.left - d.left + r.width / 2 - tip.offsetWidth / 2 + 'px'; tip.style.top = r.top - d.top - 28 + 'px'; });
 document.addEventListener('keydown', e => {
   const cmd = e.metaKey || e.ctrlKey;
   if (current === 'shelf') { if (e.key === 'Escape' && checked.length) { checked = []; renderShelf(); } if (cmd && e.key.toLowerCase() === 'j' && checked.length >= 2) { e.preventDefault(); show('stitch', { items: [...checked] }); } }
   if (current === 'editor') {
     if (ed.cropping) { if (e.key === 'Enter') endCrop(true); if (e.key === 'Escape') endCrop(false); return; }
     if (cmd && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? edRedo() : edUndo(); return; }
-    if (cmd) return;
-    const k = e.key.toUpperCase(); if (k === 'X') { startCrop(); return; }
+    if (e.key === 'Escape') { cancelEditor(); return; }
+    if (cmd) return; const k = e.key.toUpperCase(); if (k === 'X') { startCrop(); return; }
     const t = TOOLS.find(t => t[1] === k); if (t) { ed.tool = t[0]; renderEditor(); }
   }
   if (current === 'stitch') {
     if (cmd && e.key.toLowerCase() === 'z') { e.preventDefault(); (e.shiftKey ? $('stRedo') : $('stUndo')).click(); }
     if ((e.key === 'Backspace' || e.key === 'Delete') && S.sel) change(() => { S.items.splice(S.items.indexOf(S.sel), 1); S.sel = null; });
-    if (e.key === 'Escape') { S.sel = null; renderStitch(); }
   }
 });
-document.addEventListener('click', e => { if (!e.target.closest('.pop') && !e.target.closest('#edMore') && !e.target.closest('#stMore') && !e.target.closest('.card')) closePops(); });
+document.addEventListener('click', e => { if (!e.target.closest('#ctx') && !e.target.closest('.card')) $('ctx').style.display = 'none';
+  if (!e.target.closest('#addpop') && !e.target.closest('#addBtn')) $('addpop').style.display = 'none'; });
 
 /* ======================= boot ======================= */
 renderShelf();
 const startQ = Q.get('s') || 'shelf';
 if (Q.get('sel')) { checked = Q.get('sel').split(',').filter(Boolean); renderShelf(); }
 show(startQ, startQ === 'editor' ? { src: Q.get('src') || 'file', id: Q.get('id') || 'c2' } : startQ === 'stitch' ? { items: (Q.has('items') ? Q.get('items') : 'c1,c2,c3').split(',').filter(Boolean) } : {});
-if (startQ === 'stitch') {
-  if (Q.get('dir')) { S.dir = Q.get('dir'); } if (Q.get('dedup') === '0') S.dedup = false; if (Q.get('gap')) S.gap = +Q.get('gap'); if (Q.get('pad')) S.pad = +Q.get('pad');
-  if (Q.get('rad')) S.rad = +Q.get('rad'); if (Q.get('bg')) S.bg = Q.get('bg'); if (Q.get('size')) S.size = Q.get('size'); if (Q.get('sel1')) S.sel = Q.get('sel1'); renderStitch();
-}
-if (startQ === 'editor') { if (Q.get('crop') === '1') startCrop(); if (Q.get('close') === '1') { ed.dirty = true; renderEditor(); $('edLights').querySelector('i').click(); } }
-if (startQ === 'finder') { /* menus already open */ }
+if (startQ === 'stitch') { ['mode', 'dir', 'bg'].forEach(k => Q.get(k) && (S[k] = Q.get(k))); ['gap', 'pad', 'rad', 'cols'].forEach(k => Q.get(k) && (S[k] = +Q.get(k)));
+  if (Q.get('dedup') === '0') S.dedup = false; if (Q.get('sel1')) S.sel = Q.get('sel1'); renderStitch(); if (Q.get('add') === '1') openAdd(); }
+if (startQ === 'editor') { if (Q.get('crop') === '1') startCrop(); if (Q.get('more') === '1') { ed.more = true; renderEditor(); } if (Q.get('close') === '1') { ed.dirty = true; cancelEditor(); } }
 </script>
 </body>
 </html>
