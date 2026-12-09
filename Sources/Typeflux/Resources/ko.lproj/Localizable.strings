@@ -935,6 +935,7 @@
 "settings.models.card.custom.summary" = "자체 기본 URL, 모델 및 API 키를 사용하여 호환 가능한 엔드포인트를 수동으로 구성합니다.";
 "settings.models.card.freeModel.summary" = "사용 가능한 무료 텍스트 모델 중에서 선택하세요.";
 "settings.models.card.openRouter.summary" = "OpenRouter의 통합 OpenAI 호환 API은 사전 입력된 공식 엔드포인트와 유연한 모델 라우팅을 갖추고 있습니다.";
+"settings.models.card.aimlAPI.summary" = "하나의 AI/ML API 키로 OpenAI, Anthropic, Google, DeepSeek, Qwen 등의 채팅 모델을 OpenAI 호환 엔드포인트를 통해 사용합니다.";
 "settings.models.card.openAI.summary" = "고정된 엔드포인트와 내장된 모델 제안을 갖춘 OpenAI 호스팅 모델입니다.";
 "settings.models.card.anthropic.summary" = "Claude는 단순화된 API 키 설정을 사용하여 Anthropic의 기본 메시지 API을 통해 모델을 만듭니다.";
 "settings.models.card.gemini.summary" = "Gemini는 Google의 기본 생성 언어 API을(를) 통해 모델을 만듭니다.";

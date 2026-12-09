@@ -123,6 +123,8 @@ struct ModelProviderIcon: View {
             "xmark.triangle.circle.square.fill"
         case .openRouter:
             "arrow.triangle.branch"
+        case .aimlAPI:
+            "square.stack.3d.up"
         case .openAI:
             "circle.hexagongrid"
         case .anthropic:

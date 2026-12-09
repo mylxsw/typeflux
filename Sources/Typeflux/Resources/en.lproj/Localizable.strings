@@ -944,6 +944,7 @@
 "settings.models.card.custom.summary" = "Configure any compatible endpoint manually with your own base URL, model, and API key.";
 "settings.models.card.freeModel.summary" = "Choose from the available free text models.";
 "settings.models.card.openRouter.summary" = "OpenRouter's unified OpenAI-compatible API with a prefilled official endpoint and flexible model routing.";
+"settings.models.card.aimlAPI.summary" = "One AI/ML API key for chat models from OpenAI, Anthropic, Google, DeepSeek, Qwen and others through an OpenAI-compatible endpoint.";
 "settings.models.card.openAI.summary" = "OpenAI-hosted models with a fixed endpoint and built-in model suggestions.";
 "settings.models.card.anthropic.summary" = "Claude models through Anthropic's native Messages API with a simplified API key setup.";
 "settings.models.card.gemini.summary" = "Gemini models through Google's native Generative Language API.";

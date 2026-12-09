@@ -1827,7 +1827,7 @@ struct StudioView: View {
                 )
                 .toggleStyle(.switch)
 
-            case .freeModel, .customLLM, .openRouter, .openAI, .anthropic, .gemini, .deepSeek,
+            case .freeModel, .customLLM, .openRouter, .aimlAPI, .openAI, .anthropic, .gemini, .deepSeek,
                  .kimi, .qwen, .zhipu, .minimax, .grok, .groq, .xiaomi, .openCodeZen, .openCodeGo:
                 llmRemoteProviderForm
 
@@ -2205,7 +2205,7 @@ struct StudioView: View {
         case .freeModel:
             !viewModel.llmModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 && FreeLLMModelRegistry.resolve(modelName: viewModel.llmModel) != nil
-        case .customLLM, .openRouter, .openAI, .anthropic, .gemini, .deepSeek, .kimi, .qwen, .zhipu,
+        case .customLLM, .openRouter, .aimlAPI, .openAI, .anthropic, .gemini, .deepSeek, .kimi, .qwen, .zhipu,
              .minimax, .grok, .groq, .xiaomi, .openCodeZen, .openCodeGo:
             !viewModel.llmAPIKey.isEmpty && !viewModel.llmBaseURL.isEmpty
                 && !viewModel.llmModel.isEmpty
@@ -2266,6 +2266,8 @@ struct StudioView: View {
             URL(string: "https://console.groq.com/keys")
         case .openRouter:
             URL(string: "https://openrouter.ai/settings/keys")
+        case .aimlAPI:
+            URL(string: "https://aimlapi.com/app/keys")
         case .kimi:
             URL(string: "https://platform.moonshot.cn/console/api-keys")
         case .qwen:
@@ -2301,7 +2303,7 @@ struct StudioView: View {
             STTProvider.whisperAPI.displayName
         case .ollama:
             LLMProvider.ollama.displayName
-        case .freeModel, .customLLM, .openRouter, .openAI, .anthropic, .gemini, .deepSeek, .kimi,
+        case .freeModel, .customLLM, .openRouter, .aimlAPI, .openAI, .anthropic, .gemini, .deepSeek, .kimi,
              .qwen, .zhipu, .minimax, .grok, .groq, .xiaomi, .openCodeZen, .openCodeGo:
             focusedLLMRemoteProvider?.displayName ?? LLMProvider.openAICompatible.displayName
         case .multimodalLLM:

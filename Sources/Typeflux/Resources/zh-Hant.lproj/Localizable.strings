@@ -942,6 +942,7 @@
 "settings.models.card.custom.summary" = "手動設定任意相容端點，自訂 Base URL、模型與 API Key。";
 "settings.models.card.freeModel.summary" = "從可用的免費文字模型中選擇。";
 "settings.models.card.openRouter.summary" = "使用 OpenRouter 統一的 OpenAI 相容 API，預填官方網址，並支援靈活選擇與路由模型。";
+"settings.models.card.aimlAPI.summary" = "使用一個 AI/ML API 金鑰，透過 OpenAI 相容介面呼叫 OpenAI、Anthropic、Google、DeepSeek、Qwen 等廠商的對話模型。";
 "settings.models.card.openAI.summary" = "使用 OpenAI 官方託管模型，內建固定網址與常用模型建議。";
 "settings.models.card.anthropic.summary" = "透過 Anthropic 原生 Messages API 使用 Claude 模型，只需填入 API Key。";
 "settings.models.card.gemini.summary" = "透過 Google 原生 Generative Language API 使用 Gemini 模型。";

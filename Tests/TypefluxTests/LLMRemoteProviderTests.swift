@@ -121,6 +121,7 @@ final class LLMRemoteProviderTests: XCTestCase {
             LLMRemoteProvider.settingsDisplayOrder,
             [
                 .typefluxCloud,
+                .aimlAPI,
                 .anthropic,
                 .deepSeek,
                 .freeModel,
@@ -287,6 +288,35 @@ extension LLMRemoteProviderTests {
 
     func testOpenRouterDefaultBaseURL() {
         XCTAssertEqual(LLMRemoteProvider.openRouter.defaultBaseURL, "https://openrouter.ai/api/v1")
+    }
+
+    func testAIMLAPIUsesOpenAICompatibleEndpoint() {
+        XCTAssertEqual(LLMRemoteProvider.aimlAPI.defaultBaseURL, "https://api.aimlapi.com/v1")
+        XCTAssertEqual(LLMRemoteProvider.aimlAPI.apiStyle, .openAICompatible)
+        XCTAssertEqual(LLMRemoteProvider.aimlAPI.displayName, "AI/ML API")
+        XCTAssertFalse(LLMRemoteProvider.aimlAPI.supportsNativeStructuredOutput)
+        XCTAssertEqual(LLMRemoteProvider(rawValue: "aimlAPI"), .aimlAPI)
+    }
+
+    func testAIMLAPISuggestedModelsUseCatalogIDs() {
+        let models = LLMRemoteProvider.aimlAPI.suggestedModels
+        XCTAssertEqual(LLMRemoteProvider.aimlAPI.defaultModel, "openai/gpt-5.4-mini")
+        XCTAssertEqual(Set(models).count, models.count)
+        XCTAssertTrue(models.allSatisfy { $0.contains("/") })
+        XCTAssertTrue(LLMRemoteProvider.custom.suggestedModels.contains("openai/gpt-5.4-mini"))
+    }
+
+    func testAIMLAPIMapsToItsOwnStudioProvider() {
+        XCTAssertEqual(LLMRemoteProvider.aimlAPI.studioProviderID, .aimlAPI)
+        XCTAssertEqual(LLMRemoteProvider.from(providerID: .aimlAPI), .aimlAPI)
+        XCTAssertEqual(StudioModelProviderID.aimlAPI.domain, .llm)
+    }
+
+    func testAddingAIMLAPIKeepsOpenAIAsDefaultProvider() {
+        XCTAssertEqual(LLMRemoteProvider.defaultProvider, .openAI)
+        XCTAssertEqual(LLMRemoteProvider.settingsDisplayOrder.dropFirst().first, .aimlAPI)
+        XCTAssertEqual(OnboardingLLMProvider.moreProviders.first, .remote(.aimlAPI))
+        XCTAssertFalse(OnboardingLLMProvider.primaryOrder.contains(.remote(.aimlAPI)))
     }
 
     func testOpenAISuggestedModelsNotEmpty() {
