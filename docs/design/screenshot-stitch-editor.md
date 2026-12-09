@@ -65,8 +65,8 @@
 | 启动器 | `bj` / 编辑图片：打开剪贴板里最新的图片；图片文件结果上 `⌘E` | `pj` / 拼图：打开拼接面板；多选图片文件后 `⌘J` | — |
 | 编辑器 ⋯ | — | 加入拼接（`⌘J`） | `editor-more` |
 
-- 剪贴板多选时，非图片卡片变淡；选中项里有非图片时「拼接」不可用。`.images` 条目按其中每一张计入。
-- Finder 入口靠 `Info.plist` 的 `NSServices`（`public.image` 文件）和 `CFBundleDocumentTypes`（`LSHandlerRank = Alternate`，不抢默认打开方式），不需要 App Extension。
+- 剪贴板多选只收图片：`⌘`-点击非图片条目或文件已丢失的条目不会选中。`.images` 条目按其中每一张计入。
+- Finder 入口靠 `Info.plist` 的 `CFBundleDocumentTypes`（`LSHandlerRank = Alternate`，不抢默认打开方式）：「打开方式 → Typeflux」，选一张进编辑器，选多张进拼接面板。不需要 App Extension。`NSServices` 服务菜单这一版没做。
 
 ## 4. 编辑现成图片（截图 `editor` `editor-crop` `editor-more` `editor-close` `light-editor`）
 
@@ -110,7 +110,7 @@
 - 已经画了标注再返回，弹现有的提示卡片「返回拼接？这次的标注会丢掉，拼接的图片和设置都还在」：继续编辑 / 复制 / **返回拼接**。标注画在拼好的图上，回去改排列后位置对不上，所以不带回。
 - ✕ 是「关闭拼接」（`⌘W`），和拼接面板的「取消」一样结束整个流程；✓ 复制 / 保存也结束整个流程。
 
-**预览里的操作**：拖动图片换顺序（显示插入线）；点选一张后拖上下边缘（横向时左右边缘）裁掉多余部分，比如每张都有的状态栏；`⌫` 移出选中的图；`⌘Z` / `⇧⌘Z` 撤销重做所有操作。
+**预览里的操作**：点选一张后拖上下边缘裁掉多余部分，比如每张都有的状态栏（各种排列都是上下边缘）；换顺序在图片条里拖动；`⌫` 移出选中的图；`⌘Z` / `⇧⌘Z` 撤销重做所有操作。
 
 **规则**：
 - 统一宽度 / 高度时**按最小的一张缩小**，从不放大。
@@ -123,7 +123,7 @@
 - 条件：无痕 + 竖向，相邻两张**像素宽度相同**。不满足时开关置灰并说明原因（「只有竖向排列时可用」「图片宽度不同，没有可去掉的重叠」）。
 - 检测：复用 `ScrollFrameSignature` 的行签名，先找两张顶部相同的行（固定顶栏），再找让上一张底部与下一张某段吻合的位移。吻合 ≥ 24 px 且置信度过阈值才采纳；不确定就不裁。
 - 结果：下一张从「顶栏 + 重叠」之后开始；预览里接缝处显示绿色虚线和「✓ 顶栏 + 360 px 重叠」，选项里显示「已找到 2 处，共去掉 924 px」。虚线和标签不进输出。
-- 默认开；关掉保留每张的完整内容。手动裁边后重新检测。检测在后台执行，单对 ≤ 30 ms（两张 1170 px 宽截图）。
+- 默认开；关掉保留每张的完整内容。手动裁边后重新检测。检测在后台执行，同一对结果缓存。实测单对 45–71 ms（两张 1170 × 2520 截图，调试构建，随机内容的最坏情况），不占主线程。
 
 ## 7. 实现要点
 
@@ -134,12 +134,12 @@
 | 裁剪 | `ScreenshotAnnotationTool` 加 `.crop`；画布级 `cropRect` 和标注一起进撤销历史；`ScreenshotRenderer` 先裁后画；裁剪框复用选区的绘制代码 |
 | 图片读取 | `ScreenshotImageLoader`：ImageIO 解码、DPI、方向归一、100 MP 上限、GIF 首帧 |
 | 拼接 | 纯函数 `ScreenshotStitchLayout`（尺寸 + 方式 + 选项 → 每张的位置和缩放、输出尺寸）；`ScreenshotStitchOverlap`（行签名 → 顶栏 / 重叠）；`ScreenshotStitchRenderer`（一次画到输出尺寸的 `CGContext`；带间隙方式复用 `ScreenshotBeautification` 的背景和阴影绘制）；`ScreenshotStitchPanelController` + `ScreenshotStitchView`（从美化面板抽出共用的外壳、色板、滑块行） |
-| 剪贴板 | `ClipboardPanelModel` 新增有序 `checkedEntryIDs`、`toggleCheck`、`stitchChecked`；`ClipboardPanelKeyCommand` 新增 `⌘J`、图片上的 `⌘E`；`ClipboardEntryAction` 新增 `.editImage`、`.selectForStitch`、`.stitch` |
-| 入口 | 保存提示加「编辑」；`AskScreenshotPlugin` 新增 `bj` / `pj`；`Info.plist` 加 `NSServices`、`CFBundleDocumentTypes`，`TypefluxApplication` 处理 `application(_:open:)` 和服务回调 |
+| 剪贴板 | `ClipboardPanelModel+Stitch` 管有序的 `stitchSelection`、`toggleStitch`、`stitchPicked`；`ClipboardPanelKeyCommand` 新增 `⌘J`，图片上的 `⌘E` 改为编辑图片；`ClipboardEntryAction` 新增 `.editImage`、`.stitchImages` |
+| 入口 | 保存提示加「编辑」；新插件 `AskImageEditPlugin` 提供 `bj` / `编辑图片`、`pj` / `拼图`；`Info.plist` 加 `CFBundleDocumentTypes`，`TypefluxApplication` 在 `application(_:open:)` 里接图片文件 |
 | 进程 | 都在截图功能进程里打开，其他进程用现有的 `FeatureProcess.send` 转发 |
 | 本地化 | 中、繁、英、日、韩 |
 
-**测试（每个 PR 改动覆盖率 ≥ 90%）**：`ScreenshotStitchLayout`（两种方式 × 三种排列 × 统一尺寸、间距、留白、裁边、16384 缩小、单张 / 20 张）；`ScreenshotStitchOverlap`（相同顶栏、无重叠、宽度不同、纯色图、误配防护）；`ScreenshotImageLoader`（各格式、DPI、超大图、GIF）；`ScreenshotDelivery`（副本命名、覆盖走废纸篓、失败回退）；剪贴板多选顺序、非图片禁用、`.images` 展开、按键；来源 → 保存方式映射、关闭确认；裁剪撤销；渲染按 `ScreenshotEditorOverlayTests` 的方式出截图对比。
+**测试（每个 PR 改动覆盖率 ≥ 90%）**：`ScreenshotStitchLayout`（两种方式 × 三种排列 × 统一尺寸、间距、留白、裁边、16384 缩小、单张 / 20 张）；`ScreenshotStitchOverlap`（相同顶栏、无重叠、宽度不同、纯色图、误配防护）；`ScreenshotImageLoader`（各格式、DPI、超大图、GIF）；`ScreenshotOutput`（副本命名、覆盖走废纸篓、失败回退）；剪贴板多选顺序、非图片禁用、`.images` 展开、按键；来源 → 保存方式映射、关闭确认；裁剪撤销；渲染按 `ScreenshotEditorOverlayTests` 的方式出截图对比。
 
 **性能目标**：点「编辑」到出图 ≤ 300 ms（1170 × 2532 PNG）；拼接选项改动后预览 ≤ 50 ms（预览用缩略图）；导出 10 张 1170 × 2532 ≤ 1 s，峰值内存 ≤ 输出图大小的 2 倍。
 
@@ -169,3 +169,20 @@
 3. **`⌘S` 对文件存副本、覆盖放 ⋯** 是否同意？截图常常是证据，覆盖风险大。
 4. **启动器关键词** `bj`（编辑图片）、`pj`（拼图）是否需要换？
 5. **拼接上限** 20 张、最长边 16384 px 是否合适？
+
+## 实现截图
+
+`ScreenshotStitchVisualTests` 用真实视图渲染（设置 `TYPEFLUX_SCREENSHOT_SNAPSHOTS` 时写出 PNG），见 `implemented/`：
+
+| 文件 | 内容 |
+|---|---|
+| `stitch-1-gap-vertical.png` | 带间隙、竖向、薄荷背景 |
+| `stitch-2-seamless-overlap.png` | 无痕：3 张聊天截图去掉 2 处重复，消息 1→26 连续 |
+| `stitch-4-seamless-zh.png` / `stitch-5-grid-zh.png` | 中文界面：无痕、网格每行 3 |
+| `stitch-6-selected-trim.png` | 选中一张，上下边缘手柄裁边，透明背景 |
+| `stitch-7-add-menu.png` | 「+」菜单：剪贴板图片（已加入的打勾）、截一张、从文件 |
+| `stitch-0-empty.png` | 空面板 |
+| `edit-1-crop.png` | 打开的图片：标注 + 裁剪框、比例选项 |
+| `edit-2-leave-file.png` / `edit-3-leave-stitch.png` | 有改动时关闭 / 返回拼接的确认 |
+| `clipboard-1-stitch-pick.png` | 剪贴板 ⌘-点击选图，序号角标和「拼接 ⌘J」栏 |
+
