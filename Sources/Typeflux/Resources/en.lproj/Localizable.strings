@@ -1940,7 +1940,7 @@
 "ask.settings.local.title" = "Keep new conversations";
 "ask.settings.local.subtitle" = "With Only on this Mac, new conversations are not uploaded to Typeflux Cloud and use the models you set up. Existing conversations stay where they are. You can pick either kind from the new conversation menu or the storage icon in the composer. When signed out, every conversation stays on this Mac.";
 "ask.settings.search.title" = "Web search on this Mac";
-"ask.settings.search.subtitle" = "Local conversations can search the web with your own Tavily, Brave Search or Cloudflare key, stored in the keychain.";
+"ask.settings.search.subtitle" = "Local conversations can search the web with your own Tavily, Brave Search, Cloudflare or AI/ML API key, stored in the keychain.";
 "ask.settings.search.provider" = "Search provider";
 "ask.settings.search.none" = "Off";
 "ask.settings.search.key" = "API key";

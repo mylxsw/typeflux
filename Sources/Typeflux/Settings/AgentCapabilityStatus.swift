@@ -140,6 +140,7 @@ struct AgentCapabilityStatus: Equatable, Identifiable {
         case .tavily: "Tavily"
         case .brave: "Brave Search"
         case .cloudflare: "Cloudflare Web Search"
+        case .aimlAPI: "AI/ML API"
         }
     }
 
