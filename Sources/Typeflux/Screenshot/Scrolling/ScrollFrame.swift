@@ -157,6 +157,26 @@ struct ScrollFrameSignature: Equatable, Sendable {
                         comparable: bins == other.bins).mean
     }
 
+    /// A small strip has detailed pixels that stayed put while its shifted counterpart changed.
+    /// Plain backgrounds and page content that matches at the scroll offset cannot establish this.
+    func hasStationaryDetail(row: Int, columns: Range<Int>, previous: ScrollFrameSignature, shift: Int) -> Bool {
+        let same = row * samples
+        let aligned = (row - shift) * samples
+        var low = UInt8.max, high = UInt8.min
+        var changed = 0
+        for column in columns {
+            let level = previous.fine[same + column]
+            let difference = abs(Int(level) - Int(fine[same + column]))
+            guard difference <= Self.rowTolerance else { return false }
+            low = min(low, level)
+            high = max(high, level)
+            if abs(Int(level) - Int(fine[aligned + column])) >= Int(Self.detailThreshold) {
+                changed += 1
+            }
+        }
+        return high - low >= Self.detailThreshold && changed >= 2
+    }
+
     private func fineDifference(_ row: Int, _ otherRow: Int, _ other: ScrollFrameSignature) -> (mean: Int, max: Int) {
         Self.difference(fine, row * samples, other.fine, otherRow * other.samples, count: samples,
                         comparable: samples == other.samples)
