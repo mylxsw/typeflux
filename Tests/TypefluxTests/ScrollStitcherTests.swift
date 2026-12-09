@@ -82,6 +82,67 @@ final class ScrollStitcherTests: XCTestCase {
         XCTAssertEqual(Fixtures.bytes(of: image), page.expected(lastOffset: 360, scrollingHeight: scrolling))
     }
 
+    func testFloatingBottomControlAppearsOnlyInTheFinalViewportTail() throws {
+        var page = Fixtures.page(width: 384)
+        for index in page.bytes.indices where index % 4 != 3 {
+            page.bytes[index] = 255 - page.bytes[index]
+        }
+
+        let controlRows = 181 ..< 204
+        func frame(at offset: Int) throws -> ScrollFrame {
+            var pixels = Fixtures.bytes(of: page.frameImage(offset: offset, scrollingHeight: scrolling))
+            // A dark floating control with faint edges and three bright dots like the report.
+            for row in controlRows {
+                for column in 177 ..< 207 {
+                    let relativeX = column - 192
+                    let relativeY = row - 192
+                    let shape = relativeX * relativeX * 121 + relativeY * relativeY * 225
+                    guard shape <= 27225 else { continue }
+                    let dot = [-9, 0, 9].contains { center in
+                        let delta = relativeX - center
+                        return delta * delta + relativeY * relativeY <= 9
+                    }
+                    let shade: UInt8 = dot ? 190 : shape >= 21500 ? 25 : 10
+                    let index = (row * page.width + column) * 4
+                    for channel in 0 ..< 3 { pixels[index + channel] = shade }
+                }
+            }
+            let image = try XCTUnwrap(Fixtures.Pixels(width: page.width, height: scrolling, bytes: pixels)
+                .makeImage(space: Fixtures.space))
+            return try XCTUnwrap(ScrollFrame(image: image))
+        }
+        func checkImage(_ stitcher: ScrollStitcher, offset: Int) throws {
+            let full = page.expected(lastOffset: offset, scrollingHeight: scrolling)
+            let rowBytes = page.width * 4
+            let split = (offset + controlRows.lowerBound) * rowBytes
+            let tail = Fixtures.bytes(of: try frame(at: offset).image)
+                .suffix((scrolling - controlRows.lowerBound) * rowBytes)
+            XCTAssertEqual(Fixtures.bytes(of: try XCTUnwrap(stitcher.makeImage())), Array(full[..<split]) + tail)
+        }
+        var stitcher = ScrollStitcher()
+        XCTAssertEqual(stitcher.add(try frame(at: 0)), .started)
+        XCTAssertEqual(stitcher.add(try frame(at: 70)), .appended(rows: 70, suspicious: false))
+        XCTAssertGreaterThanOrEqual(stitcher.footerHeight, scrolling - controlRows.lowerBound)
+        XCTAssertEqual(stitcher.add(try frame(at: 145)), .appended(rows: 75, suspicious: false))
+        try checkImage(stitcher, offset: 145)
+        XCTAssertTrue(stitcher.removeLastSegment())
+        try checkImage(stitcher, offset: 70)
+        XCTAssertEqual(stitcher.add(try frame(at: 145)), .appended(rows: 75, suspicious: false))
+        try checkImage(stitcher, offset: 145)
+
+        let permittedGrowth = 5
+        var limited = ScrollStitcher(maxPixels: (scrolling + permittedGrowth) * page.width)
+        XCTAssertEqual(limited.add(try frame(at: 0)), .started)
+        XCTAssertEqual(limited.add(try frame(at: 70)), .reachedLimit(rows: permittedGrowth))
+        let rowBytes = page.width * 4
+        let seam = scrolling - limited.footerHeight
+        let split = seam * rowBytes
+        let contiguous = try Fixtures.bytes(of: frame(at: 70).image)
+        let tailEnd = (scrolling + permittedGrowth - 70) * rowBytes
+        let tail = contiguous[(seam - 70) * rowBytes ..< tailEnd]
+        XCTAssertEqual(Fixtures.bytes(of: try XCTUnwrap(limited.makeImage())), Array(page.bytes[..<split]) + tail)
+    }
+
     /// The frame at `offset` with the 12 rows under the 30-row header blurred differently each time,
     /// as macOS 26 does with content scrolling under a pinned bar.
     private func blurredUnderHeader(_ page: Fixtures.Page, offset: Int) -> (frame: ScrollFrame, band: [UInt8]) {
@@ -369,6 +430,18 @@ final class ScrollStitcherTests: XCTestCase {
         XCTAssertTrue(ScrollStitcher.isBetter(close, than: .init(shift: 1, ratio: 1, distance: 2, isAmbiguous: false)))
         XCTAssertTrue(ScrollStitcher.isBetter(close, than: .init(shift: 1, ratio: 0.7, distance: 1, isAmbiguous: false)))
         XCTAssertTrue(ScrollStitcher.isBetter(.init(shift: -2, ratio: 0.8, distance: 1, isAmbiguous: false), than: close))
+    }
+
+    func testBlankOverlapCannotOutrankADetailedMatch() throws {
+        let page = Fixtures.page()
+        let first = page.frame(offset: 0, scrollingHeight: scrolling).signature
+        let second = page.frame(offset: 60, scrollingHeight: scrolling).signature
+        let correct = try XCTUnwrap(ScrollStitcher.evaluate(shift: 60, previous: first, current: second,
+                                                             middle: 0 ..< scrolling))
+        let blank = ScrollStitcher.Candidate(shift: 200, ratio: 1, distance: 0, isAmbiguous: true)
+
+        XCTAssertTrue(ScrollStitcher.isBetter(correct, than: blank))
+        XCTAssertFalse(ScrollStitcher.isBetter(blank, than: correct))
     }
 
     /// A header with something moving in it in the first frame only (a spinner, a badge): its rows
