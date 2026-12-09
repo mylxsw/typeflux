@@ -198,10 +198,17 @@ final class ScreenshotLongImageEditorView: NSView {
 
     private func placeToolbar() {
         guard let toolbar else { return }
-        let size = toolbar.fittingSize
+        toolbar.frame = Self.toolbarFrame(size: toolbar.fittingSize,
+                                          under: Self.scrollFrame(in: bounds, sidePanel: sidePanelWidth), in: bounds)
+    }
+
+    /// Centered under the image; when its menus or prompts would run past the bottom of the display, it moves up
+    /// just enough to show them, as the capture toolbar does. `size` includes the shadow inset.
+    static func toolbarFrame(size: CGSize, under image: CGRect, in bounds: CGRect) -> CGRect {
         let inset = ScreenshotOverlayView.toolbarShadowInset
-        let top = Self.scrollFrame(in: bounds, sidePanel: sidePanelWidth).maxY + Self.gap - inset
-        toolbar.frame = CGRect(x: (bounds.width - size.width) / 2, y: top, width: size.width, height: size.height)
+        let top = min(image.maxY + gap - inset, bounds.maxY - size.height)
+        return CGRect(x: bounds.minX + (bounds.width - size.width) / 2, y: max(top, bounds.minY),
+                      width: size.width, height: size.height)
     }
 
     private func toolbarView(_ state: ScreenshotEditorToolbarModel.State) -> AnyView {

@@ -79,6 +79,19 @@ final class ClipboardImageStitchTests: XCTestCase {
         XCTAssertTrue(model.stitchSelection.isEmpty)
     }
 
+    func testEscapeDropsThePickBeforeClosingThePanel() {
+        var dismissed = 0
+        model.onDismiss = { dismissed += 1 }
+        model.reset(entries: entries)
+        model.toggleStitch(at: 0)
+        model.toggleStitch(at: 2)
+        model.cancel()
+        XCTAssertTrue(model.stitchSelection.isEmpty)
+        XCTAssertEqual(dismissed, 0, "The first escape only drops the pick")
+        model.cancel()
+        XCTAssertEqual(dismissed, 1)
+    }
+
     func testThePickIsCappedAndSkipsMissingFiles() {
         let many = (0 ..< ScreenshotStitchModel.maxItems + 2).map {
             ClipboardTestSupport.entry(.image, imagePath: "/tmp/\($0).png")
