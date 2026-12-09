@@ -580,6 +580,8 @@ final class AskConversationModel: ObservableObject {
     /// Starts a screenshot, going straight to a follow-up when there is one; set by the app,
     /// which owns the screenshot coordinator.
     var onStartScreenshot: ((ScreenshotMode, ScreenshotFollowUp?) -> Void)?
+    /// `bj` edits the newest copied image; `pj` opens the stitch panel (true).
+    var onOpenImages: ((Bool) -> Void)?
     /// Shows the launcher, then runs the closure once its context is in (`AskConversationModel+Screenshot`).
     var onShowLauncher: ((@escaping @MainActor () -> Void) -> Void)?
     /// The screenshot handed to the launcher, while its text shows there.

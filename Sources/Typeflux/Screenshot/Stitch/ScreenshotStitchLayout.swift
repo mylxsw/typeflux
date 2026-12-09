@@ -1,0 +1,104 @@
+import CoreGraphics
+import Foundation
+
+/// Where every image goes in the joined one. Pure: sizes in, frames out, all in output pixels with
+/// the origin at the top left.
+struct ScreenshotStitchLayout: Equatable {
+    /// The longest side most apps still open; larger results are scaled down to it.
+    static let maxDimension: CGFloat = 16384
+
+    /// The joined image's size in pixels, already scaled down when it would pass `maxDimension`.
+    var canvas: CGSize
+    /// One frame per input, in the same order.
+    var frames: [CGRect]
+    /// Below 1 when the result was scaled down to fit `maxDimension`.
+    var reduction: CGFloat
+    /// The size before that reduction.
+    var unreducedCanvas: CGSize
+
+    var isReduced: Bool { reduction < 1 }
+
+    // swiftlint:disable function_body_length
+    /// - Parameters:
+    ///   - sizes: every image's visible part in pixels, after trimming.
+    ///   - scale: output pixels per point, for spacing and padding.
+    static func make(sizes: [CGSize], settings: ScreenshotStitchSettings, scale: CGFloat,
+                     maxDimension: CGFloat = Self.maxDimension) -> ScreenshotStitchLayout {
+    // swiftlint:enable function_body_length
+        let sizes = sizes.map { CGSize(width: max($0.width, 1), height: max($0.height, 1)) }
+        guard !sizes.isEmpty else {
+            return ScreenshotStitchLayout(canvas: .zero, frames: [], reduction: 1, unreducedCanvas: .zero)
+        }
+        let settings = settings.normalized
+        let scale = scale.isFinite && scale > 0 ? scale : 1
+        let gap = (settings.effectiveSpacing * scale).rounded()
+        let pad = (settings.effectivePadding * scale).rounded()
+        var frames: [CGRect]
+        var content: CGSize
+        switch settings.arrangement {
+        case .vertical:
+            let width = settings.uniformSize ? sizes.map(\.width).min()! : sizes.map(\.width).max()!
+            var top: CGFloat = 0
+            frames = sizes.map { size in
+                let factor = settings.uniformSize ? width / size.width : 1
+                let fitted = CGSize(width: (size.width * factor).rounded(), height: (size.height * factor).rounded())
+                defer { top += fitted.height + gap }
+                return CGRect(x: ((width - fitted.width) / 2).rounded(), y: top, width: fitted.width,
+                              height: fitted.height)
+            }
+            content = CGSize(width: width, height: top - gap)
+        case .horizontal:
+            let height = settings.uniformSize ? sizes.map(\.height).min()! : sizes.map(\.height).max()!
+            var left: CGFloat = 0
+            frames = sizes.map { size in
+                let factor = settings.uniformSize ? height / size.height : 1
+                let fitted = CGSize(width: (size.width * factor).rounded(), height: (size.height * factor).rounded())
+                defer { left += fitted.width + gap }
+                return CGRect(x: left, y: ((height - fitted.height) / 2).rounded(), width: fitted.width,
+                              height: fitted.height)
+            }
+            content = CGSize(width: left - gap, height: height)
+        case .grid:
+            let columns = min(settings.columns, sizes.count)
+            // Every cell is as wide as the narrowest image (uniform) or the widest one; nothing is enlarged.
+            let cell = settings.uniformSize ? sizes.map(\.width).min()! : sizes.map(\.width).max()!
+            let fitted = sizes.map { size -> CGSize in
+                let factor = settings.uniformSize ? cell / size.width : min(1, cell / size.width)
+                return CGSize(width: (size.width * factor).rounded(), height: (size.height * factor).rounded())
+            }
+            frames = []
+            var top: CGFloat = 0
+            for start in stride(from: 0, to: fitted.count, by: columns) {
+                let row = fitted[start ..< min(start + columns, fitted.count)]
+                let rowHeight = row.map(\.height).max() ?? 0
+                for (column, size) in row.enumerated() {
+                    let left = CGFloat(column) * (cell + gap)
+                    frames.append(CGRect(x: left + ((cell - size.width) / 2).rounded(),
+                                         y: top + ((rowHeight - size.height) / 2).rounded(),
+                                         width: size.width, height: size.height))
+                }
+                top += rowHeight + gap
+            }
+            content = CGSize(width: CGFloat(columns) * cell + CGFloat(columns - 1) * gap, height: top - gap)
+        }
+        frames = frames.map { $0.offsetBy(dx: pad, dy: pad) }
+        let unreduced = CGSize(width: content.width + pad * 2, height: content.height + pad * 2)
+        let longest = max(unreduced.width, unreduced.height)
+        guard longest > maxDimension else {
+            return ScreenshotStitchLayout(canvas: unreduced, frames: frames, reduction: 1, unreducedCanvas: unreduced)
+        }
+        let reduction = maxDimension / longest
+        let reduced = frames.map {
+            CGRect(x: ($0.minX * reduction).rounded(), y: ($0.minY * reduction).rounded(),
+                   width: max(1, ($0.width * reduction).rounded()), height: max(1, ($0.height * reduction).rounded()))
+        }
+        let canvas = CGSize(width: min(maxDimension, (unreduced.width * reduction).rounded()),
+                            height: min(maxDimension, (unreduced.height * reduction).rounded()))
+        return ScreenshotStitchLayout(canvas: canvas, frames: reduced, reduction: reduction, unreducedCanvas: unreduced)
+    }
+
+    /// The index of the frame under `point` (in canvas pixels), if any.
+    func index(at point: CGPoint) -> Int? {
+        frames.firstIndex { $0.contains(point) }
+    }
+}

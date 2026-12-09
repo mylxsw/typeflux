@@ -91,6 +91,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func application(_: NSApplication, open urls: [URL]) {
+        // Image files from Finder's Open With: one is edited, several are stitched.
+        let images = urls.filter { $0.isFileURL && ScreenshotImageLoader.isImage($0) }
+        if !images.isEmpty {
+            Task { @MainActor in
+                appCoordinator?.openImages(FeatureScreenshotOpenRequest(urls: images, intent: .automatic))
+            }
+        }
+        let urls = urls.filter { !$0.isFileURL }
+        guard !urls.isEmpty else { return }
         Task { @MainActor in
             if !FeatureProcess.owns(.host) {
                 if let data = try? JSONEncoder().encode(urls) { FeatureProcess.send(.init(destination: .host, action: "loginURLs", payload: data)) }

@@ -153,6 +153,7 @@ final class AppCoordinator {
             clipboardPanelController?.prewarm(model)
         }
         let semanticSearch = SemanticFileSearchService.shared
+        workflowController.onOpenImages = { [weak self] in self?.openImages($0) }
         workflowController.onForegroundActivityChanged = { [weak semanticSearch] busy in semanticSearch?.setForegroundBusy(busy) }
         if FeatureProcess.owns(.clipboard) { di.clipboardMonitor.start() }
         if let ask = di.askConversationWindowController {
@@ -190,6 +191,12 @@ final class AppCoordinator {
             model.onStartScreenshot = { [weak screenshotCoordinator] mode, followUp in
                 if FeatureProcess.enabled { FeatureProcess.send(FeatureScreenshotRequest(mode: mode, followUp: followUp).command) }
                 else { screenshotCoordinator?.start(mode: mode, followUp: followUp) }
+            }
+            model.onOpenImages = { [weak self] stitch in
+                let latest = AskImageEditPlugin().latestClipboardImage()
+                let request = stitch ? FeatureScreenshotOpenRequest(urls: [], intent: .stitch)
+                    : FeatureScreenshotOpenRequest(urls: latest.map { [$0] } ?? [], intent: .edit, fromClipboard: true)
+                self?.openImages(request)
             }
             model.screenshotTextRecognizer = TiledImageTextRecognizer(base: di.imageTextRecognizer)
             model.onTranslateScreenshot = { [weak self] image in self?.di.translationPanel.openScreenshot(image) }
@@ -596,6 +603,15 @@ final class AppCoordinator {
     }
 
     /// Opens the usage guide window, closing the launcher it may have come from.
+    /// Image files to edit or stitch, from Finder, the clipboard or the launcher; handled in the screenshot process.
+    func openImages(_ request: FeatureScreenshotOpenRequest) {
+        if FeatureProcess.enabled {
+            FeatureProcess.send(request.command)
+        } else {
+            di.screenshotCoordinator.open(request)
+        }
+    }
+
     func showHelp(query: String) {
         if !FeatureProcess.owns(.help) { FeatureProcess.send(.init(destination: .help, action: "help", payload: Data(query.utf8))); return }
         if FeatureProcess.enabled { FeatureProcess.send(.init(destination: .launcher, action: "hideLauncher")) }

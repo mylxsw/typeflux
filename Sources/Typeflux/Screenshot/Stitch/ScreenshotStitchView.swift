@@ -1,0 +1,327 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// The stitch panel, built like the beautify panel: a title with undo and redo, the preview, and a card
+/// with the images, the options and the buttons. Its controls are the editor toolbar's.
+struct ScreenshotStitchView: View { // swiftlint:disable:this type_body_length
+    enum Action: Equatable {
+        case copy, save, annotate, capture, addFiles, cancel
+        case toggleClipboardImage(URL)
+        case drop([URL])
+    }
+
+    static let size = CGSize(width: 980, height: 760)
+    static func size(for availableSize: CGSize) -> CGSize {
+        CGSize(width: min(size.width, max(800, availableSize.width - 48)),
+               height: min(size.height, max(600, availableSize.height - 72)))
+    }
+
+    static let thumbnailSide: CGFloat = 56
+    static let thumbnailSpacing: CGFloat = 8
+
+    @Environment(\.interfaceStyle) private var interfaceStyle
+    @ObservedObject var model: ScreenshotStitchModel
+    var panelSize = Self.size
+    var clipboardImages: () -> [URL] = { [] }
+    let perform: (Action) -> Void
+
+    @State private var showsAddMenu = false
+    @State private var isDropTargeted = false
+
+    private var textColor: Color { interfaceStyle == .classic ? .white : StudioTheme.textPrimary }
+    private var settings: ScreenshotStitchSettings { model.settings }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+            ScreenshotStitchPreview(model: model, textColor: textColor)
+                .padding(.horizontal, 24)
+                .padding(.top, 8)
+                .padding(.bottom, 12)
+            VStack(spacing: 0) {
+                strip.padding(.horizontal, 20).padding(.vertical, 12)
+                ScreenshotPanelDivider()
+                options
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 20).padding(.vertical, 14)
+                ScreenshotPanelDivider()
+                actions.padding(.horizontal, 20).padding(.vertical, 12)
+            }
+            .screenshotPanelCard()
+            .padding(.horizontal, 24)
+            .padding(.bottom, 16)
+        }
+        .frame(width: panelSize.width, height: panelSize.height)
+        .background {
+            if interfaceStyle.usesGlass { AskWindowBackdrop() } else { Color(white: 0.075) }
+        }
+        .overlay {
+            if isDropTargeted {
+                RoundedRectangle(cornerRadius: 12).strokeBorder(AskTheme.accent, lineWidth: 2).padding(6)
+            }
+        }
+        .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
+            Self.loadURLs(from: providers) { perform(.drop($0)) }
+            return true
+        }
+        .foregroundStyle(textColor.opacity(0.9))
+        .preferredColorScheme(interfaceStyle == .classic ? .dark : nil)
+        .background(shortcuts)
+    }
+
+    // MARK: Header
+
+    private var header: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "square.split.1x2")
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(textColor.opacity(0.6))
+            Text(L("screenshot.stitch.title")).font(.system(size: 14, weight: .semibold))
+            if !model.items.isEmpty {
+                Text(L("screenshot.stitch.count", model.items.count))
+                    .font(.system(size: 12)).foregroundStyle(textColor.opacity(0.5))
+            }
+            Spacer()
+            ScreenshotControls.iconButton("arrow.uturn.backward", help: "\(L("screenshot.edit.undo"))  ⌘Z",
+                                          isEnabled: model.canUndo) { model.undo() }
+                .accessibilityIdentifier("screenshot.stitch.undo")
+            ScreenshotControls.iconButton("arrow.uturn.forward", help: "\(L("screenshot.edit.redo"))  ⇧⌘Z",
+                                          isEnabled: model.canRedo) { model.redo() }
+                .accessibilityIdentifier("screenshot.stitch.redo")
+        }
+        .padding(.leading, 80) // Clear of the window buttons.
+        .padding(.trailing, 20)
+        .padding(.top, 8)
+        .frame(height: 40)
+    }
+
+    // MARK: Strip
+
+    private var strip: some View {
+        HStack(spacing: 10) {
+            ScreenshotStitchStrip(model: model, textColor: textColor)
+            addButton
+            Spacer(minLength: 0)
+            if let selected = model.selection, model.items.contains(where: { $0.id == selected }) {
+                ScreenshotControls.caption(L("screenshot.stitch.trimHint"))
+                    .lineLimit(1)
+            }
+        }
+        .frame(height: Self.thumbnailSide + 8)
+    }
+
+    private var addButton: some View {
+        Button { showsAddMenu.toggle() } label: {
+            Image(systemName: "plus")
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(textColor.opacity(0.7))
+                .frame(width: Self.thumbnailSide, height: Self.thumbnailSide)
+                .background(RoundedRectangle(cornerRadius: 8).strokeBorder(
+                    textColor.opacity(0.25), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(model.remainingCapacity == 0)
+        .opacity(model.remainingCapacity == 0 ? 0.4 : 1)
+        .screenshotTooltip(L("screenshot.stitch.add"))
+        .accessibilityLabel(L("screenshot.stitch.add"))
+        .accessibilityIdentifier("screenshot.stitch.add")
+        .popover(isPresented: $showsAddMenu, arrowEdge: .top) {
+            ScreenshotStitchAddMenu(model: model, urls: clipboardImages()) { action in
+                // Clipboard images toggle in place; the other items leave the menu.
+                if case .toggleClipboardImage = action {} else { showsAddMenu = false }
+                perform(action)
+            }
+            .screenshotAppearance()
+        }
+    }
+
+    // MARK: Options
+
+    private var options: some View {
+        HStack(alignment: .top, spacing: 24) {
+            VStack(alignment: .leading, spacing: 12) {
+                labelled(L("screenshot.stitch.mode")) {
+                    ScreenshotControls.segment {
+                        ForEach(ScreenshotStitchSettings.Mode.allCases, id: \.self) { mode in
+                            ScreenshotControls.textOption(L("screenshot.stitch.mode.\(mode.rawValue)"),
+                                                          isOn: settings.mode == mode) {
+                                model.update { $0.mode = mode }
+                            }
+                            .accessibilityIdentifier("screenshot.stitch.mode.\(mode.rawValue)")
+                        }
+                    }
+                }
+                labelled(L("screenshot.stitch.arrangement")) {
+                    ScreenshotControls.segment {
+                        ForEach(ScreenshotStitchSettings.Arrangement.allCases, id: \.self) { arrangement in
+                            ScreenshotControls.textOption(
+                                L("screenshot.stitch.arrangement.\(arrangement.rawValue)"),
+                                isOn: settings.arrangement == arrangement
+                            ) { model.update { $0.arrangement = arrangement } }
+                            .accessibilityIdentifier("screenshot.stitch.arrangement.\(arrangement.rawValue)")
+                        }
+                    }
+                }
+                // A row of its own, so the column has room for the arrangement segment in every language.
+                if settings.arrangement == .grid {
+                    labelled(L("screenshot.stitch.columnsLabel")) { columnsStepper }
+                }
+                ScreenshotControls.toggle(L(settings.arrangement == .horizontal ? "screenshot.stitch.uniformHeight"
+                                                : "screenshot.stitch.uniformWidth"),
+                                          isOn: settings.uniformSize) { model.update { $0.uniformSize.toggle() } }
+                    .accessibilityIdentifier("screenshot.stitch.uniform")
+            }
+            .frame(width: 250, alignment: .leading)
+            ScreenshotPanelDivider(vertical: true)
+            switch settings.mode {
+            case .gap:
+                ScreenshotBackgroundPalette(selected: settings.frame.background) { background in
+                    model.update { $0.frame.background = background }
+                }
+                .frame(width: 236, alignment: .leading)
+                ScreenshotPanelDivider(vertical: true)
+                VStack(spacing: 10) {
+                    slider("screenshot.stitch.spacing", symbol: "arrow.up.and.down", key: "spacing",
+                           value: \.spacing, range: ScreenshotStitchSettings.spacingRange, suffix: "pt")
+                    slider("screenshot.beautify.padding", symbol: "arrow.up.left.and.arrow.down.right",
+                           key: "padding", value: \.frame.padding, range: 0 ... 160, suffix: "pt")
+                    slider("screenshot.beautify.radius", symbol: "app", key: "radius", value: \.frame.cornerRadius,
+                           range: 0 ... 80, suffix: "pt")
+                    slider("screenshot.beautify.shadow", symbol: "square.3.layers.3d", key: "shadow",
+                           value: \.frame.shadow, range: 0 ... 1, suffix: "%")
+                }
+            case .seamless:
+                overlapOptions
+                Spacer(minLength: 0)
+            }
+        }
+    }
+
+    private func labelled(_ title: String, @ViewBuilder _ content: () -> some View) -> some View {
+        HStack(spacing: 8) {
+            Text(title).font(.system(size: 11, weight: .medium)).foregroundStyle(textColor.opacity(0.6))
+                .frame(width: 52, alignment: .leading).lineLimit(1)
+            content()
+        }
+    }
+
+    private var columnsStepper: some View {
+        HStack(spacing: 2) {
+            ScreenshotControls.optionButton("minus", help: L("screenshot.stitch.columns"), isOn: false,
+                                            isEnabled: settings.columns > ScreenshotStitchSettings.columnRange
+                                                .lowerBound) { model.update { $0.columns -= 1 } }
+            Text(L("screenshot.stitch.columnsValue", settings.columns))
+                .font(.system(size: 12).monospacedDigit()).foregroundStyle(.secondary)
+                .frame(minWidth: 44)
+                .accessibilityIdentifier("screenshot.stitch.columns")
+            ScreenshotControls.optionButton("plus", help: L("screenshot.stitch.columns"), isOn: false,
+                                            isEnabled: settings.columns < ScreenshotStitchSettings.columnRange
+                                                .upperBound) { model.update { $0.columns += 1 } }
+        }
+    }
+
+    private var overlapOptions: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ScreenshotControls.toggle(L("screenshot.stitch.removeOverlap"), isOn: settings.removesOverlap) {
+                model.update { $0.removesOverlap.toggle() }
+            }
+            .disabled(!settings.canRemoveOverlap)
+            .opacity(settings.canRemoveOverlap ? 1 : 0.4)
+            .accessibilityIdentifier("screenshot.stitch.removeOverlap")
+            Text(overlapNote)
+                .font(.system(size: 11)).foregroundStyle(textColor.opacity(0.55))
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("screenshot.stitch.overlapNote")
+        }
+        .frame(width: 300, alignment: .leading)
+    }
+
+    private var overlapNote: String {
+        switch model.overlapSummary {
+        case nil: L("screenshot.stitch.overlap.verticalOnly")
+        case .off: L("screenshot.stitch.overlap.off")
+        case .checking: L("screenshot.stitch.overlap.checking")
+        case let .removed(seams, rows): L("screenshot.stitch.overlap.removed", seams, rows)
+        case .noRepeats: L("screenshot.stitch.overlap.none")
+        }
+    }
+
+    // swiftlint:disable:next function_parameter_count
+    private func slider(_ key: String, symbol: String, key changeKey: String,
+                        value: WritableKeyPath<ScreenshotStitchSettings, CGFloat>,
+                        range: ClosedRange<CGFloat>, suffix: String) -> some View {
+        ScreenshotPanelSlider(title: L(key), symbol: symbol, value: Binding(
+            get: { model.settings[keyPath: value] },
+            set: { newValue in model.update(key: changeKey) { $0[keyPath: value] = newValue.rounded(toStep: suffix) } }
+        ), range: range, suffix: suffix)
+    }
+
+    // MARK: Actions
+
+    private var actions: some View {
+        HStack(spacing: 10) {
+            ScreenshotPanelButtons.quiet(L("screenshot.beautify.reset"), symbol: "arrow.counterclockwise",
+                                         color: textColor.opacity(0.6)) { model.reset() }
+                .accessibilityIdentifier("screenshot.stitch.reset")
+            Spacer()
+            ScreenshotPanelButtons.plain(L("screenshot.beautify.cancel")) { perform(.cancel) }
+                .keyboardShortcut(.cancelAction)
+            ScreenshotPanelButtons.plain("\(L("screenshot.stitch.annotate"))  ⌘E") { perform(.annotate) }
+                .keyboardShortcut("e", modifiers: .command)
+                .disabled(!model.canExport)
+                .accessibilityIdentifier("screenshot.stitch.annotate")
+            ScreenshotPanelButtons.plain("\(L("screenshot.stitch.save"))  ⌘S") { perform(.save) }
+                .keyboardShortcut("s", modifiers: .command)
+                .disabled(!model.canExport)
+                .accessibilityIdentifier("screenshot.stitch.save")
+            ScreenshotPanelButtons.primary(L("screenshot.stitch.copy"), symbol: "checkmark",
+                                           isEnabled: model.canExport) { perform(.copy) }
+                .keyboardShortcut(.defaultAction)
+                .accessibilityIdentifier("screenshot.stitch.copy")
+        }
+        .font(.system(size: 12))
+    }
+
+    /// Keys without a visible button: ⌘C copies, ⌫ takes out the selected image, ⌘N captures, ⌘O adds files.
+    private var shortcuts: some View {
+        ZStack {
+            Button("") { perform(.copy) }.keyboardShortcut("c", modifiers: .command).disabled(!model.canExport)
+            Button("") { model.removeSelected() }.keyboardShortcut(.delete, modifiers: [])
+            Button("") { model.undo() }.keyboardShortcut("z", modifiers: .command)
+            Button("") { model.redo() }.keyboardShortcut("z", modifiers: [.command, .shift])
+            Button("") { perform(.capture) }.keyboardShortcut("n", modifiers: .command)
+            Button("") { perform(.addFiles) }.keyboardShortcut("o", modifiers: .command)
+        }
+        .buttonStyle(.plain)
+        .opacity(0)
+        .frame(width: 0, height: 0)
+        .accessibilityHidden(true)
+    }
+
+    /// Reads dropped file URLs; calls back on the main thread with those found.
+    static func loadURLs(from providers: [NSItemProvider], completion: @escaping ([URL]) -> Void) {
+        let group = DispatchGroup()
+        let lock = NSLock()
+        var urls: [(Int, URL)] = []
+        for (index, provider) in providers.enumerated() {
+            group.enter()
+            _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                if let url {
+                    lock.lock()
+                    urls.append((index, url))
+                    lock.unlock()
+                }
+                group.leave()
+            }
+        }
+        group.notify(queue: .main) { completion(urls.sorted { $0.0 < $1.0 }.map(\.1)) }
+    }
+}
+
+private extension CGFloat {
+    /// Whole points, or whole percent for a share.
+    func rounded(toStep suffix: String) -> CGFloat {
+        suffix == "%" ? (self * 100).rounded() / 100 : rounded()
+    }
+}

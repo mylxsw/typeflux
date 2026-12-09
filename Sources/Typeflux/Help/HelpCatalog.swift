@@ -43,7 +43,7 @@ enum HelpKeywordGroup: String, CaseIterable, Identifiable, Sendable {
              AskBrowserSearchPlugin.tabsID,
              AskBrowserSearchPlugin.bookmarksID:
             return .search
-        case AskScreenshotPlugin.id, AskScreenshotTextPlugin.id:
+        case AskScreenshotPlugin.id, AskScreenshotTextPlugin.id, AskImageEditPlugin.id:
             return .capture
         default:
             return .tools

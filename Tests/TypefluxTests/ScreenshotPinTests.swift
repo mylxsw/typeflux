@@ -72,9 +72,12 @@ final class ScreenshotPinTests: XCTestCase {
     private final class LongEditor: ScreenshotLongImagePresenting {
         private(set) var presented: [(display: ScreenSnapshot.Display, screen: CGRect)] = []
         var onEvent: ((ScreenshotOverlayEvent) -> Void)?
-        func present(_ image: ScreenSnapshot.Display, on screen: CGRect,
+        private(set) var options: [ScreenshotLongImageOptions] = []
+
+        func present(_ image: ScreenSnapshot.Display, on screen: CGRect, options: ScreenshotLongImageOptions,
                      onEvent: @escaping (ScreenshotOverlayEvent) -> Void) {
             presented.append((image, screen))
+            self.options.append(options)
             self.onEvent = onEvent
         }
         func dismiss() { onEvent = nil }

@@ -61,6 +61,11 @@ struct ClipboardPanelView: View {
         .overlay { if model.editingText != nil { ClipboardEditBeforePaste(model: model) } }
         .overlay { if model.snippetDraft != nil { ClipboardSnippetEditor(model: model) } }
         .overlay(alignment: .bottom) {
+            if model.pendingConfirmation == nil, !model.stitchSelection.isEmpty {
+                ClipboardStitchBar(count: model.stitchSelection.count, onCancel: model.clearStitchSelection) {
+                    model.stitchPicked(fallback: nil)
+                }
+            }
             if let pending = model.pendingConfirmation {
                 ClipboardConfirmationBar(
                     message: pending.message, onCancel: model.cancelPending, onConfirm: model.confirmPending
@@ -194,7 +199,9 @@ struct ClipboardPanelView: View {
             isHovered: hoveredIndex == index,
             isMissing: model.isMarkedMissing(row.entry),
             number: showingNumberHints ? model.shortcutNumber(at: index) : nil,
+            stitchOrder: model.stitchOrder(of: row.entry),
             onClick: { model.click(index: index, clickCount: $0) },
+            onCommandClick: { model.toggleStitch(at: index) },
             onPress: { model.select(index: index) },
             onPerform: { model.perform($0, at: index) },
             onDragEnded: { model.dragEnded(accepted: $0) },

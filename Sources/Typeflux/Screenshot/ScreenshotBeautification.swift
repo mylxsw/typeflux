@@ -105,6 +105,63 @@ enum ScreenshotBeautificationRenderer {
         return CGSize(width: width, height: height)
     }
 
+    /// Fills `canvas` with a background: a wallpaper scaled to cover it, a color or a gradient.
+    /// The context's y axis points down.
+    static func drawBackground(_ background: ScreenshotBeautification.Background, in canvas: CGRect,
+                               context: CGContext) {
+        let width = canvas.width, height = canvas.height
+        let colors = background.colors
+        if let wallpaper = wallpaper(background, maxDimension: Int(max(width, height))) {
+            let factor = max(width / CGFloat(wallpaper.width), height / CGFloat(wallpaper.height))
+            let imageRect = CGRect(x: canvas.minX + (width - CGFloat(wallpaper.width) * factor) / 2,
+                                   y: canvas.minY + (height - CGFloat(wallpaper.height) * factor) / 2,
+                                   width: CGFloat(wallpaper.width) * factor,
+                                   height: CGFloat(wallpaper.height) * factor)
+            context.saveGState()
+            context.clip(to: canvas)
+            ScreenshotRenderer.drawImage(wallpaper, in: imageRect, context: context)
+            context.restoreGState()
+        } else if colors.count == 1 {
+            context.setFillColor(colors[0])
+            context.fill(canvas)
+        } else if let first = colors.first,
+                  let gradient = CGGradient(colorsSpace: first.colorSpace, colors: colors as CFArray,
+                                            locations: [0, 1]) {
+            context.saveGState()
+            context.clip(to: canvas)
+            context.drawLinearGradient(gradient, start: canvas.origin, end: CGPoint(x: canvas.maxX, y: canvas.maxY),
+                                       options: [])
+            context.restoreGState()
+        }
+    }
+
+    // swiftlint:disable function_parameter_count
+    /// Draws `image` into `rect` with rounded corners (in pixels) and a soft shadow under it, kept
+    /// inside `canvas`. The context's y axis points down.
+    static func drawCard(_ image: CGImage, in rect: CGRect, cornerRadius: CGFloat, shadow: CGFloat, scale: CGFloat,
+                         canvas: CGRect, context: CGContext) {
+    // swiftlint:enable function_parameter_count
+        let radius = max(0, min(cornerRadius, min(rect.width, rect.height) / 2))
+        let path = CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
+        if shadow > 0 {
+            context.saveGState()
+            context.addRect(canvas)
+            context.addPath(path)
+            context.clip(using: .evenOdd)
+            context.setShadow(offset: CGSize(width: 0, height: 6 * scale), blur: 18 * scale,
+                              color: CGColor(gray: 0, alpha: shadow * 0.65))
+            context.setFillColor(CGColor(gray: 0, alpha: 1))
+            context.addPath(path)
+            context.fillPath()
+            context.restoreGState()
+        }
+        context.saveGState()
+        context.addPath(path)
+        context.clip()
+        ScreenshotRenderer.drawImage(image, in: rect, context: context)
+        context.restoreGState()
+    }
+
     static func render(_ image: CGImage, scale: CGFloat, settings: ScreenshotBeautification) throws -> CGImage {
         guard settings.isEnabled else { return image }
         let settings = settings.normalized
@@ -119,40 +176,10 @@ enum ScreenshotBeautificationRenderer {
         context.translateBy(x: 0, y: height)
         context.scaleBy(x: 1, y: -1)
         let canvas = CGRect(x: 0, y: 0, width: width, height: height)
-        let colors = settings.background.colors
-        if let wallpaper = wallpaper(settings.background, maxDimension: Int(max(width, height))) {
-            let factor = max(width / CGFloat(wallpaper.width), height / CGFloat(wallpaper.height))
-            let imageRect = CGRect(x: (width - CGFloat(wallpaper.width) * factor) / 2,
-                                   y: (height - CGFloat(wallpaper.height) * factor) / 2,
-                                   width: CGFloat(wallpaper.width) * factor,
-                                   height: CGFloat(wallpaper.height) * factor)
-            ScreenshotRenderer.drawImage(wallpaper, in: imageRect, context: context)
-        } else if colors.count == 1 {
-            context.setFillColor(colors[0])
-            context.fill(canvas)
-        } else if let first = colors.first,
-                  let gradient = CGGradient(colorsSpace: first.colorSpace, colors: colors as CFArray,
-                                            locations: [0, 1]) {
-            context.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: width, y: height), options: [])
-        }
+        drawBackground(settings.background, in: canvas, context: context)
         let rect = CGRect(x: padding, y: padding, width: CGFloat(image.width), height: CGFloat(image.height))
-        let radius = min(settings.cornerRadius * scale, min(rect.width, rect.height) / 2)
-        let path = CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
-        if settings.shadow > 0, padding > 0 {
-            context.saveGState()
-            context.addRect(canvas)
-            context.addPath(path)
-            context.clip(using: .evenOdd)
-            context.setShadow(offset: CGSize(width: 0, height: 6 * scale), blur: 18 * scale,
-                              color: CGColor(gray: 0, alpha: settings.shadow * 0.65))
-            context.setFillColor(CGColor(gray: 0, alpha: 1))
-            context.addPath(path)
-            context.fillPath()
-            context.restoreGState()
-        }
-        context.addPath(path)
-        context.clip()
-        ScreenshotRenderer.drawImage(image, in: rect, context: context)
+        drawCard(image, in: rect, cornerRadius: settings.cornerRadius * scale,
+                 shadow: padding > 0 ? settings.shadow : 0, scale: scale, canvas: canvas, context: context)
         guard let result = context.makeImage() else { throw ScreenshotExportError.encodingFailed }
         return result
     }

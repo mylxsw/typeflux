@@ -384,6 +384,9 @@ extension AppCoordinator {
                 : try JSONDecoder().decode(FeatureScreenshotRequest.self, from: command.payload)
             guard let mode = ScreenshotMode(rawValue: value.mode) else { throw FeatureRPC.Failure.invalidMessage }
             di.screenshotCoordinator.start(mode: mode, followUp: value.followUp.flatMap(ScreenshotFollowUp.init(rawValue:)))
+        case FeatureScreenshotOpenRequest.action:
+            let request = try JSONDecoder().decode(FeatureScreenshotOpenRequest.self, from: command.payload)
+            di.screenshotCoordinator.open(request)
         case "screenshotFollowUp":
             let value = try JSONDecoder().decode(FeatureScreenshotImage.self, from: command.payload)
             guard value.generation == AuthState.shared.sessionGeneration,

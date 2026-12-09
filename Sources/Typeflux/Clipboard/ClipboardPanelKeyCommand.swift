@@ -49,6 +49,7 @@ enum ClipboardPanelKeyCommand: Equatable {
     private static let commandLetterShortcuts: [String: ClipboardPanelKeyCommand] = [
         "p": .action(.togglePin),
         "e": .action(.editBeforePaste),
+        "j": .action(.stitchImages),
         "y": .action(.quickLook),
         ",": .openSettings,
         "\\": .togglePreview

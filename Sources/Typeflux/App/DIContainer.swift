@@ -126,12 +126,13 @@ final class DIContainer {
             analytics: FeatureUsageAnalytics(reporter: analyticsReporter)
         )
         longImageEditor.uploadTargets = uploadTargets
+        let toast = ScreenshotToastController()
         let coordinator = ScreenshotCoordinator(
             capture: screenCapture,
             permission: screenCapturePermission,
             overlay: overlay,
             permissionGuide: ScreenshotPermissionGuideController(),
-            toast: ScreenshotToastController(),
+            toast: toast,
             output: screenshotOutput,
             saveDirectory: { settingsStore.screenshotSaveDirectory },
             relaunch: { ScreenshotAppRelauncher.relaunch() },
@@ -145,6 +146,10 @@ final class DIContainer {
             imageHostUploads.upload(png, pixelWidth: size?.width ?? 0, pixelHeight: size?.height ?? 0, to: hostID)
         }
         coordinator.onOpenImageHostSettings = { [unowned self] in openImageHostSettings() }
+        // "Edit" in the saved notice opens the new file in the editor.
+        toast.onEdit = { [weak coordinator] url in
+            coordinator?.open(FeatureScreenshotOpenRequest(urls: [url], intent: .edit))
+        }
         return coordinator
     }()
 
