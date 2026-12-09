@@ -170,6 +170,54 @@ struct ClipboardConfirmationBar: View {
     }
 }
 
+/// Shown while images are picked with ⌘-click: how many, and the button that stitches them.
+struct ClipboardStitchBar: View {
+    let count: Int
+    let onCancel: () -> Void
+    let onStitch: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "square.split.1x2").foregroundStyle(AskTheme.accent)
+            Text(L("clipboard.stitch.selected", count))
+                .font(.system(size: 12))
+                .lineLimit(1)
+            Spacer()
+            Button(L("clipboard.edit.cancel"), action: onCancel)
+            Button("\(L("clipboard.action.stitchImages"))  ⌘J", action: onStitch)
+                .buttonStyle(.borderedProminent)
+                .accessibilityIdentifier("clipboard.stitch")
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .styledGlassBackground(in: RoundedRectangle(cornerRadius: 10, style: .continuous), cornerRadius: 10)
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.primary.opacity(0.12)))
+        .shadow(color: .black.opacity(0.2), radius: 10, y: 4)
+        .padding(.horizontal, 12)
+        .padding(.bottom, 48)
+        .frame(maxWidth: 640)
+    }
+}
+
+/// The numbered circle on an entry picked for stitching.
+struct ClipboardStitchBadge: View {
+    let order: Int?
+
+    var body: some View {
+        if let order {
+            Text("\(order)")
+                .font(.system(size: 11, weight: .bold).monospacedDigit())
+                .foregroundStyle(.white)
+                .frame(minWidth: 20, minHeight: 20)
+                .background(Circle().fill(AskTheme.accent))
+                .overlay(Circle().strokeBorder(.white.opacity(0.9), lineWidth: 1.5))
+                .padding(6)
+                .allowsHitTesting(false)
+                .accessibilityLabel(L("clipboard.stitch.order", order))
+        }
+    }
+}
+
 /// The clipboard / transcription / snippet tabs, shared by the list panel and the shelf.
 struct ClipboardCategoryTabs: View {
     @ObservedObject var model: ClipboardPanelModel

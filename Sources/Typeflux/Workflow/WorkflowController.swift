@@ -11,6 +11,8 @@ struct RecordingStartupContext: Sendable, Equatable {
 final class WorkflowController {
     var composerVoiceInput: AskVoiceInput?
     var onAskRequested: (() -> Void)?
+    /// Opens clipboard images in the screenshot editor or the stitch panel.
+    var onOpenImages: ((FeatureScreenshotOpenRequest) -> Void)?
     @MainActor var billingAuth: () -> AuthState = { .shared }
     @MainActor var openBillingURL: (URL) -> Void = { NSWorkspace.shared.open($0) }
     @MainActor var presentBillingSettings: ((StudioSection) -> Void)?

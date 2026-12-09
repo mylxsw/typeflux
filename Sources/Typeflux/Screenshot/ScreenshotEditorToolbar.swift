@@ -54,6 +54,19 @@ final class ScreenshotEditorToolbarModel {
         var uploadTargets: [ScreenshotUploadTarget] = []
         var showsUploadMenu = false
         var uploadPrompt: ScreenshotUploadPrompt?
+        /// Opened images: the crop tool, and cropping in progress with its aspect.
+        var showsCrop = false
+        var isCropping = false
+        var cropAspect: ScreenshotCropAspect = .free
+        /// Opened from the stitch panel: a back button returns to it.
+        var showsBack = false
+        /// Opened from a file: Save writes a copy beside it.
+        var savesCopy = false
+        /// Opened from a file that can be written: the More menu can write over it.
+        var canReplaceOriginal = false
+        var canAddToStitch = false
+        /// Leaving would drop the edits: the card asks first.
+        var leavePrompt: ScreenshotLeavePrompt?
 
         init() {}
 
@@ -150,6 +163,20 @@ final class ScreenshotEditorToolbarModel {
         case resetStyles
         /// The grip is dragged by `translation` since the drag began; `ended` when it is let go.
         case dragToolbar(CGSize, ended: Bool)
+        /// Starts or leaves cropping.
+        case crop
+        case cropAspect(ScreenshotCropAspect)
+        case applyCrop
+        /// Back to the whole image.
+        case resetCrop
+        /// Back to the stitch panel the image came from.
+        case back
+        case replaceOriginal
+        case addToStitch
+        /// The leave card's "Keep editing".
+        case dismissLeavePrompt
+        /// The leave card's "Back to stitch" or "Discard".
+        case confirmLeave
 
         var keepsTextEditing: Bool {
             switch self {
@@ -316,10 +343,12 @@ struct ScreenshotEditorToolbar: View {
                 .padding(8)
                 .background(glass(cornerRadius: 10))
             }
-            if state.showsOptions {
+            if state.isCropping {
+                cropBar
+            } else if state.showsOptions {
                 optionsBar
             }
-            if state.showsOptions, state.showsColorPanel {
+            if state.showsOptions, state.showsColorPanel, !state.isCropping {
                 colorPanel
             }
             if state.showsUploadMenu {
@@ -329,6 +358,11 @@ struct ScreenshotEditorToolbar: View {
             }
             if let prompt = state.uploadPrompt {
                 uploadPrompt(prompt)
+                    .fixedSize()
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+            if let prompt = state.leavePrompt {
+                leavePrompt(prompt)
                     .fixedSize()
                     .frame(maxWidth: .infinity, alignment: .trailing)
             }
@@ -345,6 +379,13 @@ struct ScreenshotEditorToolbar: View {
 
     private var mainBar: some View {
         HStack(spacing: 2) {
+            if state.showsBack {
+                iconButton("chevron.left", help: "\(L("screenshot.edit.backToStitch"))  esc", shortcut: "esc") {
+                    perform(.back)
+                }
+                .accessibilityIdentifier("screenshot.back")
+                separator
+            }
             if state.showsScrollCapture {
                 iconButton("rectangle.expand.vertical", help: "\(L("screenshot.tool.scroll"))  S", shortcut: "S",
                            isEnabled: state.canScrollCapture) { perform(.scrollCapture) }
@@ -358,7 +399,13 @@ struct ScreenshotEditorToolbar: View {
                 iconButton(ScreenshotEditorToolbarModel.symbol(for: tool),
                            help: ScreenshotEditorToolbarModel.help(for: tool),
                            shortcut: tool.shortcut,
-                           isOn: state.tool == tool) { perform(.tool(tool)) }
+                           isOn: state.tool == tool && !state.isCropping) { perform(.tool(tool)) }
+            }
+            if state.showsCrop {
+                iconButton("crop", help: "\(L("screenshot.edit.crop"))  X", shortcut: "X", isOn: state.isCropping) {
+                    perform(.crop)
+                }
+                .accessibilityIdentifier("screenshot.crop")
             }
             separator
             iconButton("arrow.uturn.backward", help: "\(L("screenshot.edit.undo"))  ⌘Z", shortcut: "⌘Z",
@@ -395,7 +442,7 @@ struct ScreenshotEditorToolbar: View {
                     .accessibilityIdentifier("screenshot.pin")
             }
             iconButton("square.and.arrow.down",
-                       help: "\(L("screenshot.edit.save"))  \(L("screenshot.key.space")) / ⌘S",
+                       help: "\(L(state.savesCopy ? "screenshot.edit.saveCopy" : "screenshot.edit.save"))  \(L("screenshot.key.space")) / ⌘S",
                        shortcut: "⌘S") { perform(.save) }
             uploadButton
             separator
@@ -404,7 +451,9 @@ struct ScreenshotEditorToolbar: View {
             }
             .accessibilityIdentifier("screenshot.more")
             separator
-            iconButton("xmark", help: "\(L("screenshot.edit.cancel"))  esc", shortcut: "esc", tint: .red) {
+            iconButton("xmark", help: state.showsBack ? "\(L("screenshot.edit.closeStitch"))  ⌘W"
+                           : "\(L("screenshot.edit.cancel"))  esc",
+                       shortcut: state.showsBack ? "⌘W" : "esc", tint: .red) {
                 perform(.cancel)
             }
                 .accessibilityLabel(L("screenshot.edit.cancel"))
@@ -550,25 +599,58 @@ struct ScreenshotEditorToolbar: View {
         .background(glass(cornerRadius: 10))
     }
 
-    private func promptButton(_ title: String, primary: Bool = false, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: 12, weight: primary ? .semibold : .regular))
-                .foregroundStyle(primary ? Color.white : Color.primary.opacity(0.85))
-                .padding(.horizontal, 10)
-                .frame(height: 24)
-                .background(RoundedRectangle(cornerRadius: 6)
-                    .fill(primary ? AskTheme.accent : Color.primary.opacity(0.08)))
-                .contentShape(Rectangle())
+    /// Asked before leaving would drop the edits: going back to the stitch panel, or closing an opened image.
+    private func leavePrompt(_ prompt: ScreenshotLeavePrompt) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label(L("screenshot.leave.\(prompt.key).title"), systemImage: prompt == .back ? "chevron.left" : "xmark")
+                .font(.system(size: 13, weight: .semibold))
+            Text(L("screenshot.leave.\(prompt.key).detail"))
+                .font(.system(size: 12)).foregroundStyle(.secondary)
+                .frame(width: 300, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) {
+                promptButton(L("screenshot.leave.keepEditing")) { perform(.dismissLeavePrompt) }
+                    .accessibilityIdentifier("screenshot.leave.keepEditing")
+                Spacer()
+                switch prompt {
+                case .back:
+                    promptButton(L("screenshot.edit.copy")) { perform(.copy) }
+                    promptButton(L("screenshot.edit.backToStitch"), primary: true) { perform(.confirmLeave) }
+                        .accessibilityIdentifier("screenshot.leave.confirm")
+                case let .close(savesCopy):
+                    promptButton(L("screenshot.leave.discard")) { perform(.confirmLeave) }
+                        .accessibilityIdentifier("screenshot.leave.confirm")
+                    promptButton(L(savesCopy ? "screenshot.edit.saveCopy" : "screenshot.edit.copy"), primary: true) {
+                        perform(savesCopy ? .save : .copy)
+                    }
+                }
+            }
         }
-        .buttonStyle(.plain)
+        .padding(12)
+        .background(glass(cornerRadius: 10))
+    }
+
+    private func promptButton(_ title: String, primary: Bool = false, action: @escaping () -> Void) -> some View {
+        ScreenshotControls.promptButton(title, primary: primary, action: action)
     }
 
     /// Less used actions, as a short list under the toolbar.
     private var moreMenu: some View {
         VStack(alignment: .leading, spacing: 1) {
+            if state.canReplaceOriginal {
+                menuRow("arrow.triangle.2.circlepath", L("screenshot.more.replaceOriginal"), shortcut: "⌥⌘S") {
+                    perform(.replaceOriginal)
+                }
+                .accessibilityIdentifier("screenshot.more.replaceOriginal")
+            }
             menuRow("square.and.arrow.down.on.square", L("screenshot.more.copyAndSave"), shortcut: "⌥↩") {
                 perform(.copyAndSave)
+            }
+            if state.canAddToStitch {
+                menuRow("square.split.1x2", L("screenshot.more.addToStitch"), shortcut: "⌘J") {
+                    perform(.addToStitch)
+                }
+                .accessibilityIdentifier("screenshot.more.addToStitch")
             }
             if state.canShowSensitivePanel {
                 menuRow("checkmark.shield", L("screenshot.more.sensitive"),
@@ -590,19 +672,30 @@ struct ScreenshotEditorToolbar: View {
 
     private func menuRow(_ symbol: String, _ title: String, shortcut: String = "",
                          action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 8) {
-                Image(systemName: symbol).font(.system(size: 12, weight: .medium)).frame(width: 16)
-                Text(title).font(.system(size: 12.5)).lineLimit(1).fixedSize()
-                Spacer(minLength: 12)
-                Text(shortcut).font(.system(size: 12)).foregroundStyle(.secondary)
+        ScreenshotControls.menuRow(symbol, title, shortcut: shortcut, action: action)
+    }
+
+    /// The crop tool's row: the aspect, a way back to the whole image, and how to finish.
+    var cropBar: some View {
+        HStack(spacing: 6) {
+            segment {
+                ForEach(ScreenshotCropAspect.allCases, id: \.self) { aspect in
+                    textOption(L("screenshot.crop.aspect.\(aspect.rawValue)"), isOn: state.cropAspect == aspect) {
+                        perform(.cropAspect(aspect))
+                    }
+                }
             }
-            .foregroundStyle(Color.primary.opacity(0.85))
-            .padding(.horizontal, 8)
-            .frame(height: 26)
-            .contentShape(Rectangle())
+            separator
+            textOption(L("screenshot.crop.reset"), isOn: false) { perform(.resetCrop) }
+            separator
+            caption(L("screenshot.crop.hint"))
+            promptButton(L("screenshot.crop.apply"), primary: true) { perform(.applyCrop) }
+                .accessibilityIdentifier("screenshot.crop.apply")
         }
-        .buttonStyle(.plain)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .frame(minHeight: Self.barHeight)
+        .background(glass(cornerRadius: 10))
     }
 
     var optionsBar: some View {
@@ -810,32 +903,11 @@ struct ScreenshotEditorToolbar: View {
     }
 
     private func textOption(_ title: String, isOn: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: 12, weight: isOn ? .semibold : .regular))
-                .lineLimit(1).fixedSize()
-                .foregroundStyle(isOn ? AskTheme.accent : Color.secondary)
-                .padding(.horizontal, 7)
-                .frame(height: 22)
-                .background(RoundedRectangle(cornerRadius: 6).fill(isOn ? AskTheme.accentSoft : Color.clear))
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
+        ScreenshotControls.textOption(title, isOn: isOn, action: action)
     }
 
     private func toggle(_ title: String, isOn: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 5) {
-                Capsule()
-                    .fill(isOn ? AskTheme.accent : AskTheme.pressFill)
-                    .frame(width: 24, height: 14)
-                    .overlay(Circle().fill(.white).frame(width: 10, height: 10).offset(x: isOn ? 5 : -5))
-                Text(title).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1).fixedSize()
-            }
-            .frame(height: 22)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
+        ScreenshotControls.toggle(title, isOn: isOn, action: action)
     }
 
     @ViewBuilder
@@ -976,9 +1048,7 @@ struct ScreenshotEditorToolbar: View {
     }
 
     private func segment(@ViewBuilder _ content: () -> some View) -> some View {
-        HStack(spacing: 2) { content() }
-            .padding(2)
-            .background(RoundedRectangle(cornerRadius: 7).fill(AskTheme.pressFill.opacity(0.6)))
+        ScreenshotControls.segment(content)
     }
 
     private func strengthButton(_ strength: ScreenshotMosaic.Strength) -> some View {
@@ -1000,20 +1070,10 @@ struct ScreenshotEditorToolbar: View {
                             isOn: Bool = false, isEnabled: Bool = true,
                             tint: Color? = nil,
                             action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(tint ?? (isOn ? AskTheme.accent : Color.primary.opacity(0.75)))
-                .frame(width: 30, height: 30)
-                .background(RoundedRectangle(cornerRadius: 8).fill(isOn ? AskTheme.accentSoft : Color.clear))
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(!isEnabled)
-        .opacity(isEnabled ? 1 : 0.35)
-        .screenshotTooltip(help)
-        .modifier(EditorShortcutHint(key: isEnabled ? shortcut : nil, visible: showsShortcutHints))
-        .accessibilityLabel(help)
+        ScreenshotControls.iconButton(symbol, help: help, isOn: isOn, isEnabled: isEnabled, tint: tint,
+                                      action: action)
+            .modifier(EditorShortcutHint(key: isEnabled ? shortcut : nil, visible: showsShortcutHints))
+            .accessibilityLabel(help)
     }
 
     /// All follow-ups use compact icons; their localized names remain available to assistive technology.
@@ -1026,26 +1086,14 @@ struct ScreenshotEditorToolbar: View {
 
     private func optionButton(_ symbol: String, help: String, isOn: Bool,
                               action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(isOn ? AskTheme.accent : Color.secondary)
-                .frame(width: 22, height: 22)
-                .background(RoundedRectangle(cornerRadius: 6).fill(isOn ? AskTheme.accentSoft : Color.clear))
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .screenshotTooltip(help)
-        .accessibilityLabel(help)
+        ScreenshotControls.optionButton(symbol, help: help, isOn: isOn, action: action)
     }
 
     private func caption(_ text: String) -> some View {
-        Text(text).font(.system(size: 12)).foregroundStyle(.secondary)
+        ScreenshotControls.caption(text)
     }
 
-    private var separator: some View {
-        Rectangle().fill(AskTheme.border).frame(width: 1, height: 18).padding(.horizontal, 4)
-    }
+    private var separator: some View { ScreenshotControls.separator }
 
     private func glass(cornerRadius: CGFloat) -> some View {
         Color.clear.screenshotSurface(corner: cornerRadius)

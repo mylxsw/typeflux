@@ -16,6 +16,7 @@ extension WorkflowController {
         historyPanelModel.onAction = { [weak self] action, entry in
             self?.performHistoryAction(action, on: entry)
         }
+        historyPanelModel.onStitch = { [weak self] urls in self?.openHistoryImages(urls, intent: .stitch) }
         historyPanelModel.onSaveSnippet = { [weak self] draft in
             guard let store = self?.clipboardHistoryStore else { throw ClipboardSnippetError.unavailable }
             let id: UUID?
@@ -337,10 +338,21 @@ extension WorkflowController {
             copyHistoryImageText(entry)
         case .copyAsURL, .copyAsMarkdown, .copyAsHTML, .copyImage, .openLink:
             performUploadedEntryAction(action, on: entry)
+        case .editImage:
+            openHistoryImages(Array(entry.imageURLs.prefix(1)), intent: .edit, fromClipboard: entry.imagePath != nil)
+        case .stitchImages:
+            openHistoryImages(entry.imageURLs, intent: .stitch)
         case .saveSnippet, .editSnippet, .retryTranscription, .togglePin, .delete, .editBeforePaste,
              .showOnlyApp, .deleteAllFromApp:
             performHistoryManagementAction(action, on: entry)
         }
+    }
+
+    /// Closes the panel, then opens the images in the screenshot process.
+    func openHistoryImages(_ urls: [URL], intent: FeatureScreenshotOpenRequest.Intent, fromClipboard: Bool = false) {
+        guard !urls.isEmpty else { return }
+        dismissHistoryPicker()
+        onOpenImages?(FeatureScreenshotOpenRequest(urls: urls, intent: intent, fromClipboard: fromClipboard))
     }
 
     private func performHistoryManagementAction(_ action: ClipboardEntryAction, on entry: ClipboardEntry) {

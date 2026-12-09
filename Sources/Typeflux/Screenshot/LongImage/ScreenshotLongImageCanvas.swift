@@ -1,3 +1,4 @@
+// swiftlint:disable file_length
 import AppKit
 
 /// The long image at its size in points, with the annotations over it, inside the editor's scroll
@@ -9,10 +10,46 @@ final class ScreenshotLongImageCanvas: NSView {
     enum Event: Equatable {
         case finish(ScreenshotOutputAction, [ScreenshotAnnotation])
         case cancelled
+        /// Opened from the stitch panel: go back to it.
+        case back
         case openImageHostSettings
         /// ⌘+ (positive), ⌘− (negative) or ⌘0 (zero, back to the width).
         case zoom(Int)
     }
+
+    /// Opened images: what the image is and what it allows; a scrolling capture uses the defaults.
+    var options = ScreenshotLongImageOptions() {
+        didSet { refresh() }
+    }
+    /// The part of the image kept, in its points; nil keeps it whole.
+    private(set) var crop: CGRect?
+    /// The box being adjusted while the crop tool is on.
+    private(set) var cropDraft: CGRect?
+    private(set) var cropAspect: ScreenshotCropAspect = .free
+    /// The handle being dragged (nil: a new box), the box and the pointer when the drag began.
+    private struct CropDrag {
+        var handle: ScreenshotCropGeometry.Handle?
+        var start: CGRect
+        var origin: CGPoint
+    }
+
+    private var cropDrag: CropDrag?
+    /// Crops share the undo history with the annotations: each remembers how many annotation steps
+    /// came before it.
+    private var cropUndo: [(depth: Int, crop: CGRect?)] = []
+    private var cropRedo: [(depth: Int, crop: CGRect?)] = []
+    private var lastUndoDepth = 0
+    private let cropOverlay = ScreenshotCropOverlayView()
+
+    var isCropping: Bool { cropDraft != nil }
+    /// Leaving now would drop the edits: the card asks first.
+    private(set) var leavePrompt: ScreenshotLeavePrompt?
+    /// Something was marked, cropped or beautified.
+    var hasEdits: Bool {
+        !editor.document.annotations.isEmpty || crop != nil || editor.beautification.isEnabled
+    }
+    /// What is copied or saved: the crop, or the whole image.
+    var keptRect: CGRect { crop ?? bounds }
 
     let image: CGImage
     /// Pixels per point of the image.
@@ -64,6 +101,9 @@ final class ScreenshotLongImageCanvas: NSView {
         wantsLayer = true
         canvas.autoresizingMask = [.width, .height]
         addSubview(canvas)
+        cropOverlay.frame = bounds
+        cropOverlay.autoresizingMask = [.width, .height]
+        addSubview(cropOverlay)
         editor.preparesMosaicGeometry = textMeasurer != nil
         mosaicPreparation.onChange = { [weak self] in self?.refresh() }
         connectSensitiveInfo()
@@ -120,6 +160,12 @@ final class ScreenshotLongImageCanvas: NSView {
     func mouseDown(at point: CGPoint, clickCount: Int, shift: Bool = false) {
         endTextEditing()
         window?.makeFirstResponder(self)
+        if let draft = cropDraft {
+            let zoom = max(enclosingScrollView?.magnification ?? 1, 0.05)
+            let handle = ScreenshotCropGeometry.hit(point, in: draft, reach: ScreenshotCropGeometry.handleReach / zoom)
+            cropDrag = CropDrag(handle: handle, start: draft, origin: point)
+            return
+        }
         if isPickingColor {
             pickColor(at: point)
             return
@@ -141,6 +187,20 @@ final class ScreenshotLongImageCanvas: NSView {
     }
 
     func mouseDragged(to point: CGPoint, shift: Bool = false) {
+        if let drag = cropDrag {
+            let ratio = cropAspect.ratio(for: bounds.size)
+            if let handle = drag.handle {
+                cropDraft = ScreenshotCropGeometry.drag(handle, from: drag.start,
+                                                        by: CGSize(width: point.x - drag.origin.x,
+                                                                   height: point.y - drag.origin.y),
+                                                        in: bounds, ratio: ratio)
+            } else {
+                cropDraft = ScreenshotCropGeometry.box(from: drag.origin, to: point, in: bounds, ratio: ratio)
+            }
+            autoscroll(to: point)
+            refresh()
+            return
+        }
         guard editor.isDragging else { return }
         editor.mouseDragged(to: point, shift: shift)
         // Drawing past the visible part scrolls the image along.
@@ -149,6 +209,16 @@ final class ScreenshotLongImageCanvas: NSView {
     }
 
     func mouseUp(at point: CGPoint, shift: Bool = false) {
+        if let drag = cropDrag {
+            cropDrag = nil
+            // A click outside the box, or a box too small to keep, leaves the box as it was.
+            if let draft = cropDraft, draft.width < ScreenshotCropGeometry.minimumSide
+                || draft.height < ScreenshotCropGeometry.minimumSide {
+                cropDraft = drag.start
+            }
+            refresh()
+            return
+        }
         guard editor.isDragging else { return }
         editor.mouseUp(at: point, shift: shift)
         // A callout was just drawn: type its text in its box.
@@ -190,6 +260,7 @@ final class ScreenshotLongImageCanvas: NSView {
         typealias Key = ScreenshotOverlayView.Key
         guard textView == nil else { return false }
         let command = modifiers.contains(.command)
+        if isCropping { return handleCropKey(keyCode, modifiers: modifiers, characters: characters) }
         if let clipboard = ScreenshotAnnotationClipboardCommand(keyCode: keyCode, modifiers: modifiers) {
             if editor.handleClipboard(clipboard, in: visibleRect, isRepeat: isRepeat) {
                 refresh()
@@ -207,8 +278,20 @@ final class ScreenshotLongImageCanvas: NSView {
         switch keyCode {
         case Key.escape where isPickingColor:
             isPickingColor = false
+        case Key.escape where leavePrompt != nil:
+            leavePrompt = nil
+        case Key.escape where options.showsBack:
+            leave(.back)
         case Key.escape:
+            leave(.cancelled)
+        case Self.keyW where command && options.showsBack:
             onEvent?(.cancelled)
+        case Key.keyS where command && modifiers.contains(.option) && options.canReplaceOriginal:
+            finish(.replaceOriginal)
+        case Self.keyJ where command && options.canAddToStitch:
+            finish(.addToStitch)
+        case Key.keyX where plainKey && options.allowsCrop:
+            startCrop()
         case Key.returnKey where modifiers.contains(.option), Key.enter where modifiers.contains(.option):
             finish(.copyAndSave)
         case Key.returnKey where plainKey, Key.enter where plainKey:
@@ -218,7 +301,7 @@ final class ScreenshotLongImageCanvas: NSView {
         case Key.space where !editor.isDragging && plainKey:
             if !isRepeat { finish(.save) }
         case Key.keyZ where command:
-            if modifiers.contains(.shift) { editor.redo() } else { editor.undo() }
+            if modifiers.contains(.shift) { redo() } else { undo() }
         case Key.delete, Key.forwardDelete:
             guard !command else { return false }
             editor.deleteSelected()
@@ -264,7 +347,21 @@ final class ScreenshotLongImageCanvas: NSView {
             showsColorPanel.toggle()
             isPickingColor = false
         case .pickColor: isPickingColor.toggle()
-        case .cancel: onEvent?(.cancelled)
+        case .cancel: if options.showsBack { onEvent?(.cancelled) } else { leave(.cancelled) }
+        case .back: leave(.back)
+        case .dismissLeavePrompt: leavePrompt = nil
+        case .confirmLeave:
+            let prompt = leavePrompt
+            leavePrompt = nil
+            if let prompt { onEvent?(prompt == .back ? .back : .cancelled) }
+        case .undo: undo()
+        case .redo: redo()
+        case .crop: if isCropping { cancelCrop() } else { startCrop() }
+        case let .cropAspect(aspect): setCropAspect(aspect)
+        case .applyCrop: applyCrop()
+        case .resetCrop: resetCrop()
+        case .replaceOriginal: finish(.replaceOriginal)
+        case .addToStitch: finish(.addToStitch)
         case .save: finish(.save)
         case .copy: finish(.copy)
         case .copyAndSave: finish(.copyAndSave)
@@ -295,7 +392,9 @@ final class ScreenshotLongImageCanvas: NSView {
 
     private func finish(_ action: ScreenshotOutputAction) {
         endTextEditing()
-        guard !editor.isDragging else { return }
+        guard !editor.isDragging, cropDrag == nil else { return }
+        // Finishing while cropping keeps the box being adjusted.
+        if isCropping { applyCrop() }
         mosaicPreparation.cancel(); editor.cancelGeometry()
         onEvent?(.finish(action, editor.document.annotations))
     }
@@ -306,7 +405,7 @@ final class ScreenshotLongImageCanvas: NSView {
         mosaicPreparation.cancel()
         editor.cancelGeometry()
         do {
-            let image = try ScreenshotRenderer.render(display, crop: bounds, annotations: editor.document.annotations)
+            let image = try ScreenshotRenderer.render(display, crop: keptRect, annotations: editor.document.annotations)
             beautificationPanel.present(source: image, scale: scale, settings: editor.beautification,
                                          over: window) { [weak self] settings in
                 self?.perform(.beautification(settings))
@@ -389,6 +488,10 @@ final class ScreenshotLongImageCanvas: NSView {
     // MARK: State
 
     func refresh() {
+        // A new mark after an undone crop starts a new history: that crop cannot come back.
+        if editor.document.undoDepth > lastUndoDepth, !editor.document.canRedo { cropRedo.removeAll() }
+        lastUndoDepth = editor.document.undoDepth
+        cropOverlay.model = ScreenshotCropOverlayView.Model(draft: cropDraft, applied: crop, scale: scale)
         prepareMosaicGeometry()
         let selected = editor.editingTextID == nil ? editor.selected : nil
         canvas.model = ScreenshotAnnotationCanvasView.Model(crop: bounds, annotations: editor.visibleAnnotations,
@@ -435,6 +538,16 @@ extension ScreenshotLongImageCanvas {
         state.uploadTargets = targets
         state.showsUploadMenu = uploadFlow.showsMenu
         state.uploadPrompt = uploadFlow.prompt
+        state.canUndo = editor.document.canUndo || !cropUndo.isEmpty
+        state.canRedo = editor.document.canRedo || !cropRedo.isEmpty
+        state.showsCrop = options.allowsCrop
+        state.isCropping = isCropping
+        state.cropAspect = cropAspect
+        state.showsBack = options.showsBack
+        state.savesCopy = options.savesCopy
+        state.canReplaceOriginal = options.canReplaceOriginal
+        state.canAddToStitch = options.canAddToStitch
+        state.leavePrompt = leavePrompt
         return state
     }
 
@@ -480,5 +593,118 @@ extension ScreenshotLongImageCanvas {
         case .openSettings:
             onEvent?(.openImageHostSettings)
         }
+    }
+}
+
+// MARK: - Crop
+
+extension ScreenshotLongImageCanvas {
+    static let keyW: UInt16 = 13
+    static let keyJ: UInt16 = 38
+
+    func startCrop() {
+        guard options.allowsCrop, !isCropping, !editor.isDragging else { return }
+        endTextEditing()
+        showsMoreMenu = false
+        showsColorPanel = false
+        cropDraft = ScreenshotCropGeometry.centered(ratio: cropAspect.ratio(for: bounds.size), in: bounds,
+                                                    around: keptRect)
+        refresh()
+    }
+
+    /// Keeps the box: it becomes the crop, one step in the undo history.
+    func applyCrop() {
+        guard let draft = cropDraft else { return }
+        cropDraft = nil
+        cropDrag = nil
+        let snapped = ScreenshotCropGeometry.snapped(draft, scale: scale, in: bounds)
+        let next: CGRect? = snapped.size == bounds.size ? nil : snapped
+        if next != crop {
+            cropUndo.append((editor.document.undoDepth, crop))
+            cropRedo.removeAll()
+            crop = next
+            onOperation("screenshot.edit.crop")
+        }
+        refresh()
+    }
+
+    /// Back to the stitch panel (`.back`) or closed (`.cancelled`); an opened image with edits asks first.
+    /// Asked once: leaving again while the card shows goes ahead.
+    func leave(_ event: Event) {
+        guard hasEdits, leavePrompt == nil, event == .back || options.allowsCrop else {
+            leavePrompt = nil
+            onEvent?(event)
+            return
+        }
+        endTextEditing()
+        showsMoreMenu = false
+        leavePrompt = event == .back ? .back : .close(savesCopy: options.savesCopy)
+        refresh()
+    }
+
+    func cancelCrop() {
+        guard isCropping else { return }
+        cropDraft = nil
+        cropDrag = nil
+        refresh()
+    }
+
+    /// The box covers the whole image again; applying it removes the crop.
+    func resetCrop() {
+        guard isCropping else { return }
+        cropAspect = .free
+        cropDraft = bounds
+        refresh()
+    }
+
+    func setCropAspect(_ aspect: ScreenshotCropAspect) {
+        cropAspect = aspect
+        if let draft = cropDraft {
+            cropDraft = ScreenshotCropGeometry.centered(ratio: aspect.ratio(for: bounds.size), in: bounds,
+                                                        around: draft)
+        }
+        refresh()
+    }
+
+    func undo() {
+        if let last = cropUndo.last, last.depth == editor.document.undoDepth {
+            cropUndo.removeLast()
+            cropRedo.append((editor.document.undoDepth, crop))
+            crop = last.crop
+            onOperation("screenshot.edit.undo")
+        } else {
+            editor.undo()
+        }
+        lastUndoDepth = editor.document.undoDepth
+        refresh()
+    }
+
+    func redo() {
+        if let last = cropRedo.last, last.depth == editor.document.undoDepth {
+            cropRedo.removeLast()
+            cropUndo.append((editor.document.undoDepth, crop))
+            crop = last.crop
+            onOperation("screenshot.edit.redo")
+        } else {
+            editor.redo()
+        }
+        lastUndoDepth = editor.document.undoDepth
+        refresh()
+    }
+
+    /// While cropping, keys adjust or end the crop and nothing else; zooming still works.
+    func handleCropKey(_ keyCode: UInt16, modifiers: NSEvent.ModifierFlags, characters: String?) -> Bool {
+        typealias Key = ScreenshotOverlayView.Key
+        let command = modifiers.contains(.command)
+        if command, let zoom = Self.zoomStep(keyCode: keyCode, characters: characters) {
+            onEvent?(.zoom(zoom))
+            return true
+        }
+        switch keyCode {
+        case Key.escape, Key.keyX where !command: cancelCrop()
+        case Key.returnKey, Key.enter: applyCrop()
+        default: return command ? false : true
+        }
+        return true
     }
 }

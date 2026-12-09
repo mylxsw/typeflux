@@ -27,6 +27,7 @@ enum AskPluginRegistry {
         AskAppleProductivitySearchPlugin.remindersID,
         AskScreenshotPlugin.id,
         AskScreenshotTextPlugin.id,
+        AskImageEditPlugin.id,
         AskBrowserSearchPlugin.tabsID,
         AskBrowserSearchPlugin.bookmarksID,
         AskKillAppPlugin.id,
@@ -48,6 +49,7 @@ enum AskPluginRegistry {
                     .keywords + AskNotesPlugin.keywords + AskNoteCapturePlugin.keywords + AskScreenshotPlugin.keywords
                     + AskAppleProductivityPlugin.keywords + AskAppleProductivitySearchPlugin.keywords
                     + AskScreenshotTextPlugin.keywords
+                    + AskImageEditPlugin.keywords
                     + AskBrowserSearchPlugin.keywords
                     + AskKillAppPlugin.keywords
                     + AskSystemMonitorPlugin.keywords
@@ -261,6 +263,7 @@ extension AskConversationModel {
             AskAppleProductivitySearchPlugin(kind: .notes),
             AskAppleProductivitySearchPlugin(kind: .reminders),
             AskScreenshotPlugin(),
+            AskImageEditPlugin(),
             AskScreenshotTextPlugin(screenshot: { [weak self] in self?.launcherScreenshot?.source },
                                     generator: promptAI,
                                     modelName: { [weak settings] in AskPluginRegistry.modelName(settings) },
@@ -303,7 +306,8 @@ extension AskConversationModel {
         switch action.kind {
         case .copy, .copyRich, .writeBack, .open, .openIn, .reveal, .fileAction, .openApplication,
              .pasteClipboard, .copyClipboard, .previewClipboard, .focusBrowserTab, .speak,
-             .toggleStar, .toggleNote, .capture, .screenshotFollowUp, .translate, .askAI, .emoji, .systemCommand,
+             .toggleStar, .toggleNote, .capture, .screenshotFollowUp, .openImages, .translate, .askAI, .emoji,
+             .systemCommand,
              .openChat, .openSettings, .openHelp, .openConversation, .openNotes, .openNote, .createNote,
              .openWordBook, .lookUpInWordBook, .openInWindow, .copyImage, .killApp:
             plugins.recordResultUse()
@@ -521,6 +525,11 @@ extension AskConversationModel {
             return .close
         case let .screenshotFollowUp(followUp):
             return performScreenshotFollowUp(followUp)
+        case let .openImages(stitch):
+            guard let onOpenImages else { return .stay }
+            finishPluginResult()
+            DispatchQueue.main.async { onOpenImages(stitch) }
+            return .close
         case let .translate(text):
             translateInLauncher(text)
             return .stay

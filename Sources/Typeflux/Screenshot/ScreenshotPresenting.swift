@@ -13,6 +13,10 @@ enum ScreenshotOutputAction: Equatable {
     case followUp(ScreenshotFollowUp)
     /// Upload it to an image host, the default one when nil, and copy the link.
     case upload(hostID: UUID?)
+    /// An opened file: write the edits over it, the old version going to the Trash.
+    case replaceOriginal
+    /// Put the edited image in the stitch panel.
+    case addToStitch
 }
 
 /// What happens in the full-screen overlay, reported to the coordinator.
@@ -27,6 +31,8 @@ enum ScreenshotOverlayEvent: Equatable {
     /// ⇧ while the loupe shows: the color under the pointer, as hex.
     case colorPicked(String)
     case cancelled
+    /// Opened from the stitch panel: leave the editor and show the panel again.
+    case back
     /// "Add image host" or "Manage image hosts" in the upload menu: close the editor and open Settings.
     case openImageHostSettings
 }
@@ -74,6 +80,14 @@ enum ScreenshotToast: Equatable {
     case scrollUnavailable
     /// The live capture stopped; what was joined so far is kept.
     case scrollInterrupted
+    /// An opened file was written over; the old version is in the Trash.
+    case replaced(URL)
+    /// A file to edit or stitch could not be read as an image.
+    case imageUnreadable
+    /// A file to edit or stitch has more pixels than the editor takes.
+    case imageTooLarge
+    /// The stitch panel already holds as many images as it takes.
+    case stitchFull
     case failed
 }
 
