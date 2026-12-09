@@ -140,7 +140,8 @@ final class ScrollCaptureOverlayController: ScrollCapturePresenting {
 
     private func layOutBar(for state: ScrollCaptureViewState) {
         guard let region, let barView, let barPanel else { return }
-        let size = barView.show(state)
+        let maximumWidth = max(1, region.displayFrame.width - 2 * ScrollCaptureLayout.margin)
+        let size = barView.show(state, maximumWidth: maximumWidth)
         let frame = ScrollCaptureLayout.barFrame(size: size, region: region.rect, display: region.displayFrame)
         let panelFrame = appKitFrame(frame)
         if panelFrame != barPanel.frame {

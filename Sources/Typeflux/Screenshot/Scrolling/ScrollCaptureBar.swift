@@ -1,31 +1,12 @@
 import AppKit
 import SwiftUI
 
-@MainActor
-final class ScrollCaptureBarModel: ObservableObject {
-    @Published var state: ScrollCaptureViewState
-
-    init(state: ScrollCaptureViewState = ScrollCaptureViewState()) {
-        self.state = state
-    }
-}
-
 /// The bar under the region while it scrolls: what is happening, the size so far, and
 /// ␣ pause, ⌫ undo the last part, esc cancel, ↩ done.
 struct ScrollCaptureBar: View {
-    @ObservedObject var model: ScrollCaptureBarModel
+    let state: ScrollCaptureViewState
     let actions: ScrollCaptureActions
-
-    private var state: ScrollCaptureViewState { model.state }
-
-    init(state: ScrollCaptureViewState, actions: ScrollCaptureActions) {
-        self.init(model: ScrollCaptureBarModel(state: state), actions: actions)
-    }
-
-    init(model: ScrollCaptureBarModel, actions: ScrollCaptureActions) {
-        self.model = model
-        self.actions = actions
-    }
+    var compact = false
 
     static func message(for state: ScrollCaptureViewState) -> String {
         if state.status == .finishing {
@@ -53,22 +34,31 @@ struct ScrollCaptureBar: View {
     }
 
     var body: some View {
+        let message = Self.message(for: state)
         HStack(spacing: 6) {
-            if state.status == .finishing {
-                ProgressView()
-                    .controlSize(.small)
-                    .padding(.leading, 6)
-            } else {
-                Image(systemName: state.lastSegmentSuspicious ? "exclamationmark.triangle.fill"
-                    : (state.axis == .horizontal ? "arrow.right.to.line.compact" : "arrow.down.to.line.compact"))
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(state.lastSegmentSuspicious ? Color.orange : AskTheme.accent)
-                    .padding(.leading, 6)
+            Group {
+                if state.status == .finishing {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: state.lastSegmentSuspicious ? "exclamationmark.triangle.fill"
+                        : (state.axis == .horizontal ? "arrow.right.to.line.compact" : "arrow.down.to.line.compact"))
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(state.lastSegmentSuspicious ? Color.orange : AskTheme.accent)
+                }
             }
-            Text(Self.message(for: state))
-                .font(.system(size: 12.5, weight: .medium))
-                .lineLimit(1)
-            if let size = Self.sizeText(for: state) {
+            .padding(.leading, 6)
+            .accessibilityLabel(message)
+            .help(message)
+            ViewThatFits(in: .horizontal) {
+                Text(message)
+                    .font(.system(size: 12.5, weight: .medium))
+                    .lineLimit(1)
+                    .fixedSize()
+                if compact {
+                    Color.clear.frame(width: 0)
+                }
+            }
+            if !compact, let size = Self.sizeText(for: state) {
                 Text(size)
                     .font(.system(size: 11.5).monospacedDigit())
                     .foregroundStyle(.secondary)
@@ -85,7 +75,7 @@ struct ScrollCaptureBar: View {
             Rectangle().fill(AskTheme.border).frame(width: 1, height: 18).padding(.horizontal, 4)
             button(state.isAutomatic ? "pause.fill" : "play.fill",
                    title: L(state.isAutomatic ? "screenshot.scroll.pause" : "screenshot.scroll.automatic"),
-                   key: "␣", showsTitle: true, isEnabled: state.canToggleAutomatic, action: actions.togglePause)
+                   key: "␣", showsTitle: !compact, isEnabled: state.canToggleAutomatic, action: actions.togglePause)
             button("arrow.uturn.backward", title: L("screenshot.scroll.undo"), key: "⌫", isEnabled: state.canUndo,
                    action: actions.undo)
             button("xmark", title: L("screenshot.edit.cancel"), key: "esc", action: actions.cancel)
@@ -95,8 +85,9 @@ struct ScrollCaptureBar: View {
                     Text(L("screenshot.scroll.done"))
                         .font(.system(size: 12.5, weight: .semibold))
                         .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-                    Text("↩").font(.system(size: 11)).opacity(0.75)
+                    if !compact {
+                        Text("↩").font(.system(size: 11)).opacity(0.75)
+                    }
                 }
                 .foregroundStyle(.white)
                 .padding(.horizontal, 11)
@@ -105,12 +96,15 @@ struct ScrollCaptureBar: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(L("screenshot.scroll.done"))
+            .help(L("screenshot.scroll.done") + "  ↩")
+            .fixedSize()
             .disabled(!state.canFinish)
             .opacity(state.canFinish || state.status == .finishing ? 1 : 0.5)
         }
         .padding(4)
         .screenshotSurface(corner: 12, elevation: nil, placement: .floating)
-        .fixedSize()
+        .fixedSize(horizontal: !compact, vertical: true)
     }
 
     private func button(_ symbol: String, title: String, key: String, showsTitle: Bool = false, isEnabled: Bool = true,
@@ -124,7 +118,9 @@ struct ScrollCaptureBar: View {
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
                 }
-                Text(key).font(.system(size: 11)).foregroundStyle(.secondary)
+                if !compact {
+                    Text(key).font(.system(size: 11)).foregroundStyle(.secondary)
+                }
             }
             .foregroundStyle(Color.primary.opacity(0.8))
             .padding(.horizontal, 8)
@@ -132,6 +128,8 @@ struct ScrollCaptureBar: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .fixedSize()
         .disabled(!isEnabled)
         .opacity(isEnabled ? 1 : 0.35)
         .help("\(title)  \(key)")
@@ -144,11 +142,13 @@ final class ScrollCaptureBarView: NSView {
     var actions: ScrollCaptureActions? {
         didSet { measuredSize = nil }
     }
-    private let model = ScrollCaptureBarModel()
     private var measuredSize: CGSize?
+    private var measuredWidth: CGFloat?
+    private var compact = false
+    private let settings = SettingsStore()
     private let host = NSHostingView(rootView: AnyView(EmptyView()))
 
-    var state: ScrollCaptureViewState { model.state }
+    private(set) var state = ScrollCaptureViewState()
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -171,19 +171,31 @@ final class ScrollCaptureBarView: NSView {
     }
 
     /// The bar's size for `state`.
-    func show(_ state: ScrollCaptureViewState) -> CGSize {
-        let previous = model.state
-        if previous != state {
-            model.state = state
-        }
+    func show(_ state: ScrollCaptureViewState, maximumWidth: CGFloat = .greatestFiniteMagnitude) -> CGSize {
+        let previous = self.state
+        self.state = state
         guard let actions else { return .zero }
-        // The size label uses monospaced digits. Its content can update without measuring the
-        // hosting view or moving the panel until the number of digits changes.
-        if let measuredSize, Self.sameLayout(previous, state) {
+
+        func root(compact: Bool) -> AnyView {
+            AnyView(ScrollCaptureBar(state: state, actions: actions, compact: compact)
+                .screenshotAppearance(settings: settings))
+        }
+
+        // Measure the same state that is rendered. Observable updates can arrive after AppKit
+        // measures, which leaves a fixed-size SwiftUI row clipped in the old window bounds.
+        if let measuredSize, measuredWidth == maximumWidth, Self.sameLayout(previous, state) {
+            host.rootView = root(compact: compact)
             return measuredSize
         }
-        host.rootView = AnyView(ScrollCaptureBar(model: model, actions: actions).screenshotAppearance())
-        let size = host.fittingSize
+        host.rootView = root(compact: false)
+        let ideal = host.fittingSize
+        let width = ceil(ideal.width)
+        compact = width > maximumWidth
+        if compact {
+            host.rootView = root(compact: true)
+        }
+        let size = CGSize(width: min(width, maximumWidth), height: ceil(ideal.height))
+        measuredWidth = maximumWidth
         measuredSize = size
         return size
     }

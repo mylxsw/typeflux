@@ -5,6 +5,7 @@ import XCTest
 
 /// The scrolling capture's panels, bar and preview, and its driver, monitor and stream settings.
 @MainActor
+// swiftlint:disable:next type_body_length
 final class ScrollCaptureUITests: XCTestCase {
     private typealias Key = ScreenshotOverlayView.Key
     private let display = CGRect(x: 0, y: 0, width: 800, height: 600)
@@ -206,21 +207,53 @@ final class ScrollCaptureUITests: XCTestCase {
         XCTAssertTrue(bar.acceptsFirstResponder)
     }
 
+    func testToolbarMeasuresEachLayoutAndFitsANarrowDisplay() throws {
+        let bar = ScrollCaptureBarView(frame: .zero)
+        let calls = Calls()
+        bar.actions = actions(calls)
+        let starting = bar.show(ScrollCaptureViewState())
+        let state = ScrollCaptureViewState(status: .needsAccessibility,
+                                           pixelSize: ScreenPixelSize(width: 9999, height: 99999), canUndo: true)
+        let expanded = bar.show(state)
+        let fresh = ScrollCaptureBarView(frame: .zero)
+        fresh.actions = actions(calls)
+        XCTAssertEqual(expanded, fresh.show(state))
+        XCTAssertGreaterThan(expanded.width, starting.width)
+
+        let controller = ScrollCaptureOverlayController(primaryDisplayHeight: { 600 })
+        let narrow = CGRect(x: 40, y: 0, width: 340, height: 600)
+        controller.present(ScrollCaptureRegion(displayID: 1, displayFrame: narrow, scale: 2, rect: narrow),
+                           actions: actions(calls))
+        defer { controller.dismiss() }
+        controller.update(state, preview: ScrollCapturePreview())
+
+        let panel = try XCTUnwrap(controller.barPanel)
+        XCTAssertGreaterThanOrEqual(panel.frame.minX, narrow.minX + ScrollCaptureLayout.margin)
+        XCTAssertLessThanOrEqual(panel.frame.maxX, narrow.maxX - ScrollCaptureLayout.margin)
+        XCTAssertEqual(panel.frame.height, expanded.height)
+        controller.barView?.handleKey(Key.returnKey)
+        XCTAssertEqual(calls.finishes, 1)
+    }
+
     func testManualAndAutomaticBarsRenderForReview() throws {
         guard let output = ProcessInfo.processInfo.environment["TYPEFLUX_SCROLL_REVIEW_DIR"] else { return }
         let calls = Calls()
         let bar = ScrollCaptureBarView(frame: .zero)
         bar.actions = actions(calls)
-        for status: ScrollCaptureViewState.Status in [.manual, .scrolling] {
+        for status: ScrollCaptureViewState.Status in [.manual, .scrolling, .needsAccessibility] {
             let state = ScrollCaptureViewState(status: status, pixelSize: ScreenPixelSize(width: 1280, height: 3200),
                                                canUndo: true)
-            let size = bar.show(state)
+            let size = bar.show(state, maximumWidth: status == .needsAccessibility ? 324 : 800)
             bar.frame.size = size
             bar.layoutSubtreeIfNeeded()
             let bitmap = try XCTUnwrap(bar.bitmapImageRepForCachingDisplay(in: bar.bounds))
             bar.cacheDisplay(in: bar.bounds, to: bitmap)
             let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
-            let name = status == .manual ? "manual-scroll-bar.png" : "automatic-scroll-bar.png"
+            let name = switch status {
+            case .manual: "manual-scroll-bar.png"
+            case .scrolling: "automatic-scroll-bar.png"
+            default: "compact-scroll-bar.png"
+            }
             try png.write(to: URL(fileURLWithPath: output).appendingPathComponent(name))
         }
     }

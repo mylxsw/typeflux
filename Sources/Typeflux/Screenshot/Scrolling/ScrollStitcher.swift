@@ -1,3 +1,4 @@
+// swiftlint:disable file_length
 import CoreGraphics
 import Foundation
 import TypefluxScrollMatching
@@ -101,6 +102,7 @@ struct ScrollStitcher: @unchecked Sendable {
     /// The last accepted frame's image, for the estimator. Gone after an undo.
     private var referenceImage: CGImage?
     private var fixedRowsKnown = false
+    private var pinnedFooterHeight = 0
 
     private(set) var width = 0
     private(set) var frameHeight = 0
@@ -152,9 +154,13 @@ struct ScrollStitcher: @unchecked Sendable {
               best.ratio >= Self.acceptableMatchRatio else { return .unaligned }
         if best.shift == 0 { return .unchanged }
         if best.shift < 0 { return .scrolledBack }
-        let suspicious = best.ratio < Self.confidentMatchRatio || best.isAmbiguous
-        return append(frame, shift: best.shift, header: bars.header,
-                      footer: fixedRowsKnown ? footerHeight : bars.footer, suspicious: suspicious)
+        let footer = fixedRowsKnown ? footerHeight : Self.floatingFooter(
+            for: best.shift, above: bars.header, below: bars.footer, previous: previous, current: current
+        )
+        let pinnedFooter = fixedRowsKnown ? pinnedFooterHeight : bars.footer
+        let suspicious = footer == bars.footer && (best.ratio < Self.confidentMatchRatio || best.isAmbiguous)
+        return append(frame, shift: best.shift, pinned: (bars.header, pinnedFooter), footer: footer,
+                      suspicious: suspicious)
     }
 
     /// A bounded crop of the exact reference used by the subsequent pure overlap check.
@@ -180,30 +186,40 @@ struct ScrollStitcher: @unchecked Sendable {
         return .started
     }
 
-    private mutating func append(_ frame: ScrollFrame, shift: Int, header: Int, footer: Int,
-                                 suspicious: Bool) -> Outcome {
+    private mutating func append(_ frame: ScrollFrame, shift: Int,
+                                 pinned: (header: Int, footer: Int), footer: Int, suspicious: Bool) -> Outcome {
         let bottom = frameHeight - footer
-        let footerImage = footer > 0 ? Self.copyRows(of: frame.image, from: bottom, count: footer) : nil
-        if !fixedRowsKnown {
-            // The first frame was kept whole; now that its bottom bar is known, it moves to the end.
-            if footer > 0, var first = records.first,
-               let top = Self.copyRows(of: first.segment.image, from: 0, count: bottom) {
-                first.footer = Self.copyRows(of: first.segment.image, from: bottom, count: footer)
-                first.segment = Segment(image: top, isSuspicious: first.segment.isSuspicious)
-                records[0] = first
-            }
-            headerHeight = header
-            footerHeight = footer
-            fixedRowsKnown = true
-        }
-        let rowsBefore = records.reduce(0) { $0 + $1.segment.height } + footer
-        let room = maxPixels / max(width, 1) - rowsBefore
+        let room = maxPixels / max(width, 1) - height
         guard room > 0 else {
             isFull = true
             return .reachedLimit(rows: 0)
         }
         let rows = min(shift, room)
-        guard let image = Self.copyRows(of: frame.image, from: bottom - shift, count: rows) else { return .unaligned }
+        // A floating footer includes page content. At the budget limit, take the next contiguous
+        // rows and preserve only the true pinned bar at the end.
+        let displayedFooter = rows < shift ? pinned.footer : footer
+        let contentRows = rows + footer - displayedFooter
+        guard let image = Self.copyRows(of: frame.image, from: bottom - shift, count: contentRows)
+        else { return .unaligned }
+        let footerImage = Self.copyRows(of: frame.image, from: frameHeight - displayedFooter, count: displayedFooter)
+        guard displayedFooter == 0 || footerImage != nil else { return .unaligned }
+
+        if !fixedRowsKnown {
+            // The first frame was kept whole; now that its bottom bar is known, it moves to the end.
+            if footer > 0 {
+                guard var first = records.first,
+                      let top = Self.copyRows(of: first.segment.image, from: 0, count: bottom),
+                      let originalFooter = Self.copyRows(of: first.segment.image, from: bottom, count: footer)
+                else { return .unaligned }
+                first.footer = originalFooter
+                first.segment = Segment(image: top, isSuspicious: first.segment.isSuspicious)
+                records[0] = first
+            }
+            headerHeight = pinned.header
+            footerHeight = footer
+            pinnedFooterHeight = pinned.footer
+            fixedRowsKnown = true
+        }
         records.append(Record(segment: Segment(image: image, isSuspicious: suspicious), reference: frame.signature,
                               footer: footerImage))
         referenceImage = frame.image
@@ -224,9 +240,11 @@ struct ScrollStitcher: @unchecked Sendable {
         isFull = pixelCount >= maxPixels
         return true
     }
+}
 
-    // MARK: Alignment
+// MARK: Alignment
 
+extension ScrollStitcher {
     /// Some apps blur or fade the content scrolling under a pinned header or bottom bar (the scroll edge
     /// effect of macOS 26), so the rows next to the bars belong to neither the bars nor the content.
     /// When rows right next to the bars do not line up at the found shift while the rest does, they
@@ -280,6 +298,49 @@ struct ScrollStitcher: @unchecked Sendable {
         return (header, footer)
     }
 
+    /// A floating bottom control can stay still in only part of a row, with page content moving
+    /// beside it. Keep that tail from the latest frame, as with a full-width pinned footer.
+    private static func floatingFooter(for shift: Int, above header: Int, below footer: Int,
+                                       previous: ScrollFrameSignature,
+                                       current: ScrollFrameSignature) -> Int {
+        let bottom = current.height - footer
+        let runLength = 4
+        let firstRow = max(current.height - current.height / maxFixedShare, header + shift)
+        guard shift >= runLength, firstRow < bottom, current.samples == previous.samples,
+              current.fine.count == current.height * current.samples,
+              previous.fine.count == previous.height * previous.samples else { return footer }
+
+        let stripWidth = max(4, current.samples / ScrollFrameSignature.profileBins)
+        guard stripWidth <= current.samples else { return footer }
+        // The stationary detail can be the glyph inside a faint border. Leave room for the
+        // surrounding control using the strip's width in pixels.
+        let borderRoom = stripWidth * ScrollFrameSignature.comparedWidth(current.width) / current.samples
+        let minimumOverlap = max(bandEndRun, (bottom - header) / minimumOverlapDivisor)
+        let strips = current.samples / stripWidth
+        var runs = [Int](repeating: 0, count: strips)
+        for row in firstRow ..< bottom {
+            var hasControl = false
+            for strip in 0 ..< strips {
+                let column = strip * stripWidth
+                if current.hasStationaryDetail(row: row, columns: column ..< column + stripWidth,
+                                               previous: previous, shift: shift) {
+                    runs[strip] += 1
+                    hasControl = hasControl || runs[strip] == runLength
+                } else {
+                    runs[strip] = 0
+                }
+            }
+            let seam = max(firstRow, row - runLength + 1 - borderRoom)
+            if hasControl, seam - header - shift >= minimumOverlap,
+               let clean = evaluate(shift: shift, previous: previous, current: current,
+                                    middle: header ..< seam),
+               clean.ratio >= confidentMatchRatio, !clean.isAmbiguous {
+                return current.height - seam
+            }
+        }
+        return footer
+    }
+
     /// The estimator's and row-distance search's candidates for frames without an exact overlap.
     private func candidateShifts(previous: ScrollFrameSignature, current: ScrollFrameSignature, frame: ScrollFrame,
                                  middle: Range<Int>) -> [Int] {
@@ -324,10 +385,13 @@ struct ScrollStitcher: @unchecked Sendable {
         return judged.min { isBetter($0.candidate, than: $1.candidate) }
     }
 
-    /// Whether a candidate's overlapping rows are closer; among equally close ones, the one with the
-    /// most matching rows, then the smallest shift. Closeness comes first: in a list whose rows repeat,
-    /// a wrong shift can match nearly every row loosely while only the right one matches closely.
+    /// Prefer usable overlaps with detail. Among equally supported candidates, compare distance
+    /// first: repeating rows can match loosely at multiple shifts but closely at the correct one.
     static func isBetter(_ lhs: Candidate, than rhs: Candidate) -> Bool {
+        let lhsUsable = lhs.ratio >= acceptableMatchRatio
+        let rhsUsable = rhs.ratio >= acceptableMatchRatio
+        if lhsUsable != rhsUsable { return lhsUsable }
+        if lhs.isAmbiguous != rhs.isAmbiguous { return !lhs.isAmbiguous }
         if lhs.distance != rhs.distance { return lhs.distance < rhs.distance }
         if lhs.ratio != rhs.ratio { return lhs.ratio > rhs.ratio }
         return abs(lhs.shift) < abs(rhs.shift)
