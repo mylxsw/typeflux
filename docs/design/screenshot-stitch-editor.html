@@ -459,7 +459,7 @@ function ic(n, s = 14, sw = 1.5) {
     ai: '<path d="M8 1.5l1.3 3.7L13 6.5 9.3 7.8 8 11.5 6.7 7.8 3 6.5l3.7-1.3z" fill="currentColor" stroke="none"/><path d="M12.5 10l.6 1.6 1.4.4-1.4.5-.6 1.5-.5-1.5-1.5-.5 1.5-.4z" fill="currentColor" stroke="none"/>',
     pin: '<path d="M5 2.5h6M6 2.5v4L4 9h8l-2-2.5v-4M8 9v5"/>', save: '<path d="M8 2v8M5 7l3 3 3-3"/><path d="M3 9.5V13h10V9.5"/>',
     upload: '<path d="M4.5 12.5H4a3 3 0 01-.4-6A4 4 0 0111.4 5a3 3 0 01.6 6"/><path d="M8 8v6M6 10l2-2 2 2"/>', more: '<circle cx="3.5" cy="8" r="1.1" fill="currentColor"/><circle cx="8" cy="8" r="1.1" fill="currentColor"/><circle cx="12.5" cy="8" r="1.1" fill="currentColor"/>',
-    x: '<path d="M4 4l8 8M12 4l-8 8"/>', check: '<path d="M3 8.5l3.2 3L13 4.5"/>', checkcircle: '<circle cx="8" cy="8" r="6.3"/><path d="M5.3 8.2l2 2 3.6-4"/>',
+    x: '<path d="M4 4l8 8M12 4l-8 8"/>', back: '<path d="M10 3L5 8l5 5"/>', check: '<path d="M3 8.5l3.2 3L13 4.5"/>', checkcircle: '<circle cx="8" cy="8" r="6.3"/><path d="M5.3 8.2l2 2 3.6-4"/>',
     search: '<circle cx="7" cy="7" r="4.2"/><path d="M10.2 10.2L13.5 13.5"/>', stitch: '<rect x="3" y="2" width="10" height="5.2" rx="1.2"/><rect x="3" y="8.8" width="10" height="5.2" rx="1.2"/>',
     vstack: '<rect x="4" y="2" width="8" height="5" rx="1"/><rect x="4" y="9" width="8" height="5" rx="1"/>', hstack: '<rect x="2" y="4" width="5" height="8" rx="1"/><rect x="9" y="4" width="5" height="8" rx="1"/>',
     grid: '<rect x="2.5" y="2.5" width="4.5" height="4.5" rx=".8"/><rect x="9" y="2.5" width="4.5" height="4.5" rx=".8"/><rect x="2.5" y="9" width="4.5" height="4.5" rx=".8"/><rect x="9" y="9" width="4.5" height="4.5" rx=".8"/>',
@@ -524,7 +524,7 @@ const CAPTIONS = {
   toast: '<b>保存提示</b>（现有 ScreenshotToastView）：在「在 Finder 中显示」前加一个同样样式的链接按钮「编辑」。',
   finder: '<b>Finder</b>：右键 › 快速操作 › 用 Typeflux 拼接 / 编辑（系统服务）；单张图片也出现在「打开方式」里。',
   editor: '<b>图片编辑</b>：直接用现有的<b>长图编辑器</b>（贴图「继续标注」已经在用）——同样的遮罩、左上角尺寸、右侧小地图、同一条工具栏和第二行。只新增<b>裁剪 X</b>（选框沿用截图选区样式）；文件来源在 ⋯ 里多「覆盖原文件」。<span style="color:#999">试试：画矩形 / 箭头、按 X 裁剪、点 ⋯、点 ✕。</span>',
-  stitch: '<b>拼接面板</b>：外壳、预览区、底部玻璃卡片、背景色板、滑块行、「重置 / 取消 / 应用」都取自现有的<b>截图美化</b>面板。<b>拼接方式</b>二选一：<b>带间隙</b>（放进一个带背景的框里，间距 / 留白 / 圆角 / 阴影可调，适合发给别人沟通）或<b>无痕</b>（直接接在一起；竖向同宽时可去掉重复的顶栏和重叠）。<span style="color:#999">试试：切换方式和排列、拖缩略图排序、点 + 加图、选中预览里的图后拖上下边缘裁剪。</span>',
+  stitch: '<b>拼接面板</b>：外壳、预览区、底部玻璃卡片、背景色板、滑块行、「重置 / 取消 / 应用」都取自现有的<b>截图美化</b>面板。<b>拼接方式</b>二选一：<b>带间隙</b>（放进一个带背景的框里，间距 / 留白 / 圆角 / 阴影可调，适合发给别人沟通）或<b>无痕</b>（直接接在一起；竖向同宽时可去掉重复的顶栏和重叠）。<span style="color:#999">试试：切换方式和排列、拖缩略图排序、点 + 加图、选中预览里的图后拖上下边缘裁剪、点「标注」再按 ‹ 或 esc 返回。</span>',
 };
 let current = 'shelf';
 function show(id, opts = {}) {
@@ -598,7 +598,8 @@ function openEditor(opts) {
   ed.src = opts.src || 'file'; ed.img = opts.composed || byId(opts.id || 'c2');
   ed.annos = opts.composed ? [] : [{ t: 'rect', x: 122, y: 158, w: 262, h: 58, c: '#ff3b30' }, { t: 'arrow', x1: 70, y1: 330, x2: 140, y2: 228, c: '#ff3b30' }];
   ed.undo = []; ed.redo = []; ed.crop = null; ed.cropping = false; ed.dirty = false; ed.more = false; ed.prompt = false;
-  const src = { file: [ed.img.name, '~/Pictures/截图'], clip: ['剪贴板图片', ed.img.ago], stitch: ['拼接结果', ''], pin: ['贴图', ''] }[ed.src];
+  ed.fromStitch = ed.src === 'stitch';
+  const src = { file: [ed.img.name, '~/Pictures/截图'], clip: ['剪贴板图片', ed.img.ago], stitch: ['拼接结果', `${S.items.length} 张 · ${S.mode === 'seam' ? '无痕' : '带间隙'}`], pin: ['贴图', ''] }[ed.src];
   $('edName').textContent = src[0]; $('edSrc').textContent = src[1] || '';
   renderEditor();
 }
@@ -606,13 +607,15 @@ const cropArea = () => ed.crop || { x: 0, y: 0, w: ed.img.w, h: ed.img.h };
 function renderEditor() {
   const file = ed.src === 'file';
   const tools = TOOLS.map(([n, k, t]) => `<button class="ib ${!ed.cropping && ed.tool === n ? 'on' : ''}" data-tool="${n}" data-tip="${t}  ${k}">${ic(n)}</button>`).join('');
-  $('edBar').innerHTML = tools + `<button class="ib new ${ed.cropping ? 'on' : ''}" id="tCrop" data-tip="裁剪  X">${ic('crop')}</button><span class="sep"></span>
+  // Opened from the stitch panel: a leading back button returns to it with the images and options unchanged.
+  const back = ed.fromStitch ? `<button class="ib" id="tBack" data-tip="返回拼接  esc">${ic('back')}</button><span class="sep"></span>` : '';
+  $('edBar').innerHTML = back + tools + `<button class="ib new ${ed.cropping ? 'on' : ''}" id="tCrop" data-tip="裁剪  X">${ic('crop')}</button><span class="sep"></span>
     <button class="ib ${ed.undo.length ? '' : 'dis'}" id="tUndo" data-tip="撤销  ⌘Z">${ic('undo')}</button><button class="ib ${ed.redo.length ? '' : 'dis'}" id="tRedo" data-tip="重做  ⇧⌘Z">${ic('redo')}</button><span class="sep"></span>
     <button class="ib" data-tip="截图美化">${ic('beautify')}</button><span class="sep"></span>
     <button class="ib" data-tip="取字">${ic('ocr')}</button><button class="ib" data-tip="翻译">${ic('translate')}</button><button class="ib ai" data-tip="问 AI">${ic('ai')}</button><span class="sep"></span>
     <button class="ib" data-tip="贴图  F">${ic('pin')}</button><button class="ib" id="tSave" data-tip="${file ? '存为副本  ⌘S' : '保存  ⌘S'}">${ic('save')}</button><button class="ib" data-tip="上传  U">${ic('upload')}</button><span class="sep"></span>
     <button class="ib ${ed.more ? 'on' : ''}" id="tMore" data-tip="更多">${ic('more')}</button><span class="sep"></span>
-    <button class="ib red" id="tCancel" data-tip="取消  esc">${ic('x')}</button><button class="ib green" id="tCopy" data-tip="复制  ↩">${ic('check')}</button>`;
+    <button class="ib red" id="tCancel" data-tip="${ed.fromStitch ? '关闭拼接  ⌘W' : '取消  esc'}">${ic('x')}</button><button class="ib green" id="tCopy" data-tip="复制  ↩">${ic('check')}</button>`;
   $('edOpts').innerHTML = ed.cropping
     ? `<div class="seg">${['自由', '原比例', '1:1', '4:3', '16:9'].map((t, i) => `<button class="${i ? '' : 'on'}">${t}</button>`).join('')}</div><span class="sep"></span><span class="cap">拖动边框调整 · ↩ 裁剪 · esc 取消</span>`
     : `<button class="colorbtn" style="background:${ed.color}"></button><span class="sep"></span><span class="cap">粗细</span><input type="range" class="mini" min="1" max="16" value="4"><span class="val">4</span><span class="sep"></span>
@@ -637,7 +640,8 @@ function renderEditor() {
     <div class="mrow" data-m="copysave">${ic('copysave', 12)}复制并保存<span class="k">⌥↩</span></div><div class="mrow" data-m="stitch">${ic('stitch', 12)}加入拼接<span class="k">⌘J</span></div>
     <div class="mrow">${ic('shield', 12)}显示敏感信息面板</div>${file ? `<div class="mrow">${ic('finder', 12)}在 Finder 中显示</div>` : ''}<div class="mrow">${ic('reset', 12)}恢复默认样式</div>`;
   const p = $('edPrompt'); p.style.display = ed.prompt ? 'block' : 'none';
-  p.innerHTML = file ? `<h5>放弃对「${ed.img.name}」的修改？</h5><p>原图不会改变。</p><div class="row"><button class="pb" data-p="back">继续编辑</button><span style="flex:1"></span><button class="pb" data-p="discard">放弃</button><button class="pb primary" data-p="save">存为副本</button></div>`
+  p.innerHTML = ed.prompt === 'back' ? `<h5>返回拼接？</h5><p>这次的标注会丢掉，拼接的图片和设置都还在。</p><div class="row"><button class="pb" data-p="back">继续编辑</button><span style="flex:1"></span><button class="pb" data-p="copy">复制</button><button class="pb primary" data-p="toStitch">返回拼接</button></div>`
+    : file ? `<h5>放弃对「${ed.img.name}」的修改？</h5><p>原图不会改变。</p><div class="row"><button class="pb" data-p="back">继续编辑</button><span style="flex:1"></span><button class="pb" data-p="discard">放弃</button><button class="pb primary" data-p="save">存为副本</button></div>`
     : `<h5>放弃这次的标注？</h5><p>没有复制或保存的话，标注会丢失。</p><div class="row"><button class="pb" data-p="back">继续编辑</button><span style="flex:1"></span><button class="pb" data-p="discard">放弃</button><button class="pb primary" data-p="copy">复制</button></div>`;
 }
 function drawAnnos() {
@@ -661,7 +665,8 @@ function edUndo() { if (!ed.undo.length) return; ed.redo.push(edSnap()); edResto
 function edRedo() { if (!ed.redo.length) return; ed.undo.push(edSnap()); edRestore(ed.redo.pop()); ed.dirty = true; renderEditor(); }
 function startCrop() { ed.cropping = true; ed.more = false; ed.prompt = false; ed.draft = { ...cropArea() }; renderEditor(); }
 function endCrop(apply) { if (apply) { edCommit(); ed.crop = { ...ed.draft }; } ed.cropping = false; renderEditor(); }
-function cancelEditor() { if (ed.dirty) { ed.prompt = true; ed.more = false; renderEditor(); } else hud('已关闭'); }
+function cancelEditor() { if (ed.dirty) { ed.prompt = 'close'; ed.more = false; renderEditor(); } else hud(ed.fromStitch ? '已关闭拼接' : '已关闭'); }
+function backToStitch() { if (ed.dirty) { ed.prompt = 'back'; ed.more = false; renderEditor(); } else show('stitch'); }
 $('edBar').addEventListener('click', e => {
   const t = e.target.closest('[data-tool]'); if (t) { ed.tool = t.dataset.tool; if (ed.cropping) endCrop(false); else renderEditor(); return; }
   const b = e.target.closest('button'); if (!b) return;
@@ -669,6 +674,7 @@ $('edBar').addEventListener('click', e => {
   if (b.id === 'tUndo') edUndo(); if (b.id === 'tRedo') edRedo();
   if (b.id === 'tMore') { ed.more = !ed.more; ed.prompt = false; renderEditor(); }
   if (b.id === 'tCancel') cancelEditor();
+  if (b.id === 'tBack') backToStitch();
   if (b.id === 'tCopy') { hud(ed.src === 'clip' ? '已复制，剪贴板里多了一条编辑后的图片' : '已复制'); ed.dirty = false; renderEditor(); }
   if (b.id === 'tSave') { ed.dirty = false; hud(ed.src === 'file' ? `已存为「${ed.img.name.replace(/\.\w+$/, '')} 编辑.png」` : '已保存到「截图」'); renderEditor(); }
 });
@@ -677,6 +683,7 @@ $('edMore').addEventListener('click', e => { const m = e.target.closest('[data-m
   if (m === 'stitch') { show('stitch', { items: ['c1', 'c2', 'c3'] }); return; }
   renderEditor(); });
 $('edPrompt').addEventListener('click', e => { const p = e.target.closest('[data-p]')?.dataset.p; if (!p) return; ed.prompt = false;
+  if (p === 'toStitch') { show('stitch'); return; }
   if (p !== 'back') { ed.dirty = false; hud(p === 'save' ? '已存为副本并关闭' : p === 'copy' ? '已复制并关闭' : '已关闭，未保存'); } renderEditor(); });
 let drag = null;
 $('edScroll').addEventListener('mousedown', e => {
@@ -840,7 +847,7 @@ $('stCancel').onclick = () => hud('已关闭拼接');
 $('stCopy').onclick = () => hud('已复制拼接后的图片');
 $('stSave').onclick = () => hud('已保存到「截图」');
 $('stEdit').onclick = () => { const L = layout(), seam = S.mode === 'seam'; const html = [...$('res').querySelectorAll('.tile')].map(t => t.outerHTML).join('');
-  show('editor', { src: 'stitch', composed: { name: '拼接结果', w: L.W, h: L.H, composedHTML: `<div class="${!seam && S.bg === 'transparent' ? 'checker' : ''}" style="position:relative;width:${L.W}px;height:${L.H}px;background:${seam ? '#fff' : bgCSS(S.bg)}">${html}</div>` } }); };
+  show('editor', { src: 'stitch', composed: { name: '拼接结果', w: L.W, h: L.H, composedHTML: `<div class="res ${!seam && S.bg === 'transparent' ? 'checker' : ''}" style="position:relative;left:0;top:0;width:${L.W}px;height:${L.H}px;background:${seam ? '#fff' : bgCSS(S.bg)}">${html}</div>` } }); };
 
 const cvPoint = e => { const r = $('cv').getBoundingClientRect(); return [(e.clientX - r.left - S.ox) / S.k, (e.clientY - r.top - S.oy) / S.k]; };
 const tileAt = e => { const p = cvPoint(e); return S.boxes?.find(b => p[0] >= b.x && p[0] <= b.x + b.w && p[1] >= b.y && p[1] <= b.y + b.h); };
@@ -895,7 +902,8 @@ document.addEventListener('keydown', e => {
   if (current === 'editor') {
     if (ed.cropping) { if (e.key === 'Enter') endCrop(true); if (e.key === 'Escape') endCrop(false); return; }
     if (cmd && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? edRedo() : edUndo(); return; }
-    if (e.key === 'Escape') { cancelEditor(); return; }
+    if (e.key === 'Escape') { ed.fromStitch ? backToStitch() : cancelEditor(); return; }
+    if (cmd && e.key.toLowerCase() === 'w' && ed.fromStitch) { e.preventDefault(); cancelEditor(); return; }
     if (cmd) return; const k = e.key.toUpperCase(); if (k === 'X') { startCrop(); return; }
     const t = TOOLS.find(t => t[1] === k); if (t) { ed.tool = t[0]; renderEditor(); }
   }
@@ -915,6 +923,7 @@ show(startQ, startQ === 'editor' ? { src: Q.get('src') || 'file', id: Q.get('id'
 if (startQ === 'stitch') { ['mode', 'dir', 'bg'].forEach(k => Q.get(k) && (S[k] = Q.get(k))); ['gap', 'pad', 'rad', 'cols'].forEach(k => Q.get(k) && (S[k] = +Q.get(k)));
   if (Q.get('dedup') === '0') S.dedup = false; if (Q.get('sel1')) S.sel = Q.get('sel1'); renderStitch(); if (Q.get('add') === '1') openAdd(); }
 if (startQ === 'editor') { if (Q.get('crop') === '1') startCrop(); if (Q.get('more') === '1') { ed.more = true; renderEditor(); } if (Q.get('close') === '1') { ed.dirty = true; cancelEditor(); } }
+if (startQ === 'stitch' && Q.get('annotate') === '1') { $('stEdit').click(); ed.annos = [{ t: 'rect', x: 80, y: 150, w: 300, h: 70, c: '#ff3b30' }]; ed.undo = ['{"a":[],"c":null}']; ed.dirty = true; renderEditor(); if (Q.get('back') === '1') backToStitch(); }
 </script>
 </body>
 </html>
