@@ -416,6 +416,8 @@ extension ClipboardPanelModel {
             cancelSnippetEdit()
         } else if editingText != nil {
             editingText = nil
+        } else if !stitchSelection.isEmpty {
+            clearStitchSelection()
         } else if !query.isEmpty {
             query = ""
         } else if appFilter != nil {

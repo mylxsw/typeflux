@@ -1,0 +1,172 @@
+import AppKit
+import Testing
+@testable import Typeflux
+
+/// The stitch panel and the image editor driven with mouse events through their real windows: the controls are
+/// found through accessibility, as a user's pointer would find them on screen.
+@Suite("Screenshot stitch interaction", .serialized, .exclusiveUIState)
+@MainActor
+struct ScreenshotStitchInteractionTests {
+    private typealias Support = SettingsBehaviorTestSupport
+
+    /// SwiftUI publishes its accessibility nodes once something asks for them, as VoiceOver does.
+    private func enableAccessibility() {
+        _ = NSApplication.shared
+        NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    }
+
+    private var screen: CGRect { NSScreen.screens.first?.frame ?? CGRect(x: 0, y: 0, width: 1440, height: 900) }
+
+    private func openStitch(count: Int = 3) async throws -> (ScreenshotStitchPanelController, ScreenshotStitchPanel) {
+        enableAccessibility()
+        let defaults = try #require(UserDefaults(suiteName: "StitchInteraction-\(UUID().uuidString)"))
+        let controller = ScreenshotStitchPanelController(
+            settingsStore: ScreenshotStitchSettingsStore(defaults: defaults),
+            clipboardImages: { FileManager.default.temporaryDirectory })
+        let images = (0 ..< count).map { index in
+            ScreenshotLoadedImage(image: ScreenCaptureTestSupport.image(width: 780, height: 1400,
+                                                                        gray: 0.3 + CGFloat(index) * 0.2),
+                                  scale: 2, url: nil, type: .png)
+        }
+        _ = controller.open(adding: images, on: screen) { _ in }
+        await controller.model?.settle()
+        let panel = try #require(controller.panel)
+        panel.contentView?.layoutSubtreeIfNeeded()
+        return (controller, panel)
+    }
+
+    private func element(_ identifier: String, in window: NSWindow) async throws -> Support.Element {
+        var found: Support.Element?
+        try await Support.wait("\(identifier) on screen") {
+            // SwiftUI builds its accessibility nodes when they are asked for from the window.
+            found = (Support.elements(in: window) + Support.elements(in: window.contentView as Any)).first {
+                $0.value("accessibilityIdentifier") as? String == identifier && $0.frame.width > 0
+            }
+            return found != nil
+        }
+        return try #require(found)
+    }
+
+    /// A press, a few moves and a release from `start` by `offset`, in window points (y up), a frame apart as a
+    /// hand would make them: SwiftUI reads a gesture across run loop turns.
+    private func drag(in window: NSWindow, from start: NSPoint, by offset: CGVector) async throws {
+        func send(_ type: NSEvent.EventType, _ point: NSPoint) async throws {
+            NSApp.sendEvent(try #require(NSEvent.mouseEvent(
+                with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
+                pressure: type == .leftMouseUp ? 0 : 1)))
+            try await Task.sleep(for: .milliseconds(16))
+        }
+        try await send(.leftMouseDown, start)
+        for step in 1 ... 8 where offset != .zero {
+            let fraction = CGFloat(step) / 8
+            try await send(.leftMouseDragged, NSPoint(x: start.x + offset.dx * fraction,
+                                                      y: start.y + offset.dy * fraction))
+        }
+        try await send(.leftMouseUp, NSPoint(x: start.x + offset.dx, y: start.y + offset.dy))
+    }
+
+    private func click(in window: NSWindow, at point: NSPoint) async throws {
+        try await drag(in: window, from: point, by: .zero)
+    }
+
+    /// The view as drawn, written out when `TYPEFLUX_SCREENSHOT_SNAPSHOTS` is set.
+    private func snapshot(_ view: NSView, name: String) throws {
+        let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        try ScreenshotSnapshotSupport.write(try #require(bitmap.cgImage), name: name)
+    }
+
+    private func center(of element: Support.Element, in window: NSWindow) -> NSPoint {
+        window.convertPoint(fromScreen: NSPoint(x: element.frame.midX, y: element.frame.midY))
+    }
+
+    @Test func theHeaderSitsUnderTheTitleBarAndOnlyItMovesThePanel() async throws {
+        let (controller, panel) = try await openStitch()
+        defer { controller.close() }
+        #expect(!panel.isMovableByWindowBackground)
+        // The content fills the window from its top edge, so no see-through strip is left above the header.
+        let undo = try await element("screenshot.stitch.undo", in: panel)
+        #expect(panel.frame.maxY - undo.frame.midY < 36, "The header is level with the window buttons")
+        let content = try #require(panel.contentView)
+        #expect(content.frame.size == panel.frame.size)
+        let visible = NSScreen.screens.first { $0.frame.intersects(panel.frame) }?.visibleFrame.size ?? .zero
+        #expect(panel.frame.size == ScreenshotStitchView.size(for: visible), "No extra title bar height")
+        #expect(content.acceptsFirstMouse(for: nil), "A press works while the panel is not key")
+        func dragAreas(_ view: NSView) -> [AskWindowDragView] {
+            (view as? AskWindowDragView).map { [$0] } ?? view.subviews.flatMap(dragAreas)
+        }
+        let header = try #require(dragAreas(content).first)
+        let frame = header.convert(header.bounds, to: nil)
+        #expect(frame.maxY >= panel.frame.height - 1, "The drag area is the header at the top")
+        #expect(frame.height <= 48)
+        try snapshot(content, name: "stitch-window")
+    }
+
+    @Test func draggingAnEdgeHandleCutsTheSelectedImage() async throws {
+        let (controller, panel) = try await openStitch()
+        defer { controller.close() }
+        let model = try #require(controller.model)
+        let id = model.items[0].id
+        model.selection = id
+        let origin = panel.frame.origin
+        let bottom = try await element("screenshot.stitch.trimBottom", in: panel)
+        // Up by 60 points cuts rows off the bottom.
+        try await drag(in: panel, from: center(of: bottom, in: panel), by: CGVector(dx: 0, dy: 60))
+        await model.settle()
+        #expect(model.items[0].trimBottom > 0)
+        #expect(model.items[0].trimTop == 0)
+        #expect(panel.frame.origin == origin, "The drag trims; it does not move the panel")
+
+        let top = try await element("screenshot.stitch.trimTop", in: panel)
+        try await drag(in: panel, from: center(of: top, in: panel), by: CGVector(dx: 0, dy: -40))
+        await model.settle()
+        #expect(model.items[0].trimTop > 0)
+        #expect(model.canUndo)
+        try snapshot(try #require(panel.contentView), name: "stitch-window-trimmed")
+    }
+
+    @Test func draggingAThumbnailReordersTheImages() async throws {
+        let (controller, panel) = try await openStitch()
+        defer { controller.close() }
+        let model = try #require(controller.model)
+        let ids = model.items.map(\.id)
+        let origin = panel.frame.origin
+        let second = try await element("screenshot.stitch.item.1", in: panel)
+        try await click(in: panel, at: center(of: second, in: panel))
+        #expect(model.selection == ids[1], "The first click selects, even while the panel is not key")
+        let first = try await element("screenshot.stitch.item.0", in: panel)
+        let pitch = ScreenshotStitchView.thumbnailSide + ScreenshotStitchView.thumbnailSpacing
+        try await drag(in: panel, from: center(of: first, in: panel), by: CGVector(dx: pitch * 2, dy: 0))
+        #expect(model.items.map(\.id) == [ids[1], ids[2], ids[0]])
+        #expect(panel.frame.origin == origin, "The drag reorders; it does not move the panel")
+    }
+
+    @Test func theMoreMenuOfAnOpenedImageShowsOnTheDisplay() async throws {
+        _ = NSApplication.shared
+        let editor = ScreenshotLongImageEditorController()
+        var options = ScreenshotLongImageOptions()
+        options.title = "demo.png"
+        options.allowsCrop = true
+        options.savesCopy = true
+        options.canReplaceOriginal = true
+        options.canAddToStitch = true
+        let display = ScreenSnapshot.Display(id: 1, frame: CGRect(x: 0, y: 0, width: 1200, height: 2400), scale: 2,
+                                             image: ScreenCaptureTestSupport.image(width: 2400, height: 4800))
+        editor.present(display, on: screen, options: options) { _ in }
+        defer { editor.dismiss() }
+        let panel = try #require(editor.panel)
+        let view = try #require(editor.editorView)
+        let more = try await element("screenshot.more", in: panel)
+        try await click(in: panel, at: center(of: more, in: panel))
+        #expect(view.canvas.toolbarState.showsMoreMenu)
+        let replace = try await element("screenshot.more.replaceOriginal", in: panel)
+        let addToStitch = try await element("screenshot.more.addToStitch", in: panel)
+        for row in [replace, addToStitch] {
+            #expect(panel.frame.contains(row.frame), "\(row.label) is on the display")
+        }
+        try snapshot(view, name: "editor-more-menu")
+        try await click(in: panel, at: center(of: more, in: panel))
+        #expect(!view.canvas.toolbarState.showsMoreMenu)
+    }
+}

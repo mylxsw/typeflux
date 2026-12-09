@@ -8052,6 +8052,7 @@
 "screenshot.stitch.trimHint" = "選んだ画像の上下の端をドラッグして切り取れます";
 "screenshot.stitch.trimTop" = "上を切り取る";
 "screenshot.stitch.trimBottom" = "下を切り取る";
+"screenshot.stitch.trimmed" = "%d px カット";
 "screenshot.stitch.result" = "つなげた画像";
 "screenshot.stitch.resultDetail" = "%d 枚 · %@";
 "screenshot.toast.edit" = "編集";

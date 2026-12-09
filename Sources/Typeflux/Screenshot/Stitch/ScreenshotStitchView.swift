@@ -61,6 +61,8 @@ struct ScreenshotStitchView: View { // swiftlint:disable:this type_body_length
         .background {
             if interfaceStyle.usesGlass { AskWindowBackdrop() } else { Color(white: 0.075) }
         }
+        // The content runs under the transparent title bar, so the panel has no see-through strip at the top.
+        .ignoresSafeArea()
         .overlay {
             if isDropTargeted {
                 RoundedRectangle(cornerRadius: 12).strokeBorder(AskTheme.accent, lineWidth: 2).padding(6)
@@ -99,6 +101,8 @@ struct ScreenshotStitchView: View { // swiftlint:disable:this type_body_length
         .padding(.trailing, 20)
         .padding(.top, 8)
         .frame(height: 40)
+        // Its empty space moves the panel; the buttons on it still take clicks.
+        .background(AskWindowDragArea(handlers: AskWindowDragHandlers()))
     }
 
     // MARK: Sidebar

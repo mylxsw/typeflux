@@ -8057,6 +8057,7 @@
 "screenshot.stitch.trimHint" = "Drag the outlined image's top or bottom edge to cut it";
 "screenshot.stitch.trimTop" = "Cut from the top";
 "screenshot.stitch.trimBottom" = "Cut from the bottom";
+"screenshot.stitch.trimmed" = "Cut %d px";
 "screenshot.stitch.result" = "Stitched";
 "screenshot.stitch.resultDetail" = "%d images · %@";
 "screenshot.toast.edit" = "Edit";
