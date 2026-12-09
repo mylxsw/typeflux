@@ -1,4 +1,8 @@
-"""Exchange rates from open.er-api.com, cached for an hour in the workflow's cache folder."""
+"""Exchange rates from open.er-api.com, cached for an hour in the workflow's cache folder.
+
+If open.er-api.com can't be reached, a second source with the same response shape is tried
+(ECB reference currencies only); its answer is not cached, so the next run asks the first again.
+"""
 import json
 import os
 import re
@@ -6,7 +10,14 @@ import time
 import urllib.request
 
 API = "https://open.er-api.com/v6/latest/{base}"
+FALLBACK_API = "https://allratestoday.com/api/open/latest/{base}"
 CACHE_SECONDS = 3600
+TIMEOUT_SECONDS = 6  # two tries fit in the workflow's 15-second limit
+
+
+def _get(url):
+    with urllib.request.urlopen(url, timeout=TIMEOUT_SECONDS) as response:
+        return json.load(response)
 
 
 def fetch_rates(base):
@@ -20,8 +31,16 @@ def fetch_rates(base):
                 return json.load(file)
     except OSError:
         pass
-    with urllib.request.urlopen(API.format(base=base), timeout=10) as response:
-        data = json.load(response)
+    try:
+        data = _get(API.format(base=base))
+    except OSError as error:  # unreachable, timed out or an HTTP error such as 429
+        try:
+            data = _get(FALLBACK_API.format(base=base))
+        except (OSError, ValueError):
+            raise error from None
+        if data.get("result") != "success":
+            raise error from None
+        return data["rates"]
     if data.get("result") != "success":
         raise ValueError(f"Unknown currency: {base}")
     rates = data["rates"]
