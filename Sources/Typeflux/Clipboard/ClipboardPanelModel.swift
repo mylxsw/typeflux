@@ -64,7 +64,11 @@ final class ClipboardPanelModel: ObservableObject {
     /// Bumped when the list should scroll back to its first row, e.g. after a new search.
     @Published private(set) var scrollToTopRequest = 0
 
+    /// Images ⌘-clicked for stitching, by entry ID, in the order they were picked.
+    @Published var stitchSelection: [String] = []
     var onAction: ((ClipboardEntryAction, ClipboardEntry) -> Void)?
+    /// Opens these images in the stitch panel, in order.
+    var onStitch: (([URL]) -> Void)?
     var onCommand: ((ClipboardPanelCommand) -> Void)?
     var onDismiss: (() -> Void)?
     var onPanelStyleChange: ((ClipboardPanelStyle) -> Void)?
@@ -100,6 +104,7 @@ final class ClipboardPanelModel: ObservableObject {
         snippetDraft = nil
         snippetError = nil
         pendingConfirmation = nil
+        stitchSelection = []
         appFilter = nil
         query = ""
         category = ClipboardFeed.initialCategory(for: entries)
@@ -205,6 +210,11 @@ final class ClipboardPanelModel: ObservableObject {
     /// (editing, filtering by app, deleting an app's items) are handled here.
     func perform(_ action: ClipboardEntryAction, at index: Int? = nil) {
         if let index { select(index: index) }
+        guard let selected = selectedEntry else { return }
+        // ⌘E edits text before pasting, and opens images in the editor.
+        let action = action == .editBeforePaste && !selected.imageURLs.isEmpty ? .editImage : action
+        // A pick goes to the stitch panel as a whole; without one, the selected entry stitches like any action.
+        if action == .stitchImages, !stitchSelection.isEmpty, stitchPicked(fallback: nil) { return }
         guard let entry = selectedEntry, actions(for: entry).contains(action) else { return }
         switch action {
         case .saveSnippet, .editSnippet:

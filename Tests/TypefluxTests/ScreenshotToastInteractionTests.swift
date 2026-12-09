@@ -35,6 +35,24 @@ struct ScreenshotToastInteractionTests {
         #expect(controller.content == nil)
     }
 
+    @Test func savedScreenshotEditOpensTheFileOnce() async throws {
+        let url = URL(fileURLWithPath: "/tmp/screenshot.png")
+        var edited: [URL] = []
+        let controller = ScreenshotToastController { _ in }
+        defer { controller.hide() }
+        controller.onEdit = { edited.append($0) }
+        controller.show(.saved(url))
+        try await click(label: L("screenshot.toast.edit"), in: #require(controller.panel))
+        #expect(edited == [url])
+        #expect(controller.content == nil)
+        // Without a handler the notice has no Edit link.
+        controller.onEdit = nil
+        controller.show(.saved(url))
+        let panel = try #require(controller.panel)
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(!SettingsBehaviorTestSupport.elements(in: panel).contains { $0.label == L("screenshot.toast.edit") })
+    }
+
     private func click(label: String, in panel: NSPanel) async throws {
         _ = NSApplication.shared
         let attribute = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")

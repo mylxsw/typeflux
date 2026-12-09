@@ -19,11 +19,13 @@ final class ClipboardEntryActionTests: XCTestCase {
         )
         XCTAssertEqual(
             ClipboardEntryAction.available(for: ClipboardTestSupport.entry(.image, imagePath: "/i.png")),
-            [.paste, .copy, .quickLook, .saveToDownloads, .copyImageText, .togglePin, .delete]
+            [.paste, .copy, .quickLook, .saveToDownloads, .copyImageText, .editImage,
+             .stitchImages, .togglePin, .delete]
         )
         XCTAssertEqual(
             ClipboardEntryAction.available(for: ClipboardTestSupport.entry(.image, filePaths: ["/i.png"])),
-            [.paste, .pastePlainText, .copy, .quickLook, .revealInFinder, .copyImageText, .togglePin, .delete]
+            [.paste, .pastePlainText, .copy, .quickLook, .revealInFinder, .copyImageText, .editImage,
+             .stitchImages, .togglePin, .delete]
         )
         XCTAssertEqual(
             ClipboardEntryAction.available(for: ClipboardTestSupport.entry(.files, filePaths: ["/a", "/b"])),

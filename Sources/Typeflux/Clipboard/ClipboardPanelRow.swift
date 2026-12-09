@@ -15,7 +15,10 @@ struct ClipboardPanelRow: View, Equatable {
     let isMissing: Bool
     /// The `⌘` number badge while the hints are showing.
     var number: Int?
+    /// The entry's place among the images picked for stitching.
+    var stitchOrder: Int?
     var onClick: (Int) -> Void = { _ in }
+    var onCommandClick: (() -> Void)?
     var onPress: () -> Void = {}
     var onPerform: (ClipboardEntryAction) -> Void = { _ in }
     /// Whether another app accepted the entry dragged out of the panel.
@@ -25,6 +28,7 @@ struct ClipboardPanelRow: View, Equatable {
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.entry == rhs.entry && lhs.index == rhs.index && lhs.isSelected == rhs.isSelected
             && lhs.isHovered == rhs.isHovered && lhs.isMissing == rhs.isMissing && lhs.number == rhs.number
+            && lhs.stitchOrder == rhs.stitchOrder
     }
 
     var body: some View {
@@ -62,11 +66,13 @@ struct ClipboardPanelRow: View, Equatable {
         .overlay(ClipboardRowClickArea(
             onClick: onClick,
             onPress: onPress,
+            onCommandClick: onCommandClick,
             dragItems: { [entry, isMissing] in ClipboardEntryDrag.items(for: entry, isMissing: isMissing) },
             onDragEnded: onDragEnded
         ))
         .accessibilityAction { onClick(1) }
         .onHover(perform: onHover)
+        .overlay(alignment: .topTrailing) { ClipboardStitchBadge(order: stitchOrder) }
         .contextMenu { ClipboardEntryContextMenu(entry: entry, isMissing: isMissing, onPerform: onPerform) }
         .modifier(AskLauncherNumberBadge(number: number))
     }

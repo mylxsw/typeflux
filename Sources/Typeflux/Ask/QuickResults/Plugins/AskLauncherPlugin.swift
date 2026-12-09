@@ -179,6 +179,8 @@ struct AskPluginAction: Equatable, Sendable {
         case capture(mode: ScreenshotMode, followUp: ScreenshotFollowUp? = nil)
         /// Does something with the screenshot waiting in the launcher, such as asking the AI about it.
         case screenshotFollowUp(ScreenshotFollowUp)
+        /// Closes the launcher, then edits the newest copied image, or opens the stitch panel (`bj`, `pj`).
+        case openImages(stitch: Bool)
         /// Translates this text with the translation keyword, in the launcher.
         case translate(String)
     }

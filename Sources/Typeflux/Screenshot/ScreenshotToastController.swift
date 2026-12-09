@@ -11,6 +11,8 @@ final class ScreenshotToastController: ScreenshotToastPresenting {
         var isError = false
         /// "Show in Finder" reveals this file.
         var revealURL: URL?
+        /// "Edit" opens this file in the editor.
+        var editURL: URL?
         var duration: TimeInterval = 2
     }
 
@@ -18,6 +20,8 @@ final class ScreenshotToastController: ScreenshotToastPresenting {
     private(set) var content: Content?
     private var hideWork: DispatchWorkItem?
     private let reveal: (URL) -> Void
+    /// "Edit" in a saved notice: open the file in the editor.
+    var onEdit: ((URL) -> Void)?
 
     init(reveal: @escaping (URL) -> Void = { NSWorkspace.shared.activateFileViewerSelecting([$0]) }) {
         self.reveal = reveal
@@ -29,7 +33,18 @@ final class ScreenshotToastController: ScreenshotToastPresenting {
             Content(message: L("screenshot.toast.copied"), symbol: "doc.on.clipboard")
         case let .saved(url):
             Content(message: L("screenshot.toast.saved", url.deletingLastPathComponent().lastPathComponent),
-                    symbol: "checkmark.circle", revealURL: url, duration: 4)
+                    symbol: "checkmark.circle", revealURL: url, editURL: url, duration: 4)
+        case let .replaced(url):
+            Content(message: L("screenshot.toast.replaced"), symbol: "checkmark.circle", revealURL: url, duration: 4)
+        case .imageUnreadable:
+            Content(message: L("screenshot.toast.imageUnreadable"), symbol: "exclamationmark.triangle",
+                    isError: true, duration: 4)
+        case .imageTooLarge:
+            Content(message: L("screenshot.toast.imageTooLarge"), symbol: "exclamationmark.triangle",
+                    isError: true, duration: 4)
+        case .stitchFull:
+            Content(message: L("screenshot.toast.stitchFull", ScreenshotStitchModel.maxItems),
+                    symbol: "square.stack", isError: true, duration: 3)
         case let .followUpSaved(url):
             Content(message: L("feature.screenshotSaved"), symbol: "exclamationmark.triangle",
                     isError: true, revealURL: url, duration: 8)
@@ -64,10 +79,16 @@ final class ScreenshotToastController: ScreenshotToastPresenting {
         self.content = content
         let panel = panel ?? makePanel()
         self.panel = panel
-        let host = ScreenshotToastHostingView(rootView: ScreenshotToastView(content: content) { [weak self] in
+        let edit: (() -> Void)? = content.editURL.flatMap { url in
+            onEdit.map { onEdit in { [weak self] in
+                self?.hide()
+                onEdit(url)
+            } }
+        }
+        let host = ScreenshotToastHostingView(rootView: ScreenshotToastView(content: content, onReveal: { [weak self] in
             if let url = content.revealURL { self?.reveal(url) }
             self?.hide()
-        }.screenshotAppearance())
+        }, onEdit: edit).screenshotAppearance())
         panel.contentView = host
         let size = host.fittingSize
         let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
@@ -109,6 +130,7 @@ struct ScreenshotToastView: View {
     @Environment(\.interfaceStyle) private var style
     let content: ScreenshotToastController.Content
     let onReveal: () -> Void
+    var onEdit: (() -> Void)?
 
     var body: some View {
         HStack(spacing: 10) {
@@ -121,6 +143,12 @@ struct ScreenshotToastView: View {
                 .lineLimit(2)
                 .frame(maxWidth: 420, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
+            if let onEdit {
+                Button(L("screenshot.toast.edit"), action: onEdit)
+                    .buttonStyle(.link)
+                    .font(.system(size: 13, weight: .medium))
+                    .accessibilityIdentifier("screenshot.toast.edit")
+            }
             if content.revealURL != nil {
                 Button(L("screenshot.toast.showInFinder"), action: onReveal)
                     .buttonStyle(.link)

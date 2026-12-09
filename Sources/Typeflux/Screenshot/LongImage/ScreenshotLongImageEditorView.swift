@@ -161,14 +161,26 @@ final class ScreenshotLongImageEditorView: NSView {
 
     @objc private func visibleAreaChanged() {
         minimap.viewport = canvas.visibleRect
-        let pixels = "\(canvas.image.width) × \(canvas.image.height) px"
-        info.stringValue = "\(pixels) · \(Int((scrollView.magnification * 100).rounded()))%"
+        info.stringValue = Self.infoText(options: canvas.options, kept: canvas.keptRect, scale: canvas.scale,
+                                         isCropped: canvas.crop != nil, zoom: scrollView.magnification)
+    }
+
+    /// "name · 1170 × 2532 px · 50%": what the image is, the size it will have, and the zoom.
+    static func infoText(options: ScreenshotLongImageOptions, kept: CGRect, scale: CGFloat, isCropped: Bool,
+                         zoom: CGFloat) -> String {
+        let width = Int((kept.width * scale).rounded()), height = Int((kept.height * scale).rounded())
+        var parts = [options.title, options.detail].compactMap { $0?.isEmpty == false ? $0 : nil }
+        let size = "\(width) × \(height) px"
+        parts.append(isCropped ? L("screenshot.crop.size", size) : size)
+        parts.append("\(Int((zoom * 100).rounded()))%")
+        return parts.joined(separator: " · ")
     }
 
     // MARK: Toolbar
 
     private func refreshToolbar() {
         placeSensitiveInfo()
+        visibleAreaChanged()
         let state = canvas.toolbarState
         let host: ScreenshotToolbarHostingView
         if let toolbar {
@@ -204,15 +216,54 @@ final class ScreenshotLongImageEditorView: NSView {
     }
 }
 
-/// The long image editor that `ScreenshotCoordinator` opens after a scrolling capture.
+/// What the editor shows about an opened image and what it offers beyond a scrolling capture's.
+struct ScreenshotLongImageOptions: Equatable {
+    /// The file name, or what the image is ("Stitched").
+    var title: String?
+    /// More about it, after the title ("3 images · With gaps").
+    var detail: String?
+    var allowsCrop = false
+    /// Opened from the stitch panel: ‹ and esc go back to it, ✕ closes both.
+    var showsBack = false
+    /// An opened file: Save writes a copy beside it.
+    var savesCopy = false
+    /// An opened file the edits can be written over.
+    var canReplaceOriginal = false
+    var canAddToStitch = false
+}
+
+/// What the card asks before leaving drops the edits.
+enum ScreenshotLeavePrompt: Equatable {
+    /// Back to the stitch panel: the annotations stay behind, the stitch is unchanged.
+    case back
+    /// Closing an opened image; the primary button saves a copy (files) or copies it.
+    case close(savesCopy: Bool)
+
+    var key: String {
+        switch self {
+        case .back: "back"
+        case .close: "close"
+        }
+    }
+}
+
+/// The long image editor that `ScreenshotCoordinator` opens after a scrolling capture, and for
+/// any image opened to be edited.
 @MainActor
 protocol ScreenshotLongImagePresenting: AnyObject {
     /// - Parameters:
     ///   - image: the long image as a display whose frame is the image in its own points.
     ///   - screen: where to show the editor, a display frame in global Quartz points.
-    func present(_ image: ScreenSnapshot.Display, on screen: CGRect,
+    func present(_ image: ScreenSnapshot.Display, on screen: CGRect, options: ScreenshotLongImageOptions,
                  onEvent: @escaping (ScreenshotOverlayEvent) -> Void)
     func dismiss()
+}
+
+extension ScreenshotLongImagePresenting {
+    func present(_ image: ScreenSnapshot.Display, on screen: CGRect,
+                 onEvent: @escaping (ScreenshotOverlayEvent) -> Void) {
+        present(image, on: screen, options: ScreenshotLongImageOptions(), onEvent: onEvent)
+    }
 }
 
 @MainActor
@@ -241,21 +292,27 @@ final class ScreenshotLongImageEditorController: ScreenshotLongImagePresenting {
 
     var isPresented: Bool { panel != nil }
 
-    func present(_ image: ScreenSnapshot.Display, on screen: CGRect,
+    func present(_ image: ScreenSnapshot.Display, on screen: CGRect, options: ScreenshotLongImageOptions,
                  onEvent: @escaping (ScreenshotOverlayEvent) -> Void) {
         dismiss()
         let canvas = ScreenshotLongImageCanvas(image: image.image, scale: image.scale, textMeasurer: textMeasurer,
                                                sensitiveScanner: sensitiveScanner, toolStyles: toolStyles)
+        canvas.options = options
         canvas.onOperation = { [analytics] in analytics.count($0) }
         canvas.uploadTargets = { [weak self] in self?.uploadTargets() ?? [] }
         let view = ScreenshotLongImageEditorView(frame: CGRect(origin: .zero, size: screen.size), canvas: canvas)
         canvas.onEvent = { [weak view] event in
             switch event {
             case let .finish(action, annotations):
-                onEvent(.finish(action, displayID: image.id, rect: image.frame, annotations: annotations,
+                // The crop is in the image's points, which are the display's from its origin.
+                let kept = view?.canvas.keptRect ?? CGRect(origin: .zero, size: image.frame.size)
+                onEvent(.finish(action, displayID: image.id, rect: kept.offsetBy(dx: image.frame.minX, dy: image.frame.minY),
+                                annotations: annotations,
                                 beautification: view?.canvas.editor.beautification ?? .init()))
             case .cancelled:
                 onEvent(.cancelled)
+            case .back:
+                onEvent(.back)
             case .openImageHostSettings:
                 onEvent(.openImageHostSettings)
             case let .zoom(step):

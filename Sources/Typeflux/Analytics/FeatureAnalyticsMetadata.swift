@@ -49,6 +49,7 @@ extension AskPluginAction.Kind {
         case .createNote: "createNote"
         case .capture: "capture"
         case .screenshotFollowUp: "screenshotFollowUp"
+        case .openImages: "openImages"
         case .translate: "translate"
         }
     }
@@ -64,6 +65,8 @@ extension ScreenshotOutputAction {
         case .pin: "pin"
         case let .followUp(action): action.rawValue
         case .upload: "upload"
+        case .replaceOriginal: "replaceOriginal"
+        case .addToStitch: "addToStitch"
         }
     }
 }

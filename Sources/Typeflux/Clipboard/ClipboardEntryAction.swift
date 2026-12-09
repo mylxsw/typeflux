@@ -20,6 +20,10 @@ enum ClipboardEntryAction: String, Equatable, CaseIterable {
     case revealInFinder
     case saveToDownloads
     case copyImageText
+    /// Images: open in the screenshot editor.
+    case editImage
+    /// Images: join the ⌘-clicked images (or this one's) in the stitch panel.
+    case stitchImages
     case retryTranscription
     /// Filters the panel to entries copied from the same app.
     case showOnlyApp
@@ -32,7 +36,7 @@ enum ClipboardEntryAction: String, Equatable, CaseIterable {
     var requiresContent: Bool {
         switch self {
         case .paste, .pastePlainText, .copy, .quickLook, .revealInFinder, .saveToDownloads, .copyImageText,
-             .copyImage: true
+             .copyImage, .editImage, .stitchImages: true
         case .copyAsURL, .copyAsMarkdown, .copyAsHTML, .openLink: false
         case .saveSnippet, .editSnippet, .editBeforePaste, .retryTranscription, .showOnlyApp,
              .togglePin, .delete, .deleteAllFromApp: false
@@ -83,6 +87,9 @@ enum ClipboardEntryAction: String, Equatable, CaseIterable {
         if entry.kind == .image {
             actions.append(.copyImageText)
         }
+        if !entry.imageURLs.isEmpty {
+            actions += [.editImage, .stitchImages]
+        }
         if entry.kind == .voice {
             actions.append(.retryTranscription)
         }
@@ -129,7 +136,8 @@ enum ClipboardEntryAction: String, Equatable, CaseIterable {
         switch self {
         case .paste: "↩"
         case .pastePlainText: "⌘↩"
-        case .editBeforePaste: "⌘E"
+        case .editBeforePaste, .editImage: "⌘E"
+        case .stitchImages: "⌘J"
         case .copy: "⌘C"
         case .quickLook: "⌘Y"
         case .togglePin: "⌘P"

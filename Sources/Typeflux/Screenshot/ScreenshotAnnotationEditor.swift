@@ -883,7 +883,8 @@ extension ScreenshotAnnotationEditor {
         case .beautify, .toggleBackgroundRemoval, .toggleColorPanel, .pickColor, .cancel, .save, .copy,
              .copyAndSave, .pin, .scrollCapture, .record, .followUp,
              .toggleMoreMenu, .toggleSensitivePanel, .dragToolbar, .upload, .toggleUploadMenu, .confirmUpload,
-             .dismissUploadPrompt, .openImageHostSettings:
+             .dismissUploadPrompt, .openImageHostSettings, .crop, .cropAspect, .applyCrop, .resetCrop, .back,
+             .replaceOriginal, .addToStitch, .dismissLeavePrompt, .confirmLeave:
             return false
         }
         return true

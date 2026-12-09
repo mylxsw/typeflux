@@ -41,6 +41,13 @@ struct ClipboardEntry: Identifiable, Equatable, Sendable {
         return imagePath.map { !fileExists($0) } ?? false
     }
 
+    /// The images the screenshot editor and the stitch panel can open: the stored image, or copied image files.
+    var imageURLs: [URL] {
+        guard kind == .image || kind == .images else { return [] }
+        if let imagePath { return [URL(fileURLWithPath: imagePath)] }
+        return fileURLs.filter(ScreenshotImageLoader.isImage)
+    }
+
     /// Files the entry pastes or previews: the copied files, or the stored image.
     var contentURLs: [URL] {
         if let imagePath { return [URL(fileURLWithPath: imagePath)] }

@@ -1,0 +1,215 @@
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// What the stitch panel hands back to `ScreenshotCoordinator`.
+enum ScreenshotStitchEvent {
+    /// Copy or Save: the panel has closed, the joined image is to be delivered.
+    case deliver(CGImage, scale: CGFloat, ScreenshotOutputAction)
+    /// Annotate: the panel is hidden, the joined image is to be edited; ‹ in the editor shows the panel again.
+    case annotate(CGImage, scale: CGFloat, count: Int, mode: ScreenshotStitchSettings.Mode)
+    /// "Capture one": the panel is hidden until the capture ends.
+    case capture
+}
+
+/// The stitch panel as `ScreenshotCoordinator` sees it.
+@MainActor
+protocol ScreenshotStitchPresenting: AnyObject {
+    /// The panel exists, shown or hidden while its result is edited or a capture is taken for it.
+    var isOpen: Bool { get }
+    /// Adds images, opening the panel on `screen` (global Quartz points) when it is closed, and shows it.
+    /// - Returns: how many images fit.
+    @discardableResult
+    func open(adding images: [ScreenshotLoadedImage], on screen: CGRect,
+              onEvent: @escaping (ScreenshotStitchEvent) -> Void) -> Int
+    /// Shows the panel again after it was hidden; nothing happens when it is closed.
+    func show()
+    /// Ends the stitch: the images are let go.
+    func close()
+}
+
+@MainActor
+final class ScreenshotStitchPanelController: NSObject, ScreenshotStitchPresenting, NSWindowDelegate {
+    private(set) var panel: ScreenshotStitchPanel?
+    private(set) var model: ScreenshotStitchModel?
+    private var onEvent: ((ScreenshotStitchEvent) -> Void)?
+    /// The latest file load or export, so a second click cannot start another export meanwhile.
+    private(set) var work: Task<Void, Never>?
+    private var isExporting = false
+    /// Files being read, so a second click on a clipboard image does not add it twice.
+    private var loading: Set<URL> = []
+    private let primaryDisplayHeight: () -> CGFloat
+    private let settingsStore: ScreenshotStitchSettingsStore
+    /// Where copied images are kept, for the add menu.
+    private let clipboardImages: () -> URL
+    /// Picks files to add; the open panel by default.
+    var chooseFiles: (@escaping ([URL]) -> Void) -> Void = ScreenshotStitchPanelController.runOpenPanel
+
+    init(primaryDisplayHeight: @escaping () -> CGFloat = { NSScreen.screens.first?.frame.height ?? 0 },
+         settingsStore: ScreenshotStitchSettingsStore = ScreenshotStitchSettingsStore(),
+         clipboardImages: @escaping () -> URL = {
+             TypefluxDataDirectories.data.appendingPathComponent("clipboard-images", isDirectory: true)
+         }) {
+        self.primaryDisplayHeight = primaryDisplayHeight
+        self.settingsStore = settingsStore
+        self.clipboardImages = clipboardImages
+    }
+
+    var isOpen: Bool { model != nil }
+    var isVisible: Bool { panel?.isVisible ?? false }
+
+    @discardableResult
+    func open(adding images: [ScreenshotLoadedImage], on screen: CGRect,
+              onEvent: @escaping (ScreenshotStitchEvent) -> Void) -> Int {
+        self.onEvent = onEvent
+        let model = model ?? ScreenshotStitchModel(store: settingsStore)
+        self.model = model
+        if panel == nil { panel = makePanel(model: model, on: screen) }
+        let added = model.add(images)
+        show()
+        return added
+    }
+
+    func show() {
+        guard let panel else { return }
+        panel.makeKeyAndOrderFront(nil)
+        panel.orderFrontRegardless()
+    }
+
+    func hide() {
+        panel?.orderOut(nil)
+    }
+
+    func close() {
+        model?.cancelWork()
+        isExporting = false
+        loading = []
+        panel?.delegate = nil
+        panel?.orderOut(nil)
+        panel?.contentView = nil
+        panel = nil
+        model = nil
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        close()
+        return false
+    }
+
+    // MARK: Actions
+
+    // swiftlint:disable:next cyclomatic_complexity
+    func perform(_ action: ScreenshotStitchView.Action) {
+        guard let model else { return }
+        switch action {
+        case .copy: export { [weak self] image, scale in
+            self?.close()
+            self?.onEvent?(.deliver(image, scale: scale, .copy))
+        }
+        case .save: export { [weak self] image, scale in
+            self?.close()
+            self?.onEvent?(.deliver(image, scale: scale, .save))
+        }
+        case .annotate:
+            let count = model.items.count, mode = model.settings.mode
+            export { [weak self] image, scale in
+                self?.hide()
+                self?.onEvent?(.annotate(image, scale: scale, count: count, mode: mode))
+            }
+        case .capture:
+            guard model.remainingCapacity > 0 else { return }
+            hide()
+            onEvent?(.capture)
+        case .addFiles:
+            chooseFiles { [weak self] urls in self?.add(urls) }
+        case let .toggleClipboardImage(url):
+            if model.contains(url) { model.remove(url: url) } else if !loading.contains(url) { add([url]) }
+        case let .drop(urls):
+            add(urls)
+        case .cancel:
+            close()
+        }
+    }
+
+    /// The newest copied images for the add menu.
+    func recentClipboardImages(limit: Int = 12) -> [URL] {
+        ScreenshotImageLoader.recentImages(in: clipboardImages(), limit: limit)
+    }
+
+    /// Loads image files off the main thread and adds those that open.
+    func add(_ urls: [URL]) {
+        guard let model else { return }
+        let urls = urls.filter(ScreenshotImageLoader.isImage)
+        guard !urls.isEmpty else { return }
+        loading.formUnion(urls)
+        work = Task { [weak self, weak model] in
+            let images = await Task.detached(priority: .userInitiated) {
+                urls.compactMap { try? ScreenshotImageLoader.load($0) }
+            }.value
+            self?.loading.subtract(urls)
+            model?.add(images)
+        }
+    }
+
+    private func export(_ deliver: @escaping (CGImage, CGFloat) -> Void) {
+        guard let model, model.canExport, !isExporting else { return }
+        isExporting = true
+        work = Task { [weak self, weak model] in
+            let result = await model?.export()
+            self?.isExporting = false
+            guard let result else { return }
+            deliver(result.image, result.scale)
+        }
+    }
+
+    // MARK: Panel
+
+    private func makePanel(model: ScreenshotStitchModel, on screen: CGRect) -> ScreenshotStitchPanel {
+        let frame = ScreenCaptureGeometry.flipped(screen, primaryDisplayHeight: primaryDisplayHeight())
+        let visible = NSScreen.screens.first { $0.frame.intersects(frame) }?.visibleFrame ?? frame
+        let size = ScreenshotStitchView.size(for: visible.size)
+        let panel = ScreenshotStitchPanel(contentRect: CGRect(x: visible.midX - size.width / 2,
+                                                              y: visible.midY - size.height / 2,
+                                                              width: size.width, height: size.height))
+        panel.title = L("screenshot.stitch.title")
+        panel.delegate = self
+        panel.contentView = NSHostingView(rootView: ScreenshotStitchView(
+            model: model, panelSize: size,
+            clipboardImages: { [weak self] in self?.recentClipboardImages() ?? [] },
+            perform: { [weak self] in self?.perform($0) }
+        ).screenshotAppearance())
+        return panel
+    }
+
+    private static func runOpenPanel(_ completion: @escaping ([URL]) -> Void) {
+        let open = NSOpenPanel()
+        open.allowsMultipleSelection = true
+        open.canChooseDirectories = false
+        open.allowedContentTypes = ScreenshotImageLoader.contentTypes
+        open.level = .modalPanel
+        NSApp.activate(ignoringOtherApps: true)
+        open.begin { response in completion(response == .OK ? open.urls : []) }
+    }
+}
+
+/// A titled panel that takes keys without activating the app, above ordinary windows.
+final class ScreenshotStitchPanel: NSPanel {
+    init(contentRect: CGRect) {
+        super.init(contentRect: contentRect,
+                   styleMask: [.titled, .closable, .fullSizeContentView, .nonactivatingPanel],
+                   backing: .buffered, defer: false)
+        titleVisibility = .hidden
+        titlebarAppearsTransparent = true
+        isMovableByWindowBackground = true
+        isOpaque = false
+        backgroundColor = .clear
+        level = .floating
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        hidesOnDeactivate = false
+        becomesKeyOnlyIfNeeded = false
+        isReleasedWhenClosed = false
+        identifier = NSUserInterfaceItemIdentifier("screenshot.stitch")
+    }
+
+    override var canBecomeKey: Bool { true }
+}

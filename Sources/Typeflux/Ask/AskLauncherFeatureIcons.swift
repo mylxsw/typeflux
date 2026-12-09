@@ -35,6 +35,7 @@ enum AskLauncherFeatureIcons {
             case .gif: return "gif"
             }
         case AskScreenshotTextPlugin.id: return "ocr"
+        case AskImageEditPlugin.id: return "screenshot"
         case AskNotesPlugin.id, AskNoteCapturePlugin.id: return "notes"
         case AskAppleProductivityPlugin.notesID, AskAppleProductivitySearchPlugin.notesID: return "apple-notes"
         case AskAppleProductivityPlugin.remindersID, AskAppleProductivitySearchPlugin.remindersID: return "apple-reminders"

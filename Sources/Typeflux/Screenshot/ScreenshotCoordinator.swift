@@ -1,3 +1,4 @@
+// swiftlint:disable file_length
 import AppKit
 import Foundation
 
@@ -8,6 +9,9 @@ import Foundation
 /// finished copy or save) goes through `teardown()`, which closes the overlay, stops a
 /// scrolling capture and drops the frozen or joined images. Recognizing text, translating and
 /// asking the AI hand the rendered image to `followUpHandler` (the launcher) instead of the clipboard.
+///
+/// Images opened from a file, the clipboard or the stitch panel go `idle → editingLongImage`: the
+/// long image editor with the crop tool, saving as their source allows (`editSource`).
 @MainActor
 final class ScreenshotCoordinator {
     enum State: Equatable {
@@ -59,6 +63,21 @@ final class ScreenshotCoordinator {
     private let encode: Encoder
     private let render: Renderer
     private let longImageEditor: any ScreenshotLongImagePresenting
+    /// Joins several images; it outlives the sessions that edit its result or capture into it.
+    let stitch: any ScreenshotStitchPresenting
+    /// Where the image being edited came from, when it was opened rather than captured.
+    private(set) var editSource: ScreenshotEditSource?
+    /// The capture in progress goes into the stitch panel instead of the clipboard.
+    private(set) var capturesForStitch = false
+    /// Loading opened files, so tests can wait for it.
+    private(set) var openTask: Task<Void, Never>?
+    /// Where opened images are edited: the display with the pointer, in global Quartz points.
+    var editorScreen: () -> CGRect = {
+        let pointer = NSEvent.mouseLocation
+        let screen = NSScreen.screens.first { $0.frame.contains(pointer) } ?? NSScreen.main
+        let id = (screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
+        return CGDisplayBounds(id ?? CGMainDisplayID())
+    }
     /// Screenshots pinned above other windows; they outlive the session that made them.
     let pins: any ScreenshotPinPresenting
     private let makeScrollCapture: @MainActor (ScrollCaptureRegion) -> any ScrollCapturing
@@ -97,6 +116,7 @@ final class ScreenshotCoordinator {
          render: @escaping Renderer = { try ScreenshotRenderer.render($0, crop: $1, annotations: $2) },
          longImageEditor: (any ScreenshotLongImagePresenting)? = nil,
          pins: (any ScreenshotPinPresenting)? = nil,
+         stitch: (any ScreenshotStitchPresenting)? = nil,
          makeScrollCapture: @escaping @MainActor (ScrollCaptureRegion) -> any ScrollCapturing = ScreenshotCoordinator
              .scrollCapture(for:)) {
         self.capture = capture
@@ -112,6 +132,7 @@ final class ScreenshotCoordinator {
         self.render = render
         self.longImageEditor = longImageEditor ?? ScreenshotLongImageEditorController()
         self.pins = pins ?? ScreenshotPinController()
+        self.stitch = stitch ?? ScreenshotStitchPanelController()
         self.makeScrollCapture = makeScrollCapture
     }
 
@@ -204,7 +225,13 @@ final class ScreenshotCoordinator {
         case let .scroll(displayID, rect):
             startScrollCapture(displayID: displayID, rect: rect)
         case .cancelled:
+            // ✕ in the editor of a stitched image ends the whole stitch, like the panel's Cancel.
+            if case .stitch = editSource { stitch.close() }
             teardown()
+        case .back:
+            guard case .stitch = editSource else { return }
+            teardown()
+            stitch.show()
         case .openImageHostSettings:
             teardown()
             onOpenImageHostSettings?()
@@ -299,6 +326,15 @@ final class ScreenshotCoordinator {
             toast.show(.failed)
             return
         }
+        if action == .addToStitch || (capturesForStitch && Self.addsToStitch(action)) {
+            analyticsRun?.finish(.completed, properties: ["action": "addToStitch"])
+            analytics.event(.screenshot, "action_executed", properties: ["action": "addToStitch"])
+            teardown()
+            addToStitch([ScreenshotLoadedImage(image: image, scale: display.scale, url: nil, type: nil)])
+            return
+        }
+        // Copying, saving or handing on a stitched image ends the stitch.
+        if case .stitch = editSource { stitch.close() }
         if action == .pin {
             // A long image has no place on screen to pin to; the long image editor offers no pin.
             guard state != .editingLongImage else { return }
@@ -329,18 +365,38 @@ final class ScreenshotCoordinator {
             return
         }
         // The overlay closes first, so the user is back at once; encoding runs off the main thread.
+        let source = editSource
         state = .finishing
         overlay.dismiss()
         longImageEditor.dismiss()
         snapshot = nil
         let scale = display.scale, session = session, encode = encode
+        if action == .replaceOriginal {
+            guard case let .file(url, type?) = source else { teardown(); return }
+            pendingTask = Task { [weak self] in
+                let data = await Task.detached(priority: .userInitiated) {
+                    ScreenshotImageLoader.encode(image, scale: scale, as: type)
+                }.value
+                self?.replace(url, with: data, image: image, scale: scale, session: session)
+            }
+            return
+        }
         pendingTask = Task { [weak self] in
             let png = await Task.detached(priority: .userInitiated) { try? encode(image, scale) }.value
-            self?.deliver(png, action: action, session: session)
+            self?.deliver(png, action: action, source: source, session: session)
         }
     }
 
-    private func deliver(_ png: Data?, action: ScreenshotOutputAction, session: Int) {
+    /// What a capture taken for the stitch panel does instead of its usual output.
+    private static func addsToStitch(_ action: ScreenshotOutputAction) -> Bool {
+        switch action {
+        case .copy, .save, .copyAndSave, .addToStitch: true
+        default: false
+        }
+    }
+
+    private func deliver(_ png: Data?, action: ScreenshotOutputAction, source: ScreenshotEditSource? = nil,
+                         session: Int) {
         guard session == self.session, state == .finishing else { return }
         defer { teardown() }
         guard let png else {
@@ -348,7 +404,45 @@ final class ScreenshotCoordinator {
             toast.show(.failed)
             return
         }
+        // An opened file keeps its original: Save writes a copy beside it.
+        if case let .file(url, _) = source, action == .save || action == .copyAndSave {
+            analytics.event(.screenshot, "action_executed", properties: ["action": action.analyticsName])
+            let copied = action == .copyAndSave && output.copy(png)
+            do {
+                let saved = try output.saveCopy(png, nextTo: url)
+                analyticsRun?.finish(.completed, properties: ["action": action.analyticsName, "result_type": "saved"])
+                toast.show(.saved(saved))
+            } catch {
+                let recovered = copied || output.copy(png)
+                analyticsRun?.finish(.failed, properties: ["action": action.analyticsName, "error_kind": "save_failed",
+                                                          "result_type": recovered ? "clipboard_fallback" : "failed"])
+                toast.show(recovered ? .savedAsCopy(reason: error.localizedDescription) : .failed)
+            }
+            return
+        }
         send(png, action: action, run: analyticsRun)
+    }
+
+    private func replace(_ url: URL, with data: Data?, image: CGImage, scale: CGFloat, session: Int) {
+        guard session == self.session, state == .finishing else { return }
+        defer { teardown() }
+        analytics.event(.screenshot, "action_executed", properties: ["action": "replaceOriginal"])
+        guard let data else {
+            analyticsRun?.finish(.failed, properties: ["action": "replaceOriginal", "error_kind": "encoding_failed"])
+            toast.show(.failed)
+            return
+        }
+        do {
+            try output.replace(url, with: data)
+            analyticsRun?.finish(.completed, properties: ["action": "replaceOriginal", "result_type": "saved"])
+            toast.show(.replaced(url))
+        } catch {
+            // The edits are not lost: they go to the clipboard, with the reason.
+            let recovered = (try? encode(image, scale)).map { output.copy($0) } ?? false
+            analyticsRun?.finish(.failed, properties: ["action": "replaceOriginal", "error_kind": "save_failed",
+                                                      "result_type": recovered ? "clipboard_fallback" : "failed"])
+            toast.show(recovered ? .savedAsCopy(reason: error.localizedDescription) : .failed)
+        }
     }
 
     /// Copies or saves an encoded screenshot and says how it went.
@@ -359,7 +453,7 @@ final class ScreenshotCoordinator {
             let copied = output.copy(png)
             run?.finish(copied ? .completed : .failed, properties: ["action": "copy", "result_type": copied ? "copied" : "copy_failed"])
             toast.show(copied ? .copied : .failed)
-        case .followUp, .pin, .record:
+        case .followUp, .pin, .record, .replaceOriginal, .addToStitch:
             // Handed over in `finish` without encoding; never delivered here.
             break
         case let .upload(hostID):
@@ -387,6 +481,101 @@ final class ScreenshotCoordinator {
         }
     }
 
+    // MARK: Opened images
+
+    /// Opens image files: one is edited, several go to the stitch panel. Files load off the main thread;
+    /// what cannot be read is skipped with a notice.
+    func open(_ request: FeatureScreenshotOpenRequest) {
+        guard FeatureProcess.owns(.screenshot) else { FeatureProcess.send(request.command); return }
+        let urls = request.urls
+        guard !urls.isEmpty else {
+            if request.intent == .stitch { addToStitch([]) }
+            return
+        }
+        openTask = Task { [weak self] in
+            let results = await Task.detached(priority: .userInitiated) {
+                urls.map { url in Result { try ScreenshotImageLoader.load(url) } }
+            }.value
+            self?.didLoad(results, request: request)
+        }
+    }
+
+    private func didLoad(_ results: [Result<ScreenshotLoadedImage, Error>], request: FeatureScreenshotOpenRequest) {
+        let images = results.compactMap { try? $0.get() }
+        if images.count < results.count {
+            let tooLarge = results.contains {
+                if case let .failure(error) = $0, case .tooLarge = error as? ScreenshotImageLoadError { return true }
+                return false
+            }
+            toast.show(tooLarge ? .imageTooLarge : .imageUnreadable)
+        }
+        let stitches = request.intent == .stitch || (request.intent == .automatic && results.count > 1)
+        if stitches {
+            guard !images.isEmpty || request.intent == .stitch else { return }
+            addToStitch(images)
+        } else if let image = images.first {
+            let source: ScreenshotEditSource = request.fromClipboard ? .clipboard
+                : .file(image.url ?? request.urls[0], image.type)
+            edit(image.image, scale: image.scale, source: source)
+        }
+    }
+
+    /// Opens an image in the long image editor, saving as its source allows.
+    func edit(_ image: CGImage, scale: CGFloat, source: ScreenshotEditSource) {
+        guard state == .idle, !isRecordingActive() else {
+            toast.show(.busy)
+            return
+        }
+        analyticsRun = analytics.start(.screenshot, properties: ["capture_mode": "edit",
+                                                                 "entry_point": source.analyticsName])
+        let display = Self.editorDisplay(image, scale: scale)
+        snapshot = ScreenSnapshot(displays: [display], windows: [])
+        state = .editingLongImage
+        editSource = source
+        longImageEditor.present(display, on: editorScreen(), options: source.options()) { [weak self] event in
+            self?.handle(event)
+        }
+    }
+
+    /// An image as the long image editor's only display, `scale` pixels per point (at least 1).
+    private static func editorDisplay(_ image: CGImage, scale: CGFloat) -> ScreenSnapshot.Display {
+        let scale = max(scale, 1)
+        return ScreenSnapshot.Display(id: 0, frame: CGRect(x: 0, y: 0, width: CGFloat(image.width) / scale,
+                                                           height: CGFloat(image.height) / scale),
+                                      scale: scale, image: image)
+    }
+
+    /// Adds images to the stitch panel, opening it when it is closed.
+    func addToStitch(_ images: [ScreenshotLoadedImage]) {
+        let added = stitch.open(adding: images, on: editorScreen()) { [weak self] event in self?.handleStitch(event) }
+        if added < images.count { toast.show(.stitchFull) }
+    }
+
+    /// The stitch panel's buttons.
+    func handleStitch(_ event: ScreenshotStitchEvent) {
+        switch event {
+        case let .deliver(image, scale, action):
+            analytics.event(.screenshot, "stitch_delivered", properties: ["action": action.analyticsName])
+            encodeThenOutput(image, scale: scale, action: action)
+        case let .annotate(image, scale, count, mode):
+            guard state == .idle else {
+                toast.show(.busy)
+                stitch.show()
+                return
+            }
+            edit(image, scale: scale, source: .stitch(count: count, mode: mode))
+        case .capture:
+            guard state == .idle else {
+                toast.show(.busy)
+                stitch.show()
+                return
+            }
+            start(mode: .region)
+            // A capture that could not start (no permission, recording) leaves the panel to come back.
+            if state == .idle { stitch.show() } else { capturesForStitch = true }
+        }
+    }
+
     // MARK: Pins
 
     /// A pin's copy, save and "mark up again". Pins live on after their session, so copying and saving
@@ -404,12 +593,7 @@ final class ScreenshotCoordinator {
                 toast.show(.busy)
                 return
             }
-            let scale = max(scale, 1)
-            let display = ScreenSnapshot.Display(
-                id: 0, frame: CGRect(x: 0, y: 0, width: CGFloat(image.width) / scale,
-                                     height: CGFloat(image.height) / scale),
-                scale: scale, image: image
-            )
+            let display = Self.editorDisplay(image, scale: scale)
             snapshot = ScreenSnapshot(displays: [display], windows: [])
             state = .editingLongImage
             longImageEditor.present(display, on: screen) { [weak self] event in self?.handle(event) }
@@ -490,6 +674,12 @@ final class ScreenshotCoordinator {
     }
 
     private func teardown() {
+        // A capture for the stitch panel, kept or abandoned, returns to it.
+        if capturesForStitch {
+            capturesForStitch = false
+            stitch.show()
+        }
+        editSource = nil
         analyticsRun?.finish(.cancelled)
         analyticsRun = nil
         captureTimeoutTask?.cancel()
