@@ -1,11 +1,12 @@
 """Exchange rates from open.er-api.com, cached for an hour in the workflow's cache folder.
 
-If open.er-api.com can't be reached, a second source with the same response shape is tried
-(ECB reference currencies only); its answer is not cached, so the next run asks the first again.
+When the primary request fails, use a separate one-hour cache for the fallback source
+(ECB reference currencies only). A fallback cache hit never skips the primary lookup.
 """
 import json
 import os
 import re
+import tempfile
 import time
 import urllib.request
 
@@ -20,33 +21,65 @@ def _get(url):
         return json.load(response)
 
 
+def _read_cache(path):
+    try:
+        if time.time() - os.path.getmtime(path) < CACHE_SECONDS:
+            with open(path, encoding="utf-8") as file:
+                rates = json.load(file)
+            if isinstance(rates, dict) and rates:
+                return rates
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def _write_cache(path, rates):
+    directory = os.path.dirname(path)
+    os.makedirs(directory, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=directory) as staging:
+        pending = os.path.join(staging, "rates.json")
+        with open(pending, "w", encoding="utf-8") as file:
+            json.dump(rates, file)
+        os.replace(pending, path)
+
+
 def fetch_rates(base):
     """Rates for one unit of `base`, keyed by upper-case currency code."""
     base = base.upper()
     cache_dir = os.environ.get("TYPEFLUX_CACHE_DIR") or os.path.join(os.getcwd(), ".cache")
     cache = os.path.join(cache_dir, f"rates-{base}.json")
-    try:
-        if time.time() - os.path.getmtime(cache) < CACHE_SECONDS:
-            with open(cache, encoding="utf-8") as file:
-                return json.load(file)
-    except OSError:
-        pass
+    rates = _read_cache(cache)
+    if rates is not None:
+        return rates
+
     try:
         data = _get(API.format(base=base))
     except OSError as error:  # unreachable, timed out or an HTTP error such as 429
+        fallback_cache = os.path.join(cache_dir, f"rates-fallback-{base}.json")
+        rates = _read_cache(fallback_cache)
+        if rates is not None:
+            return rates
+
         try:
             data = _get(FALLBACK_API.format(base=base))
         except (OSError, ValueError):
             raise error from None
-        if data.get("result") != "success":
+        if not isinstance(data, dict) or data.get("result") != "success":
             raise error from None
-        return data["rates"]
+        rates = data.get("rates")
+        if not isinstance(rates, dict) or not rates:
+            raise error from None
+        try:
+            _write_cache(fallback_cache, rates)
+        except OSError:
+            # A cache failure should not discard a successful fallback response.
+            pass
+        return rates
+
     if data.get("result") != "success":
         raise ValueError(f"Unknown currency: {base}")
     rates = data["rates"]
-    os.makedirs(cache_dir, exist_ok=True)
-    with open(cache, "w", encoding="utf-8") as file:
-        json.dump(rates, file)
+    _write_cache(cache, rates)
     return rates
 
 
