@@ -4,7 +4,7 @@
   "name": "@L:fx.name",
   "description": "@L:fx.summary",
   "icon": "sf:dollarsign",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "author": "Typeflux",
   "keywords": [
     { "keyword": "fx", "title": "@L:fx.keyword.fx" },
