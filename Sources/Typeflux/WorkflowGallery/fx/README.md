@@ -6,4 +6,5 @@
 
 `fx` runs `main.py`, `rate` runs `table.py`; both import `rates.py`, which fetches rates from
 open.er-api.com and caches them for an hour in the workflow's cache folder. If open.er-api.com
-can't be reached, it asks allratestoday.com (ECB reference currencies only) and doesn't cache that answer.
+can't be reached, it uses allratestoday.com (ECB reference currencies only). The fallback has a
+separate one-hour cache per base currency and is only used after a primary request fails.
