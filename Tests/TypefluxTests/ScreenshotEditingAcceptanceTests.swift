@@ -94,6 +94,8 @@ final class ScreenshotEditingAcceptanceTests: XCTestCase {
         view.toolbarModel.perform(.tool(.arrow))
         try drag(.init(x: 564, y: 348), to: .init(x: 351, y: 344), in: view)
         view.toolbarModel.perform(.tool(.text))
+        view.toolbarModel.perform(.color(.black))
+        view.toolbarModel.perform(.textStyle(.background))
         let origin = CGPoint(x: 588, y: 208)
         try mouse(.leftMouseDown, origin, in: view)
         try mouse(.leftMouseUp, origin, in: view)

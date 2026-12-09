@@ -32,6 +32,12 @@ final class ScreenshotAnnotationTextView: NSTextView {
         layer?.borderWidth = 1
         layer?.borderColor = ScreenshotOverlayChromeView.accent.cgColor
         string = text
+        // Keep the caret and text legible over the image while the annotation is being edited.
+        drawsBackground = true
+        backgroundColor = NSColor(white: 0.97, alpha: 0.76)
+        let editingInk = NSColor(white: 0.12, alpha: 1)
+        textColor = editingInk
+        insertionPointColor = editingInk
         apply(style: style, fontSize: fontSize)
     }
 
@@ -40,15 +46,6 @@ final class ScreenshotAnnotationTextView: NSTextView {
 
     func apply(style: ScreenshotAnnotationStyle, fontSize: CGFloat) {
         font = ScreenshotAnnotation.font(size: fontSize, family: style.font)
-        drawsBackground = true
-        if style.textStyle == .background {
-            backgroundColor = NSColor(cgColor: style.color.cgColor()) ?? .textBackgroundColor
-            textColor = NSColor(cgColor: style.color.contrastingTextColor)
-        } else {
-            backgroundColor = .textBackgroundColor
-            textColor = .textColor
-        }
-        insertionPointColor = textColor ?? .textColor
         fitText()
     }
 
@@ -70,7 +67,8 @@ final class ScreenshotAnnotationTextView: NSTextView {
         ).width : used.width
         let width = min(wrapWidth, max(font.pointSize * 4, ceil(inkWidth) + 1))
         frame = CGRect(x: origin.x - textContainerInset.width, y: origin.y - textContainerInset.height,
-                       width: width + 2 * textContainerInset.width, height: ceil(height) + 2 * textContainerInset.height)
+                       width: width + 2 * textContainerInset.width,
+                       height: ceil(height) + 2 * textContainerInset.height)
     }
 
     func commitIfRequested(_ event: NSEvent) -> Bool {
