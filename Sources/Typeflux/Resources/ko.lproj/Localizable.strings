@@ -1930,7 +1930,7 @@
 "ask.settings.local.title" = "새 대화 기본 저장 위치";
 "ask.settings.local.subtitle" = "「이 Mac에만」을 선택하면 새 대화는 Typeflux Cloud에 업로드되지 않고 직접 설정한 모델을 사용합니다. 기존 대화는 그대로입니다. 새 대화 메뉴나 입력창의 저장 위치 아이콘에서 언제든 고를 수 있습니다. 로그아웃 상태에서는 모든 대화가 이 Mac에 저장됩니다.";
 "ask.settings.search.title" = "이 Mac의 웹 검색";
-"ask.settings.search.subtitle" = "로컬 대화는 키체인에 저장된 직접 발급한 Tavily, Brave Search 또는 Cloudflare 키로 웹을 검색할 수 있습니다.";
+"ask.settings.search.subtitle" = "로컬 대화는 키체인에 저장된 직접 발급한 Tavily, Brave Search, Cloudflare 또는 AI/ML API 키로 웹을 검색할 수 있습니다.";
 "ask.settings.search.provider" = "검색 서비스";
 "ask.settings.search.none" = "끔";
 "ask.settings.search.key" = "API 키";

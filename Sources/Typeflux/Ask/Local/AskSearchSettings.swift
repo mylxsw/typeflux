@@ -4,7 +4,7 @@ import Security
 /// Web search configuration for local Ask: the user's own search account.
 /// UserDefaults and Keychain support concurrent access; each request pins its provider.
 struct AskSearchSettings: @unchecked Sendable {
-    enum Provider: String, CaseIterable, Sendable { case none, tavily, brave, cloudflare }
+    enum Provider: String, CaseIterable, Sendable { case none, tavily, brave, cloudflare, aimlAPI }
 
     var defaults: UserDefaults
     var keychainService = "com.typeflux.ask.search"

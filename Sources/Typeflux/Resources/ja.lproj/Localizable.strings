@@ -1930,7 +1930,7 @@
 "ask.settings.local.title" = "新しい会話の保存先";
 "ask.settings.local.subtitle" = "「このMacのみ」を選ぶと、新しい会話は Typeflux Cloud にアップロードされず、設定したモデルを使います。既存の会話は変わりません。新規作成メニューや入力欄の保存先アイコンからいつでも選べます。サインアウト中は、すべての会話がこのMacに保存されます。";
 "ask.settings.search.title" = "この Mac でのウェブ検索";
-"ask.settings.search.subtitle" = "ローカルの会話では、キーチェーンに保存した自分の Tavily、Brave Search または Cloudflare のキーでウェブ検索できます。";
+"ask.settings.search.subtitle" = "ローカルの会話では、キーチェーンに保存した自分の Tavily、Brave Search、Cloudflare または AI/ML API のキーでウェブ検索できます。";
 "ask.settings.search.provider" = "検索サービス";
 "ask.settings.search.none" = "オフ";
 "ask.settings.search.key" = "API キー";

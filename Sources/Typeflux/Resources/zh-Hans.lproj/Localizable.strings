@@ -1940,7 +1940,7 @@
 "ask.settings.local.title" = "新对话默认保存在";
 "ask.settings.local.subtitle" = "选择「仅存本机」后，新对话不会上传到 Typeflux Cloud，只使用你配置的模型；已有对话不受影响。新建菜单和输入框里的存储图标随时可以改选。未登录时，所有对话都只保存在本机。";
 "ask.settings.search.title" = "本机网页搜索";
-"ask.settings.search.subtitle" = "本地对话可使用你自己的 Tavily、Brave Search 或 Cloudflare 密钥搜索网页，密钥保存在钥匙串中。";
+"ask.settings.search.subtitle" = "本地对话可使用你自己的 Tavily、Brave Search、Cloudflare 或 AI/ML API 密钥搜索网页，密钥保存在钥匙串中。";
 "ask.settings.search.provider" = "搜索服务";
 "ask.settings.search.none" = "关闭";
 "ask.settings.search.key" = "API 密钥";

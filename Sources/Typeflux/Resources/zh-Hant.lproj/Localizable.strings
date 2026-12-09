@@ -1937,7 +1937,7 @@
 "ask.settings.local.title" = "新對話預設儲存在";
 "ask.settings.local.subtitle" = "選擇「僅存本機」後，新對話不會上傳到 Typeflux Cloud，只使用你設定的模型；既有對話不受影響。新增選單和輸入框裡的儲存圖示隨時可以改選。未登入時，所有對話都只儲存在本機。";
 "ask.settings.search.title" = "本機網頁搜尋";
-"ask.settings.search.subtitle" = "本機對話可使用你自己的 Tavily、Brave Search 或 Cloudflare 金鑰搜尋網頁，金鑰儲存在鑰匙圈中。";
+"ask.settings.search.subtitle" = "本機對話可使用你自己的 Tavily、Brave Search、Cloudflare 或 AI/ML API 金鑰搜尋網頁，金鑰儲存在鑰匙圈中。";
 "ask.settings.search.provider" = "搜尋服務";
 "ask.settings.search.none" = "關閉";
 "ask.settings.search.key" = "API 金鑰";
