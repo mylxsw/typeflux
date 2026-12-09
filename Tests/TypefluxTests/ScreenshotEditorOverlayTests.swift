@@ -416,6 +416,32 @@ final class ScreenshotEditorOverlayTests: XCTestCase {
         XCTAssertEqual(view.editor.toolStyles[.text].size, original.size)
     }
 
+    func testTextEditingKeepsTheImageVisibleWithABlackAnnotationBackground() throws {
+        let (view, _) = makeView()
+        frame(view, from: CGPoint(x: 10, y: 10), to: CGPoint(x: 280, y: 270))
+        view.perform(.tool(.text))
+        view.perform(.color(.black))
+        view.perform(.textStyle(.background))
+        view.mouseDown(at: CGPoint(x: 100, y: 100), clickCount: 1)
+        let input = try XCTUnwrap(view.textView)
+        input.insertText("Note", replacementRange: input.selectedRange())
+        let background = try XCTUnwrap(input.backgroundColor.usingColorSpace(.deviceGray))
+        let ink = try XCTUnwrap(input.textColor?.usingColorSpace(.deviceGray))
+        XCTAssertLessThan(background.alphaComponent, 1)
+        XCTAssertGreaterThan(background.whiteComponent * background.alphaComponent, 0.5)
+        XCTAssertLessThan(ink.whiteComponent, 0.2)
+        XCTAssertEqual(input.insertionPointColor, input.textColor)
+
+        view.perform(.textStyle(.outline))
+        XCTAssertEqual(input.backgroundColor.usingColorSpace(.deviceGray), background)
+        view.perform(.textStyle(.background))
+        view.endTextEditing()
+        let annotation = try XCTUnwrap(view.editor.selected)
+        XCTAssertEqual(annotation.style.color, .black)
+        XCTAssertEqual(annotation.style.textStyle, .background)
+        XCTAssertEqual(annotation.editableText?.text, "Note")
+    }
+
     func testFontAndSizeChangesKeepTheCaretAndWrapAtTheCropEdge() throws {
         let (view, _) = makeView()
         frame(view, from: CGPoint(x: 10, y: 10), to: CGPoint(x: 280, y: 270))
