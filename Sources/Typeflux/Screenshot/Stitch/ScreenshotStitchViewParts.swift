@@ -170,39 +170,40 @@ struct ScreenshotStitchPreview: View {
     }
 }
 
-/// The images in order: numbered thumbnails that drag to reorder, with ✕ on hover.
-struct ScreenshotStitchStrip: View {
+/// The images in order: numbered thumbnails in rows that drag to reorder, with ✕ on hover, and `trailing`
+/// (the "+" button) in the last cell.
+struct ScreenshotStitchThumbnailGrid<Trailing: View>: View {
     @ObservedObject var model: ScreenshotStitchModel
     let textColor: Color
+    @ViewBuilder let trailing: () -> Trailing
 
     @State private var hovered: UUID?
-    @State private var dragged: (id: UUID, offset: CGFloat)?
+    @State private var dragged: (id: UUID, offset: CGSize)?
 
     private static var side: CGFloat { ScreenshotStitchView.thumbnailSide }
-    private static var pitch: CGFloat { ScreenshotStitchView.thumbnailSide + ScreenshotStitchView.thumbnailSpacing }
+    private static var spacing: CGFloat { ScreenshotStitchView.thumbnailSpacing }
+    private static var columns: Int { ScreenshotStitchView.thumbnailColumns }
 
     var body: some View {
-        let count = model.items.count + model.pendingCount
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: ScreenshotStitchView.thumbnailSpacing) {
-                ForEach(Array(model.items.enumerated()), id: \.element.id) { index, item in
-                    thumbnail(item, index: index)
-                }
-                ForEach(0 ..< model.pendingCount, id: \.self) { _ in
-                    RoundedRectangle(cornerRadius: 8).fill(textColor.opacity(0.08))
-                        .frame(width: Self.side, height: Self.side)
-                        .overlay(ProgressView().controlSize(.small))
-                }
+        LazyVGrid(columns: Array(repeating: GridItem(.fixed(Self.side), spacing: Self.spacing), count: Self.columns),
+                  alignment: .leading, spacing: Self.spacing) {
+            ForEach(Array(model.items.enumerated()), id: \.element.id) { index, item in
+                thumbnail(item, index: index)
             }
-            .padding(.vertical, 4)
+            ForEach(0 ..< model.pendingCount, id: \.self) { _ in
+                RoundedRectangle(cornerRadius: 8).fill(textColor.opacity(0.08))
+                    .frame(width: Self.side, height: Self.side)
+                    .overlay(ProgressView().controlSize(.small))
+            }
+            trailing()
         }
-        .frame(maxWidth: max(0, CGFloat(count) * Self.pitch), alignment: .leading)
-        .accessibilityIdentifier("screenshot.stitch.strip")
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("screenshot.stitch.thumbnails")
     }
 
     private func thumbnail(_ item: ScreenshotStitchModel.Item, index: Int) -> some View {
         let isSelected = model.selection == item.id
-        let offset = dragged?.id == item.id ? dragged?.offset ?? 0 : 0
+        let offset = dragged?.id == item.id ? dragged?.offset ?? .zero : .zero
         return Image(decorative: item.thumbnail, scale: 1)
             .resizable()
             .scaledToFill()
@@ -232,27 +233,34 @@ struct ScreenshotStitchStrip: View {
                     .accessibilityLabel(L("screenshot.stitch.remove"))
                 }
             }
-            .offset(x: offset)
-            .zIndex(offset == 0 ? 0 : 1)
-            .shadow(color: .black.opacity(offset == 0 ? 0 : 0.35), radius: 6, y: 3)
+            .offset(offset)
+            .zIndex(offset == .zero ? 0 : 1)
+            .shadow(color: .black.opacity(offset == .zero ? 0 : 0.35), radius: 6, y: 3)
             .onHover { hovered = $0 ? item.id : (hovered == item.id ? nil : hovered) }
             .onTapGesture { model.selection = isSelected ? nil : item.id }
             .gesture(DragGesture(minimumDistance: 4).onChanged { value in
-                dragged = (item.id, value.translation.width)
+                dragged = (item.id, value.translation)
             }.onEnded { value in
                 dragged = nil
-                model.move(from: index, to: Self.target(from: index, translation: value.translation.width,
-                                                        count: model.items.count))
+                model.move(from: index, to: ScreenshotStitchView.thumbnailTarget(
+                    from: index, translation: value.translation, columns: Self.columns, count: model.items.count
+                ))
             })
             .help(item.url?.lastPathComponent ?? "")
             .accessibilityLabel("\(index + 1)")
             .accessibilityAddTraits(isSelected ? .isSelected : [])
             .accessibilityIdentifier("screenshot.stitch.item.\(index)")
     }
+}
 
-    /// Where a thumbnail dragged by `translation` points lands.
-    static func target(from index: Int, translation: CGFloat, count: Int) -> Int {
-        min(max(index + Int((translation / pitch).rounded()), 0), max(count - 1, 0))
+extension ScreenshotStitchView {
+    /// Where a thumbnail dragged by `translation` points lands in a grid `columns` wide.
+    static func thumbnailTarget(from index: Int, translation: CGSize, columns: Int, count: Int) -> Int {
+        let pitch = thumbnailSide + thumbnailSpacing
+        let columns = max(columns, 1)
+        let column = min(max(index % columns + Int((translation.width / pitch).rounded()), 0), columns - 1)
+        let row = max(index / columns + Int((translation.height / pitch).rounded()), 0)
+        return min(row * columns + column, max(count - 1, 0))
     }
 }
 

@@ -244,11 +244,23 @@ final class ScreenshotStitchModelTests: XCTestCase {
                                                    in: fitted), CGRect(x: 5, y: 55, width: 10, height: 10))
         XCTAssertEqual(ScreenshotStitchPreview.infoText(outputSize: CGSize(width: 2000, height: 1000), previewWidth: 500),
                        "2000 × 1000 px · 25%")
-        XCTAssertEqual(ScreenshotStitchStrip.target(from: 1, translation: 70, count: 4), 2)
-        XCTAssertEqual(ScreenshotStitchStrip.target(from: 1, translation: -500, count: 4), 0)
-        XCTAssertEqual(ScreenshotStitchStrip.target(from: 1, translation: 500, count: 4), 3)
+        // Thumbnails sit four to a row, 64 points apart.
+        func target(_ index: Int, _ x: CGFloat, _ y: CGFloat, count: Int = 4) -> Int {
+            ScreenshotStitchView.thumbnailTarget(from: index, translation: CGSize(width: x, height: y), columns: 4,
+                                                 count: count)
+        }
+        XCTAssertEqual(target(1, 70, 0), 2)
+        XCTAssertEqual(target(1, -500, 0), 0, "Stays in its row")
+        XCTAssertEqual(target(1, 500, 0), 3, "Stays in its row")
+        XCTAssertEqual(target(1, 0, 64, count: 8), 5, "One row down")
+        XCTAssertEqual(target(5, -64, -64, count: 8), 0, "Up and left")
+        XCTAssertEqual(target(1, 0, 500, count: 6), 5, "Past the end lands last")
+        XCTAssertEqual(target(1, 0, -500, count: 6), 1, "Never above the first row")
+        XCTAssertEqual(ScreenshotStitchView.thumbnailTarget(from: 0, translation: CGSize(width: 64, height: 0),
+                                                            columns: 0, count: 3), 0, "No columns means one")
         XCTAssertEqual(ScreenshotStitchView.size(for: CGSize(width: 3000, height: 3000)), ScreenshotStitchView.size)
-        XCTAssertEqual(ScreenshotStitchView.size(for: CGSize(width: 500, height: 500)), CGSize(width: 800, height: 600))
+        XCTAssertEqual(ScreenshotStitchView.size(for: CGSize(width: 500, height: 500)), CGSize(width: 860, height: 600))
+        XCTAssertEqual(ScreenshotStitchView.size(for: CGSize(width: 1100, height: 760)), CGSize(width: 1052, height: 688))
     }
 
     func testDraggingAnEdgeTurnsPointsIntoRows() {

@@ -1,8 +1,8 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The stitch panel, built like the beautify panel: a title with undo and redo, the preview, and a card
-/// with the images, the options and the buttons. Its controls are the editor toolbar's.
+/// The stitch panel: a title with undo and redo, a sidebar with the images and the options on the left,
+/// and the preview with the buttons under it on the right. Its controls are the editor toolbar's.
 struct ScreenshotStitchView: View { // swiftlint:disable:this type_body_length
     enum Action: Equatable {
         case copy, save, annotate, capture, addFiles, cancel
@@ -10,14 +10,18 @@ struct ScreenshotStitchView: View { // swiftlint:disable:this type_body_length
         case drop([URL])
     }
 
-    static let size = CGSize(width: 980, height: 760)
+    static let size = CGSize(width: 1200, height: 800)
     static func size(for availableSize: CGSize) -> CGSize {
-        CGSize(width: min(size.width, max(800, availableSize.width - 48)),
+        CGSize(width: min(size.width, max(860, availableSize.width - 48)),
                height: min(size.height, max(600, availableSize.height - 72)))
     }
 
+    /// The sidebar's width: four thumbnails a row, and the arrangement segment in every language.
+    static let sidebarWidth: CGFloat = 292
+    static let sidebarPadding: CGFloat = 16
     static let thumbnailSide: CGFloat = 56
     static let thumbnailSpacing: CGFloat = 8
+    static let thumbnailColumns = 4
 
     @Environment(\.interfaceStyle) private var interfaceStyle
     @ObservedObject var model: ScreenshotStitchModel
@@ -34,22 +38,24 @@ struct ScreenshotStitchView: View { // swiftlint:disable:this type_body_length
     var body: some View {
         VStack(spacing: 0) {
             header
-            ScreenshotStitchPreview(model: model, textColor: textColor)
-                .padding(.horizontal, 24)
-                .padding(.top, 8)
-                .padding(.bottom, 12)
-            VStack(spacing: 0) {
-                strip.padding(.horizontal, 20).padding(.vertical, 12)
-                ScreenshotPanelDivider()
-                options
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 20).padding(.vertical, 14)
-                ScreenshotPanelDivider()
-                actions.padding(.horizontal, 20).padding(.vertical, 12)
+            HStack(alignment: .top, spacing: 0) {
+                sidebar
+                    .frame(width: Self.sidebarWidth)
+                    .frame(maxHeight: .infinity)
+                    .screenshotPanelCard()
+                    .padding(.leading, 16)
+                    .padding(.top, 4)
+                    .padding(.bottom, 16)
+                VStack(spacing: 0) {
+                    ScreenshotStitchPreview(model: model, textColor: textColor)
+                        .padding(.horizontal, 24)
+                        .padding(.top, 8)
+                        .padding(.bottom, 10)
+                    actions
+                        .padding(.horizontal, 24)
+                        .padding(.bottom, 16)
+                }
             }
-            .screenshotPanelCard()
-            .padding(.horizontal, 24)
-            .padding(.bottom, 16)
         }
         .frame(width: panelSize.width, height: panelSize.height)
         .background {
@@ -95,19 +101,33 @@ struct ScreenshotStitchView: View { // swiftlint:disable:this type_body_length
         .frame(height: 40)
     }
 
-    // MARK: Strip
+    // MARK: Sidebar
 
-    private var strip: some View {
-        HStack(spacing: 10) {
-            ScreenshotStitchStrip(model: model, textColor: textColor)
-            addButton
-            Spacer(minLength: 0)
+    /// Images, then how they join, then the gap or overlap options; it scrolls when the panel is short.
+    private var sidebar: some View {
+        ScrollView(.vertical, showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 0) {
+                images
+                    .padding(Self.sidebarPadding)
+                ScreenshotPanelDivider()
+                layoutOptions
+                    .padding(Self.sidebarPadding)
+                ScreenshotPanelDivider()
+                modeOptions
+                    .padding(Self.sidebarPadding)
+            }
+            .frame(width: Self.sidebarWidth, alignment: .leading)
+        }
+    }
+
+    private var images: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ScreenshotStitchThumbnailGrid(model: model, textColor: textColor) { addButton }
             if let selected = model.selection, model.items.contains(where: { $0.id == selected }) {
                 ScreenshotControls.caption(L("screenshot.stitch.trimHint"))
-                    .lineLimit(1)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .frame(height: Self.thumbnailSide + 8)
     }
 
     private var addButton: some View {
@@ -126,7 +146,7 @@ struct ScreenshotStitchView: View { // swiftlint:disable:this type_body_length
         .screenshotTooltip(L("screenshot.stitch.add"))
         .accessibilityLabel(L("screenshot.stitch.add"))
         .accessibilityIdentifier("screenshot.stitch.add")
-        .popover(isPresented: $showsAddMenu, arrowEdge: .top) {
+        .popover(isPresented: $showsAddMenu, arrowEdge: .trailing) {
             ScreenshotStitchAddMenu(model: model, urls: clipboardImages()) { action in
                 // Clipboard images toggle in place; the other items leave the menu.
                 if case .toggleClipboardImage = action {} else { showsAddMenu = false }
@@ -138,49 +158,48 @@ struct ScreenshotStitchView: View { // swiftlint:disable:this type_body_length
 
     // MARK: Options
 
-    private var options: some View {
-        HStack(alignment: .top, spacing: 24) {
-            VStack(alignment: .leading, spacing: 12) {
-                labelled(L("screenshot.stitch.mode")) {
-                    ScreenshotControls.segment {
-                        ForEach(ScreenshotStitchSettings.Mode.allCases, id: \.self) { mode in
-                            ScreenshotControls.textOption(L("screenshot.stitch.mode.\(mode.rawValue)"),
-                                                          isOn: settings.mode == mode) {
-                                model.update { $0.mode = mode }
-                            }
-                            .accessibilityIdentifier("screenshot.stitch.mode.\(mode.rawValue)")
+    private var layoutOptions: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            labelled(L("screenshot.stitch.mode")) {
+                ScreenshotControls.segment {
+                    ForEach(ScreenshotStitchSettings.Mode.allCases, id: \.self) { mode in
+                        ScreenshotControls.textOption(L("screenshot.stitch.mode.\(mode.rawValue)"),
+                                                      isOn: settings.mode == mode) {
+                            model.update { $0.mode = mode }
                         }
+                        .accessibilityIdentifier("screenshot.stitch.mode.\(mode.rawValue)")
                     }
                 }
-                labelled(L("screenshot.stitch.arrangement")) {
-                    ScreenshotControls.segment {
-                        ForEach(ScreenshotStitchSettings.Arrangement.allCases, id: \.self) { arrangement in
-                            ScreenshotControls.textOption(
-                                L("screenshot.stitch.arrangement.\(arrangement.rawValue)"),
-                                isOn: settings.arrangement == arrangement
-                            ) { model.update { $0.arrangement = arrangement } }
-                            .accessibilityIdentifier("screenshot.stitch.arrangement.\(arrangement.rawValue)")
-                        }
-                    }
-                }
-                // A row of its own, so the column has room for the arrangement segment in every language.
-                if settings.arrangement == .grid {
-                    labelled(L("screenshot.stitch.columnsLabel")) { columnsStepper }
-                }
-                ScreenshotControls.toggle(L(settings.arrangement == .horizontal ? "screenshot.stitch.uniformHeight"
-                                                : "screenshot.stitch.uniformWidth"),
-                                          isOn: settings.uniformSize) { model.update { $0.uniformSize.toggle() } }
-                    .accessibilityIdentifier("screenshot.stitch.uniform")
             }
-            .frame(width: 250, alignment: .leading)
-            ScreenshotPanelDivider(vertical: true)
-            switch settings.mode {
-            case .gap:
+            labelled(L("screenshot.stitch.arrangement")) {
+                ScreenshotControls.segment {
+                    ForEach(ScreenshotStitchSettings.Arrangement.allCases, id: \.self) { arrangement in
+                        ScreenshotControls.textOption(
+                            L("screenshot.stitch.arrangement.\(arrangement.rawValue)"),
+                            isOn: settings.arrangement == arrangement
+                        ) { model.update { $0.arrangement = arrangement } }
+                        .accessibilityIdentifier("screenshot.stitch.arrangement.\(arrangement.rawValue)")
+                    }
+                }
+            }
+            if settings.arrangement == .grid {
+                labelled(L("screenshot.stitch.columnsLabel")) { columnsStepper }
+            }
+            ScreenshotControls.toggle(L(settings.arrangement == .horizontal ? "screenshot.stitch.uniformHeight"
+                                            : "screenshot.stitch.uniformWidth"),
+                                      isOn: settings.uniformSize) { model.update { $0.uniformSize.toggle() } }
+                .accessibilityIdentifier("screenshot.stitch.uniform")
+        }
+    }
+
+    @ViewBuilder
+    private var modeOptions: some View {
+        switch settings.mode {
+        case .gap:
+            VStack(alignment: .leading, spacing: 16) {
                 ScreenshotBackgroundPalette(selected: settings.frame.background) { background in
                     model.update { $0.frame.background = background }
                 }
-                .frame(width: 236, alignment: .leading)
-                ScreenshotPanelDivider(vertical: true)
                 VStack(spacing: 10) {
                     slider("screenshot.stitch.spacing", symbol: "arrow.up.and.down", key: "spacing",
                            value: \.spacing, range: ScreenshotStitchSettings.spacingRange, suffix: "pt")
@@ -191,10 +210,9 @@ struct ScreenshotStitchView: View { // swiftlint:disable:this type_body_length
                     slider("screenshot.beautify.shadow", symbol: "square.3.layers.3d", key: "shadow",
                            value: \.frame.shadow, range: 0 ... 1, suffix: "%")
                 }
-            case .seamless:
-                overlapOptions
-                Spacer(minLength: 0)
             }
+        case .seamless:
+            overlapOptions
         }
     }
 
@@ -234,7 +252,7 @@ struct ScreenshotStitchView: View { // swiftlint:disable:this type_body_length
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("screenshot.stitch.overlapNote")
         }
-        .frame(width: 300, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var overlapNote: String {
