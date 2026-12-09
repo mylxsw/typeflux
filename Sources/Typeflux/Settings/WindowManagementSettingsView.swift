@@ -1,10 +1,11 @@
 import AppKit
+import Carbon.HIToolbox
 import SwiftUI
 
 @MainActor
 struct WindowManagementSettingsView: View {
     let settings: SettingsStore
-    @StateObject private var recorder = HotkeyRecorder()
+    @StateObject private var recorder: HotkeyRecorder
     @State private var recording: WindowAction?
     @State private var problem: HotkeyConflictChecker.Problem?
     @State private var enabled = true
@@ -12,6 +13,11 @@ struct WindowManagementSettingsView: View {
     @State private var repeatMode = WindowShortcutRepeat.cycle
     @State private var bindings: [WindowAction: HotkeyBinding] = [:]
     @State private var failures: Set<WindowAction> = []
+
+    init(settings: SettingsStore, recorder: @autoclosure @escaping () -> HotkeyRecorder = HotkeyRecorder()) {
+        self.settings = settings
+        _recorder = StateObject(wrappedValue: recorder())
+    }
 
     var body: some View {
         TFPaneHeader(systemImage: LauncherSettingsPane.window.symbol, title: L("window.title"),
@@ -25,6 +31,7 @@ struct WindowManagementSettingsView: View {
             TFFormSection(title: L("window.actions")) {
                 if WindowAction.allCases.contains(where: { $0.presetKeyCode != nil && bindings[$0] == nil }) {
                     Button(L("window.presets")) {
+                        stopRecording()
                         settings.applyWindowHotkeyPresets(isAvailable: SystemHotkeyPool.isWindowShortcutAvailable)
                         reload()
                     }
@@ -84,30 +91,34 @@ struct WindowManagementSettingsView: View {
         HStack(spacing: 10) {
             WindowActionIcon(action: action)
                 .foregroundStyle(StudioTheme.textSecondary)
-            Text(action.title)
+            Text(action.title).font(.system(size: 13, weight: .medium))
             Spacer(minLength: 8)
             if let message = message(for: action) {
                 let tone: TFFieldMessage.Tone = recording == action && problem != nil ? .error : .warning
                 TFFieldMessage(text: message, tone: tone)
                     .multilineTextAlignment(.trailing)
             }
-            Button {
-                if recording == action { stopRecording() } else { startRecording(action) }
-            } label: {
-                if bindings[action] == nil, recording != action {
-                    Text(L("window.record")).font(.caption)
-                } else {
-                    HotkeyKeysView(binding: bindings[action], isRecording: recording == action)
-                }
+            HotkeyRecordingButton(title: action.title, binding: bindings[action], isRecording: recording == action,
+                                  help: L("window.recordHelp"), identifier: "window.binding." + action.rawValue) {
+                toggleRecording(action)
             }
-            .help(L("window.recordHelp"))
-            .accessibilityLabel(L("hotkeys.recordAccessibility", action.title))
-            .accessibilityValue(recording == action
-                ? L("hotkeys.recording") : bindings[action].map(HotkeyFormat.display) ?? L("settings.shortcuts.none"))
-            .accessibilityIdentifier("window.binding." + action.rawValue)
+            .fixedSize(horizontal: true, vertical: false)
+            HotkeyRowMenu(actions: menuActions(for: action), identifier: "window.menu." + action.rawValue)
         }
         .padding(.horizontal, 14)
-        .frame(minHeight: 38)
+        .frame(minHeight: 44)
+    }
+
+    private func menuActions(for action: WindowAction) -> [TFMenuAction] {
+        [
+            .action(L(recording == action ? "common.cancel" : "hotkeys.menu.record")) {
+                toggleRecording(action)
+            },
+            .action(L("settings.shortcuts.unset"), isEnabled: bindings[action] != nil) {
+                stopRecording()
+                settings.setWindowHotkey(nil, for: action)
+            }
+        ]
     }
 
     private func message(for action: WindowAction) -> String? {
@@ -130,34 +141,34 @@ struct WindowManagementSettingsView: View {
         return keys
     }
 
+    private func toggleRecording(_ action: WindowAction) {
+        if recording == action { stopRecording() } else { startRecording(action) }
+    }
+
     private func startRecording(_ action: WindowAction) {
         recording = action
         problem = nil
-        listen(for: action)
+        recorder.startChordRecording(onCancel: resetRecording, accept: { binding in
+            if Self.isClearKey(binding) { return true }
+            let result = HotkeyConflictChecker.check(binding, for: .window(action), among: settings.hotkeyAssignments)
+            problem = result.problem
+            return result.canSave
+        }, onRecorded: { binding in
+            resetRecording()
+            settings.setWindowHotkey(Self.isClearKey(binding) ? nil : binding, for: action)
+        })
     }
 
-    private func listen(for action: WindowAction) {
-        recorder.startChordRecording(onCancel: stopRecording, accept: { binding in
-            if binding.modifierFlags == 0, [51, 117].contains(binding.keyCode) {
-                settings.setWindowHotkey(nil, for: action)
-                recording = nil
-                problem = nil
-                return true
-            }
-            let result = HotkeyConflictChecker.check(binding, for: .window(action), among: settings.hotkeyAssignments)
-            if let issue = result.problem {
-                problem = issue
-                return false
-            }
-            settings.setWindowHotkey(binding, for: action)
-            recording = nil
-            problem = nil
-            return true
-        })
+    private static func isClearKey(_ binding: HotkeyBinding) -> Bool {
+        binding.modifierFlags == 0 && [kVK_Delete, kVK_ForwardDelete].contains(binding.keyCode)
     }
 
     private func stopRecording() {
         recorder.stop()
+        resetRecording()
+    }
+
+    private func resetRecording() {
         recording = nil
         problem = nil
     }
@@ -170,6 +181,7 @@ struct WindowManagementSettingsView: View {
 
     private func reload() {
         enabled = settings.windowManagementEnabled
+        if !enabled, recording != nil { stopRecording() }
         gap = settings.windowManagementGap
         repeatMode = settings.windowShortcutRepeat
         bindings = settings.windowHotkeys

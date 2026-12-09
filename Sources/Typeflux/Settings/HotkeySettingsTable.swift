@@ -65,3 +65,37 @@ struct KeywordHotkeyBadge: View {
                 .strokeBorder(ModelVisualStyle.border))
     }
 }
+
+/// The editable shortcut cell shared by the global and window shortcut tables.
+struct HotkeyRecordingButton: View {
+    let title: String
+    let binding: HotkeyBinding?
+    let isRecording: Bool
+    let help: String
+    let identifier: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HotkeyKeysView(binding: binding, isRecording: isRecording)
+                .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(help)
+        .accessibilityLabel(L("hotkeys.recordAccessibility", title))
+        .accessibilityValue(isRecording
+            ? L("hotkeys.recording") : binding.map(HotkeyFormat.display) ?? L("settings.shortcuts.none"))
+        .accessibilityIdentifier(identifier)
+    }
+}
+
+struct HotkeyRowMenu: View {
+    let actions: [TFMenuAction]
+    var identifier: String?
+
+    var body: some View {
+        TFMenuButton(title: L("hotkeys.menu.more"), systemImage: "ellipsis", kind: .plain, size: .small,
+                     iconOnly: true, actions: actions, identifier: identifier)
+    }
+}

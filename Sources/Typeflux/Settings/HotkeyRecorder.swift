@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import Foundation
 
 private func hotkeyRecorderEventTapCallback(
@@ -18,6 +19,7 @@ final class HotkeyRecorder: ObservableObject {
     @Published var isRecording: Bool = false
 
     private var acceptChord: ((HotkeyBinding) -> Bool)?
+    private var pendingChordWorkItem: DispatchWorkItem?
     private var supportsAuxiliaryBindings = false
     private var allowsModifierDoubleTap = false
     private var modifierDoubleTap = ModifierDoubleTapDetector()
@@ -59,8 +61,9 @@ final class HotkeyRecorder: ObservableObject {
     }
 
     func startChordRecording(onCancel: @escaping () -> Void,
-                             accept: @escaping (HotkeyBinding) -> Bool) {
-        start(onCancel: onCancel) { _ in }
+                             accept: @escaping (HotkeyBinding) -> Bool,
+                             onRecorded: @escaping (HotkeyBinding) -> Void) {
+        start(onCancel: onCancel, onRecorded: onRecorded)
         acceptChord = accept
     }
 
@@ -79,6 +82,8 @@ final class HotkeyRecorder: ObservableObject {
         eventTap = nil
         runLoopSource = nil
         acceptChord = nil
+        pendingChordWorkItem?.cancel()
+        pendingChordWorkItem = nil
         onRecorded = nil
         onCancel = nil
         allowsModifierDoubleTap = false
@@ -152,17 +157,14 @@ final class HotkeyRecorder: ObservableObject {
         isRepeat: Bool,
         timestamp: TimeInterval = ProcessInfo.processInfo.systemUptime
     ) -> Bool {
-        if eventType == .keyDown, keyCode == 53, let onCancel {
-            stop()
-            onCancel()
+        if acceptChord != nil {
+            guard eventType == .keyDown else { return false }
+            if !isRepeat { enqueueChordKeyDown(keyCode, modifierFlags: modifierFlags) }
             return true
         }
-        if let acceptChord {
-            guard eventType == .keyDown else { return false }
-            if !isRepeat {
-                let flags = modifierFlags & ~NSEvent.ModifierFlags.function.rawValue
-                if acceptChord(.init(keyCode: keyCode, modifierFlags: flags)) { stop() }
-            }
+        if eventType == .keyDown, keyCode == kVK_Escape, let onCancel {
+            stop()
+            onCancel()
             return true
         }
         if allowsModifierDoubleTap, !supportsAuxiliaryBindings, !isRepeat,
@@ -210,6 +212,38 @@ final class HotkeyRecorder: ObservableObject {
 
         completeRecording(binding)
         return true
+    }
+
+    private func enqueueChordKeyDown(_ keyCode: Int, modifierFlags: UInt) {
+        if keyCode == kVK_Escape {
+            pendingChordWorkItem?.cancel()
+            enqueueChordWork { recorder in
+                let onCancel = recorder.onCancel
+                recorder.stop()
+                onCancel?()
+            }
+        } else if pendingChordWorkItem == nil {
+            let flags = modifierFlags & ~NSEvent.ModifierFlags.function.rawValue
+            let binding = HotkeyBinding(keyCode: keyCode, modifierFlags: flags)
+            enqueueChordWork { recorder in
+                guard recorder.acceptChord?(binding) == true else { return }
+                let onRecorded = recorder.onRecorded
+                recorder.stop()
+                onRecorded?(binding)
+            }
+        }
+    }
+
+    // Setting changes can synchronously re-register Carbon hotkeys through WindowServer.
+    // Finish the event-tap callback before validating, stopping, or saving the chord.
+    private func enqueueChordWork(_ work: @escaping (HotkeyRecorder) -> Void) {
+        let item = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            pendingChordWorkItem = nil
+            work(self)
+        }
+        pendingChordWorkItem = item
+        DispatchQueue.main.async(execute: item)
     }
 
     private static func physicalEventType(_ type: NSEvent.EventType) -> HotkeyPhysicalEventType? {
