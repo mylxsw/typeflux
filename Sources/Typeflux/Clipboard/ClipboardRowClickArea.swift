@@ -7,6 +7,8 @@ import SwiftUI
 struct ClipboardRowClickArea: NSViewRepresentable {
     var onClick: (Int) -> Void
     var onPress: () -> Void = {}
+    /// ⌘-click: picks the entry instead of selecting it; nil treats it as a plain click.
+    var onCommandClick: (() -> Void)?
     /// Built when a drag starts; empty means the entry cannot be dragged.
     var dragItems: () -> [NSPasteboardWriting] = { [] }
     /// Whether another app accepted the drop.
@@ -21,6 +23,7 @@ struct ClipboardRowClickArea: NSViewRepresentable {
     func updateNSView(_ view: Control, context: Context) {
         view.onPress = onPress
         view.onClick = onClick
+        view.onCommandClick = onCommandClick
         view.dragItems = dragItems
         view.onDragEnded = onDragEnded
         view.enabled = context.environment.isEnabled
@@ -31,6 +34,7 @@ struct ClipboardRowClickArea: NSViewRepresentable {
         var dragItems: () -> [NSPasteboardWriting] = { [] }
         var onDragEnded: (Bool) -> Void = { _ in }
         var onPress: () -> Void = {}
+        var onCommandClick: (() -> Void)?
         var enabled = true
         private var mouseDownLocation: NSPoint?
         private var pendingClickCount: Int?
@@ -59,7 +63,8 @@ struct ClipboardRowClickArea: NSViewRepresentable {
             guard enabled, !event.modifierFlags.contains(.control) else { return }
             mouseDownLocation = event.locationInWindow
             pendingClickCount = event.clickCount
-            onPress()
+            // A ⌘-click picks without moving the selection.
+            if onCommandClick == nil || !event.modifierFlags.contains(.command) { onPress() }
         }
 
         override func mouseDragged(with event: NSEvent) {
@@ -87,6 +92,10 @@ struct ClipboardRowClickArea: NSViewRepresentable {
             guard enabled, !isDragging, let clickCount,
                   !event.modifierFlags.contains(.control),
                   bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
+            if let onCommandClick, event.modifierFlags.contains(.command) {
+                onCommandClick()
+                return
+            }
             onClick(clickCount)
         }
 

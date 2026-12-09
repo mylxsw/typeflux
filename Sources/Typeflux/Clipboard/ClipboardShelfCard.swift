@@ -18,7 +18,10 @@ struct ClipboardShelfCard: View, Equatable {
     let isHovered: Bool
     let isMissing: Bool
     var number: Int?
+    /// The entry's place among the images picked for stitching.
+    var stitchOrder: Int?
     var onClick: (Int) -> Void = { _ in }
+    var onCommandClick: (() -> Void)?
     var onPress: () -> Void = {}
     var onPerform: (ClipboardEntryAction) -> Void = { _ in }
     /// Whether another app accepted the entry dragged out of the panel.
@@ -28,6 +31,7 @@ struct ClipboardShelfCard: View, Equatable {
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.entry == rhs.entry && lhs.index == rhs.index && lhs.isSelected == rhs.isSelected
             && lhs.isHovered == rhs.isHovered && lhs.isMissing == rhs.isMissing && lhs.number == rhs.number
+            && lhs.stitchOrder == rhs.stitchOrder
     }
 
     var body: some View {
@@ -61,10 +65,12 @@ struct ClipboardShelfCard: View, Equatable {
         .overlay(ClipboardRowClickArea(
             onClick: onClick,
             onPress: onPress,
+            onCommandClick: onCommandClick,
             dragItems: { [entry, isMissing] in ClipboardEntryDrag.items(for: entry, isMissing: isMissing) },
             onDragEnded: onDragEnded
         ))
         .onHover(perform: onHover)
+        .overlay(alignment: .topTrailing) { ClipboardStitchBadge(order: stitchOrder) }
         .contextMenu { ClipboardEntryContextMenu(entry: entry, isMissing: isMissing, onPerform: onPerform) }
         .modifier(AskLauncherShortcutBadge(
             key: number.flatMap { (1 ... 9).contains($0) ? String($0) : nil },
