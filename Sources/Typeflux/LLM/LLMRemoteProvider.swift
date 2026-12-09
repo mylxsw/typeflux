@@ -112,8 +112,8 @@ enum LLMRemoteProvider: String, CaseIterable, Codable {
             .anthropic
         case .gemini:
             .gemini
-        case .typefluxCloud, .freeModel, .custom, .openRouter, .aimlAPI, .openAI, .deepSeek, .kimi, .qwen, .zhipu, .minimax,
-             .grok, .groq, .xiaomi, .openCodeZen, .openCodeGo:
+        case .typefluxCloud, .freeModel, .custom, .openRouter, .aimlAPI, .openAI, .deepSeek, .kimi, .qwen, .zhipu,
+             .minimax, .grok, .groq, .xiaomi, .openCodeZen, .openCodeGo:
             .openAICompatible
         }
     }
@@ -357,8 +357,8 @@ enum LLMRemoteProvider: String, CaseIterable, Codable {
         switch self {
         case .openAI, .gemini:
             true
-        case .typefluxCloud, .freeModel, .custom, .openRouter, .aimlAPI, .anthropic, .deepSeek, .kimi, .qwen, .zhipu, .minimax,
-             .grok, .groq, .xiaomi, .openCodeZen, .openCodeGo:
+        case .typefluxCloud, .freeModel, .custom, .openRouter, .aimlAPI, .anthropic, .deepSeek, .kimi, .qwen, .zhipu,
+             .minimax, .grok, .groq, .xiaomi, .openCodeZen, .openCodeGo:
             false
         }
     }
