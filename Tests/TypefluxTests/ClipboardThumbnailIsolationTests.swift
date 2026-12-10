@@ -264,6 +264,128 @@ private actor ClipboardThumbnailDecodeProbe {
         XCTAssertEqual(secondCount, 2)
     }
 
+    func testCancelledSubscriberDoesNotDiscardSharedThumbnail() async throws {
+        // Priorities bias the order, but Swift does not guarantee which main-actor waiter resumes first.
+        // Check the result on every attempt and require the cancellation-first interleaving.
+        for _ in 0..<12 {
+            if try await checkSharedThumbnailCancellation() { return }
+        }
+        XCTFail("The cancelled subscriber never resumed first")
+    }
+
+    private func checkSharedThumbnailCancellation() async throws -> Bool {
+        let cache = ClipboardThumbnailCache(), raster = result()
+        let probe = ClipboardThumbnailDecodeProbe(fallback: raster), epoch = cache.clear()
+        let url = URL(fileURLWithPath: "/private/shared.png")
+        let base: ClipboardThumbnailDecoding = { _, _ in await probe.decode("shared") }
+        var completionOrder: [String] = []
+        let leaving = Task(priority: .high) {
+            defer { completionOrder.append("leaving") }
+            return try await cache.decode(url, edge: 240, epoch: epoch, using: base)
+        }
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: .seconds(1))
+        while await probe.started.isEmpty, clock.now < deadline {
+            try await Task.sleep(for: .milliseconds(1))
+        }
+        let started = await probe.started
+        XCTAssertEqual(started, ["shared"])
+        let (joining, joined) = AsyncStream<Void>.makeStream()
+        let visible = Task(priority: .low) {
+            defer { completionOrder.append("visible") }
+            joined.yield(())
+            joined.finish()
+            return try await cache.decode(url, edge: 240, epoch: epoch) { _, _ in
+                await probe.decode("unexpected second decode")
+            }
+        }
+        // Both tasks run on the main actor, so decode reaches suspension before this resumes.
+        for await _ in joining { break }
+        leaving.cancel()
+        await probe.finish("shared", with: raster)
+
+        guard case .failure(let error) = await leaving.result else {
+            XCTFail("The cancelled subscriber received the image")
+            return false
+        }
+        XCTAssertTrue(error is CancellationError)
+        let outcome = await visible.result
+        let calls = await probe.started
+        XCTAssertEqual(calls, ["shared"], "Both subscribers must use the same decode")
+        print("Shared thumbnail subscriber completion order: \(completionOrder)")
+        XCTAssertEqual(try outcome.get().images.first?.width, 56)
+        XCTAssertNotNil(cache.image(for: url, edge: 240))
+        return completionOrder == ["leaving", "visible"]
+    }
+
+    func testReplacedDecodeCannotPublishOrClearCurrentWork() async throws {
+        let cache = ClipboardThumbnailCache(), raster = result()
+        let probe = ClipboardThumbnailDecodeProbe(fallback: raster)
+        let url = URL(fileURLWithPath: "/private/replaced.png")
+        let epoch = cache.clear()
+        func request(_ key: String, generation: Int) -> Task<AskFilePreviewPDF.Result, Error> {
+            Task {
+                try await cache.decode(url, edge: 240, epoch: epoch, serviceGeneration: generation) { _, _ in
+                    await probe.decode(key)
+                }
+            }
+        }
+        func waitUntilStarted(_ keys: [String]) async throws {
+            let clock = ContinuousClock()
+            let deadline = clock.now.advanced(by: .seconds(1))
+            while await probe.started != keys, clock.now < deadline {
+                try await Task.sleep(for: .milliseconds(1))
+            }
+            let started = await probe.started
+            XCTAssertEqual(started, keys)
+        }
+        func assertCancelled(_ task: Task<AskFilePreviewPDF.Result, Error>) async {
+            switch await task.result {
+            case .failure(let error): XCTAssertTrue(error is CancellationError)
+            case .success: XCTFail("Invalidated work returned pixels")
+            }
+        }
+
+        let old = request("old", generation: 1)
+        try await waitUntilStarted(["old"])
+        let current = request("current", generation: 2)
+        try await waitUntilStarted(["old", "current"])
+        await probe.finish("old", with: raster)
+        await assertCancelled(old)
+        XCTAssertNil(cache.image(for: url, edge: 240))
+        await probe.finish("current", with: raster)
+        let currentImage = try await current.value
+        XCTAssertEqual(currentImage.images.first?.width, 56)
+
+        let otherURL = URL(fileURLWithPath: "/private/closing.png")
+        let closing = Task {
+            try await cache.decode(otherURL, edge: 240, epoch: epoch, serviceGeneration: 2) { _, _ in
+                await probe.decode("closing")
+            }
+        }
+        try await waitUntilStarted(["old", "current", "closing"])
+        cache.clear()
+        await probe.finish("closing", with: raster)
+        await assertCancelled(closing)
+        XCTAssertNil(cache.image(for: url, edge: 240))
+        XCTAssertNil(cache.image(for: otherURL, edge: 240))
+    }
+
+    func testFailedSharedDecodeReleasesPendingEntryForRetry() async throws {
+        let cache = ClipboardThumbnailCache(), raster = result(), epoch = cache.clear()
+        let url = URL(fileURLWithPath: "/private/failed.png")
+        do {
+            _ = try await cache.decode(url, edge: 240, epoch: epoch) { _, _ in throw MediaFailure.invalidProtocol }
+            XCTFail("The decode failure was swallowed")
+        } catch {
+            XCTAssertEqual(error as? MediaFailure, .invalidProtocol)
+        }
+        XCTAssertNil(cache.image(for: url, edge: 240))
+        let image = try await cache.decode(url, edge: 240, epoch: epoch) { _, _ in raster }
+        XCTAssertEqual(image.images.first?.width, 56)
+        XCTAssertNotNil(cache.image(for: url, edge: 240))
+    }
+
     func testVisibleThumbnailRequestsQueueAndSelectedPreviewGetsNextSlot() async throws {
         let cache = ClipboardThumbnailCache(), raster = result()
         let probe = ClipboardThumbnailDecodeProbe(fallback: raster)
