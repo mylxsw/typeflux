@@ -93,6 +93,8 @@ final class ScreenshotCoordinator {
     private var session = 0
     var isRecordingActive: () -> Bool = { false }
     var onRecordingRequested: ((ScreenRecordingFormat, ScreenRecordingTarget?) -> Void)?
+    /// Records the saved file when there is no successful pasteboard copy for history to capture.
+    var onSavedWithoutCopy: ((URL) -> Void)?
     /// Uploads an encoded screenshot to the host with this id, or to the default host when nil.
     var onUpload: ((Data, UUID?) -> Void)?
     /// The editor asked for the image host settings.
@@ -410,6 +412,7 @@ final class ScreenshotCoordinator {
             let copied = action == .copyAndSave && output.copy(png)
             do {
                 let saved = try output.saveCopy(png, nextTo: url)
+                if !copied { onSavedWithoutCopy?(saved) }
                 analyticsRun?.finish(.completed, properties: ["action": action.analyticsName, "result_type": "saved"])
                 toast.show(.saved(saved))
             } catch {
@@ -469,6 +472,7 @@ final class ScreenshotCoordinator {
             let copied = action == .copyAndSave && output.copy(png)
             do {
                 let url = try output.save(png, in: saveDirectory(), date: now())
+                if !copied { onSavedWithoutCopy?(url) }
                 run?.finish(.completed, properties: ["action": action.analyticsName, "result_type": "saved"])
                 toast.show(.saved(url))
             } catch {
