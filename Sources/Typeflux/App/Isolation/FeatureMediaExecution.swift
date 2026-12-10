@@ -45,35 +45,83 @@ enum FeatureMediaExecution {
             separateQueueTimeout: separateQueueTimeout ? true : nil
         )
         let data = try JSONEncoder().encode(job)
-        guard let admission: FeatureMediaAdmission = FeatureBackgroundCall.blocking(.init(
-            destination: .background,
-            action: "media.submit",
-            payload: data
-        )) else { throw MediaFailure.unavailable }
-        guard admission.accepted else { throw MediaWorkAdmissionBusy.busy }
-        request.onStarted?()
-        // Capacity remains reserved until the backend confirms actual child reaping.
-        // A broken channel deliberately leaves the local lease unreclaimed.
         let id = try JSONEncoder().encode(job.id)
-        guard let reply: FeatureMediaReply = FeatureBackgroundCall.blocking(
-            .init(destination: .background, action: "media.wait", payload: id), cancelled: cancelled,
-            timeout: min(115, job.timeout + (separateQueueTimeout ? job.timeout : 0) + 10), cancellationCommand: .init(
-                destination: .background,
-                action: "media.cancel",
-                payload: id
-            )
-        ),
-            reply.finished else { throw MediaFailure.unavailable }
+        let ownership = try FeatureMediaOwnership(directory: job.directory, create: true)
+        // A lost admission reply can still leave an accepted job behind.
+        request.onStarted?()
+        let cancel = FeatureCommand(destination: .background, action: "media.cancel", payload: id)
+        func collectAfterTransportFailure() {
+            let onReaped = request.onReaped
+            DispatchQueue.global(qos: .utility).async {
+                // This is cancellation of the same ID, never resubmission.
+                let _: FeatureRPC.Empty? = FeatureBackgroundCall.blocking(cancel, timeout: 1)
+                if ownership.disarmAfterCollection() { onReaped?() }
+            }
+        }
+        guard let admission: FeatureMediaAdmission = FeatureBackgroundCall.blocking(.init(
+            destination: .background, action: "media.submit", payload: data
+        )) else {
+            collectAfterTransportFailure()
+            throw MediaFailure.unavailable
+        }
+        guard admission.accepted else {
+            request.onReaped?()
+            throw MediaWorkAdmissionBusy.busy
+        }
+        let wait = FeatureCommand(destination: .background, action: "media.wait", payload: id)
+        let reply: FeatureMediaReply? = FeatureBackgroundCall.blocking(
+            wait, cancelled: cancelled,
+            timeout: min(115, job.timeout + (separateQueueTimeout ? job.timeout : 0) + 10),
+            cancellationCommand: cancel
+        )
+        // A replacement wait only reads the same job, including after a reconnect.
+        // A missing job in a new backend can never launch another decoder.
+        let completed: FeatureMediaReply? = reply?.finished == true ? reply : FeatureBackgroundCall.blocking(
+            wait, cancelled: cancelled, timeout: 2, cancellationCommand: cancel
+        )
+        guard let reply = completed, reply.finished else {
+            collectAfterTransportFailure()
+            throw MediaFailure.unavailable
+        }
         request.onReaped?()
         let _: FeatureRPC.Empty? = FeatureBackgroundCall.blocking(.init(
-            destination: .background,
-            action: "media.ack",
-            payload: id
-        ))
+            destination: .background, action: "media.ack", payload: id
+        ), timeout: 1)
         if reply.busy { throw MediaWorkAdmissionBusy.busy }
         guard let result = reply.result else { throw MediaFailure.unavailable }
         if result.termination == .cancelled { throw CancellationError() }
         return result
+    }
+}
+
+/// The executor holds this lock from acceptance through collection. The helper
+/// inherits the same open file description, so a backend exit alone does not
+/// release it. Unlinking under the lock fences delayed admissions.
+final class FeatureMediaOwnership: Sendable {
+    let descriptor: Int32
+    private let path: String
+
+    init(directory: String, create: Bool) throws {
+        path = URL(fileURLWithPath: directory).appendingPathComponent(".media-owner").path
+        let flags = O_RDONLY | O_CLOEXEC | O_NOFOLLOW
+        descriptor = open(path, create ? flags | O_CREAT | O_EXCL : flags, 0o600)
+        guard descriptor >= 0 else { throw FeatureRPC.Failure.unavailable }
+    }
+
+    deinit { close(descriptor) }
+
+    func accept() throws {
+        var info = stat()
+        guard flock(descriptor, LOCK_EX | LOCK_NB) == 0, fstat(descriptor, &info) == 0,
+              info.st_nlink == 1, info.st_mode & S_IFMT == S_IFREG, info.st_uid == getuid(),
+              info.st_mode & 0o077 == 0 else { throw FeatureRPC.Failure.unavailable }
+    }
+
+    func disarmAfterCollection() -> Bool {
+        while flock(descriptor, LOCK_EX) != 0 {
+            guard errno == EINTR else { return false }
+        }
+        return unlink(path) == 0 || errno == ENOENT
     }
 }
 
@@ -83,12 +131,19 @@ enum FeatureMediaExecution {
 final class FeatureMediaJobs {
     typealias Execution = @MainActor (FeatureMediaJob, @escaping @Sendable () -> Void) async throws -> ManagedProcess.Result
     private let execution: Execution?
-    init(execution: Execution? = nil) { self.execution = execution }
+    private let replyRetention: Duration
+
+    init(replyRetention: Duration = .seconds(120), execution: Execution? = nil) {
+        self.replyRetention = replyRetention
+        self.execution = execution
+    }
 
     private struct Job {
         let request: FeatureMediaJob
         let deadline: ContinuousClock.Instant
+        var ownership: FeatureMediaOwnership?
         var deadlineTask: Task<Void, Never>?
+        var expiryTask: Task<Void, Never>?
         var busy = false
         var task: Task<Void, Never>?
         var result: ManagedProcess.Result?
@@ -115,7 +170,10 @@ final class FeatureMediaJobs {
             try Self.validate(request)
             guard !stopped, jobs[request.id] == nil else { throw FeatureRPC.Failure.busy }
             guard jobs.count < maximumQueued else { return try encode(FeatureMediaAdmission(accepted: false)) }
-            jobs[request.id] = Job(request: request, deadline: .now.advanced(by: .seconds(request.timeout)))
+            let ownership = try FeatureMediaOwnership(directory: request.directory, create: false)
+            try ownership.accept()
+            jobs[request.id] = Job(request: request, deadline: .now.advanced(by: .seconds(request.timeout)),
+                                   ownership: ownership)
             jobs[request.id]?.deadlineTask = Task { [weak self] in
                 do { try await Task.sleep(for: .seconds(request.timeout)) } catch { return }
                 self?.expireQueued(request.id)
@@ -130,7 +188,7 @@ final class FeatureMediaJobs {
                 if jobs[id]?.task == nil {
                     jobs[id]?.returned = true; jobs[id]?.reaped = true
                 }
-                collectOrphan(id)
+                notify(id); collectOrphan(id)
             }
             queue.removeAll { jobs[$0] == nil }
             return try encode(FeatureRPC.Empty())
@@ -151,7 +209,7 @@ final class FeatureMediaJobs {
             notify(id)
         case "media.ack":
             guard job.returned, job.reaped else { throw FeatureRPC.Failure.busy }
-            job.deadlineTask?.cancel(); jobs[id] = nil
+            removeJob(id)
         default: throw FeatureRPC.Failure.invalidMessage
         }
         return try encode(FeatureRPC.Empty())
@@ -159,20 +217,31 @@ final class FeatureMediaJobs {
 
     func wait(_ command: FeatureCommand) async throws -> Data {
         let id = try JSONDecoder().decode(UUID.self, from: command.payload)
-        guard let job = jobs[id], waiters[id] == nil else { throw FeatureRPC.Failure.unavailable }
+        guard let job = jobs[id] else { throw FeatureRPC.Failure.unavailable }
         if job.returned, job.reaped {
             return try JSONEncoder().encode(FeatureMediaReply(
                 result: job.result,
                 finished: true, busy: job.busy
             ))
         }
-        let reply = await withCheckedContinuation { waiters[id] = $0 }
+        let reply = await withCheckedContinuation { continuation in
+            let previous = waiters.updateValue(continuation, forKey: id)
+            previous?.resume(returning: .init(result: nil, finished: false))
+        }
         return try JSONEncoder().encode(reply)
     }
 
     private func notify(_ id: UUID) {
         guard let job = jobs[id], job.returned, job.reaped else { return }
         job.deadlineTask?.cancel()
+        jobs[id]?.ownership = nil
+        if job.expiryTask == nil {
+            jobs[id]?.expiryTask = Task { [weak self, replyRetention] in
+                do { try await Task.sleep(for: replyRetention) } catch { return }
+                // The live caller owns the files, including when its ack was lost.
+                self?.removeJob(id)
+            }
+        }
         waiters.removeValue(forKey: id)?.resume(returning: .init(result: job.result, finished: true, busy: job.busy))
     }
 
@@ -269,7 +338,7 @@ final class FeatureMediaJobs {
                                                                               ] in
                                                                                   self?.reaped(id)
                                                                               }
-                                                                      }))
+                                                                      }, ipcDescriptor: job.ownership?.descriptor))
                     self?.finished(id, result: result, reaped: false)
                 } catch {
                     // A launch failure has no child. ManagedProcess retains any
@@ -298,10 +367,18 @@ final class FeatureMediaJobs {
 
     private func collectOrphan(_ id: UUID) {
         guard let job = jobs[id], job.orphaned, job.returned, job.reaped else { return }
-        job.deadlineTask?.cancel(); jobs[id] = nil
+        removeJob(id)
         let directory = job.request.directory
         DispatchQueue.global(qos: .utility).async { try? FileManager.default.removeItem(atPath: directory) }
     }
+
+    private func removeJob(_ id: UUID) {
+        let removed = jobs.removeValue(forKey: id)
+        removed?.deadlineTask?.cancel()
+        removed?.expiryTask?.cancel()
+    }
+
+    var hasUnacknowledgedJobs: Bool { !jobs.isEmpty }
 
     var isBusy: Bool {
         jobs.values.contains { !$0.returned || !$0.reaped }

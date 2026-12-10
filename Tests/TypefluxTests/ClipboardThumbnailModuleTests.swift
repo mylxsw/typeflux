@@ -86,6 +86,44 @@ final class ClipboardThumbnailModuleTests: XCTestCase {
         await registry.shutdown()
     }
 
+    func testPreviewProbeAutomaticallyReopensLegacyV2Quarantine() async throws {
+        let root = try AskAttachmentFixture.directory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appendingPathComponent("mediaPreviews.json")
+        try Data(#"{"version":2,"quarantined":true,"attempts":4}"#.utf8).write(to: file)
+        let probeInvoked = HotkeyRecordingFlag()
+        let worker = MediaWorker(executable: URL(fileURLWithPath: "/usr/bin/true"), requiresLifecycle: true)
+        let module = MediaExtractionModule(worker: worker, healthDirectory: root, domain: .mediaPreviews,
+            probe: { probeInvoked.value = true })
+        let registry = ModuleRegistry([module.registration])
+        try await registry.start(.mediaPreviews)
+        XCTAssertTrue(probeInvoked.value)
+        XCTAssertEqual(module.module.health.current?.state, .ready)
+        XCTAssertEqual(try record(root, "mediaPreviews").automaticRecoveryUsed, true)
+        XCTAssertFalse(try record(root, "mediaPreviews").quarantined)
+        await registry.shutdown()
+    }
+
+    @MainActor func testCachedProjectionRemainsAvailableWhileTheWorkerIsDisabled() async throws {
+        let root = try AskAttachmentFixture.directory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = root.appendingPathComponent("image.png")
+        let png = ClipboardTestSupport.imageData(width: 16, height: 12)
+        try png.write(to: source)
+        let cache = ClipboardThumbnailDiskCache(directory: root.appendingPathComponent("cache"))
+        let raster = try XCTUnwrap(NSBitmapImageRep(data: png)?.cgImage)
+        let key = try XCTUnwrap(cache.key(for: source, edge: 64))
+        cache.write(.init(images: [raster], numbers: [], pages: 0), for: key, edge: 64)
+        let worker = MediaWorker(requiresLifecycle: true, run: { _, _ in
+            XCTFail("A cache hit started the decoder")
+            throw MediaFailure.unavailable
+        })
+        let result = try await ClipboardThumbnailProvider.decode(source, edge: 64, worker: worker, diskCache: cache)
+        XCTAssertEqual(result.images.first?.width, 16)
+        XCTAssertEqual(result.images.first?.height, 12)
+        XCTAssertEqual(worker.activeCount, 0)
+    }
+
     func testIndependentPersistentBudgetsFaultsDisableAndQuit() async throws {
         let root = try AskAttachmentFixture.directory(); defer { try? FileManager.default.removeItem(at: root) }
         var policy = ModulePolicy(); policy.automaticallyRecover = false
@@ -158,7 +196,7 @@ final class ClipboardThumbnailModuleTests: XCTestCase {
         await registry.shutdown()
     }
 
-    @MainActor func testManagedScopedConsumerRefusesDisabledAndDoesNotReplayOnRecovery() async throws {
+    @MainActor func testManagedScopeRetainsCachedImagesAndDoesNotReplayOnRecovery() async throws {
         let root = try AskAttachmentFixture.directory(); defer { try? FileManager.default.removeItem(at: root) }
         let profiles = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent(".build/clipboard-health-validation/helpers")
         try FileManager.default.createDirectory(at: profiles, withIntermediateDirectories: true)
@@ -187,7 +225,15 @@ final class ClipboardThumbnailModuleTests: XCTestCase {
         XCTAssertEqual(try record(root, "clipboardThumbnails").attempts, 1)
         let count = state.calls
         await registry.disable(.clipboardThumbnails)
-        do { _ = try await ClipboardThumbnailProvider.decode(file, edge: 64, worker: worker); XCTFail() } catch {}
+        let cached = try await ClipboardThumbnailProvider.decode(file, edge: 64, worker: worker)
+        XCTAssertEqual(cached.images.first?.width, 40)
+        XCTAssertEqual(state.calls, count)
+        do {
+            _ = try await ClipboardThumbnailProvider.decode(file, edge: 65, worker: worker)
+            XCTFail("An uncached size started work while the decoder was disabled")
+        } catch {
+            XCTAssertEqual(error as? MediaFailure, .unavailable)
+        }
         session.end(); XCTAssertNil(image.image)
         try await registry.start(.clipboardThumbnails)
         XCTAssertEqual(state.calls, count, "Readiness must not reread history or replay capture/copy/paste")

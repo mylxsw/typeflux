@@ -215,7 +215,7 @@ final class FeatureBackgroundRuntime {
     }
 
     private var allowsRetirement: Bool {
-        names.status.phase == .off && content.phase == .off && !media.isBusy && !isForegroundBusy && FeatureHelperBudget.shared
+        names.status.phase == .off && content.phase == .off && !media.hasUnacknowledgedJobs && !isForegroundBusy && FeatureHelperBudget.shared
             .activeCount == 0
     }
 

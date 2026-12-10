@@ -289,6 +289,7 @@ struct ClipboardThumbnailView: View {
     @Environment(\.askContextImageAccess) private var access
     @Environment(\.clipboardThumbnailDecoder) private var decode
     @Environment(\.clipboardThumbnailCache) private var cache
+    @ObservedObject private var recovery = ClipboardThumbnailRecovery.shared
 
     var body: some View {
         let url = self.url, edge = maxPixelSize, decode = self.decode
@@ -297,7 +298,7 @@ struct ClipboardThumbnailView: View {
             model: AskContextImageModel(maximumEdge: edge.isFinite && edge >= 1 && edge <= 900 ? Int(edge) : 1, decode: { _ in
                 guard let url else { throw CancellationError() }
                 return try await decode(url, edge)
-            })) { image in
+            }), retry: recovery.generation) { image in
                 ZStack {
                     AskTheme.raisedSurface
                     if let image = image ?? cached { Image(nsImage: image).resizable().aspectRatio(contentMode: contentMode) }

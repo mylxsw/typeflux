@@ -234,6 +234,30 @@ final class MediaWorker: @unchecked Sendable {
         else { throw ModuleFailure.unavailable }
     }
 
+    /// Tests transport and a real helper decode using a fixed synthetic image.
+    func probeReadiness() async throws {
+        let probe = MediaWorker(executable: executable, timeout: 3, run: run)
+        let png = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNg+M8AAAICAQB7CYF4AAAAAElFTkSuQmCC")
+        guard let png else { throw MediaFailure.invalidProtocol }
+        let cancellation = AskSearchCancellation()
+        do {
+            try await withTaskCancellationHandler {
+                let response = try await Self.runPreview {
+                    try probe.perform(.image, input: .data(png), reportBusy: true,
+                        isCancelled: { cancellation.isCancelled }) { response, _ in response }
+                }
+                guard response.items.count == 1 else { throw MediaFailure.invalidProtocol }
+            } onCancel: { cancellation.cancel() }
+        } catch is MediaWorkAdmissionBusy {
+            // A live backend reported backpressure. It is unsafe to spend a
+            // recovery attempt on contention between otherwise healthy callers.
+        } catch {
+            await probe.retireManaged()
+            throw error
+        }
+        await probe.retireManaged()
+    }
+
     func retireManaged() async {
         await withCheckedContinuation { continuation in
             let done = lock.withLock {
