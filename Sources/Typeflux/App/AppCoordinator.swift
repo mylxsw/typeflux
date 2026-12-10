@@ -323,6 +323,7 @@ final class AppCoordinator {
         guard FeatureProcess.owns(.clipboard) else { return }
         try? await di.moduleRegistry.start(.clipboardThumbnails)
         await di.moduleRegistry.registrations.first { $0.id == .clipboardThumbnails }?.health.forEachReadyGeneration {
+            ClipboardThumbnailRecovery.shared.becameReady()
             self.workflowController?.prewarmHistoryPanelSnapshot()
         }
     }

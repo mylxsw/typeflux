@@ -39,12 +39,20 @@ final class MediaExtractionModule: @unchecked Sendable {
     private let observation: Task<Void, Never>
 
     init(worker: MediaWorker, healthDirectory: URL, domain: Domain = .mediaExtraction, policy: ModulePolicy = .init(),
+         probe: (@Sendable () async throws -> Void)? = nil,
          uptime: @escaping @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) {
         self.worker = worker; self.domain = domain
         let store = ModuleHealthStore(url: healthDirectory.appendingPathComponent(domain.rawValue + ".json"), uptime: uptime)
+        var policy = policy
+        if probe != nil { policy.automaticallyRecoverPersistentQuarantine = true }
         let module = ModuleHandle<MediaWorker>(policy: policy, healthStore: store,
-            factory: { try worker.checkReadiness(); return worker },
-            cleanup: { await $0.retireManaged() }, classify: { _ in .waitForExplicitRetry },
+            factory: {
+                try worker.checkReadiness()
+                try await probe?()
+                return worker
+            },
+            cleanup: { await $0.retireManaged() },
+            classify: { _ in probe == nil ? .waitForExplicitRetry : .recover },
             externalOperations: { worker.activeCount }, uptime: uptime)
         self.module = module
         let gate = ModuleWorkerGate(admission: module.supervisor.admission, health: module.health, store: store)
@@ -77,7 +85,15 @@ struct MediaExtractionModules: Sendable {
     init(healthDirectory: URL,
          worker: (MediaExtractionModule.Domain) -> MediaWorker = { $0.worker }) {
         adapters = MediaExtractionModule.Domain.allCases.map { domain in
-            MediaExtractionModule(worker: worker(domain), healthDirectory: healthDirectory, domain: domain)
+            let pool = worker(domain)
+            let probe: (@Sendable () async throws -> Void)?
+            switch domain {
+            case .mediaPreviews where pool === domain.worker, .clipboardThumbnails where pool === domain.worker:
+                probe = { try await pool.probeReadiness() }
+            default:
+                probe = nil
+            }
+            return MediaExtractionModule(worker: pool, healthDirectory: healthDirectory, domain: domain, probe: probe)
         }
     }
 }

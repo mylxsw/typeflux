@@ -64,8 +64,8 @@ enum FeatureProcess {
               arguments[2] == "--ipc-fd", arguments[3] == "100" else { throw FeatureRPC.Failure.invalidMessage }
         configuration.install(selected)
         let environment = ProcessInfo.processInfo.environment
-        if selected == .chat, let path = environment["TYPEFLUX_CHAT_RECONNECT_PATH"],
-           let secret = environment["TYPEFLUX_CHAT_RECONNECT_SECRET"] {
+        if [.chat, .background].contains(selected), let path = environment["TYPEFLUX_FEATURE_RECONNECT_PATH"],
+           let secret = environment["TYPEFLUX_FEATURE_RECONNECT_SECRET"] {
             peer = try FeatureRPC(descriptor: 100, reconnect: {
                 try await FeatureReconnectListener.connect(path: path, secret: secret)
             }, onReconnected: {
@@ -176,7 +176,7 @@ enum FeatureProcess {
     }
 
     private static func connectionRestored() {
-        guard let peer, role == .chat else { return }
+        guard let peer, [.chat, .background].contains(role) else { return }
         ready?.cancel()
         let restored = Task {
             // A failed initial bootstrap must not poison the new channel.
@@ -186,6 +186,7 @@ enum FeatureProcess {
             snapshot.apply()
         }
         ready = restored
+        guard role == .chat else { return }
         Task {
             do {
                 try await restored.value
@@ -262,9 +263,11 @@ enum FeatureProcess {
         if command.action == "shutdown" {
             services?.cancel()
             ready?.cancel()
-        } else {
+        } else if role != .background || !command.action.hasPrefix("media.") {
             try await ready?.value
         }
+        // File-backed media uses the inherited peer and private job directory,
+        // independent of the auth snapshot that waits for host module startup.
         ShortcutLatency.record(.readinessFinished)
         guard command.destination.processOwner == role, let handle else { throw FeatureRPC.Failure.unavailable }
         ShortcutLatency.record(.handlerStarted)
@@ -301,6 +304,8 @@ actor FeatureSupervisor {
     private var liveChannels: Set<UUID> = []
     private var callsInFlight: [UUID: Int] = [:]
     private var routesInFlight: [FeatureRole: Int] = [:]
+    private var backgroundRouteEpoch: UInt64 = 0
+    private var backgroundRetirement: Task<Void, Never>?
     private var focusedRole: FeatureRole = .host
     private var focusUptime: TimeInterval = 0
     private var voiceOwner: FeatureRole?
@@ -340,9 +345,18 @@ actor FeatureSupervisor {
                       [.chat, .screenshot, .background].contains(role), (routesInFlight[role] ?? 0) == 0,
                       let child = children[role] else { return Data() }
                 let channel = channelGenerations[role]
+                let backgroundEpoch = backgroundRouteEpoch
                 let reply = try await child.peer.request("ui", payload: JSONEncoder().encode(FeatureCommand(destination: role, action: "idleAllowed")), timeout: .seconds(2))
                 guard try JSONDecoder().decode(Bool.self, from: reply), (routesInFlight[role] ?? 0) == 0,
-                      channelGenerations[role] == channel else { return Data() }
+                      channelGenerations[role] == channel,
+                      role != .background || (backgroundEpoch == backgroundRouteEpoch && backgroundRetirement == nil)
+                else { return Data() }
+                if role == .background {
+                    let retirement = Task { await self.retireBackground(child, channel: channel) }
+                    backgroundRetirement = retirement
+                    await retirement.value
+                    return Data()
+                }
                 children[role] = nil
                 do {
                     _ = try await child.peer.request("ui", payload: JSONEncoder().encode(FeatureCommand(destination: role, action: "shutdown")), timeout: .seconds(10))
@@ -456,9 +470,16 @@ actor FeatureSupervisor {
         }
         ShortcutLatency.record(children[command.destination.processOwner] == nil ? .targetCold : .targetWarm, trace: command.latency)
         let owner = command.destination.processOwner
+        if owner == .background { backgroundRouteEpoch &+= 1 }
         routesInFlight[owner, default: 0] += 1
         defer { routesInFlight[owner, default: 1] -= 1 }
-        let child = try await child(for: owner, latency: command.latency)
+        let child: Child
+        if owner == .background, command.action.hasPrefix("media."), command.action != "media.submit" {
+            guard let existing = children[owner], backgroundRetirement == nil else { throw FeatureRPC.Failure.unavailable }
+            child = existing
+        } else {
+            child = try await self.child(for: owner, latency: command.latency)
+        }
         let channel = channelGenerations[owner], deadline = ContinuousClock.now.advanced(by: timeout)
         let payload = try JSONEncoder().encode(command)
         do {
@@ -487,6 +508,18 @@ actor FeatureSupervisor {
                 }
             }
         }
+    }
+
+    private func retireBackground(_ child: Child, channel: UUID?) async {
+        defer { backgroundRetirement = nil }
+        do {
+            _ = try await child.peer.request("ui", payload: JSONEncoder().encode(
+                FeatureCommand(destination: .background, action: "shutdown")), timeout: .seconds(10))
+        } catch { return }
+        await child.peer.stop()
+        child.process.cancel()
+        await child.process.value
+        if channelGenerations[.background] == channel { children[.background] = nil }
     }
 
     private func takeStatuses() -> [FeatureStatus] {
@@ -657,6 +690,11 @@ actor FeatureSupervisor {
 
     private func child(for role: FeatureRole, latency: ShortcutLatencyTrace?) async throws -> Child {
         guard role != .host, role.processOwner == role else { throw FeatureRPC.Failure.invalidMessage }
+        if role == .background, let retirement = backgroundRetirement {
+            await retirement.value
+            try Task.checkCancellation()
+            guard !stopped else { throw FeatureRPC.Failure.unavailable }
+        }
         if let child = children[role] { return child }
         if let task = starting[role] { return try await task.value }
         ShortcutLatency.record(.spawnRequested, trace: latency)
@@ -669,12 +707,12 @@ actor FeatureSupervisor {
         liveChannels.insert(channel)
         let executable = executableURL.path, baseEnvironment = environment
         let task = Task<Child, Error> { [weak self] in
-            let reconnect = role == .chat ? try FeatureReconnectListener() : nil
+            let reconnect = [.chat, .background].contains(role) ? try FeatureReconnectListener() : nil
             let childEnvironment: [String: String] = {
                 var values = baseEnvironment
                 if let reconnect {
-                    values["TYPEFLUX_CHAT_RECONNECT_PATH"] = reconnect.path
-                    values["TYPEFLUX_CHAT_RECONNECT_SECRET"] = reconnect.secret
+                    values["TYPEFLUX_FEATURE_RECONNECT_PATH"] = reconnect.path
+                    values["TYPEFLUX_FEATURE_RECONNECT_SECRET"] = reconnect.secret
                 }
                 return values
             }()
@@ -688,11 +726,11 @@ actor FeatureSupervisor {
             let onReconnected: (@Sendable () -> Void)?
             if let reconnect {
                 reconnectFactory = { try await reconnect.acceptConnection() }
-                onReconnected = {
+                onReconnected = role == .chat ? { @Sendable in
                     _ = Task<Void, Never> { @MainActor in
                         _ = try? await FeatureProcess.receive(.init(destination: .host, action: "connectionRestored"))
                     }
-                }
+                } : nil
             } else {
                 reconnectFactory = nil; onReconnected = nil
             }
