@@ -168,16 +168,20 @@ final class ScreenshotStitchPanelController: NSObject, ScreenshotStitchPresentin
         let frame = ScreenCaptureGeometry.flipped(screen, primaryDisplayHeight: primaryDisplayHeight())
         let visible = NSScreen.screens.first { $0.frame.intersects(frame) }?.visibleFrame ?? frame
         let size = ScreenshotStitchView.size(for: visible.size)
-        let panel = ScreenshotStitchPanel(contentRect: CGRect(x: visible.midX - size.width / 2,
-                                                              y: visible.midY - size.height / 2,
-                                                              width: size.width, height: size.height))
+        let rect = CGRect(x: visible.midX - size.width / 2, y: visible.midY - size.height / 2,
+                          width: size.width, height: size.height)
+        let panel = ScreenshotStitchPanel(contentRect: rect)
         panel.title = L("screenshot.stitch.title")
         panel.delegate = self
-        panel.contentView = NSHostingView(rootView: ScreenshotStitchView(
+        let host = ScreenshotStitchHostingView(rootView: AnyView(ScreenshotStitchView(
             model: model, panelSize: size,
             clipboardImages: { [weak self] in self?.recentClipboardImages() ?? [] },
             perform: { [weak self] in self?.perform($0) }
-        ).screenshotAppearance())
+        ).screenshotAppearance()))
+        // The panel sets the size: left to itself the hosting view would add the title bar's height to it.
+        host.sizingOptions = []
+        panel.contentView = host
+        panel.setFrame(rect, display: false)
         return panel
     }
 
@@ -192,6 +196,12 @@ final class ScreenshotStitchPanelController: NSObject, ScreenshotStitchPresentin
     }
 }
 
+/// Takes the first click while the panel is not key, so a drag on a thumbnail or an edge handle starts at once
+/// instead of only bringing the panel forward, as the editor's canvas does.
+final class ScreenshotStitchHostingView: NSHostingView<AnyView> {
+    override func acceptsFirstMouse(for _: NSEvent?) -> Bool { true }
+}
+
 /// A titled panel that takes keys without activating the app, above ordinary windows.
 final class ScreenshotStitchPanel: NSPanel {
     init(contentRect: CGRect) {
@@ -200,16 +210,27 @@ final class ScreenshotStitchPanel: NSPanel {
                    backing: .buffered, defer: false)
         titleVisibility = .hidden
         titlebarAppearsTransparent = true
-        isMovableByWindowBackground = true
+        // Only the header moves the panel: a movable background would take the drags that reorder thumbnails
+        // and trim images.
+        isMovableByWindowBackground = false
         isOpaque = false
         backgroundColor = .clear
         level = .floating
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         hidesOnDeactivate = false
-        becomesKeyOnlyIfNeeded = false
+        // Presses reach the control under them without waiting for the panel to become key; `sendEvent` still
+        // takes the key on a press, so the shortcuts keep working.
+        becomesKeyOnlyIfNeeded = true
         isReleasedWhenClosed = false
         identifier = NSUserInterfaceItemIdentifier("screenshot.stitch")
     }
 
     override var canBecomeKey: Bool { true }
+
+    /// A press on a panel that is not key would only make it key. Take the key first, so the press reaches the
+    /// thumbnail, slider or handle under the pointer.
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .leftMouseDown, !isKeyWindow { makeKey() }
+        super.sendEvent(event)
+    }
 }

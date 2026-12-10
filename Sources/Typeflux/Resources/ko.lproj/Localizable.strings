@@ -8052,6 +8052,7 @@
 "screenshot.stitch.trimHint" = "선택한 이미지의 위아래 가장자리를 드래그해 자르기";
 "screenshot.stitch.trimTop" = "위쪽 자르기";
 "screenshot.stitch.trimBottom" = "아래쪽 자르기";
+"screenshot.stitch.trimmed" = "%d px 잘라냄";
 "screenshot.stitch.result" = "이어 붙인 결과";
 "screenshot.stitch.resultDetail" = "%d개 · %@";
 "screenshot.toast.edit" = "편집";

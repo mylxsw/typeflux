@@ -273,9 +273,35 @@ final class ScreenshotLongImageEditorTests: XCTestCase {
         XCTAssertNotNil(view.toolbar)
         XCTAssertGreaterThanOrEqual(view.toolbar?.frame.minY ?? 0, scrollFrame.maxY - ScreenshotOverlayView.toolbarShadowInset)
 
+        // The More menu is taller than the room under the image: the toolbar moves up to show all of it.
+        let closed = try XCTUnwrap(view.toolbar?.frame)
+        view.canvas.perform(.toggleMoreMenu)
+        XCTAssertTrue(view.canvas.toolbarState.showsMoreMenu)
+        let opened = try XCTUnwrap(view.toolbar?.frame)
+        XCTAssertGreaterThan(opened.height, closed.height)
+        XCTAssertLessThanOrEqual(opened.maxY, view.bounds.maxY + 0.5, "The menu stays on the display")
+        view.canvas.perform(.toggleMoreMenu)
+        XCTAssertEqual(view.toolbar?.frame, closed, "Closing it puts the toolbar back under the image")
+
         view.canvas.handleKeyDown(Key.escape, modifiers: [])
         view.canvas.handleKeyDown(Key.keyS, modifiers: .command)
         XCTAssertEqual(events, [.cancelled, .finish(.save, displayID: 4, rect: display.frame, annotations: [])])
+    }
+
+    func testTheToolbarStaysOnTheDisplay() {
+        let bounds = CGRect(x: 0, y: 0, width: 1000, height: 800)
+        let image = CGRect(x: 48, y: 54, width: 800, height: 650)
+        let inset = ScreenshotOverlayView.toolbarShadowInset
+        let short = ScreenshotLongImageEditorView.toolbarFrame(size: CGSize(width: 600, height: 80), under: image,
+                                                               in: bounds)
+        XCTAssertEqual(short, CGRect(x: 200, y: image.maxY + ScreenshotLongImageEditorView.gap - inset,
+                                     width: 600, height: 80), "Centered under the image")
+        let tall = ScreenshotLongImageEditorView.toolbarFrame(size: CGSize(width: 600, height: 300), under: image,
+                                                              in: bounds)
+        XCTAssertEqual(tall.maxY, bounds.maxY, "Moved up just enough")
+        let huge = ScreenshotLongImageEditorView.toolbarFrame(size: CGSize(width: 600, height: 900), under: image,
+                                                              in: bounds)
+        XCTAssertEqual(huge.minY, bounds.minY, "Never above the display")
     }
 
     func testHorizontalLongImageCanBeNavigatedAndSavedInFull() throws {

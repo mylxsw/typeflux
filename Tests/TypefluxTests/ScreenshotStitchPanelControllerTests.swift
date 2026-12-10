@@ -51,6 +51,8 @@ final class ScreenshotStitchPanelControllerTests: XCTestCase {
         let panel = controller.panel
         XCTAssertEqual(panel?.title, L("screenshot.stitch.title"))
         XCTAssertTrue(panel?.canBecomeKey ?? false)
+        XCTAssertEqual(panel?.isMovableByWindowBackground, false, "Drags in the panel reorder and trim")
+        XCTAssertTrue(panel?.titlebarAppearsTransparent ?? false)
         XCTAssertEqual(open(Array(repeating: image(), count: ScreenshotStitchModel.maxItems)),
                        ScreenshotStitchModel.maxItems - 2)
         XCTAssertTrue(controller.panel === panel, "Adding reuses the open panel")
