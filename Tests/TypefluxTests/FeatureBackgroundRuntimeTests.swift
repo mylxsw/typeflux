@@ -1,6 +1,7 @@
 import Combine
 import Foundation
 import Testing
+import TypefluxMediaProtocol
 @testable import Typeflux
 
 @Suite(.serialized, .exclusiveUIState)
@@ -100,6 +101,47 @@ struct FeatureBackgroundRuntimeTests {
 }
 
 extension FeatureBackgroundRuntimeTests {
+    @Test func reapedMediaReplyBlocksIdleRetirementUntilAck() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let domain = "feature-media-retirement-" + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: domain))
+        let name = root.appendingPathComponent("files.bin")
+        let names = AskFileIndex(configuration: { (false, .init()) }, snapshotURL: name, defaults: defaults)
+        let content = SemanticFileSearchService(settings: SettingsStore(defaults: defaults),
+                                                directory: root, supported: false, automaticStart: false)
+        let jobs = FeatureMediaJobs { _, reaped in
+            reaped()
+            return .init(termination: .exited(0), exitCode: 0, stdout: "fixture", stderr: "", outputTruncated: false)
+        }
+        let runtime = FeatureBackgroundRuntime(names: names, content: content, media: jobs)
+        let envelope = MediaRequest(operation: .image)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("typeflux-media-" + envelope.id.uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
+                                                attributes: [.posixPermissions: 0o700])
+        defer {
+            jobs.stop()
+            defaults.removePersistentDomain(forName: domain)
+            try? FileManager.default.removeItem(at: directory)
+            try? FileManager.default.removeItem(at: root)
+        }
+        _ = try FeatureMediaOwnership(directory: directory.path, create: true)
+        let job = FeatureMediaJob(id: envelope.id, directory: directory.path, input: try JSONEncoder().encode(envelope),
+                                  timeout: 3, outputLimit: 1024)
+        func call(_ action: String, _ value: some Encodable) async throws -> Data {
+            try await runtime.handle(.init(destination: .background, action: action, payload: JSONEncoder().encode(value)))
+        }
+        _ = try await call("media.submit", job)
+        for _ in 0..<100 where jobs.isBusy { try await Task.sleep(for: .milliseconds(2)) }
+        #expect(!jobs.isBusy)
+        let canRetireBeforeWait = try await JSONDecoder().decode(Bool.self, from: call("idleAllowed", false))
+        #expect(!canRetireBeforeWait)
+        let reply = try JSONDecoder().decode(FeatureMediaReply.self, from: await call("media.wait", job.id))
+        #expect(reply.finished && reply.result?.stdout == "fixture")
+        _ = try await call("media.ack", job.id)
+        #expect(try await JSONDecoder().decode(Bool.self, from: call("idleAllowed", false)))
+        _ = try await call("shutdown", false)
+    }
+
     @Test func idleShutdownDoesNotCancelTheRetirementRequest() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let domain = "feature-background-idle-" + UUID().uuidString

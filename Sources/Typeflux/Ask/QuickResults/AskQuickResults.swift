@@ -393,7 +393,7 @@ struct AskQuickResults: Equatable {
     static func copyImage(_ url: URL, data: AskWorkflowImage.Clipboard, to pasteboard: NSPasteboard? = nil) -> Bool {
         let target = pasteboard ?? Self.pasteboard
         let item = NSPasteboardItem()
-        item.setData(data.tiff, forType: .tiff)
+        if let tiff = data.tiff { item.setData(tiff, forType: .tiff) }
         item.setData(data.png, forType: .png)
         item.setString(url.absoluteString, forType: .fileURL)
         target.clearContents()

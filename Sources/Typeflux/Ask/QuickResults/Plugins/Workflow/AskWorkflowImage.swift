@@ -70,7 +70,7 @@ enum AskWorkflowImage {
 
     struct Clipboard: @unchecked Sendable {
         let png: Data
-        let tiff: Data
+        let tiff: Data?
         let reservation: AskToolPixelBudget.Lease
         var sourceRevision: ClipboardImageRevision?
     }

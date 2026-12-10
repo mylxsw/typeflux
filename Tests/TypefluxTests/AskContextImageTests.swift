@@ -97,6 +97,26 @@ private final class ContextWorkerGate: @unchecked Sendable {
         await model.load(nil, access: access(scope)); XCTAssertNil(model.image)
     }
 
+    func testRecoveryGenerationRetriesOnlyMissingProjection() async throws {
+        let scope = AskImagePresentationScope(), result = pixels()
+        let ready = ContextWorkerGate()
+        let model = AskContextImageModel(decode: { _ in
+            guard ready.ready else { throw MediaFailure.unavailable }
+            return result
+        })
+        let presentation = access(scope)
+        await model.load("unchanged.png", access: presentation, retry: 0)
+        XCTAssertNil(model.image)
+        XCTAssertTrue(model.unavailable)
+        ready.signal()
+        await model.load("unchanged.png", access: presentation, retry: 0)
+        XCTAssertNil(model.image)
+        await model.load("unchanged.png", access: presentation, retry: 1)
+        let image = try XCTUnwrap(model.image)
+        await model.load("unchanged.png", access: presentation, retry: 2)
+        XCTAssertTrue(model.image === image)
+    }
+
     func testSentAttachmentsRenderImmediatelyAfterTheirRowsAreRecreated() async throws {
         let scope = AskImagePresentationScope(), result = pixels()
         let presentation = access(scope)

@@ -184,6 +184,12 @@ private final class MediaTestState: @unchecked Sendable {
 
 
 extension MediaWorkerTests {
+    func testReadinessProbeAcceptsLiveBackpressureWithoutRetainingAWorker() async throws {
+        let worker = MediaWorker(run: { _, _ in throw MediaWorkAdmissionBusy.busy })
+        try await worker.probeReadiness()
+        XCTAssertEqual(worker.activeCount, 0)
+    }
+
     func testQueueBackpressureDoesNotConsumeDecoderRecoveryBudget() throws {
         let worker = MediaWorker(run: { _, _ in throw MediaWorkAdmissionBusy.busy })
         for _ in 0..<10 {

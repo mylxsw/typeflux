@@ -88,10 +88,15 @@ extension AskConversationModel {
 
 @MainActor final class AskContextImageModel: ObservableObject, AskImageScopeObserver {
     typealias Decoder = @Sendable (String) async throws -> AskFilePreviewPDF.Result
-    struct Identity: Hashable { let source: String?; let epoch: UUID? }
+    struct Identity: Hashable {
+        let source: String?
+        let epoch: UUID?
+        var retry = 0
+    }
     @Published private(set) var image: NSImage?
     @Published private(set) var unavailable = false
     private var source: String?
+    private var retry = 0
     private var epoch: UUID?
     private var originalAccess: AskImagePresentationAccess?
     private var generation = UUID()
@@ -138,7 +143,7 @@ extension AskConversationModel {
         registration = nil; scope = nil; source = nil; epoch = nil; originalAccess = nil; image = nil; pixels = nil; unavailable = false
     }
     func load(_ value: String?, access: AskImagePresentationAccess,
-              sentAttachment: AskSentAttachmentPreviewCache.Key? = nil) async {
+              sentAttachment: AskSentAttachmentPreviewCache.Key? = nil, retry: Int = 0) async {
         guard !Task.isCancelled else { return }
         // Access callbacks may cancel or invalidate this owner synchronously.
         let entry = generation
@@ -154,9 +159,9 @@ extension AskConversationModel {
         if source == value, scope === access.scope, epoch == access.epoch {
             let originalAllowed = originalAccess?.allows() == true
             guard !Task.isCancelled, generation == entry else { return }
-            if originalAllowed { return }
+            if originalAllowed, image != nil || self.retry == retry { return }
         }
-        cancel(); source = value; epoch = access.epoch; originalAccess = access
+        cancel(); source = value; epoch = access.epoch; originalAccess = access; self.retry = retry
         let current = generation
         do {
             guard value.utf8.count <= AskContextImageDecoder.maximumEncodedBytes,
@@ -232,15 +237,18 @@ extension AskConversationModel {
 /// A stable loading container owns its projection, including chips and popover contents.
 struct AskContextImage<Content: View>: View {
     let source: String?
+    let retry: Int
     @Environment(\.askContextImageAccess) private var access
     @StateObject private var model: AskContextImageModel
     let content: (NSImage?) -> Content
-    init(source: String?, model: AskContextImageModel? = nil, @ViewBuilder content: @escaping (NSImage?) -> Content) {
-        self.source = source; self.content = content; _model = StateObject(wrappedValue: model ?? AskContextImageModel())
+    init(source: String?, model: AskContextImageModel? = nil, retry: Int = 0, @ViewBuilder content: @escaping (NSImage?) -> Content) {
+        self.source = source; self.retry = retry; self.content = content; _model = StateObject(wrappedValue: model ?? AskContextImageModel())
     }
     var body: some View {
         ZStack { content(model.displayed(source, access: access)) }
-            .task(id: AskContextImageModel.Identity(source: source, epoch: access.epoch)) { await model.load(source, access: access) }
+            .task(id: AskContextImageModel.Identity(source: source, epoch: access.epoch, retry: retry)) {
+                await model.load(source, access: access, retry: retry)
+            }
             .onDisappear { model.cancel() }
     }
 }

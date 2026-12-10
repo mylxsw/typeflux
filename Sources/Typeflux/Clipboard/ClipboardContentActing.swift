@@ -1,4 +1,5 @@
 import Foundation
+import TypefluxMediaProtocol
 
 /// System side effects of clipboard panel actions on non-text entries.
 protocol ClipboardContentActing: AnyObject {
@@ -38,10 +39,26 @@ extension ClipboardContentActing {
     let prepare: () async throws -> AskWorkflowImage.Clipboard?
     var isCurrent: () -> Bool = { true }
 
-    static func make(for entry: ClipboardEntry, worker: MediaWorker,
+    static func make(for entry: ClipboardEntry, worker: MediaWorker, storedImageDirectory: URL? = nil,
                      readSource: @escaping @Sendable (URL) throws -> Data = { try AskWorkflowImage.read($0) }) -> Self {
         guard entry.filePaths.isEmpty, let path = entry.imagePath else { return .init(prepare: { nil }) }
         let authorization = worker.authorization(), url = URL(fileURLWithPath: path)
+        if !worker.permits(authorization), let storedImageDirectory, case let .clipboard(id) = entry.origin {
+            let name = id.uuidString + ".png"
+            if url.standardizedFileURL.path == storedImageDirectory.appendingPathComponent(name).standardizedFileURL.path {
+                return .init(prepare: {
+                    try await AskWorkflowImage.work(reportBusy: true) { _ in
+                        let revision = try ClipboardImageRevision(url)
+                        let root = try AskSecureDirectory.openRoot(storedImageDirectory, create: false, privateRoot: false)
+                        let png = try root.readFile(name, limit: ClipboardCaptureRules.maximumImageBytes)
+                        guard png.count == entry.byteSize, png.starts(with: [0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]),
+                              revision.matches(url) else { throw MediaFailure.unreadable }
+                        let reservation = try AskToolPixelBudget.shared.acquire(bytes: png.count)
+                        return .init(png: png, tiff: nil, reservation: reservation, sourceRevision: revision)
+                    }
+                })
+            }
+        }
         return .init(prepare: {
             try await AskWorkflowImage.clipboard(url, worker: worker, preserveOriginalPNG: true,
                 authorization: authorization, readSource: readSource)

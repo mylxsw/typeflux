@@ -1,3 +1,4 @@
+import UniformTypeIdentifiers
 import SwiftUI
 import TypefluxMediaProtocol
 
@@ -147,6 +148,7 @@ private struct AskNativeIconProjection<Content: View>: View {
     @ObservedObject var cacheRevision: AskLauncherIconCache.Revision
     let content: (NSImage?) -> Content
     @Environment(\.askContextImageAccess) private var access
+    private static var applicationFallback: NSImage { NSWorkspace.shared.icon(for: .applicationBundle) }
 
     var body: some View {
         let cached = access.allows() && useCache ? icon.flatMap {
@@ -157,7 +159,11 @@ private struct AskNativeIconProjection<Content: View>: View {
         AskContextImage(source: icon.map { $0.kind.rawValue + ":" + $0.value },
             model: AskContextImageModel(maximumEdge: icon.map { AskLauncherIconCache.pixelEdge(for: $0) } ?? 56, nativeIcon: .init(icon: icon, revision: revision,
                 cache: cache, decode: decode.map { decoder in { @Sendable icon in try await decoder(icon) } },
-                useCache: useCache)), content: { image in content(image ?? cached) })
+                useCache: useCache)), content: { image in
+                    let fallback = useCache && cache != nil && decode == nil
+                        && icon.map(AskLauncherIconCache.eligible) == true && access.allows()
+                    content(image ?? cached ?? (fallback ? Self.applicationFallback : nil))
+                })
             .id(cacheRevision.retry)
     }
 }

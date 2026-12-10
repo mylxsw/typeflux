@@ -36,36 +36,42 @@ enum ClipboardThumbnailProvider {
         guard url.isFileURL, url.path.utf8.count <= 4096, !url.path.contains("\0"),
               edge.isFinite, edge >= 1, edge <= CGFloat(maximumEdge) else { throw MediaFailure.invalidProtocol }
         let authorization = worker.authorization()
-        guard worker.permits(authorization) else { throw MediaFailure.unavailable }
         let slot = try admission.acquire(bytes: 1)
         let pixels = try AskToolPixelBudget.shared.acquire(bytes: Int(edge) * Int(edge) * 4)
         defer { withExtendedLifetime((slot, pixels)) {} }
         let cancellation = AskSearchCancellation()
         return try await withTaskCancellationHandler {
-            let result: AskFilePreviewPDF.Result = try await MediaWorker.runPreview {
-                if cancellation.isCancelled || !worker.permits(authorization) { throw CancellationError() }
+            let (result, needsAuthorization) = try await MediaWorker.runPreview {
+                if cancellation.isCancelled { throw CancellationError() }
                 let options = MediaPreviewOptions(width: Int(edge), height: Int(edge))
                 // An extension chooses the adapter, never grants proof that the bytes are valid.
                 if ["png", "jpg", "jpeg", "gif", "webp", "tif", "tiff", "heic", "heif", "bmp", "ico", "icns", "avif"].contains(url.pathExtension.lowercased()) {
                     let key = diskCache.key(for: url, edge: Int(edge))
-                    if let key, let cached = diskCache.read(key, edge: Int(edge)) {
-                        guard !cancellation.isCancelled, worker.permits(authorization) else { throw CancellationError() }
-                        return cached
-                    }
+                    if let key, let cached = diskCache.read(key, edge: Int(edge)) { return (cached, false) }
+                    guard worker.permits(authorization) else { throw MediaFailure.unavailable }
                     let result = try MediaPreviewDisplay.render(url, pixels: .init(width: Int(edge), height: Int(edge)),
                         pdf: false, evidence: nil, cancellation: cancellation, worker: worker)
                     guard !cancellation.isCancelled, worker.permits(authorization) else { throw CancellationError() }
                     if let key { diskCache.write(result, for: key, edge: Int(edge)) }
-                    return result
+                    return (result, true)
                 }
-                return try MediaPreviewDisplay.renderQuickLook(.init(path: url.path, representation: .all),
+                guard worker.permits(authorization) else { throw MediaFailure.unavailable }
+                let result = try MediaPreviewDisplay.renderQuickLook(.init(path: url.path, representation: .all),
                     options: options, cancellation: cancellation, worker: worker)
+                return (result, true)
             }
             try Task.checkCancellation()
-            guard worker.permits(authorization) else { throw MediaFailure.unavailable }
+            guard !needsAuthorization || worker.permits(authorization) else { throw MediaFailure.unavailable }
             return result
         } onCancel: { cancellation.cancel() }
     }
+}
+
+@MainActor final class ClipboardThumbnailRecovery: ObservableObject {
+    static let shared = ClipboardThumbnailRecovery()
+    @Published private(set) var generation = 0
+
+    func becameReady() { generation &+= 1 }
 }
 
 typealias ClipboardThumbnailDecoding = @Sendable (URL, CGFloat) async throws -> AskFilePreviewPDF.Result
@@ -126,7 +132,8 @@ extension EnvironmentValues {
     private func decodeCached(_ url: URL, edge: CGFloat,
                               using base: @escaping ClipboardThumbnailDecoding) async throws -> AskFilePreviewPDF.Result {
         guard active else { throw CancellationError() }
-        return try await cache.decode(url, edge: edge, epoch: cacheEpoch, using: base)
+        return try await cache.decode(url, edge: edge, epoch: cacheEpoch,
+                                      serviceGeneration: ClipboardThumbnailRecovery.shared.generation, using: base)
     }
     func access(for entry: ClipboardEntry?) -> AskImagePresentationAccess {
         guard let entry, active else { return .init() }
@@ -200,6 +207,7 @@ extension EnvironmentValues {
     }
     private struct Pending {
         let id: UUID
+        let serviceGeneration: Int
         let task: Task<AskFilePreviewPDF.Result, Error>
     }
     private let byteLimit = 40 * 1024 * 1024
@@ -219,8 +227,9 @@ extension EnvironmentValues {
         return generation
     }
 
-    func decode(_ url: URL, edge: CGFloat, epoch: UUID,
+    func decode(_ url: URL, edge: CGFloat, epoch: UUID, serviceGeneration: Int = 0,
                 using base: @escaping ClipboardThumbnailDecoding) async throws -> AskFilePreviewPDF.Result {
+        try Task.checkCancellation()
         guard epoch == generation, edge.isFinite, edge >= 1, edge <= CGFloat(ClipboardThumbnailProvider.maximumEdge)
         else { throw CancellationError() }
         let key = Key(url: url, edge: Int(edge))
@@ -229,15 +238,24 @@ extension EnvironmentValues {
             return image
         }
         let work: Pending
-        if let current = pending[key] {
+        if let current = pending[key], current.serviceGeneration == serviceGeneration {
             work = current
         } else {
+            pending.removeValue(forKey: key)?.task.cancel()
+            pendingOrder.removeAll { $0 == key }
             if pendingOrder.count >= 32 {
                 let oldest = pendingOrder.removeFirst()
                 pending.removeValue(forKey: oldest)?.task.cancel()
             }
-            work = Pending(id: UUID(), task: Task {
-                try await decodeGate.run(priority: edge >= 500) {
+            let id = UUID()
+            let task = Task { [weak self, decodeGate] in
+                defer {
+                    if let self, pending[key]?.id == id {
+                        pending[key] = nil
+                        pendingOrder.removeAll { $0 == key }
+                    }
+                }
+                let image = try await decodeGate.run(priority: edge >= 500) {
                     do {
                         return try await base(url, edge)
                     } catch {
@@ -246,24 +264,20 @@ extension EnvironmentValues {
                         return try await base(url, edge)
                     }
                 }
-            })
+                try Task.checkCancellation()
+                guard let self, generation == epoch, pending[key]?.id == id else { throw CancellationError() }
+                remember(image, for: key)
+                return image
+            }
+            work = Pending(id: id, serviceGeneration: serviceGeneration, task: task)
             pending[key] = work
             pendingOrder.append(key)
         }
-        do {
-            let image = try await work.task.value
-            try Task.checkCancellation()
-            guard epoch == generation else { throw CancellationError() }
-            guard pending[key]?.id == work.id || images[key] != nil else { throw CancellationError() }
-            pending[key] = nil; pendingOrder.removeAll { $0 == key }
-            if images[key] == nil { remember(image, for: key) }
-            return image
-        } catch {
-            if pending[key]?.id == work.id, !Task.isCancelled {
-                pending[key] = nil; pendingOrder.removeAll { $0 == key }
-            }
-            throw error
-        }
+        // Only the shared task publishes pixels and clears its pending entry.
+        let result = await work.task.result
+        try Task.checkCancellation()
+        guard epoch == generation else { throw CancellationError() }
+        return try result.get()
     }
 
     func image(for url: URL, edge: CGFloat) -> NSImage? {
