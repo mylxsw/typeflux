@@ -119,8 +119,8 @@ final class ClipboardMonitor {
         return true
     }
 
-    /// Adds a successfully exported recording by reference, without changing the pasteboard.
-    func recordScreenRecording(_ url: URL, source: ClipboardSource) {
+    /// Adds a successfully saved screenshot or recording by reference, without changing the pasteboard.
+    func recordScreenCapture(_ url: URL, source: ClipboardSource) {
         let policy = policy()
         guard isEnabled(), policy.isRecording, !policy.plainTextOnly,
               source.bundleID.map({ !policy.ignoredBundleIDs.contains($0) }) ?? true else { return }

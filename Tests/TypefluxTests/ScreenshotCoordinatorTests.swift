@@ -655,6 +655,8 @@ final class ScreenshotCoordinatorTests: XCTestCase {
 
     func testSaveWritesToTheConfiguredFolder() async throws {
         let sut = makeCoordinator()
+        var recorded: [URL] = []
+        sut.onSavedWithoutCopy = { recorded.append($0) }
         await started(sut)
 
         overlay.onEvent?(.finish(.save, displayID: 1, rect: CGRect(x: 0, y: 0, width: 200, height: 100)))
@@ -664,12 +666,15 @@ final class ScreenshotCoordinatorTests: XCTestCase {
         XCTAssertEqual(saved.png, Data("400x200@2".utf8))
         XCTAssertEqual(saved.directory, directory)
         XCTAssertEqual(saved.date, date)
-        XCTAssertEqual(toasts.shown, [.saved(directory.appendingPathComponent("shot.png"))])
+        let url = directory.appendingPathComponent("shot.png")
+        XCTAssertEqual(toasts.shown, [.saved(url)])
+        XCTAssertEqual(recorded, [url])
         XCTAssertTrue(output.copied.isEmpty)
     }
 
     func testBeautifiedCopyAndSaveUseTheSameRetinaComposition() async throws {
         let sut = makeCoordinator()
+        sut.onSavedWithoutCopy = { _ in XCTFail("A successful copy already goes to clipboard history") }
         await started(sut)
         let beauty = ScreenshotBeautification(isEnabled: true, background: .mint, padding: 10, cornerRadius: 8, shadow: 0)
         overlay.onEvent?(.finish(.copyAndSave, displayID: 1, rect: CGRect(x: 10, y: 20, width: 50, height: 30),
@@ -779,6 +784,7 @@ final class ScreenshotCoordinatorTests: XCTestCase {
     func testFailedSaveFallsBackToCopy() async {
         output.saveFails = true
         let sut = makeCoordinator()
+        sut.onSavedWithoutCopy = { _ in XCTFail("There is no saved file to record") }
         await started(sut)
 
         overlay.onEvent?(.finish(.save, displayID: 1, rect: CGRect(x: 0, y: 0, width: 20, height: 20)))

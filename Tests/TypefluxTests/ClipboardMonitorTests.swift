@@ -175,25 +175,30 @@ final class ClipboardMonitorTests: XCTestCase {
         XCTAssertEqual(store.trimCounts, [ClipboardMonitor.maximumItemCount])
     }
 
-    func testExportedRecordingIsRecordedWithoutReadingThePasteboard() throws {
-        let url = URL(fileURLWithPath: "/tmp/recording.mp4")
+    func testSavedScreenCapturesAppearInScreenshotHistoryWithoutReadingThePasteboard() throws {
         let source = ClipboardSource(bundleID: "ai.gulu.app.typeflux", appName: "Typeflux")
 
-        monitor.recordScreenRecording(url, source: source)
+        let captures: [(String, ClipboardEntryKind)] = [("screenshot.png", .image), ("recording.mp4", .video)]
+        for (fileName, kind) in captures {
+            let url = URL(fileURLWithPath: "/tmp/\(fileName)")
+            monitor.recordScreenCapture(url, source: source)
 
-        let item = try XCTUnwrap(store.storedItems.first)
-        XCTAssertEqual(item.filePaths, [url.path])
-        XCTAssertEqual(item.sourceBundleID, source.bundleID)
+            let item = try XCTUnwrap(store.storedItems.first { $0.filePaths == [url.path] })
+            XCTAssertEqual(item.sourceBundleID, source.bundleID)
+            let entry = ClipboardFeed.entry(for: item)
+            XCTAssertEqual(entry.kind, kind)
+            XCTAssertEqual(ClipboardFeed.filter([entry], category: .screenshot, query: ""), [entry])
+        }
         XCTAssertEqual(pasteboard.changeCount, 0)
         XCTAssertEqual(pasteboard.readCount, 0)
-        XCTAssertEqual(store.trimCounts, [ClipboardMonitor.maximumItemCount])
+        XCTAssertEqual(store.trimCounts, Array(repeating: ClipboardMonitor.maximumItemCount, count: 2))
     }
 
-    func testExportedRecordingRespectsHistorySettings() {
-        let url = URL(fileURLWithPath: "/tmp/recording.mp4")
+    func testSavedScreenCaptureRespectsHistorySettings() {
+        let url = URL(fileURLWithPath: "/tmp/screenshot.png")
         let source = ClipboardSource(bundleID: "ai.gulu.app.typeflux", appName: "Typeflux")
         enabled = false
-        monitor.recordScreenRecording(url, source: source)
+        monitor.recordScreenCapture(url, source: source)
         XCTAssertTrue(store.storedItems.isEmpty)
 
         for policy in [
@@ -202,7 +207,7 @@ final class ClipboardMonitorTests: XCTestCase {
             ClipboardCapturePolicy(ignoredBundleIDs: ["ai.gulu.app.typeflux"])
         ] {
             let monitor = ClipboardMonitor(pasteboard: pasteboard, store: store, isEnabled: { true }, policy: { policy })
-            monitor.recordScreenRecording(url, source: source)
+            monitor.recordScreenCapture(url, source: source)
             XCTAssertTrue(store.storedItems.isEmpty)
         }
     }
