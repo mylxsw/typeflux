@@ -51,12 +51,19 @@ let package = Package(
         .executableTarget(name: "TypefluxMediaHelper", dependencies: ["TypefluxMediaRuntime"]),
         .target(name: "TypefluxInferenceProtocol"),
         .target(name: "TypefluxInferenceRuntime", dependencies: [
-            "TypefluxInferenceProtocol", .product(name: "WhisperKit", package: "WhisperKit")
+            "TypefluxInferenceProtocol",
+            "TypefluxSherpaCAPI",
+            .product(name: "WhisperKit", package: "WhisperKit")
         ]),
         .executableTarget(name: "TypefluxInferenceHelper", dependencies: ["TypefluxInferenceRuntime"]),
         .target(
             name: "TypefluxAudioSafety",
             path: "Sources/TypefluxAudioSafety",
+            publicHeadersPath: "include"
+        ),
+        .target(
+            name: "TypefluxSherpaCAPI",
+            path: "Sources/TypefluxSherpaCAPI",
             publicHeadersPath: "include"
         ),
         .target(
