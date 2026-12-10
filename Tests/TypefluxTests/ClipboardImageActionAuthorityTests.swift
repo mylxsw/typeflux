@@ -106,9 +106,34 @@ private final class IndependentImageActions: ClipboardContentActing {
         #expect(state.counts == [0, 0, 0] && sink.writes == 0 && failures == [.previewPaused] && sink.bindings == 1)
         #expect(start()); await wait { !action.isRunning }
         #expect(state.counts == [1, 1, 1] && sink.writes == 1 && failures == [.previewPaused])
-        #expect(sink.received?.png == imageActionPNG && sink.received?.tiff.count == 4)
+        #expect(sink.received?.png == imageActionPNG && sink.received?.tiff?.count == 4)
         #expect(sink.received?.sourceRevision?.matches(URL(fileURLWithPath: entry.imagePath!)) == true)
         await registry.shutdown()
+    }
+
+    @Test func unavailableDecoderForwardsOnlyTheStoredOriginalPNG() async throws {
+        let root = try semanticFixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let id = UUID()
+        let url = root.appendingPathComponent(id.uuidString + ".png")
+        let png = ClipboardTestSupport.imageData(width: 8, height: 6)
+        try png.write(to: url)
+        let entry = ClipboardEntry(origin: .clipboard(id), kind: .image, date: Date(), text: nil, filePaths: [],
+            imagePath: url.path, imagePixelSize: .init(width: 8, height: 6), byteSize: Int64(png.count),
+            sourceBundleID: nil, sourceAppName: nil, isPinned: false)
+        let state = ImageActionState()
+        let worker = worker(state)
+        let preparation = ClipboardImagePreparation.make(for: entry, worker: worker, storedImageDirectory: root)
+        #expect(preparation.isCurrent())
+        let prepared = try #require(try await preparation.prepare())
+        #expect(prepared.png == png && prepared.tiff == nil && state.counts == [0, 0, 0])
+        #expect(prepared.sourceRevision?.matches(url) == true)
+        try FileManager.default.removeItem(at: url)
+        let target = root.appendingPathComponent("replacement.png")
+        try png.write(to: target)
+        try FileManager.default.createSymbolicLink(at: url, withDestinationURL: target)
+        await #expect(throws: MediaFailure.unreadable) { try await preparation.prepare() }
+        #expect(prepared.sourceRevision?.matches(url) == false)
     }
 
     @Test func busyImageCopyDoesNotWriteAndCanBeRetriedExplicitly() async throws {

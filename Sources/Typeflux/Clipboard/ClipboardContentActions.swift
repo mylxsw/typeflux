@@ -32,7 +32,8 @@ final class SystemClipboardContentActions: ClipboardContentActing {
     }
 
     @MainActor func imagePreparation(for entry: ClipboardEntry) -> ClipboardImagePreparation {
-        .make(for: entry, worker: imageWorker)
+        .make(for: entry, worker: imageWorker,
+              storedImageDirectory: TypefluxDataDirectories.data.appendingPathComponent("clipboard-images"))
     }
 
     var pasteboardRevision: Int? { pasteboard.changeCount }
@@ -52,7 +53,8 @@ final class SystemClipboardContentActions: ClipboardContentActing {
         guard let imagePath = entry.imagePath, let image,
               image.sourceRevision?.matches(URL(fileURLWithPath: imagePath)) == true else { return false }
         let item = NSPasteboardItem()
-        guard item.setData(image.png, forType: .png), item.setData(image.tiff, forType: .tiff) else { return false }
+        guard item.setData(image.png, forType: .png) else { return false }
+        if let tiff = image.tiff, !item.setData(tiff, forType: .tiff) { return false }
         pasteboard.clearContents()
         return pasteboard.writeObjects([item])
     }
