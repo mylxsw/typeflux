@@ -229,6 +229,7 @@ extension EnvironmentValues {
 
     func decode(_ url: URL, edge: CGFloat, epoch: UUID, serviceGeneration: Int = 0,
                 using base: @escaping ClipboardThumbnailDecoding) async throws -> AskFilePreviewPDF.Result {
+        try Task.checkCancellation()
         guard epoch == generation, edge.isFinite, edge >= 1, edge <= CGFloat(ClipboardThumbnailProvider.maximumEdge)
         else { throw CancellationError() }
         let key = Key(url: url, edge: Int(edge))
@@ -246,8 +247,15 @@ extension EnvironmentValues {
                 let oldest = pendingOrder.removeFirst()
                 pending.removeValue(forKey: oldest)?.task.cancel()
             }
-            work = Pending(id: UUID(), serviceGeneration: serviceGeneration, task: Task {
-                try await decodeGate.run(priority: edge >= 500) {
+            let id = UUID()
+            let task = Task { [weak self, decodeGate] in
+                defer {
+                    if let self, pending[key]?.id == id {
+                        pending[key] = nil
+                        pendingOrder.removeAll { $0 == key }
+                    }
+                }
+                let image = try await decodeGate.run(priority: edge >= 500) {
                     do {
                         return try await base(url, edge)
                     } catch {
@@ -256,25 +264,20 @@ extension EnvironmentValues {
                         return try await base(url, edge)
                     }
                 }
-            })
+                try Task.checkCancellation()
+                guard let self, generation == epoch, pending[key]?.id == id else { throw CancellationError() }
+                remember(image, for: key)
+                return image
+            }
+            work = Pending(id: id, serviceGeneration: serviceGeneration, task: task)
             pending[key] = work
             pendingOrder.append(key)
         }
-        do {
-            let image = try await work.task.value
-            try Task.checkCancellation()
-            guard epoch == generation else { throw CancellationError() }
-            if let image = images[key] { return image }
-            guard pending[key]?.id == work.id else { throw CancellationError() }
-            pending[key] = nil; pendingOrder.removeAll { $0 == key }
-            if images[key] == nil { remember(image, for: key) }
-            return image
-        } catch {
-            if pending[key]?.id == work.id {
-                pending[key] = nil; pendingOrder.removeAll { $0 == key }
-            }
-            throw error
-        }
+        // Only the shared task publishes pixels and clears its pending entry.
+        let result = await work.task.result
+        try Task.checkCancellation()
+        guard epoch == generation else { throw CancellationError() }
+        return try result.get()
     }
 
     func image(for url: URL, edge: CGFloat) -> NSImage? {
