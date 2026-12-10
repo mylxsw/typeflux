@@ -76,16 +76,17 @@ final class DIContainer {
                 saveDirectory: { [settingsStore] in settingsStore.screenshotSaveDirectory },
                 analytics: FeatureUsageAnalytics(reporter: analyticsReporter)
             )
-            coordinator.onPublished = { [clipboardMonitor] url in
-                clipboardMonitor.recordScreenRecording(
-                    url, source: ClipboardSource(bundleID: Bundle.main.bundleIdentifier, appName: "Typeflux")
-                )
-            }
+            coordinator.onPublished = Self.screenCaptureHistoryWriter(clipboardMonitor)
             return coordinator
         }
         sessions.isOtherCaptureActive = { [weak self] in self?.screenshotCoordinator.state != .idle }
         return sessions
     }()
+
+    static func screenCaptureHistoryWriter(_ monitor: ClipboardMonitor) -> (URL) -> Void {
+        let source = ClipboardSource(bundleID: Bundle.main.bundleIdentifier, appName: "Typeflux")
+        return { url in monitor.recordScreenCapture(url, source: source) }
+    }
 
     /// Image hosts for screenshot uploads; the secrets are in the Keychain.
     lazy var imageHostSettings = ImageHostSettingsStore(defaults: settingsStore.defaults)
@@ -140,6 +141,7 @@ final class DIContainer {
             makeScrollCapture: ScreenshotCoordinator.scrollCapture(for:)
         )
         coordinator.analytics = FeatureUsageAnalytics(reporter: analyticsReporter)
+        coordinator.onSavedWithoutCopy = Self.screenCaptureHistoryWriter(clipboardMonitor)
         coordinator.onUpload = { [unowned self] png, hostID in
             _ = screenshotUploadToasts
             let size = PNGPixelSize(png)
