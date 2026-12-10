@@ -285,6 +285,7 @@ sign_nested_binaries
 codesign --keychain "$signing_keychain" --force --sign "$signing_hash" --timestamp --options runtime \
   "$APP_BUNDLE/Contents/Helpers/swift-transformers_Hub.bundle"
 codesign --keychain "$signing_keychain" --force --sign "$signing_hash" --timestamp --options runtime \
+  --entitlements "$ROOT_DIR/app/TypefluxInferenceHelper.entitlements" \
   "$APP_BUNDLE/Contents/Helpers/TypefluxInferenceHelper"
 codesign --keychain "$signing_keychain" --force --sign "$signing_hash" --timestamp --options runtime \
   "$APP_BUNDLE/Contents/Helpers/TypefluxMediaHelper"

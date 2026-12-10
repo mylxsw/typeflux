@@ -39,6 +39,36 @@ public struct InferenceMessage: Codable, Sendable {
     }
 }
 
+public struct SherpaOnnxInferenceConfiguration: Codable, Sendable, Equatable {
+    public enum ModelKind: String, Codable, Sendable {
+        case senseVoiceSmall
+        case qwen3ASR
+        case funASR
+    }
+
+    public var kind: ModelKind
+    public var libraryPath: String
+    public var modelDirectory: String
+    public var threadCount: Int
+
+    public init(kind: ModelKind, libraryPath: String, modelDirectory: String, threadCount: Int) {
+        self.kind = kind
+        self.libraryPath = libraryPath
+        self.modelDirectory = modelDirectory
+        self.threadCount = threadCount
+    }
+
+    public func validate() throws {
+        guard (1 ... 32).contains(threadCount),
+              !libraryPath.isEmpty, !modelDirectory.isEmpty,
+              InferenceMessage.valid(libraryPath, limit: 4096),
+              InferenceMessage.valid(modelDirectory, limit: 4096),
+              libraryPath.hasPrefix("/"), modelDirectory.hasPrefix("/") else {
+            throw InferenceFailure.protocolViolation
+        }
+    }
+}
+
 public struct InferenceConfiguration: Codable, Sendable, Equatable {
     public var model: String
     public var downloadBase: String?
@@ -46,11 +76,14 @@ public struct InferenceConfiguration: Codable, Sendable, Equatable {
     public var endpoint: String?
     public var modelFolder: String?
     public var tokenizerFolder: String?
+    public var sherpaOnnx: SherpaOnnxInferenceConfiguration?
 
     public init(model: String, downloadBase: String? = nil, repository: String? = nil,
-                endpoint: String? = nil, modelFolder: String? = nil, tokenizerFolder: String? = nil) {
+                endpoint: String? = nil, modelFolder: String? = nil, tokenizerFolder: String? = nil,
+                sherpaOnnx: SherpaOnnxInferenceConfiguration? = nil) {
         self.model = model; self.downloadBase = downloadBase; self.repository = repository
         self.endpoint = endpoint; self.modelFolder = modelFolder; self.tokenizerFolder = tokenizerFolder
+        self.sherpaOnnx = sherpaOnnx
     }
 
     public func validate() throws {
@@ -60,6 +93,7 @@ public struct InferenceConfiguration: Codable, Sendable, Equatable {
               [downloadBase, modelFolder, tokenizerFolder].allSatisfy({ $0 == nil || $0!.hasPrefix("/") }) else {
             throw InferenceFailure.protocolViolation
         }
+        try sherpaOnnx?.validate()
     }
 }
 

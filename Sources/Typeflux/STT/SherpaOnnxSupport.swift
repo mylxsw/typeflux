@@ -1195,17 +1195,26 @@ final class SherpaOnnxCommandLineDecoder {
     private let modelIdentifier: String
     private let modelFolder: String
     private let processRunner: ProcessCommandRunning
+    private let threadCount: Int
+
+    static func recommendedThreadCount(
+        processorCount: Int = ProcessInfo.processInfo.activeProcessorCount
+    ) -> Int {
+        max(1, min(4, processorCount))
+    }
 
     init(
         model: LocalSTTModel,
         modelIdentifier: String,
         modelFolder: String,
-        processRunner: ProcessCommandRunning = ProcessCommandRunner()
+        processRunner: ProcessCommandRunning = ProcessCommandRunner(),
+        threadCount: Int = SherpaOnnxCommandLineDecoder.recommendedThreadCount()
     ) {
         self.model = model
         self.modelIdentifier = modelIdentifier
         self.modelFolder = modelFolder
         self.processRunner = processRunner
+        self.threadCount = max(1, threadCount)
     }
 
     func decode(audioFile: AudioFile) async throws -> String {
@@ -1269,6 +1278,7 @@ final class SherpaOnnxCommandLineDecoder {
                 "--sense-voice-model=\(modelDirectory.appendingPathComponent("model.int8.onnx").path)",
                 "--sense-voice-language=auto",
                 "--sense-voice-use-itn=true",
+                "--num-threads=\(threadCount)",
                 "--provider=cpu",
                 audioURL.path
             ]
@@ -1283,6 +1293,7 @@ final class SherpaOnnxCommandLineDecoder {
                 "--qwen3-asr-max-total-len=1500",
                 "--qwen3-asr-max-new-tokens=512",
                 "--qwen3-asr-temperature=0",
+                "--num-threads=\(threadCount)",
                 "--provider=cpu",
                 audioURL.path
             ]
@@ -1291,6 +1302,7 @@ final class SherpaOnnxCommandLineDecoder {
                 "--print-args=false",
                 "--tokens=\(modelDirectory.appendingPathComponent("tokens.txt").path)",
                 "--paraformer=\(modelDirectory.appendingPathComponent("model.int8.onnx").path)",
+                "--num-threads=\(threadCount)",
                 "--provider=cpu",
                 audioURL.path
             ]

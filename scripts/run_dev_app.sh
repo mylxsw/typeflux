@@ -236,6 +236,7 @@ if command -v codesign >/dev/null 2>&1; then
   codesign --keychain "$signing_keychain" --force --sign "$signing_hash" --options runtime \
     "$APP_DIR/Contents/Helpers/swift-transformers_Hub.bundle"
   codesign --keychain "$signing_keychain" --force --sign "$signing_hash" --options runtime \
+    --entitlements "$ROOT_DIR/app/TypefluxInferenceHelper.entitlements" \
     "$APP_DIR/Contents/Helpers/TypefluxInferenceHelper"
   codesign --keychain "$signing_keychain" --force --sign "$signing_hash" --options runtime \
     "$APP_DIR/Contents/Helpers/TypefluxMediaHelper"
