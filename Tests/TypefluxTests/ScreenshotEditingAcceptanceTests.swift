@@ -1,4 +1,5 @@
 import AppKit
+import ImageIO
 import QuartzCore
 import ScreenCaptureKit
 @testable import Typeflux
@@ -265,5 +266,81 @@ final class ScreenshotEditingAcceptanceTests: XCTestCase {
         let output = try ScreenshotRenderer.render(display, crop: rect, annotations: marks)
         XCTAssertEqual(output.height, 1260)
         try ScreenshotSnapshotSupport.write(output, name: "05-long-export")
+    }
+}
+
+extension ScreenshotEditingAcceptanceTests {
+    func testSpaceSavesToScreenshotHistoryWithoutChangingThePasteboard() async throws {
+        let directory = try directory()
+        guard #available(macOS 14.4, *) else { throw XCTSkip("Own-window capture requires macOS 14.4") }
+        let workspace = directory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: workspace) }
+        let store = SQLiteClipboardHistoryStore(baseDir: workspace, notificationCenter: NotificationCenter())
+        let monitor = ClipboardMonitor(store: store, isEnabled: { true })
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        board.clearContents()
+        XCTAssertTrue(board.setString("Keep this text", forType: .string))
+        let changeCount = board.changeCount
+        let display = ScreenshotSnapshotSupport.sampleDisplay()
+        let overlay = ScreenshotOverlayController(pointerLocation: { .init(x: 100, y: 100) }, modifierFlags: { [] })
+        let toast = ScreenshotToastController()
+        defer { toast.hide() }
+        let coordinator = ScreenshotCoordinator(
+            capture: FakeScreenCapturer(.success(.init(displays: [display], windows: []))),
+            permission: FakeScreenCapturePermission(granted: true), overlay: overlay,
+            permissionGuide: ScreenshotPermissionGuideController(), toast: toast,
+            output: ScreenshotOutput(pasteboard: { board }), saveDirectory: { workspace }
+        )
+        coordinator.onSavedWithoutCopy = DIContainer.screenCaptureHistoryWriter(monitor)
+        defer { coordinator.cancel() }
+        coordinator.start()
+        await coordinator.pendingTask?.value
+        let view = try XCTUnwrap(overlay.views.first)
+        let panel = try XCTUnwrap(overlay.panels.first)
+        try drag(.init(x: 80, y: 55), to: .init(x: 700, y: 370), in: view)
+        try send(Key.space, " ", to: panel)
+        await coordinator.pendingTask?.value
+        XCTAssertEqual(coordinator.state, .idle)
+        XCTAssertEqual(board.changeCount, changeCount)
+        XCTAssertEqual(board.string(forType: .string), "Keep this text")
+
+        let entries = store.items(limit: 10).map(ClipboardFeed.entry(for:))
+        let entry = try XCTUnwrap(ClipboardFeed.filter(entries, category: .screenshot, query: "").first)
+        XCTAssertEqual(entry.sourceAppName, "Typeflux")
+        let url = try XCTUnwrap(entry.imageURLs.first)
+        let image = try XCTUnwrap(NSImage(contentsOf: url)?.cgImage(forProposedRect: nil, context: nil, hints: nil))
+        XCTAssertEqual(image.width, 620)
+        XCTAssertEqual(image.height, 315)
+
+        try await captureScreenshotHistory(entries, savedURL: url)
+    }
+
+    @available(macOS 14.4, *)
+    private func captureScreenshotHistory(_ entries: [ClipboardEntry], savedURL: URL) async throws {
+        let suite = "ScreenshotEditingAcceptance.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let clipboard = ClipboardPanelController(settingsStore: SettingsStore(defaults: defaults)) { url, edge in
+            let options = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceThumbnailMaxPixelSize: edge
+            ] as CFDictionary
+            guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+                  let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, options) else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            return .init(images: [thumbnail], numbers: [], pages: 1)
+        }
+        let model = ClipboardPanelModel()
+        model.reset(entries: entries)
+        model.category = .screenshot
+        clipboard.present(model)
+        defer { clipboard.dismiss() }
+        let historyPanel = try XCTUnwrap(clipboard.presentedWindow)
+        try await SettingsBehaviorTestSupport.wait("the saved screenshot thumbnail") {
+            clipboard.thumbnails.cache.image(for: savedURL, edge: CGFloat(ClipboardThumbnailProvider.listEdge)) != nil
+        }
+        try ScreenshotSnapshotSupport.write(try await capture(historyPanel), name: "space-save-screenshot-history")
     }
 }
