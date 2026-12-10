@@ -170,32 +170,53 @@ struct ClipboardConfirmationBar: View {
     }
 }
 
-/// Shown while images are picked with ⌘-click: how many, and the button that stitches them.
+/// Shown while images are picked with ⌘-click: how many, and the button that stitches them. Its buttons are the
+/// footer's: a title and its key, no bezel.
 struct ClipboardStitchBar: View {
     let count: Int
     let onCancel: () -> Void
     let onStitch: () -> Void
 
     var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "square.split.1x2").foregroundStyle(AskTheme.accent)
+        HStack(spacing: 6) {
+            Image(systemName: "square.split.1x2")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(AskTheme.accent)
             Text(L("clipboard.stitch.selected", count))
                 .font(.system(size: 12))
+                .foregroundStyle(StudioTheme.textPrimary)
                 .lineLimit(1)
-            Spacer()
-            Button(L("clipboard.edit.cancel"), action: onCancel)
-            Button("\(L("clipboard.action.stitchImages"))  ⌘J", action: onStitch)
-                .buttonStyle(.borderedProminent)
+            Spacer(minLength: 8)
+            button(L("clipboard.edit.cancel"), key: "esc", action: onCancel)
+                .accessibilityIdentifier("clipboard.stitch.cancel")
+            button(L("clipboard.action.stitchImages"), key: "⌘J", primary: true, action: onStitch)
                 .accessibilityIdentifier("clipboard.stitch")
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.leading, 14)
+        .padding(.trailing, 6)
+        .frame(height: 40)
         .styledGlassBackground(in: RoundedRectangle(cornerRadius: 10, style: .continuous), cornerRadius: 10)
         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.primary.opacity(0.12)))
         .shadow(color: .black.opacity(0.2), radius: 10, y: 4)
         .padding(.horizontal, 12)
         .padding(.bottom, 48)
         .frame(maxWidth: 640)
+    }
+
+    private func button(_ title: String, key: String, primary: Bool = false,
+                        action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Text(title).fontWeight(primary ? .semibold : .regular)
+                ClipboardKeycap(text: key)
+            }
+            .font(.system(size: 12))
+            .foregroundStyle(primary ? AskTheme.accent : StudioTheme.textSecondary)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 

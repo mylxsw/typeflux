@@ -278,5 +278,9 @@ final class ScreenshotStitchModelTests: XCTestCase {
         XCTAssertEqual(unknown.pointsPerRow, 1)
         XCTAssertTrue(ScreenshotStitchPreview.TrimDrag(id: id, top: 0, bottom: 0, pointsPerRow: 0)
             .trims(after: 1, top: true).top > 0, "A zero scale never divides by zero")
+        // The label beside a dragged edge reads the rows cut from that side.
+        XCTAssertEqual(ScreenshotStitchPreview.cutRows(id: id, top: true, in: model), 40)
+        XCTAssertEqual(ScreenshotStitchPreview.cutRows(id: id, top: false, in: model), 60)
+        XCTAssertEqual(ScreenshotStitchPreview.cutRows(id: UUID(), top: true, in: model), 0)
     }
 }

@@ -20,7 +20,15 @@ struct ScreenshotStitchPreview: View {
         }
     }
 
+    /// One edge of one image.
+    struct Edge: Equatable {
+        var id: UUID
+        var top: Bool
+    }
+
     @State private var trimDrag: TrimDrag?
+    @State private var draggedTop = true
+    @State private var hoveredEdge: Edge?
 
     var body: some View {
         VStack(spacing: 6) {
@@ -83,27 +91,64 @@ struct ScreenshotStitchPreview: View {
         }
     }
 
-    /// A bar on the selected image's edge; dragging it cuts rows off that side.
+    /// A bar on the selected image's edge; dragging it cuts rows off that side. Hovering names it, and while it
+    /// is dragged a label beside it shows how many rows that side has lost.
     private func edgeHandle(id: UUID, frame: CGRect, top: Bool) -> some View {
-        Capsule()
-            .fill(Color.white)
-            .overlay(Capsule().strokeBorder(AskTheme.accent, lineWidth: 1.5))
+        let edge = Edge(id: id, top: top)
+        let isActive = trimDrag?.id == id && draggedTop == top
+        return Capsule()
+            .fill(isActive || hoveredEdge == edge ? AskTheme.accent : Color.white)
+            .overlay(Capsule().strokeBorder(isActive || hoveredEdge == edge ? Color.white : AskTheme.accent,
+                                            lineWidth: 1.5))
             .frame(width: min(44, max(frame.width - 8, 12)), height: 8)
             .shadow(color: .black.opacity(0.3), radius: 2, y: 1)
             .frame(width: 64, height: 20)
             .contentShape(Rectangle())
+            .overlay(alignment: .leading) {
+                // Right of the handle, level with the edge, so it never leaves the preview at the top or bottom.
+                if isActive || hoveredEdge == edge {
+                    edgeLabel(id: id, top: top, isDragging: isActive)
+                        .fixedSize()
+                        .offset(x: 60)
+                        .allowsHitTesting(false)
+                }
+            }
             .position(x: frame.midX, y: top ? frame.minY : frame.maxY)
-            .gesture(DragGesture(minimumDistance: 1).onChanged { value in
+            // Measured on screen: the handle moves with the cut while it is dragged.
+            .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global).onChanged { value in
                 let drag = trimDrag ?? Self.startTrim(id: id, height: frame.height, in: model)
                 trimDrag = drag
+                draggedTop = top
                 let trims = drag.trims(after: value.translation.height, top: top)
                 model.setTrim(id, top: trims.top, bottom: trims.bottom)
             }.onEnded { _ in trimDrag = nil })
             .onHover { inside in
+                hoveredEdge = inside ? edge : (hoveredEdge == edge ? nil : hoveredEdge)
                 if inside { NSCursor.resizeUpDown.push() } else { NSCursor.pop() }
+            }
+            .onDisappear {
+                // Deselected under the pointer: no exit event comes, so give the cursor back here.
+                if hoveredEdge == edge { hoveredEdge = nil; NSCursor.pop() }
             }
             .accessibilityLabel(L(top ? "screenshot.stitch.trimTop" : "screenshot.stitch.trimBottom"))
             .accessibilityIdentifier(top ? "screenshot.stitch.trimTop" : "screenshot.stitch.trimBottom")
+    }
+
+    private func edgeLabel(id: UUID, top: Bool, isDragging: Bool) -> some View {
+        Text(isDragging ? L("screenshot.stitch.trimmed", Self.cutRows(id: id, top: top, in: model))
+                        : L(top ? "screenshot.stitch.trimTop" : "screenshot.stitch.trimBottom"))
+            .font(.system(size: 11, weight: .medium).monospacedDigit())
+            .foregroundStyle(.white)
+            .padding(.horizontal, 8)
+            .frame(height: 22)
+            .background(Capsule().fill(.black.opacity(0.75)))
+    }
+
+    /// The rows cut from one side of an image, by hand or where it repeats its neighbour.
+    static func cutRows(id: UUID, top: Bool, in model: ScreenshotStitchModel) -> Int {
+        guard let index = model.items.firstIndex(where: { $0.id == id }) else { return 0 }
+        let trim = model.trims()[index]
+        return top ? trim.top : trim.bottom
     }
 
     /// The cuts in effect when the drag begins (by hand or from an overlap) become the hand-made ones.
