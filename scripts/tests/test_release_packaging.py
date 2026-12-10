@@ -37,7 +37,7 @@ class ReleasePackagingTests(unittest.TestCase):
                 shutil.copyfile(ROOT / 'scripts' / name, scripts / name)
             app = root / 'app'
             app.mkdir()
-            for name in ['Info.plist', 'Typeflux.icns', 'TypefluxRuntime.entitlements', 'ChatWindowHelper-Info.plist']:
+            for name in ['Info.plist', 'Typeflux.icns', 'TypefluxRuntime.entitlements', 'TypefluxInferenceHelper.entitlements', 'ChatWindowHelper-Info.plist']:
                 shutil.copyfile(ROOT / 'app' / name, app / name)
             products = root / 'products'
             products.mkdir()

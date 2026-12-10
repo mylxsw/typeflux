@@ -26,6 +26,6 @@ struct TypefluxInferenceHelper {
                 if item.revents != 0 { usleep(10000) }
             }
         }
-        await InferenceServer(engine: WhisperInferenceEngine()).serve(socket: socket)
+        await InferenceServer(engine: RoutingInferenceEngine()).serve(socket: socket)
     }
 }

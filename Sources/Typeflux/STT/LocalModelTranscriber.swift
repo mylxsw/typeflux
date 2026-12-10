@@ -27,6 +27,7 @@ final class LocalModelTranscriber: TranscriptionProfileAwareTranscriber {
     private let settingsStore: SettingsStore
     private let modelManager: LocalSTTModelManaging
     private let whisperKitTranscriberFactory: (String, String) -> LocalWhisperKitTranscribing
+    private let sherpaOnnxTranscriberFactory: (LocalSTTModel, String) -> LocalSherpaOnnxTranscribing
     private let whisperKitKeepAliveDurationWhenMemoryOptimized: TimeInterval
     private let memoryOptimizationEnabledOverride: (() -> Bool)?
     private let whisperKitCacheLock = NSLock()
@@ -35,6 +36,10 @@ final class LocalModelTranscriber: TranscriptionProfileAwareTranscriber {
     /// entries on model switch to release memory from the previously selected model.
     private var whisperKitCache: [String: LocalWhisperKitTranscribing] = [:]
     private var whisperKitCacheExpirationTask: Task<Void, Never>?
+    private let sherpaOnnxCacheLock = NSLock()
+    /// Single active resident sherpa-onnx C API recognizer cache keyed by model + resolved folder.
+    private var sherpaOnnxCache: [String: LocalSherpaOnnxTranscribing] = [:]
+    private var sherpaOnnxCacheExpirationTask: Task<Void, Never>?
 
     init(
         settingsStore: SettingsStore,
@@ -44,6 +49,10 @@ final class LocalModelTranscriber: TranscriptionProfileAwareTranscriber {
         whisperKitTranscriberFactory: @escaping (String, String)
             -> LocalWhisperKitTranscribing = { modelName, modelFolder in
                 WhisperKitTranscriber(modelName: modelName, modelFolder: modelFolder)
+            },
+        sherpaOnnxTranscriberFactory: @escaping (LocalSTTModel, String)
+            -> LocalSherpaOnnxTranscribing = { model, modelFolder in
+                SherpaOnnxCAPITranscriber(model: model, modelFolder: modelFolder)
             }
     ) {
         self.settingsStore = settingsStore
@@ -51,6 +60,7 @@ final class LocalModelTranscriber: TranscriptionProfileAwareTranscriber {
         whisperKitKeepAliveDurationWhenMemoryOptimized = whisperKitKeepAliveDuration
         self.memoryOptimizationEnabledOverride = memoryOptimizationEnabledOverride
         self.whisperKitTranscriberFactory = whisperKitTranscriberFactory
+        self.sherpaOnnxTranscriberFactory = sherpaOnnxTranscriberFactory
     }
 
     func transcribe(audioFile: AudioFile) async throws -> String {
@@ -73,6 +83,7 @@ final class LocalModelTranscriber: TranscriptionProfileAwareTranscriber {
 
         switch settingsStore.localSTTModel {
         case .whisperLocal, .whisperLocalLarge:
+            removeSherpaOnnxCache(keepingCapacity: false)
             let modelInfo = try await preparedModelInfo()
             let transcriber = whisperKitTranscriber(for: model, modelFolder: modelInfo.storagePath)
             return try await transcriber.transcribeStream(
@@ -82,38 +93,24 @@ final class LocalModelTranscriber: TranscriptionProfileAwareTranscriber {
                 onUpdate: onUpdate
             )
 
-        case .senseVoiceSmall:
+        case .senseVoiceSmall, .qwen3ASR, .funASR:
             removeWhisperKitCache(keepingCapacity: false)
             let modelInfo = try await preparedModelInfo()
-            let transcriber = SenseVoiceTranscriber(
+            return try await transcribeWithSherpaOnnx(
+                model: settingsStore.localSTTModel,
                 modelIdentifier: model,
-                modelFolder: modelInfo.storagePath
+                modelFolder: modelInfo.storagePath,
+                audioFile: audioFile,
+                onUpdate: onUpdate
             )
-            return try await transcriber.transcribeStream(audioFile: audioFile, onUpdate: onUpdate)
-
-        case .qwen3ASR:
-            removeWhisperKitCache(keepingCapacity: false)
-            let modelInfo = try await preparedModelInfo()
-            let transcriber = Qwen3ASRTranscriber(
-                modelIdentifier: model,
-                modelFolder: modelInfo.storagePath
-            )
-            return try await transcriber.transcribeStream(audioFile: audioFile, onUpdate: onUpdate)
-
-        case .funASR:
-            removeWhisperKitCache(keepingCapacity: false)
-            let modelInfo = try await preparedModelInfo()
-            let transcriber = FunASRTranscriber(
-                modelIdentifier: model,
-                modelFolder: modelInfo.storagePath
-            )
-            return try await transcriber.transcribeStream(audioFile: audioFile, onUpdate: onUpdate)
         }
     }
 
     deinit {
         whisperKitCacheExpirationTask?.cancel()
         whisperKitCache.values.forEach { $0.stop() }
+        sherpaOnnxCacheExpirationTask?.cancel()
+        sherpaOnnxCache.values.forEach { $0.stop() }
     }
 
     // MARK: - Private
@@ -189,6 +186,94 @@ final class LocalModelTranscriber: TranscriptionProfileAwareTranscriber {
         whisperKitCacheLock.unlock()
     }
 
+    private func transcribeWithSherpaOnnx(
+        model: LocalSTTModel,
+        modelIdentifier: String,
+        modelFolder: String,
+        audioFile: AudioFile,
+        onUpdate: @escaping @Sendable (TranscriptionSnapshot) async -> Void
+    ) async throws -> String {
+        let resident = sherpaOnnxTranscriber(for: model, modelFolder: modelFolder)
+        do {
+            let text = try await resident.transcribe(audioFile: audioFile)
+            await onUpdate(TranscriptionSnapshot(text: text, isFinal: true))
+            return text
+        } catch {
+            let nsError = error as NSError
+            if Task.isCancelled || (nsError.domain == SherpaOnnxCAPITranscriber.errorDomain
+                && nsError.code == SherpaOnnxCAPITranscriber.noSpeechErrorCode) {
+                throw error
+            }
+            removeSherpaOnnxCache(keepingCapacity: false)
+            let fallback: Transcriber = switch model {
+            case .senseVoiceSmall:
+                SenseVoiceTranscriber(modelIdentifier: modelIdentifier, modelFolder: modelFolder)
+            case .qwen3ASR:
+                Qwen3ASRTranscriber(modelIdentifier: modelIdentifier, modelFolder: modelFolder)
+            case .funASR:
+                FunASRTranscriber(modelIdentifier: modelIdentifier, modelFolder: modelFolder)
+            case .whisperLocal, .whisperLocalLarge:
+                throw error
+            }
+            return try await fallback.transcribeStream(audioFile: audioFile, onUpdate: onUpdate)
+        }
+    }
+
+    private func sherpaOnnxTranscriber(
+        for model: LocalSTTModel,
+        modelFolder: String
+    ) -> LocalSherpaOnnxTranscribing {
+        let cacheKey = "\(model.rawValue)|\(modelFolder)"
+        sherpaOnnxCacheLock.lock()
+        if let cached = sherpaOnnxCache[cacheKey], cached.isAvailableForReuse {
+            refreshSherpaOnnxCacheExpiration(for: cacheKey)
+            sherpaOnnxCacheLock.unlock()
+            return cached
+        }
+
+        sherpaOnnxCache.values.forEach { $0.stop() }
+        sherpaOnnxCache.removeAll(keepingCapacity: true)
+        let transcriber = sherpaOnnxTranscriberFactory(model, modelFolder)
+        sherpaOnnxCache[cacheKey] = transcriber
+        refreshSherpaOnnxCacheExpiration(for: cacheKey)
+        sherpaOnnxCacheLock.unlock()
+        return transcriber
+    }
+
+    private func removeSherpaOnnxCache(keepingCapacity: Bool) {
+        sherpaOnnxCacheLock.lock()
+        sherpaOnnxCacheExpirationTask?.cancel()
+        sherpaOnnxCacheExpirationTask = nil
+        sherpaOnnxCache.values.forEach { $0.stop() }
+        sherpaOnnxCache.removeAll(keepingCapacity: keepingCapacity)
+        sherpaOnnxCacheLock.unlock()
+    }
+
+    private func refreshSherpaOnnxCacheExpiration(for cacheKey: String) {
+        sherpaOnnxCacheExpirationTask?.cancel()
+        guard let keepAliveDuration = whisperKitKeepAliveDuration else {
+            sherpaOnnxCacheExpirationTask = nil
+            return
+        }
+        sherpaOnnxCacheExpirationTask = Task { [weak self] in
+            let nanoseconds = UInt64(max(keepAliveDuration, 0) * 1_000_000_000)
+            if nanoseconds > 0 {
+                try? await Task.sleep(nanoseconds: nanoseconds)
+            }
+            guard !Task.isCancelled else { return }
+            self?.expireSherpaOnnxCache(cacheKey: cacheKey)
+        }
+    }
+
+    private func expireSherpaOnnxCache(cacheKey: String) {
+        sherpaOnnxCacheLock.lock()
+        sherpaOnnxCache.removeValue(forKey: cacheKey)?.stop()
+        if sherpaOnnxCache.isEmpty {
+            sherpaOnnxCacheExpirationTask = nil
+        }
+        sherpaOnnxCacheLock.unlock()
+    }
+
     private var whisperKitKeepAliveDuration: TimeInterval? {
         (memoryOptimizationEnabledOverride?() ?? settingsStore.localSTTMemoryOptimizationEnabled)
             ? whisperKitKeepAliveDurationWhenMemoryOptimized
@@ -224,17 +309,26 @@ final class LocalModelTranscriber: TranscriptionProfileAwareTranscriber {
 // MARK: - Pre-warm support
 
 extension LocalModelTranscriber: RecordingPrewarmingTranscriber {
-    /// Eagerly initialises the WhisperKit CoreML pipeline so the first
-    /// real transcription call doesn't pay the cold-start penalty.
+    /// Eagerly initialises the active local ASR runtime (WhisperKit CoreML or
+    /// resident sherpa-onnx C API) so the first transcription call avoids cold load.
     func prepareForRecording() async {
-        guard settingsStore.localSTTModel == .whisperLocal || settingsStore.localSTTModel == .whisperLocalLarge else {
+        switch settingsStore.localSTTModel {
+        case .whisperLocal, .whisperLocalLarge:
+            removeSherpaOnnxCache(keepingCapacity: false)
+            guard let modelInfo = modelManager.preparedModelInfo(settingsStore: settingsStore) else { return }
+            let model = selectedModelIdentifier()
+            let transcriber = whisperKitTranscriber(for: model, modelFolder: modelInfo.storagePath)
+            try? await transcriber.prepare(onProgress: nil)
+
+        case .senseVoiceSmall, .qwen3ASR, .funASR:
             removeWhisperKitCache(keepingCapacity: false)
-            return
+            guard let modelInfo = modelManager.preparedModelInfo(settingsStore: settingsStore) else { return }
+            let transcriber = sherpaOnnxTranscriber(
+                for: settingsStore.localSTTModel,
+                modelFolder: modelInfo.storagePath
+            )
+            try? await transcriber.prepare()
         }
-        guard let modelInfo = modelManager.preparedModelInfo(settingsStore: settingsStore) else { return }
-        let model = selectedModelIdentifier()
-        let transcriber = whisperKitTranscriber(for: model, modelFolder: modelInfo.storagePath)
-        try? await transcriber.prepare(onProgress: nil)
     }
 
     func cancelPreparedRecording() async {
