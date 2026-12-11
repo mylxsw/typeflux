@@ -944,6 +944,7 @@
 "settings.models.card.custom.summary" = "Configure any compatible endpoint manually with your own base URL, model, and API key.";
 "settings.models.card.freeModel.summary" = "Choose from the available free text models.";
 "settings.models.card.openRouter.summary" = "OpenRouter's unified OpenAI-compatible API with a prefilled official endpoint and flexible model routing.";
+"settings.models.card.aimlAPI.summary" = "One AI/ML API key for chat models from OpenAI, Anthropic, Google, DeepSeek, Qwen and others through an OpenAI-compatible endpoint.";
 "settings.models.card.openAI.summary" = "OpenAI-hosted models with a fixed endpoint and built-in model suggestions.";
 "settings.models.card.anthropic.summary" = "Claude models through Anthropic's native Messages API with a simplified API key setup.";
 "settings.models.card.gemini.summary" = "Gemini models through Google's native Generative Language API.";
@@ -1939,7 +1940,7 @@
 "ask.settings.local.title" = "Keep new conversations";
 "ask.settings.local.subtitle" = "With Only on this Mac, new conversations are not uploaded to Typeflux Cloud and use the models you set up. Existing conversations stay where they are. You can pick either kind from the new conversation menu or the storage icon in the composer. When signed out, every conversation stays on this Mac.";
 "ask.settings.search.title" = "Web search on this Mac";
-"ask.settings.search.subtitle" = "Local conversations can search the web with your own Tavily, Brave Search or Cloudflare key, stored in the keychain.";
+"ask.settings.search.subtitle" = "Local conversations can search the web with your own Tavily, Brave Search, Cloudflare or AI/ML API key, stored in the keychain.";
 "ask.settings.search.provider" = "Search provider";
 "ask.settings.search.none" = "Off";
 "ask.settings.search.key" = "API key";

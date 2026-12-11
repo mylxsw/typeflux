@@ -197,6 +197,7 @@ struct AgentSearchForm: View {
         switch provider {
         case .tavily: URL(string: "https://app.tavily.com/")
         case .brave: URL(string: "https://api-dashboard.search.brave.com/")
+        case .aimlAPI: URL(string: "https://aimlapi.com/app/keys")
         case .none, .cloudflare: nil
         }
     }

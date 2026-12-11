@@ -935,6 +935,7 @@
 "settings.models.card.custom.summary" = "独自のベース URL、モデル、および API キーを使用して、互換性のあるエンドポイントを手動で構成します。";
 "settings.models.card.freeModel.summary" = "利用可能な無料のテキストモデルから選べます。";
 "settings.models.card.openRouter.summary" = "OpenRouter の統合された OpenAI 互換の API は、事前入力された公式エンドポイントと柔軟なモデル ルーティングを備えています。";
+"settings.models.card.aimlAPI.summary" = "1 つの AI/ML API キーで、OpenAI、Anthropic、Google、DeepSeek、Qwen などのチャットモデルを OpenAI 互換エンドポイント経由で利用します。";
 "settings.models.card.openAI.summary" = "固定エンドポイントと組み込みのモデル提案を備えた OpenAI でホストされるモデル。";
 "settings.models.card.anthropic.summary" = "Claude は、簡略化された API キー設定を使用して、Anthropic のネイティブ メッセージ API を通じてモデル化します。";
 "settings.models.card.gemini.summary" = "Gemini は、Google のネイティブ生成言語 API を介してモデル化します。";
@@ -1929,7 +1930,7 @@
 "ask.settings.local.title" = "新しい会話の保存先";
 "ask.settings.local.subtitle" = "「このMacのみ」を選ぶと、新しい会話は Typeflux Cloud にアップロードされず、設定したモデルを使います。既存の会話は変わりません。新規作成メニューや入力欄の保存先アイコンからいつでも選べます。サインアウト中は、すべての会話がこのMacに保存されます。";
 "ask.settings.search.title" = "この Mac でのウェブ検索";
-"ask.settings.search.subtitle" = "ローカルの会話では、キーチェーンに保存した自分の Tavily、Brave Search または Cloudflare のキーでウェブ検索できます。";
+"ask.settings.search.subtitle" = "ローカルの会話では、キーチェーンに保存した自分の Tavily、Brave Search、Cloudflare または AI/ML API のキーでウェブ検索できます。";
 "ask.settings.search.provider" = "検索サービス";
 "ask.settings.search.none" = "オフ";
 "ask.settings.search.key" = "API キー";

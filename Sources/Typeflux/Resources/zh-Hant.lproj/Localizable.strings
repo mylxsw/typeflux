@@ -942,6 +942,7 @@
 "settings.models.card.custom.summary" = "手動設定任意相容端點，自訂 Base URL、模型與 API Key。";
 "settings.models.card.freeModel.summary" = "從可用的免費文字模型中選擇。";
 "settings.models.card.openRouter.summary" = "使用 OpenRouter 統一的 OpenAI 相容 API，預填官方網址，並支援靈活選擇與路由模型。";
+"settings.models.card.aimlAPI.summary" = "使用一個 AI/ML API 金鑰，透過 OpenAI 相容介面呼叫 OpenAI、Anthropic、Google、DeepSeek、Qwen 等廠商的對話模型。";
 "settings.models.card.openAI.summary" = "使用 OpenAI 官方託管模型，內建固定網址與常用模型建議。";
 "settings.models.card.anthropic.summary" = "透過 Anthropic 原生 Messages API 使用 Claude 模型，只需填入 API Key。";
 "settings.models.card.gemini.summary" = "透過 Google 原生 Generative Language API 使用 Gemini 模型。";
@@ -1936,7 +1937,7 @@
 "ask.settings.local.title" = "新對話預設儲存在";
 "ask.settings.local.subtitle" = "選擇「僅存本機」後，新對話不會上傳到 Typeflux Cloud，只使用你設定的模型；既有對話不受影響。新增選單和輸入框裡的儲存圖示隨時可以改選。未登入時，所有對話都只儲存在本機。";
 "ask.settings.search.title" = "本機網頁搜尋";
-"ask.settings.search.subtitle" = "本機對話可使用你自己的 Tavily、Brave Search 或 Cloudflare 金鑰搜尋網頁，金鑰儲存在鑰匙圈中。";
+"ask.settings.search.subtitle" = "本機對話可使用你自己的 Tavily、Brave Search、Cloudflare 或 AI/ML API 金鑰搜尋網頁，金鑰儲存在鑰匙圈中。";
 "ask.settings.search.provider" = "搜尋服務";
 "ask.settings.search.none" = "關閉";
 "ask.settings.search.key" = "API 金鑰";

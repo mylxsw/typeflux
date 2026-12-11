@@ -31,6 +31,7 @@ enum LLMRemoteProvider: String, CaseIterable, Codable {
     case typefluxCloud
     case freeModel
     case openRouter
+    case aimlAPI
     case openAI
     case anthropic
     case gemini
@@ -74,6 +75,8 @@ enum LLMRemoteProvider: String, CaseIterable, Codable {
             L("provider.llm.custom")
         case .openRouter:
             "OpenRouter"
+        case .aimlAPI:
+            "AI/ML API"
         case .openAI:
             "OpenAI"
         case .anthropic:
@@ -109,8 +112,8 @@ enum LLMRemoteProvider: String, CaseIterable, Codable {
             .anthropic
         case .gemini:
             .gemini
-        case .typefluxCloud, .freeModel, .custom, .openRouter, .openAI, .deepSeek, .kimi, .qwen, .zhipu, .minimax,
-             .grok, .groq, .xiaomi, .openCodeZen, .openCodeGo:
+        case .typefluxCloud, .freeModel, .custom, .openRouter, .aimlAPI, .openAI, .deepSeek, .kimi, .qwen, .zhipu,
+             .minimax, .grok, .groq, .xiaomi, .openCodeZen, .openCodeGo:
             .openAICompatible
         }
     }
@@ -125,6 +128,8 @@ enum LLMRemoteProvider: String, CaseIterable, Codable {
             ""
         case .openRouter:
             "https://openrouter.ai/api/v1"
+        case .aimlAPI:
+            "https://api.aimlapi.com/v1"
         case .openAI:
             "https://api.openai.com/v1"
         case .anthropic:
@@ -219,6 +224,23 @@ enum LLMRemoteProvider: String, CaseIterable, Codable {
                 "z-ai/glm-4.5-air",
                 "qwen/qwen3.5-flash-02-23",
                 "deepseek/deepseek-v3.2"
+            ]
+        case .aimlAPI:
+            // IDs from GET https://api.aimlapi.com/v1/models?include=all (type openai/chat-completions);
+            // every entry supports streaming and tool calls.
+            return [
+                "openai/gpt-5.4-mini",
+                "openai/gpt-5.4-nano",
+                "openai/gpt-5-4",
+                "anthropic/claude-sonnet-4.6",
+                "anthropic/claude-haiku-latest",
+                "google/gemini-3.5-flash",
+                "google/gemini-3.1-flash-lite",
+                "deepseek/deepseek-v4-flash",
+                "moonshot/kimi-k2-6",
+                "zhipu/glm-5.1",
+                "alibaba/qwen3.6-plus",
+                "x-ai/grok-4-3"
             ]
         case .openAI:
             return [
@@ -335,8 +357,8 @@ enum LLMRemoteProvider: String, CaseIterable, Codable {
         switch self {
         case .openAI, .gemini:
             true
-        case .typefluxCloud, .freeModel, .custom, .openRouter, .anthropic, .deepSeek, .kimi, .qwen, .zhipu, .minimax,
-             .grok, .groq, .xiaomi, .openCodeZen, .openCodeGo:
+        case .typefluxCloud, .freeModel, .custom, .openRouter, .aimlAPI, .anthropic, .deepSeek, .kimi, .qwen, .zhipu,
+             .minimax, .grok, .groq, .xiaomi, .openCodeZen, .openCodeGo:
             false
         }
     }
@@ -351,6 +373,8 @@ enum LLMRemoteProvider: String, CaseIterable, Codable {
             .customLLM
         case .openRouter:
             .openRouter
+        case .aimlAPI:
+            .aimlAPI
         case .openAI:
             .openAI
         case .anthropic:
@@ -390,6 +414,8 @@ enum LLMRemoteProvider: String, CaseIterable, Codable {
             .custom
         case .openRouter:
             .openRouter
+        case .aimlAPI:
+            .aimlAPI
         case .openAI:
             .openAI
         case .anthropic:
