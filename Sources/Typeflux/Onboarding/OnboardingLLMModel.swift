@@ -442,6 +442,7 @@ extension OnboardingLLMModel {
         case .deepSeek: return URL(string: "https://platform.deepseek.com/api_keys")
         case .groq: return URL(string: "https://console.groq.com/keys")
         case .openRouter: return URL(string: "https://openrouter.ai/settings/keys")
+        case .aimlAPI: return URL(string: "https://aimlapi.com/app/keys")
         case .kimi: return URL(string: "https://platform.moonshot.cn/console/api-keys")
         case .qwen: return URL(string: "https://dashscope.console.aliyun.com/apiKey")
         case .zhipu: return URL(string: "https://open.bigmodel.cn/usercenter/proj-mgmt/apikey")

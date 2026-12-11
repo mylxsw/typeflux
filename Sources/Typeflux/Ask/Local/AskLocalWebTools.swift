@@ -10,8 +10,11 @@ struct AskLocalWebTools: Sendable {
     /// Resolves a host to its IP addresses; injectable for tests.
     var resolve: @Sendable (String) -> [String] = { AskLocalWebTools.addresses(of: $0) }
     var searchEndpoints: [AskSearchSettings.Provider: String] = [
-        .tavily: "https://api.tavily.com/search", .brave: "https://api.search.brave.com/res/v1/web/search"
+        .tavily: "https://api.tavily.com/search", .brave: "https://api.search.brave.com/res/v1/web/search",
+        .aimlAPI: "https://tools.aimlapi.com/v1/tools/run"
     ]
+    /// The AI/ML API key is only ever sent to this exact host over HTTPS.
+    static let aimlAPIToolsHost = "tools.aimlapi.com"
 
     var searchEnabled: Bool {
         searchProvider().isConfigured
@@ -160,7 +163,18 @@ struct AskLocalWebTools: Sendable {
         }
         let limit = min(max(count, 1), 10)
         var request: URLRequest
-        if provider == .tavily {
+        if provider == .aimlAPI {
+            guard endpoint.scheme?.lowercased() == "https", endpoint.host?.lowercased() == Self.aimlAPIToolsHost else {
+                throw AskLocalError.message("Web search is not configured.")
+            }
+            request = URLRequest(url: endpoint, timeoutInterval: 30)
+            request.httpMethod = "POST"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
+            request.httpBody = try JSONSerialization.data(withJSONObject: [
+                "tool": "web/search", "input": ["query": trimmed, "max_results": limit]
+            ] as [String: Any])
+        } else if provider == .tavily {
             request = URLRequest(url: endpoint, timeoutInterval: 15)
             request.httpMethod = "POST"
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -174,12 +188,29 @@ struct AskLocalWebTools: Sendable {
             request.setValue(key, forHTTPHeaderField: "X-Subscription-Token")
         }
         let (data, response) = try await session.data(for: request)
-        guard (response as? HTTPURLResponse)?.statusCode == 200, let body = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+        // The AI/ML API run endpoint answers 201 Created for a completed run.
+        let accepted: Set<Int> = provider == .aimlAPI ? [200, 201] : [200]
+        guard let status = (response as? HTTPURLResponse)?.statusCode, accepted.contains(status),
+              let body = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw AskLocalError.message("Search is temporarily unavailable.")
         }
-        let items = provider == .tavily
-            ? (body["results"] as? [[String: Any]] ?? []).map { ($0["title"] as? String ?? "", $0["url"] as? String ?? "", $0["content"] as? String ?? "") }
-            : ((body["web"] as? [String: Any])?["results"] as? [[String: Any]] ?? []).map { ($0["title"] as? String ?? "", $0["url"] as? String ?? "", $0["description"] as? String ?? "") }
+        func rows(_ list: Any?, snippet: String) -> [(String, String, String)] {
+            (list as? [[String: Any]] ?? []).map {
+                ($0["title"] as? String ?? "", $0["url"] as? String ?? "", $0[snippet] as? String ?? "")
+            }
+        }
+        let items: [(String, String, String)]
+        switch provider {
+        case .tavily:
+            items = rows(body["results"], snippet: "content")
+        case .aimlAPI:
+            guard body["is_error"] as? Bool != true else {
+                throw AskLocalError.message("Search is temporarily unavailable.")
+            }
+            items = rows((body["output"] as? [String: Any])?["results"], snippet: "snippet")
+        default:
+            items = rows((body["web"] as? [String: Any])?["results"], snippet: "description")
+        }
         guard !items.isEmpty else { return "No results." }
         return items.prefix(limit).enumerated().map { index, item in
             var line = "\(index + 1). \(item.0)\n   \(item.1)"
@@ -193,9 +224,14 @@ struct AskLocalWebTools: Sendable {
 /// Search-provider redirect preflight. This is not a socket destination guard
 /// and must not be used to enable general-purpose web_fetch.
 final class AskPublicRedirectPolicy: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
-    func urlSession(_: URLSession, task _: URLSessionTask, willPerformHTTPRedirection _: HTTPURLResponse,
+    func urlSession(_: URLSession, task: URLSessionTask, willPerformHTTPRedirection _: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
         guard let url = request.url, (try? AskLocalWebTools.checkPublic(url)) != nil else { return completionHandler(nil) }
+        // Requests to the AI/ML API host carry its key; never follow them to another host.
+        if task.originalRequest?.url?.host?.lowercased() == AskLocalWebTools.aimlAPIToolsHost,
+           url.host?.lowercased() != AskLocalWebTools.aimlAPIToolsHost {
+            return completionHandler(nil)
+        }
         completionHandler(request)
     }
 }

@@ -202,7 +202,7 @@ final class StudioModelsTests: XCTestCase {
 
     func testLLMProvidersDomain() {
         let llmProviders: [StudioModelProviderID] = [
-            .ollama, .freeModel, .customLLM, .openRouter, .openAI, .anthropic, .gemini,
+            .ollama, .freeModel, .customLLM, .openRouter, .aimlAPI, .openAI, .anthropic, .gemini,
             .deepSeek, .kimi, .qwen, .zhipu, .minimax, .grok, .xiaomi
         ]
         for provider in llmProviders {
