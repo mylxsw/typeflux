@@ -263,7 +263,8 @@ extension ScreenshotCaptureWindowPolicyTests {
         let preferred = try #require(displays.last?.id)
         let start = ContinuousClock.now
         var received: [CGDirectDisplayID] = []
-        let result = try await ScreenCaptureService().progressiveSnapshot(preferredDisplayID: preferred) { part in
+        let result = try await ScreenCaptureService().progressiveSnapshot(preferredDisplayID: preferred,
+                                                                          expectedDisplayIDs: []) { part in
             received.append(contentsOf: part.displays.map(\.id))
             print("PROGRESSIVE_CAPTURE displays=\(received.count) elapsed=\(start.duration(to: .now))")
         }

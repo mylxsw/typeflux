@@ -44,10 +44,18 @@ final class ScreenshotCoordinator {
     private var displayCaptureTask: Task<Void, Never>?
     private var captureTimeoutTask: Task<Void, Never>?
     var captureTimeout: Duration = .seconds(5)
-    var preferredDisplayID: () -> CGDirectDisplayID? = {
+    var displayTargets: () -> (preferred: CGDirectDisplayID?, expected: [CGDirectDisplayID]) = {
         let pointer = NSEvent.mouseLocation
-        let screen = NSScreen.screens.first { $0.frame.contains(pointer) }
-        return (screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
+        var preferred: CGDirectDisplayID?
+        var expected: [CGDirectDisplayID] = []
+        for screen in NSScreen.screens {
+            guard let id = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value,
+                  id != kCGNullDirectDisplay, CGDisplayIsOnline(id) != 0,
+                  CGDisplayMirrorsDisplay(id) == kCGNullDirectDisplay else { continue }
+            expected.append(id)
+            if preferred == nil, screen.frame.contains(pointer) { preferred = id }
+        }
+        return (preferred, expected)
     }
     /// A pin's copy or save in flight, so tests can wait for it.
     private(set) var pinTask: Task<Void, Never>?
@@ -173,7 +181,7 @@ final class ScreenshotCoordinator {
         state = .capturing
         followUpOnCommit = followUp
         let session = session
-        let preferredDisplay = preferredDisplayID()
+        let (preferredDisplay, expectedDisplays) = displayTargets()
         captureTimeoutTask = Task { [weak self, captureTimeout] in
             do { try await Task.sleep(for: captureTimeout) } catch { return }
             self?.captureTimedOut(session: session)
@@ -185,7 +193,8 @@ final class ScreenshotCoordinator {
             let result: Result<ScreenSnapshot, Error>
             do {
                 result = try await .success(captureQueue.capture {
-                    try await capture.progressiveSnapshot(preferredDisplayID: preferredDisplay) { [weak self] part in
+                    try await capture.progressiveSnapshot(preferredDisplayID: preferredDisplay,
+                                                          expectedDisplayIDs: expectedDisplays) { [weak self] part in
                         guard let self, self.session == session, self.captureTimeoutTask != nil else { return }
                         self.presentCapture(part, mode: mode, preferredDisplay: preferredDisplay)
                     }
