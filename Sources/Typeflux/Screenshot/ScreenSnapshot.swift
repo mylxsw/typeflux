@@ -30,6 +30,8 @@ struct ScreenSnapshot {
     var displays: [Display]
     /// On-screen windows front to back, after the request's exclusions.
     var windows: [Window]
+    /// Displays that could not be frozen in a progressive screenshot.
+    var failedDisplayIDs: [CGDirectDisplayID] = []
 
     func display(containing point: CGPoint) -> Display? {
         displays.first { $0.frame.contains(point) }

@@ -4,13 +4,14 @@ import XCTest
 
 @MainActor
 final class ScreenshotCoordinatorTests: XCTestCase {
-    private final class Overlay: ScreenshotOverlayPresenting {
+    final class Overlay: ScreenshotOverlayPresenting {
         private(set) var presented: [ScreenSnapshot] = []
         private(set) var appended: [ScreenSnapshot] = []
         func append(_ snapshot: ScreenSnapshot) { appended.append(snapshot) }
         private(set) var prewarms = 0
         func prewarm() { prewarms += 1 }
-        private(set) var fullScreenSelections = 0
+        private(set) var fullScreenDisplayIDs: [CGDirectDisplayID] = []
+        var fullScreenSelections: Int { fullScreenDisplayIDs.count }
         private(set) var dismissals = 0
         var onEvent: ((ScreenshotOverlayEvent) -> Void)?
         var isShowing = false
@@ -25,10 +26,9 @@ final class ScreenshotCoordinatorTests: XCTestCase {
         }
 
         /// The real overlay commits the region it selects.
-        var commitsOnFullScreen = false
-        func selectFullScreen() {
-            fullScreenSelections += 1
-            if commitsOnFullScreen { onEvent?(.committed) }
+        func selectFullScreen(displayID: CGDirectDisplayID) {
+            fullScreenDisplayIDs.append(displayID)
+            onEvent?(.committed)
         }
 
         private(set) var scrollRequests = 0
@@ -61,7 +61,7 @@ final class ScreenshotCoordinatorTests: XCTestCase {
         func dismiss() { dismissals += 1 }
     }
 
-    private final class Toasts: ScreenshotToastPresenting {
+    final class Toasts: ScreenshotToastPresenting {
         private(set) var shown: [ScreenshotToast] = []
         func show(_ toast: ScreenshotToast) { shown.append(toast) }
         func clear() { shown = [] }
@@ -69,13 +69,13 @@ final class ScreenshotCoordinatorTests: XCTestCase {
 
     private struct SaveFailure: LocalizedError { var errorDescription: String? { "disk full" } }
 
-    private struct Saved {
+    struct Saved {
         var png: Data
         var directory: URL
         var date: Date
     }
 
-    private final class Output: ScreenshotOutputting {
+    final class Output: ScreenshotOutputting {
 
         var copySucceeds = true
         var saveFails = false
@@ -160,16 +160,16 @@ final class ScreenshotCoordinatorTests: XCTestCase {
     private let longEditor = LongEditor()
     private var scrollCaptures: [ScrollCapture] = []
 
-    private let overlay = Overlay()
+    let overlay = Overlay()
     private let guide = Guide()
-    private let toasts = Toasts()
-    private let output = Output()
+    let toasts = Toasts()
+    let output = Output()
     private let directory = URL(fileURLWithPath: "/tmp/shots", isDirectory: true)
     private let date = Date(timeIntervalSince1970: 1_791_650_000)
     private var relaunches = 0
 
     /// Two displays: a 2× laptop and a 1× external display to its right.
-    nonisolated private static func snapshot() -> ScreenSnapshot {
+    nonisolated static func snapshot() -> ScreenSnapshot {
         ScreenSnapshot(displays: [
             .init(id: 1, frame: CGRect(x: 0, y: 0, width: 200, height: 100), scale: 2,
                   image: ScreenCaptureTestSupport.image(width: 400, height: 200)),
@@ -205,7 +205,7 @@ final class ScreenshotCoordinatorTests: XCTestCase {
         XCTAssertEqual(spy.events.last?.properties["error_kind"], "permission_denied")
     }
 
-    private func makeCoordinator(capturer: any ScreenCapturing = FakeScreenCapturer(.success(snapshot())),
+    func makeCoordinator(capturer: any ScreenCapturing = FakeScreenCapturer(.success(snapshot())),
                                  permission: FakeScreenCapturePermission = FakeScreenCapturePermission(granted: true),
                                  encode: ScreenshotCoordinator.Encoder? = nil,
                                  render: ScreenshotCoordinator.Renderer? = nil) -> ScreenshotCoordinator {
@@ -230,18 +230,27 @@ final class ScreenshotCoordinatorTests: XCTestCase {
     }
 
     @MainActor
-    private final class ProgressiveCapturer: ScreenCapturing {
+    final class ProgressiveCapturer: ScreenCapturing {
         var receive: (@MainActor (ScreenSnapshot) -> Void)?
         var continuation: CheckedContinuation<Void, Never>?
         var preferred: CGDirectDisplayID?
+        var expected: [CGDirectDisplayID] = []
+        var result = ScreenshotCoordinatorTests.snapshot()
+        var missingSecondary = false
         func snapshot(_ request: ScreenCaptureRequest) async throws -> ScreenSnapshot { ScreenshotCoordinatorTests.snapshot() }
         func progressiveSnapshot(preferredDisplayID: CGDirectDisplayID?,
+                                 expectedDisplayIDs: [CGDirectDisplayID],
                                  receive: @escaping @MainActor (ScreenSnapshot) -> Void) async throws -> ScreenSnapshot {
             preferred = preferredDisplayID
+            expected = expectedDisplayIDs
             self.receive = receive
-            let full = ScreenshotCoordinatorTests.snapshot()
+            var full = result
             receive(.init(displays: [full.displays[0]], windows: []))
             await withCheckedContinuation { continuation = $0 }
+            if missingSecondary {
+                full.displays.removeLast()
+                full.failedDisplayIDs = [2]
+            }
             return full
         }
     }
@@ -249,11 +258,12 @@ final class ScreenshotCoordinatorTests: XCTestCase {
     func testProgressiveCaptureIsEditableBeforeOtherScreensAndIgnoresLateCancelledResults() async throws {
         let capture = ProgressiveCapturer()
         let sut = makeCoordinator(capturer: capture)
-        sut.preferredDisplayID = { 1 }
+        sut.displayTargets = { (1, [1, 2]) }
         sut.start(mode: .region)
         for _ in 0..<100 where capture.continuation == nil { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertNotNil(capture.continuation)
         XCTAssertEqual(capture.preferred, 1)
+        XCTAssertEqual(capture.expected, [1, 2])
         XCTAssertEqual(sut.state, .selecting)
         XCTAssertEqual(sut.snapshot?.displays.count, 1)
         overlay.onEvent?(.committed)
@@ -381,11 +391,12 @@ final class ScreenshotCoordinatorTests: XCTestCase {
 
     func testFullScreenModeSelectsTheDisplayAtOnce() async {
         let sut = makeCoordinator()
+        sut.displayTargets = { (2, [1, 2]) }
 
         await started(sut, mode: .fullScreen)
 
         XCTAssertEqual(sut.state, .editing)
-        XCTAssertEqual(overlay.fullScreenSelections, 1)
+        XCTAssertEqual(overlay.fullScreenDisplayIDs, [2])
     }
 
     func testStartingAgainKeepsFramingAndEditingInTheSameSession() async {
@@ -539,6 +550,7 @@ final class ScreenshotCoordinatorTests: XCTestCase {
     func testGuideButtons() async throws {
         let permission = FakeScreenCapturePermission(granted: false)
         let sut = makeCoordinator(permission: permission)
+        sut.displayTargets = { (1, [1, 2]) }
         sut.start(mode: .fullScreen)
         let actions = try XCTUnwrap(guide.actions)
 
@@ -1089,7 +1101,7 @@ final class ScreenshotCoordinatorTests: XCTestCase {
     func testAFullScreenFollowUpEndsInIdleWhenSelectingCommits() async {
         let sut = makeCoordinator()
         sut.followUpHandler = followUps
-        overlay.commitsOnFullScreen = true
+        sut.displayTargets = { (1, [1, 2]) }
         sut.start(mode: .fullScreen, followUp: .askAI)
         await sut.pendingTask?.value
 
