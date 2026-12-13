@@ -131,7 +131,7 @@ struct ScreenCaptureServiceTests {
         let frozen = content
         let service = ScreenCaptureService(permission: FakeScreenCapturePermission(granted: true),
             captureControlWindowIDs: { [] }, loadDirectContent: { frozen })
-        let result = try await service.progressiveSnapshot(preferredDisplayID: 2) { part in
+        let result = try await service.progressiveSnapshot(preferredDisplayID: 2, expectedDisplayIDs: [1, 2]) { part in
             order.add("publish \(part.displays[0].id)")
         }
         #expect(order.events == ["capture 2", "publish 2", "capture 1", "publish 1"])
@@ -148,7 +148,7 @@ struct ScreenCaptureServiceTests {
         let frozen = content
         let service = ScreenCaptureService(permission: FakeScreenCapturePermission(granted: true), ownProcessID: 7,
             captureControlWindowIDs: { [10] }, loadContent: { frozen })
-        let result = try await service.progressiveSnapshot(preferredDisplayID: 1) { part in
+        let result = try await service.progressiveSnapshot(preferredDisplayID: 1, expectedDisplayIDs: [1, 2]) { part in
             #expect(part.displays.map(\.id) == [1])
             #expect(part.windows.map(\.id) == [11])
         }
@@ -391,7 +391,7 @@ extension ScreenCaptureServiceTests {
                 return filteredContent
             })
 
-        let result = try await service.progressiveSnapshot(preferredDisplayID: 2) { part in
+        let result = try await service.progressiveSnapshot(preferredDisplayID: 2, expectedDisplayIDs: [1, 2]) { part in
             let id = part.displays[0].id
             order.add("publish \(id)")
             if id == 2 { #expect(part.windows.map(\.id) == [11]) }
@@ -404,5 +404,41 @@ extension ScreenCaptureServiceTests {
         #expect(result.windows.map(\.id) == [11])
         #expect(result.display(id: 2)?.frame.origin == CGPoint(x: -1920, y: -180))
         #expect(result.display(id: 2)?.pixelSize == ScreenPixelSize(width: 1920, height: 1080))
+    }
+
+    @Test(arguments: [true, false], [CGDirectDisplayID(1), nil])
+    func progressiveCaptureReportsOrRecoversOmittedSecondary(available: Bool, preferred: CGDirectDisplayID?) async throws {
+        let order = CaptureOrder(), source = Source()
+        var direct = source.content()
+        direct.displays.removeLast()
+        direct.capture = { display, _, size in
+            order.add("direct \(display.id)")
+            return ScreenCaptureTestSupport.image(width: size.width, height: size.height)
+        }
+        let initial = direct
+        var second = source.content()
+        if !available { second.displays.removeLast() }
+        second.capture = { display, _, size in
+            order.add("filtered \(display.id)")
+            return ScreenCaptureTestSupport.image(width: size.width, height: size.height)
+        }
+        let fallback = second
+        let service = ScreenCaptureService(permission: FakeScreenCapturePermission(granted: true),
+            captureControlWindowIDs: { [] }, loadDirectContent: { initial },
+            loadContent: {
+                order.add("enumerate")
+                return fallback
+            })
+
+        let result = try await service.progressiveSnapshot(
+            preferredDisplayID: preferred, expectedDisplayIDs: [1, 2, 2, kCGNullDirectDisplay]
+        ) { part in
+            order.add("publish \(part.displays[0].id)")
+        }
+
+        let firstFrame = ["direct 1", "publish 1", "enumerate"]
+        #expect(order.events == (available ? firstFrame + ["filtered 2", "publish 2"] : firstFrame))
+        #expect(result.displays.map(\.id) == (available ? [1, 2] : [1]))
+        #expect(result.failedDisplayIDs == (available ? [] : [2]))
     }
 }

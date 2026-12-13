@@ -234,12 +234,15 @@ final class ScreenshotCoordinatorTests: XCTestCase {
         var receive: (@MainActor (ScreenSnapshot) -> Void)?
         var continuation: CheckedContinuation<Void, Never>?
         var preferred: CGDirectDisplayID?
+        var expected: [CGDirectDisplayID] = []
         var result = ScreenshotCoordinatorTests.snapshot()
         var missingSecondary = false
         func snapshot(_ request: ScreenCaptureRequest) async throws -> ScreenSnapshot { ScreenshotCoordinatorTests.snapshot() }
         func progressiveSnapshot(preferredDisplayID: CGDirectDisplayID?,
+                                 expectedDisplayIDs: [CGDirectDisplayID],
                                  receive: @escaping @MainActor (ScreenSnapshot) -> Void) async throws -> ScreenSnapshot {
             preferred = preferredDisplayID
+            expected = expectedDisplayIDs
             self.receive = receive
             var full = result
             receive(.init(displays: [full.displays[0]], windows: []))
@@ -255,11 +258,12 @@ final class ScreenshotCoordinatorTests: XCTestCase {
     func testProgressiveCaptureIsEditableBeforeOtherScreensAndIgnoresLateCancelledResults() async throws {
         let capture = ProgressiveCapturer()
         let sut = makeCoordinator(capturer: capture)
-        sut.preferredDisplayID = { 1 }
+        sut.displayTargets = { (1, [1, 2]) }
         sut.start(mode: .region)
         for _ in 0..<100 where capture.continuation == nil { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertNotNil(capture.continuation)
         XCTAssertEqual(capture.preferred, 1)
+        XCTAssertEqual(capture.expected, [1, 2])
         XCTAssertEqual(sut.state, .selecting)
         XCTAssertEqual(sut.snapshot?.displays.count, 1)
         overlay.onEvent?(.committed)
@@ -387,7 +391,7 @@ final class ScreenshotCoordinatorTests: XCTestCase {
 
     func testFullScreenModeSelectsTheDisplayAtOnce() async {
         let sut = makeCoordinator()
-        sut.preferredDisplayID = { 2 }
+        sut.displayTargets = { (2, [1, 2]) }
 
         await started(sut, mode: .fullScreen)
 
@@ -546,7 +550,7 @@ final class ScreenshotCoordinatorTests: XCTestCase {
     func testGuideButtons() async throws {
         let permission = FakeScreenCapturePermission(granted: false)
         let sut = makeCoordinator(permission: permission)
-        sut.preferredDisplayID = { 1 }
+        sut.displayTargets = { (1, [1, 2]) }
         sut.start(mode: .fullScreen)
         let actions = try XCTUnwrap(guide.actions)
 
@@ -1097,7 +1101,7 @@ final class ScreenshotCoordinatorTests: XCTestCase {
     func testAFullScreenFollowUpEndsInIdleWhenSelectingCommits() async {
         let sut = makeCoordinator()
         sut.followUpHandler = followUps
-        sut.preferredDisplayID = { 1 }
+        sut.displayTargets = { (1, [1, 2]) }
         sut.start(mode: .fullScreen, followUp: .askAI)
         await sut.pendingTask?.value
 

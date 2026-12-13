@@ -10,7 +10,7 @@ extension ScreenshotCoordinatorTests {
         capture.result.displays[1].image = ScreenCaptureTestSupport.image(width: 300, height: 150, gray: 1)
         let secondary = capture.result.displays[1]
         let sut = makeCoordinator(capturer: capture, encode: { try ScreenshotImageExporter.png($0, scale: $1) })
-        sut.preferredDisplayID = { 2 }
+        sut.displayTargets = { (2, [1, 2]) }
         sut.start(mode: .fullScreen)
         try await SettingsBehaviorTestSupport.wait { capture.continuation != nil }
         XCTAssertEqual(sut.state, .selecting)
@@ -40,8 +40,24 @@ extension ScreenshotCoordinatorTests {
         let capture = ProgressiveCapturer()
         capture.missingSecondary = true
         let sut = makeCoordinator(capturer: capture)
-        sut.preferredDisplayID = { 2 }
+        sut.displayTargets = { (2, [1, 2]) }
         sut.start(mode: .fullScreen)
+        try await SettingsBehaviorTestSupport.wait { capture.continuation != nil }
+        capture.continuation?.resume()
+        await sut.pendingTask?.value
+
+        XCTAssertEqual(sut.state, .selecting)
+        XCTAssertEqual(sut.snapshot?.displays.map(\.id), [1])
+        XCTAssertTrue(overlay.fullScreenDisplayIDs.isEmpty)
+        XCTAssertEqual(toasts.shown, [.displayUnavailable])
+    }
+
+    func testRegionKeepsPrimaryWhenNonpreferredDisplayIsUnavailable() async throws {
+        let capture = ProgressiveCapturer()
+        capture.missingSecondary = true
+        let sut = makeCoordinator(capturer: capture)
+        sut.displayTargets = { (1, [1, 2]) }
+        sut.start(mode: .region)
         try await SettingsBehaviorTestSupport.wait { capture.continuation != nil }
         capture.continuation?.resume()
         await sut.pendingTask?.value
@@ -55,7 +71,7 @@ extension ScreenshotCoordinatorTests {
     func testLateSecondaryAfterPartialTimeoutDoesNotReplaceTheWorkingDisplay() async throws {
         let capture = ProgressiveCapturer()
         let sut = makeCoordinator(capturer: capture)
-        sut.preferredDisplayID = { 1 }
+        sut.displayTargets = { (1, [1, 2]) }
         sut.captureTimeout = .milliseconds(300)
         sut.start()
         try await SettingsBehaviorTestSupport.wait { capture.continuation != nil }

@@ -39,11 +39,13 @@ protocol ScreenCapturing {
     /// throws `permissionDenied` instead, so a prompt only follows an explicit user action.
     func snapshot(_ request: ScreenCaptureRequest) async throws -> ScreenSnapshot
     func progressiveSnapshot(preferredDisplayID: CGDirectDisplayID?,
+                             expectedDisplayIDs: [CGDirectDisplayID],
                              receive: @escaping @MainActor (ScreenSnapshot) -> Void) async throws -> ScreenSnapshot
 }
 
 extension ScreenCapturing {
     func progressiveSnapshot(preferredDisplayID: CGDirectDisplayID?,
+                             expectedDisplayIDs: [CGDirectDisplayID],
                              receive: @escaping @MainActor (ScreenSnapshot) -> Void) async throws -> ScreenSnapshot {
         let result = try await snapshot(.init(windowExclusion: .screenshotControls))
         try Task.checkCancellation()
@@ -77,16 +79,18 @@ struct ScreenCaptureService: ScreenCapturing {
     }
 
     func snapshot(_ request: ScreenCaptureRequest) async throws -> ScreenSnapshot {
-        try await snapshot(request, preferredDisplayID: nil, receive: nil)
+        try await snapshot(request, preferredDisplayID: nil, expectedDisplayIDs: [], receive: nil)
     }
 
     func progressiveSnapshot(preferredDisplayID: CGDirectDisplayID?,
+                             expectedDisplayIDs: [CGDirectDisplayID],
                              receive: @escaping @MainActor (ScreenSnapshot) -> Void) async throws -> ScreenSnapshot {
         try await snapshot(.init(windowExclusion: .screenshotControls),
-                           preferredDisplayID: preferredDisplayID, receive: receive)
+                           preferredDisplayID: preferredDisplayID, expectedDisplayIDs: expectedDisplayIDs, receive: receive)
     }
 
     private func snapshot(_ request: ScreenCaptureRequest, preferredDisplayID: CGDirectDisplayID?,
+                          expectedDisplayIDs: [CGDirectDisplayID],
                           receive: (@MainActor (ScreenSnapshot) -> Void)?) async throws -> ScreenSnapshot {
         try Task.checkCancellation()
         guard permission.isGranted else { throw ScreenCaptureError.permissionDenied }
@@ -101,6 +105,7 @@ struct ScreenCaptureService: ScreenCapturing {
             guard useDirect, let receive else { throw error }
             content = try await measuredContent(direct: false)
             return try await progressiveCapture(content, preferredDisplayID: preferredDisplayID,
+                                                expectedDisplayIDs: expectedDisplayIDs,
                                                 excluded: [], allowFallback: false, receive: receive)
         }
         try Task.checkCancellation()
@@ -117,6 +122,7 @@ struct ScreenCaptureService: ScreenCapturing {
         }
         if let receive {
             return try await progressiveCapture(content, preferredDisplayID: preferredDisplayID,
+                                                expectedDisplayIDs: expectedDisplayIDs,
                                                 excluded: excludedWindows, allowFallback: useDirect, receive: receive)
         }
         let displays = Self.displays(content.displays, matching: request.displays)
@@ -156,13 +162,16 @@ struct ScreenCaptureService: ScreenCapturing {
     }
 
     private func progressiveCapture(_ content: ScreenCaptureContent, preferredDisplayID: CGDirectDisplayID?,
+                                    expectedDisplayIDs: [CGDirectDisplayID],
                                     excluded: [CGWindowID], allowFallback: Bool,
                                     receive: @MainActor (ScreenSnapshot) -> Void) async throws -> ScreenSnapshot {
-        var ids = content.displays.map(\.id)
+        // Capture the displays present at invocation, even if the first backend omits some.
+        var ids = expectedDisplayIDs.isEmpty ? content.displays.map(\.id) : expectedDisplayIDs
         if let preferredDisplayID {
-            ids.removeAll { $0 == preferredDisplayID }
             ids.insert(preferredDisplayID, at: 0)
         }
+        var seen = Set<CGDirectDisplayID>()
+        ids = ids.filter { $0 != kCGNullDirectDisplay && seen.insert($0).inserted }
         var captured: [ScreenSnapshot.Display] = []
         var firstError: Error?
         var excludedWindowIDs = Set(excluded)
