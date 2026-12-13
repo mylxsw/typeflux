@@ -45,7 +45,7 @@ protocol ScreenshotOverlayPresenting: AnyObject {
     func present(_ snapshot: ScreenSnapshot, onEvent: @escaping (ScreenshotOverlayEvent) -> Void)
     func append(_ snapshot: ScreenSnapshot)
     /// Selects the whole display under the pointer.
-    func selectFullScreen()
+    func selectFullScreen(displayID: CGDirectDisplayID)
     /// Hands the chosen region to a scrolling capture (`.scroll`), unless something is marked on it.
     func startScrollCapture()
     /// Uses the chosen region as the toolbar would (`.finish`); nothing happens without one.
@@ -74,6 +74,7 @@ enum ScreenshotToast: Equatable {
     case busy
     case recordingBusy
     case captureTimedOut
+    case displayUnavailable
     /// A scrolling capture stopped at the size limit.
     case scrollLimitReached
     /// The region did not scroll, so only its first frame was kept.

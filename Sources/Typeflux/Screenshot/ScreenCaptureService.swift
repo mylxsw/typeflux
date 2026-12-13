@@ -93,13 +93,17 @@ struct ScreenCaptureService: ScreenCapturing {
         let controls = request.windowExclusion == .screenshotControls ? await captureControlWindowIDs() : []
         try Task.checkCancellation()
         let useDirect = request.windowExclusion == .screenshotControls && controls.isEmpty && loadDirectContent != nil
-        let content = try await measuredContent(direct: useDirect)
-        try Task.checkCancellation()
-        var displays = Self.displays(content.displays, matching: request.displays)
-        if receive != nil, let index = displays.firstIndex(where: { $0.id == preferredDisplayID }) {
-            displays.insert(displays.remove(at: index), at: 0)
+        let content: ScreenCaptureContent
+        do {
+            content = try await measuredContent(direct: useDirect)
+        } catch {
+            try Task.checkCancellation()
+            guard useDirect, let receive else { throw error }
+            content = try await measuredContent(direct: false)
+            return try await progressiveCapture(content, preferredDisplayID: preferredDisplayID,
+                                                excluded: [], allowFallback: false, receive: receive)
         }
-        guard !displays.isEmpty else { throw ScreenCaptureError.unavailable }
+        try Task.checkCancellation()
         let excludedWindows: [CGWindowID]
         switch request.windowExclusion {
         case .ownApplication:
@@ -107,31 +111,16 @@ struct ScreenCaptureService: ScreenCapturing {
         case .screenshotControls:
             let controls = Set(controls)
             try Task.checkCancellation()
-            excludedWindows = content.windows.filter { $0.processID == ownProcessID && controls.contains($0.id) }.map(\.id)
+            excludedWindows = content.windows.filter {
+                $0.processID == ownProcessID && controls.contains($0.id)
+            }.map(\.id)
         }
         if let receive {
-            var captured: [ScreenSnapshot.Display] = []
-            // Publish the working display before starting any other pixel transfer.
-            // Remaining displays are sequential, so they cannot saturate all capture workers.
-            for (index, display) in displays.enumerated() {
-                try Task.checkCancellation()
-                let size = ScreenCaptureGeometry.pixelSize(pointSize: display.frame.size, scale: display.scale,
-                                                           resolution: request.resolution)
-                do {
-                    let raw = try await Self.capture(content, display: display, excluded: excludedWindows,
-                                                     size: size, index: index + 1, count: displays.count)
-                    try Task.checkCancellation()
-                    guard let image = ScreenCaptureGeometry.resized(raw, to: size) else { throw ScreenCaptureError.unavailable }
-                    let value = ScreenSnapshot.Display(id: display.id, frame: display.frame, scale: display.scale, image: image)
-                    captured.append(value)
-                    await receive(ScreenSnapshot(displays: [value], windows: (content.latestWindows?() ?? content.windows).filter { !excludedWindows.contains($0.id) }))
-                } catch {
-                    // A failed secondary monitor must not discard an editable primary screen.
-                    if captured.isEmpty || Task.isCancelled { throw error }
-                }
-            }
-            return ScreenSnapshot(displays: captured, windows: (content.latestWindows?() ?? content.windows).filter { !excludedWindows.contains($0.id) })
+            return try await progressiveCapture(content, preferredDisplayID: preferredDisplayID,
+                                                excluded: excludedWindows, allowFallback: useDirect, receive: receive)
         }
+        let displays = Self.displays(content.displays, matching: request.displays)
+        guard !displays.isEmpty else { throw ScreenCaptureError.unavailable }
         let images = try await withThrowingTaskGroup(of: (Int, CGImage).self) { group in
             for (index, display) in displays.enumerated() {
                 try Task.checkCancellation()
@@ -164,6 +153,78 @@ struct ScreenCaptureService: ScreenCapturing {
         )
         ShortcutLatency.record(.captureAssembled)
         return snapshot
+    }
+
+    private func progressiveCapture(_ content: ScreenCaptureContent, preferredDisplayID: CGDirectDisplayID?,
+                                    excluded: [CGWindowID], allowFallback: Bool,
+                                    receive: @MainActor (ScreenSnapshot) -> Void) async throws -> ScreenSnapshot {
+        var ids = content.displays.map(\.id)
+        if let preferredDisplayID {
+            ids.removeAll { $0 == preferredDisplayID }
+            ids.insert(preferredDisplayID, at: 0)
+        }
+        var captured: [ScreenSnapshot.Display] = []
+        var firstError: Error?
+        var excludedWindowIDs = Set(excluded)
+        func windows() -> [ScreenSnapshot.Window] {
+            (content.latestWindows?() ?? content.windows).filter { !excludedWindowIDs.contains($0.id) }
+        }
+
+        func captureDisplays(_ targets: [CGDirectDisplayID], from source: ScreenCaptureContent,
+                             excluding windowsToExclude: [CGWindowID]) async throws -> [CGDirectDisplayID] {
+            var failures: [CGDirectDisplayID] = []
+            for id in targets {
+                try Task.checkCancellation()
+                do {
+                    let index = (ids.firstIndex(of: id) ?? 0) + 1
+                    let value = try await Self.captureDisplay(id, from: source, excluding: windowsToExclude,
+                                                              index: index, count: ids.count)
+                    captured.append(value)
+                    await receive(ScreenSnapshot(displays: [value], windows: windows()))
+                } catch {
+                    try Task.checkCancellation()
+                    firstError = firstError ?? error
+                    failures.append(id)
+                }
+            }
+            return failures
+        }
+
+        // Publish working displays before waiting on enumeration or retrying failed targets.
+        var failed = try await captureDisplays(ids, from: content, excluding: excluded)
+        if allowFallback, !failed.isEmpty {
+            do {
+                let fallback = try await measuredContent(direct: false)
+                let controls = Set(await captureControlWindowIDs())
+                let fallbackExclusions = fallback.windows.filter {
+                    $0.processID == ownProcessID && controls.contains($0.id)
+                }.map(\.id)
+                excludedWindowIDs.formUnion(fallbackExclusions)
+                failed = try await captureDisplays(failed, from: fallback, excluding: fallbackExclusions)
+            } catch {
+                try Task.checkCancellation()
+            }
+        }
+        try Task.checkCancellation()
+        guard !captured.isEmpty else { throw firstError ?? ScreenCaptureError.unavailable }
+        return ScreenSnapshot(displays: captured, windows: windows(), failedDisplayIDs: failed)
+    }
+
+    private static func captureDisplay(_ id: CGDirectDisplayID, from source: ScreenCaptureContent,
+                                       excluding excludedWindows: [CGWindowID], index: Int,
+                                       count: Int) async throws -> ScreenSnapshot.Display {
+        guard let display = source.displays.first(where: { $0.id == id }) else {
+            throw ScreenCaptureError.unavailable
+        }
+        let size = ScreenCaptureGeometry.pixelSize(pointSize: display.frame.size, scale: display.scale,
+                                                   resolution: .native)
+        let raw = try await capture(source, display: display, excluded: excludedWindows, size: size,
+                                    index: index, count: count)
+        try Task.checkCancellation()
+        guard let image = ScreenCaptureGeometry.resized(raw, to: size) else {
+            throw ScreenCaptureError.unavailable
+        }
+        return .init(id: id, frame: display.frame, scale: display.scale, image: image)
     }
 
     private func measuredContent(direct: Bool) async throws -> ScreenCaptureContent {
