@@ -60,6 +60,9 @@ final class ScreenshotToastController: ScreenshotToastPresenting {
         case .captureTimedOut:
             Content(message: L("screenshot.toast.captureTimedOut"), symbol: "exclamationmark.triangle",
                     isError: true, duration: 5)
+        case .displayUnavailable:
+            Content(message: L("screenshot.toast.displayUnavailable"), symbol: "exclamationmark.triangle",
+                    isError: true, duration: 5)
         case .scrollLimitReached:
             Content(message: L("screenshot.toast.scrollLimit"), symbol: "ruler", duration: 3)
         case .scrollUnavailable:

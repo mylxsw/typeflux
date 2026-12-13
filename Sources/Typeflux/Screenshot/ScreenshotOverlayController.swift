@@ -176,9 +176,8 @@ final class ScreenshotOverlayController: ScreenshotOverlayPresenting {
         }
     }
 
-    func selectFullScreen() {
-        guard let view = views.first(where: { $0.selection.rect != nil }) ?? viewUnderPointer() else { return }
-        view.selectAll()
+    func selectFullScreen(displayID: CGDirectDisplayID) {
+        views.first { $0.display.id == displayID }?.selectAll()
     }
 
     func startScrollCapture() {

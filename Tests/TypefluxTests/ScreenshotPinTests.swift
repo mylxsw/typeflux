@@ -34,7 +34,7 @@ final class ScreenshotPinTests: XCTestCase {
         func present(_ snapshot: ScreenSnapshot, onEvent: @escaping (ScreenshotOverlayEvent) -> Void) {
             self.onEvent = onEvent
         }
-        func selectFullScreen() {}
+        func selectFullScreen(displayID: CGDirectDisplayID) {}
         func startScrollCapture() {}
         func finish(_ action: ScreenshotOutputAction) {
             onEvent?(.finish(action, displayID: 1, rect: CGRect(x: 10, y: 20, width: 50, height: 30)))
