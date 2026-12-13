@@ -56,7 +56,7 @@ struct ScreenRecordingCoordinatorTests {
             event = onEvent
         }
 
-        func selectFullScreen() {}
+        func selectFullScreen(displayID: CGDirectDisplayID) {}
         func startScrollCapture() {}
         func finish(_ action: ScreenshotOutputAction) {
             event?(.finish(action, displayID: 1, rect: CGRect(x: 10, y: 20, width: 100, height: 80)))

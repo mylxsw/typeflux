@@ -7426,6 +7426,7 @@
 
 "screenshot.toast.recordingBusy" = "请先关闭录屏设置或停止录屏，再进行截图。";
 "screenshot.toast.captureTimedOut" = "系统截图服务响应超时，已取消本次截图，请稍后重试。";
+"screenshot.toast.displayUnavailable" = "部分屏幕截图失败，仍可在可用屏幕上截图。";
 
 "ask.home.notes" = "笔记";
 

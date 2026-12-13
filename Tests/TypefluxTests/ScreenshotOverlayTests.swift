@@ -570,8 +570,10 @@ final class ScreenshotOverlayTests: XCTestCase {
         XCTAssertEqual(controller.viewUnderPointer()?.display.id, 2)
         XCTAssertEqual(controller.views[1].selection.pointer, CGPoint(x: 50, y: 20), "The loupe shows at once")
 
-        // The shortcut again: the display under the pointer.
-        controller.selectFullScreen()
+        // A missing target never commits another display.
+        controller.selectFullScreen(displayID: 999)
+        XCTAssertTrue(events.isEmpty)
+        controller.selectFullScreen(displayID: 2)
         XCTAssertEqual(controller.views[1].selection.rect, CGRect(x: 0, y: 0, width: 300, height: 150))
 
         // An outside click on the other display keeps the crop. A drag transfers it.
@@ -588,7 +590,7 @@ final class ScreenshotOverlayTests: XCTestCase {
         first.mouseDragged(to: CGPoint(x: 60, y: 40))
         first.mouseUp(at: CGPoint(x: 60, y: 40))
         XCTAssertNil(controller.views[1].selection.rect)
-        controller.selectFullScreen()
+        controller.selectFullScreen(displayID: 1)
         XCTAssertEqual(first.selection.rect, CGRect(x: 0, y: 0, width: 200, height: 100),
                        "The display that has the selection")
 
@@ -636,7 +638,7 @@ final class ScreenshotOverlayTests: XCTestCase {
         XCTAssertTrue(panels.allSatisfy { !$0.isVisible && $0.contentView == nil })
         view.handleKeyDown(Key.escape, modifiers: [])
         XCTAssertTrue(events.isEmpty)
-        controller.selectFullScreen()
+        controller.selectFullScreen(displayID: 1)
         controller.dismiss()
     }
 

@@ -41,12 +41,21 @@ final class ScreenshotCoordinator {
     /// The capture or delivery in flight, so tests can wait for it.
     private(set) var pendingTask: Task<Void, Never>?
     private let captureQueue = ScreenshotTaskQueue<ScreenSnapshot>()
+    private var displayCaptureTask: Task<Void, Never>?
     private var captureTimeoutTask: Task<Void, Never>?
     var captureTimeout: Duration = .seconds(5)
-    var preferredDisplayID: () -> CGDirectDisplayID? = {
+    var displayTargets: () -> (preferred: CGDirectDisplayID?, expected: [CGDirectDisplayID]) = {
         let pointer = NSEvent.mouseLocation
-        let screen = NSScreen.screens.first { $0.frame.contains(pointer) }
-        return (screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
+        var preferred: CGDirectDisplayID?
+        var expected: [CGDirectDisplayID] = []
+        for screen in NSScreen.screens {
+            guard let id = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value,
+                  id != kCGNullDirectDisplay, CGDisplayIsOnline(id) != 0,
+                  CGDisplayMirrorsDisplay(id) == kCGNullDirectDisplay else { continue }
+            expected.append(id)
+            if preferred == nil, screen.frame.contains(pointer) { preferred = id }
+        }
+        return (preferred, expected)
     }
     /// A pin's copy or save in flight, so tests can wait for it.
     private(set) var pinTask: Task<Void, Never>?
@@ -172,40 +181,33 @@ final class ScreenshotCoordinator {
         state = .capturing
         followUpOnCommit = followUp
         let session = session
+        let (preferredDisplay, expectedDisplays) = displayTargets()
         captureTimeoutTask = Task { [weak self, captureTimeout] in
             do { try await Task.sleep(for: captureTimeout) } catch { return }
-            guard let self, self.session == session, self.state == .capturing else { return }
-            ShortcutLatency.record(.failed)
-            self.analyticsRun?.finish(.failed, properties: ["error_kind": "capture_timeout"])
-            self.teardown()
-            self.toast.show(.captureTimedOut)
+            self?.captureTimedOut(session: session)
         }
         let capture = capture
-        let preferredDisplay = preferredDisplayID()
         let captureQueue = captureQueue
-        pendingTask = Task { [weak self] in
+        let displayCaptureTask = Task { [weak self] in
             ShortcutLatency.record(.captureStarted)
             let result: Result<ScreenSnapshot, Error>
             do {
                 result = try await .success(captureQueue.capture {
-                    try await capture.progressiveSnapshot(preferredDisplayID: preferredDisplay) { [weak self] part in
-                        guard let self, self.session == session else { return }
-                        if self.state == .capturing {
-                            self.didCapture(.success(part), mode: mode, followUp: followUp, session: session)
-                        } else if self.state == .selecting || self.state == .editing {
-                            self.snapshot?.displays.append(contentsOf: part.displays)
-                            self.overlay.append(part)
-                        }
+                    try await capture.progressiveSnapshot(preferredDisplayID: preferredDisplay,
+                                                          expectedDisplayIDs: expectedDisplays) { [weak self] part in
+                        guard let self, self.session == session, self.captureTimeoutTask != nil else { return }
+                        self.presentCapture(part, mode: mode, preferredDisplay: preferredDisplay)
                     }
                 })
             } catch {
                 result = .failure(error)
             }
             ShortcutLatency.record(.captureFinished)
-            if self?.state == .capturing {
-                self?.didCapture(result, mode: mode, followUp: followUp, session: session)
-            }
+            self?.completeDisplayCapture(result, mode: mode, followUp: followUp,
+                                         preferredDisplay: preferredDisplay, session: session)
         }
+        self.displayCaptureTask = displayCaptureTask
+        pendingTask = displayCaptureTask
     }
 
     /// Esc, or anything else that abandons the screenshot.
@@ -270,32 +272,76 @@ final class ScreenshotCoordinator {
 
     // MARK: Session
 
-    private func didCapture(_ result: Result<ScreenSnapshot, Error>, mode: ScreenshotMode,
-                            followUp: ScreenshotFollowUp?, session: Int) {
-        // Esc during the capture ends the session; its late result is dropped.
-        guard session == self.session, state == .capturing else { ShortcutLatency.record(.superseded); return }
+    private func captureTimedOut(session: Int) {
+        guard self.session == session else { return }
+        if state == .selecting || state == .editing {
+            stopCapturingDisplays()
+            toast.show(.displayUnavailable)
+        } else if state == .capturing {
+            ShortcutLatency.record(.failed)
+            analyticsRun?.finish(.failed, properties: ["error_kind": "capture_timeout"])
+            teardown()
+            toast.show(.captureTimedOut)
+        }
+    }
+
+    private func completeDisplayCapture(_ result: Result<ScreenSnapshot, Error>, mode: ScreenshotMode,
+                                        followUp: ScreenshotFollowUp?, preferredDisplay: CGDirectDisplayID?,
+                                        session: Int) {
+        guard self.session == session, captureTimeoutTask != nil else { return }
         captureTimeoutTask?.cancel()
         captureTimeoutTask = nil
+        displayCaptureTask = nil
         switch result {
         case let .success(snapshot):
-            self.snapshot = snapshot
-            state = .selecting
-            scrollsOnCommit = mode == .scrolling
-            overlay.present(snapshot) { [weak self] event in self?.handle(event) }
-            if mode == .fullScreen {
-                overlay.selectFullScreen()
-                // Selecting may already have committed the region, and even finished it for a follow-up.
-                if state == .selecting { state = .editing }
+            if state == .capturing {
+                guard !snapshot.displays.isEmpty else {
+                    captureFailed(ScreenCaptureError.unavailable, mode: mode, followUp: followUp)
+                    return
+                }
+                presentCapture(snapshot, mode: mode, preferredDisplay: preferredDisplay)
+            }
+            guard self.session == session, state == .selecting || state == .editing else { return }
+            let targetMissing = mode == .fullScreen && snapshot.displays.allSatisfy { $0.id != preferredDisplay }
+            if targetMissing || !snapshot.failedDisplayIDs.isEmpty {
+                toast.show(.displayUnavailable)
             }
         case let .failure(error):
-            ShortcutLatency.record(.failed)
-            analyticsRun?.finish(.failed, properties: ["error_kind": "capture_failed"])
-            teardown()
-            if (error as? ScreenCaptureError) == .permissionDenied {
-                presentPermissionGuide(mode: mode, followUp: followUp)
-            } else {
-                toast.show(.failed)
+            if state == .capturing {
+                captureFailed(error, mode: mode, followUp: followUp)
+            } else if state == .selecting || state == .editing {
+                toast.show(.displayUnavailable)
             }
+        }
+    }
+
+    private func presentCapture(_ part: ScreenSnapshot, mode: ScreenshotMode, preferredDisplay: CGDirectDisplayID?) {
+        guard !part.displays.isEmpty else { return }
+        switch state {
+        case .capturing:
+            snapshot = part
+            state = .selecting
+            scrollsOnCommit = mode == .scrolling
+            overlay.present(part) { [weak self] event in self?.handle(event) }
+        case .selecting, .editing:
+            snapshot?.displays.append(contentsOf: part.displays)
+            overlay.append(part)
+        default:
+            return
+        }
+        if state == .selecting, mode == .fullScreen, let preferredDisplay, part.display(id: preferredDisplay) != nil {
+            overlay.selectFullScreen(displayID: preferredDisplay)
+        }
+    }
+
+    private func captureFailed(_ error: Error, mode: ScreenshotMode, followUp: ScreenshotFollowUp?) {
+        ShortcutLatency.record(.failed)
+        analyticsRun?.finish(.failed, properties: ["error_kind": "capture_failed"])
+        teardown()
+        if (error as? ScreenCaptureError) == .permissionDenied {
+            presentPermissionGuide(mode: mode, followUp: followUp)
+        } else {
+            toast.show(.failed)
         }
     }
 
@@ -369,6 +415,7 @@ final class ScreenshotCoordinator {
         // The overlay closes first, so the user is back at once; encoding runs off the main thread.
         let source = editSource
         state = .finishing
+        stopCapturingDisplays()
         overlay.dismiss()
         longImageEditor.dismiss()
         snapshot = nil
@@ -628,6 +675,7 @@ final class ScreenshotCoordinator {
         overlay.dismiss()
         snapshot = nil
         state = .scrolling
+        stopCapturingDisplays()
         let capture = makeScrollCapture(region)
         scrollCapture = capture
         let session = session
@@ -677,6 +725,13 @@ final class ScreenshotCoordinator {
         }
     }
 
+    private func stopCapturingDisplays() {
+        captureTimeoutTask?.cancel()
+        captureTimeoutTask = nil
+        displayCaptureTask?.cancel()
+        displayCaptureTask = nil
+    }
+
     private func teardown() {
         // A capture for the stitch panel, kept or abandoned, returns to it.
         if capturesForStitch {
@@ -686,8 +741,7 @@ final class ScreenshotCoordinator {
         editSource = nil
         analyticsRun?.finish(.cancelled)
         analyticsRun = nil
-        captureTimeoutTask?.cancel()
-        captureTimeoutTask = nil
+        stopCapturingDisplays()
         pendingTask?.cancel()
         pendingTask = nil
         overlay.dismiss()

@@ -7434,6 +7434,7 @@
 
 "screenshot.toast.recordingBusy" = "スクリーンショットを撮る前に、録画設定を閉じるか録画を停止してください。";
 "screenshot.toast.captureTimedOut" = "画面キャプチャサービスがタイムアウトしたため、このスクリーンショットをキャンセルしました。しばらくしてから再試行してください。";
+"screenshot.toast.displayUnavailable" = "一部のディスプレイをキャプチャできませんでした。利用可能なディスプレイは引き続き使えます。";
 
 // Launcher quick note capture
 "ask.noteCapture.title" = "クイックメモ";

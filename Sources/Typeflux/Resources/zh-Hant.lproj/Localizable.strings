@@ -7437,6 +7437,7 @@
 
 "screenshot.toast.recordingBusy" = "請先關閉錄影設定或停止錄影，再進行截圖。";
 "screenshot.toast.captureTimedOut" = "系統截圖服務回應逾時，已取消本次截圖，請稍後再試。";
+"screenshot.toast.displayUnavailable" = "部分螢幕擷取失敗，仍可在可用螢幕上擷取畫面。";
 
 // Launcher quick note capture
 "ask.noteCapture.title" = "快速記錄";
