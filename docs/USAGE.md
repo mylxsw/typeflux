@@ -35,10 +35,12 @@ Depending on your provider setup, you may also need:
 
 ### Install from a release build
 
-1. Download the latest release artifact from the project release page.
+1. Download the latest build from [Typeflux releases](https://github.com/mylxsw/typeflux/releases/latest).
 2. Unzip `Typeflux.zip` or open `Typeflux.dmg`.
 3. Drag `Typeflux.app` into `/Applications`.
 4. Launch the app.
+
+These steps install the full Typeflux app. If you only want voice input, use [Typeflux Classic releases](https://github.com/mylxsw/typeflux-classic/releases/latest) instead. Both editions install as `Typeflux.app`, so installing one replaces the other rather than adding a second app. Your local history and settings are kept.
 
 ### Run from source during development
 
