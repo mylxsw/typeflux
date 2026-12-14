@@ -1232,7 +1232,8 @@ struct AskConversationView: View {
 
     /// Whether `statusArea` shows anything, so an empty one adds no gap to the transcript.
     private var hasStatus: Bool {
-        model.visibleVisionSwitch != nil || model.error != nil || model.imageRecoveryTarget != nil
+        model.isGeneratingImage || model.visibleVisionSwitch != nil || model.error != nil
+            || model.imageRecoveryTarget != nil
             || (model.taskModeHandoff == nil && ((stoppedRun && !stepLimitEnded) || resumable || model.hasRecoveryNotice))
             || creditPaused
     }
@@ -1254,6 +1255,10 @@ struct AskConversationView: View {
 
     @ViewBuilder private var statusArea: some View {
         let showsHandoff = model.taskModeHandoff != nil
+        if model.isGeneratingImage {
+            AskSystemLine(text: L("ask.image.cloudBillingHint"))
+                .accessibilityIdentifier("ask.image.cloudBillingHint")
+        }
         if creditPaused {
             AskCreditPauseSection(model: model, auth: auth)
         }

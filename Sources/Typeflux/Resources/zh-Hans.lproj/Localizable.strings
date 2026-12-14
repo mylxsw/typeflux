@@ -7639,6 +7639,7 @@
 "ask.image.loadingHint" = "图片即将显示在这里。";
 "ask.image.stopWaiting" = "停止等待";
 "ask.image.stopHint" = "停止本轮回复；云端图片仍可能生成完成并计费。";
+"ask.image.cloudBillingHint" = "停止等待后，已提交的云端任务仍可能继续生成并计费。";
 
 // Image approval details
 "ask.approval.q.imageGenerate" = "允许生成图片？";
