@@ -191,6 +191,17 @@ private struct ImageRecoveryHistory: AskDeviceTransporting {
     }
 }
 
+private actor ImageRecoveryModelClient: AskModelCompleting {
+    private(set) var calls = 0
+
+    func complete(provider _: RegisteredProvider, connection _: SettingsStore.TextLLMConfiguration,
+                  payload _: String, onUsage _: (@Sendable (AskTokenUsage) async -> Void)?,
+                  onProgress _: (@Sendable (AskStreamProgress) async -> Void)?) async throws -> (String, [AskToolCall]) {
+        calls += 1
+        throw URLError(.unsupportedURL)
+    }
+}
+
 @Suite(.serialized, .exclusiveUIState)
 @MainActor struct AskImageResultRecoveryTests {
     private func api(_ root: URL, http: ImageRecoveryHTTP) -> AskApplicationAPI {
@@ -321,6 +332,115 @@ private struct ImageRecoveryHistory: AskDeviceTransporting {
             #expect(read.value(forHTTPHeaderField: "Authorization") == "Bearer token-a")
             #expect(read.httpBody == nil && read.value(forHTTPHeaderField: "Idempotency-Key") == nil)
         }
+    }
+
+    @Test(arguments: [true, false])
+    func terminalImageRecoveryKeepsStopMetadataOutOfModelAndCache(succeeds: Bool) async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let defaultsName = "image-reconciliation-" + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: defaultsName))
+        defer {
+            defaults.removePersistentDomain(forName: defaultsName)
+            try? FileManager.default.removeItem(at: root)
+        }
+        let http = ImageRecoveryHTTP(), app = api(root, http: http)
+        let name = succeeds ? "image_edit" : "image_generate"
+        let (pending, target) = try await propose(name, editing: succeeds, api: app)
+        let runID = try #require(pending.run?.id)
+        let waiting = Task {
+            try await app.result(conversationId: pending.id, request: .init(approveExecution: true, runId: runID,
+                deviceId: "device", toolCallId: target.callId, content: "", isError: false), token: "token-a")
+        }
+        defer { waiting.cancel() }
+        try await waitForRequest(http, path: "/api/v1/image-jobs")
+        for _ in 0..<300 {
+            let live = try await app.conversation(id: pending.id, token: "token-a")
+            if live.messages.last?.imageJobs?[target.callId] != nil { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let stopped = try await app.cancel(conversationId: pending.id, runId: runID, token: "token-a")
+        _ = try await waiting.value
+        let cancelled = try #require(stopped.messages.last)
+        try #require(cancelled.harness?.outcome?.safeStatus == .cancelled)
+        try #require(cancelled.diagnostic != nil)
+
+        let cacheURL = root.appendingPathComponent("presentation.sqlite")
+        let cache = try AskConversationCache(url: cacheURL)
+        let modelClient = ImageRecoveryModelClient()
+        let library = AskModelLibrary(defaults: defaults, automaticallyLoadsCatalog: false)
+        func makeModel(cache: AskConversationCache) -> AskConversationModel {
+            let model = AskConversationModel(api: app, cache: cache, tools: AskTestTools(), capture: AskTestCapture(),
+                deviceId: "device", modelLibrary: library, defaults: defaults,
+                session: { ("a", "token-a") }, modelClient: modelClient)
+            model.automaticRecoveryEnabled = false
+            return model
+        }
+
+        let model = makeModel(cache: cache)
+        defer { model.resetSession() }
+        await model.select(pending.id)
+        try #require(model.selected?.messages.last?.harness?.outcome?.safeStatus == .cancelled)
+        let requestCount = await http.requests.count
+        await http.setState(succeeds ? "succeeded" : "failed")
+        try await model.checkImageResult(target)
+        let displayed = try #require(model.selected)
+        let result = try #require(displayed.messages.last)
+        assertTerminalImageDisplay(in: displayed, target: target, resultID: cancelled.id, succeeds: succeeds)
+        let recorded = try #require(try await cache.load(id: pending.id, owner: "a"))
+        assertTerminalImageDisplay(in: recorded, target: target, resultID: cancelled.id, succeeds: succeeds)
+        #expect(displayed.reconciling(stopped).messages.last == result)
+
+        // A delayed observer can save the stopped revision after the GET completed.
+        try await cache.save(stopped, owner: "a")
+        let reopenedCache = try AskConversationCache(url: cacheURL)
+        let stored = try #require(try await reopenedCache.load(id: pending.id, owner: "a"))
+        assertTerminalImageDisplay(in: stored, target: target, resultID: cancelled.id, succeeds: succeeds)
+        let reopened = makeModel(cache: reopenedCache)
+        defer { reopened.resetSession() }
+        await reopened.select(pending.id)
+        let reopenedValue = try #require(reopened.selected)
+        assertTerminalImageDisplay(in: reopenedValue, target: target, resultID: cancelled.id, succeeds: succeeds)
+
+        // With no typed job receipt, preserve the generic legacy merge.
+        var legacy = displayed
+        let origin = try #require(legacy.messages.firstIndex { $0.id == target.messageId })
+        legacy.messages[origin].imageJobs = nil
+        #expect(legacy.reconciling(stopped).messages.last?.harness == cancelled.harness)
+        #expect(legacy.reconciling(stopped).messages.last?.diagnostic == cancelled.diagnostic)
+        legacy.messages[origin].imageJobs = stopped.messages[origin].imageJobs
+        #expect(legacy.reconciling(stopped).messages.last?.harness == cancelled.harness)
+        legacy.messages[origin].imageJobs = displayed.messages[origin].imageJobs
+        legacy.messages[origin].toolCalls?[0].function.name = "web_fetch"
+        #expect(legacy.reconciling(stopped).messages.last?.harness == cancelled.harness)
+
+        let reads = await Array(http.requests.dropFirst(requestCount))
+        let modelCalls = await modelClient.calls
+        let read = try #require(reads.first)
+        let path = "/api/v1/image-jobs/" + ImageRecoveryHTTP.id
+        #expect(reads.count == 1 && read.httpMethod == "GET" && read.url?.path == path)
+        let authorized = read.value(forHTTPHeaderField: "Authorization") == "Bearer token-a"
+        #expect(authorized && read.httpBody == nil)
+        #expect(modelCalls == 0)
+        print("IMAGE_RECOVERY tool=\(name) success=\(succeeds) requests=\(reads.count) "
+            + "method=\(read.httpMethod ?? "?") path=\(read.url?.path ?? "?") authenticated=\(authorized) "
+            + "submissions=\(reads.filter { $0.httpMethod == "POST" && $0.url?.path == "/api/v1/image-jobs" }.count) "
+            + "uploads=\(reads.filter { $0.url?.path == "/api/v1/image-assets" }.count) modelCalls=\(modelCalls)")
+    }
+
+    private func assertTerminalImageDisplay(in conversation: AskConversation, target: AskImageResultTarget,
+                                            resultID: String, succeeds: Bool) {
+        guard let result = conversation.messages.first(where: { $0.id == resultID }),
+              let source = conversation.messages.first(where: { $0.id == target.messageId }) else {
+            Issue.record("Missing the original assistant or tool message")
+            return
+        }
+        #expect(result.isError == !succeeds)
+        #expect(result.harness == nil && result.diagnostic == nil)
+        #expect(result.generatedImage?.assetId == (succeeds ? ImageRecoveryHTTP.id : nil))
+        #expect(AskPresentation.toolState(result: result) == (succeeds ? .done : .failed))
+        let group = AskActivityGroup(id: source.id, messages: [source])
+        let status = AskActivity.status(group, results: [result], streamingId: nil, approvalToolId: nil)
+        #expect(status == (succeeds ? .done : .failed))
     }
 
     @Test func lateTerminalResponseReplacesOnlyStoppedResult() async throws {
