@@ -7709,6 +7709,7 @@
 "ask.image.loadingHint" = "ここに画像が表示されます。";
 "ask.image.stopWaiting" = "待機を停止";
 "ask.image.stopHint" = "この返信を停止します。クラウドで画像の生成が完了し、料金が発生する場合があります。";
+"ask.image.cloudBillingHint" = "待機を停止しても、送信済みのクラウド生成は続行され、料金が発生する場合があります。";
 "terminal.launcher.label" = "ターミナル";
 "terminal.launcher.destination" = "ランチャー";
 "terminal.launcher.windowDestination" = "独立したウィンドウ";
