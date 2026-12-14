@@ -18,6 +18,8 @@ struct AskActivityBlock: View, Equatable {
     var runningToolIDs: Set<String> = []
     var queuedToolIDs: Set<String> = []
     var imageRunActive = true
+    var imageConversationID: String?
+    var imageAccount: String?
     var imageStartedAt: [String: Date] = [:]
     /// The run's step count from `AskRunPhase`, for the block that carries the run.
     var runStep: Int?
@@ -40,6 +42,7 @@ struct AskActivityBlock: View, Equatable {
             && lhs.streamingId == rhs.streamingId && lhs.approvalToolId == rhs.approvalToolId
             && lhs.runningToolIDs == rhs.runningToolIDs && lhs.queuedToolIDs == rhs.queuedToolIDs
             && lhs.imageRunActive == rhs.imageRunActive && lhs.imageStartedAt == rhs.imageStartedAt
+            && lhs.imageConversationID == rhs.imageConversationID && lhs.imageAccount == rhs.imageAccount
             && lhs.runStep == rhs.runStep && lhs.outputs == rhs.outputs
             && lhs.fileChanges == rhs.fileChanges && lhs.startsExpanded == rhs.startsExpanded
     }
@@ -79,10 +82,18 @@ struct AskActivityBlock: View, Equatable {
                 }
             }
             ForEach(group.steps.filter { AskImageCardState.isImageTool($0.function.name) }, id: \.id) { call in
+                let message = group.messages.first { $0.toolCalls?.contains(call) == true }
+                let receipt = message?.imageJobs?[call.id]
+                let target = if let message, let conversationId = imageConversationID,
+                                let receipt, receipt.owner == imageAccount {
+                    AskImageResultTarget(conversationId: conversationId, messageId: message.id, callId: call.id)
+                } else {
+                    nil as AskImageResultTarget?
+                }
                 AskImageGenerationCard(call: call,
                     result: results.first { $0.toolCallId == call.id },
                     status: status, active: imageRunActive,
-                    startedAt: imageStartedAt[call.id])
+                    startedAt: imageStartedAt[call.id], receipt: receipt, target: target)
             }
             if let resolution, !resolution.reason.isEmpty {
                 Text(resolution.reason).font(.system(size: 12)).foregroundStyle(StudioTheme.textSecondary).textSelection(.enabled)
@@ -273,11 +284,15 @@ struct AskActivityBlock: View, Equatable {
                 case let .note(text):
                     AskActivityNarration(text: text)
                 case let .tool(call, messageID):
+                    let imageJobState = group.messages.first { $0.id == messageID }?.imageJobs?[call.id]?.state
+                    let interrupted = AskImageCardState.isImageTool(call.function.name)
+                        && (!imageRunActive || status == .paused)
                     AskToolStepRow(call: call, result: index[call.id],
                                    preparing: streamingId == messageID && index[call.id] == nil,
                                    pending: approvalToolId == call.id, running: runningToolIDs.contains(call.id), queued: queuedToolIDs.contains(call.id),
                                    paused: status == .paused,
-                                   interrupted: AskImageCardState.isImageTool(call.function.name) && (!imageRunActive || status == .paused), exportProjectPatch: exportProjectPatch)
+                                   interrupted: interrupted, imageJobState: imageJobState,
+                                   exportProjectPatch: exportProjectPatch)
                 }
             }
         }
@@ -299,6 +314,7 @@ struct AskToolStepRow: View {
     var queued = false
     var paused = false
     var interrupted = false
+    var imageJobState: AskImageJobReceipt.State?
     var exportProjectPatch: ((AskWorkspaceRef) throws -> Data)?
     var startsExpanded = false
     @State private var userExpanded: Bool?
@@ -320,7 +336,16 @@ struct AskToolStepRow: View {
         return AskWorkspaceFileChange.workspacePath(raw, root: "/")
     }
 
+    private var imageWaitStatus: String? {
+        if imageJobState == .processing { return L("ask.image.cloudProcessing") }
+        if imageJobState == .unconfirmed && (result != nil || paused || interrupted) {
+            return L("ask.image.interrupted")
+        }
+        return nil
+    }
+
     private var state: AskActivityState {
+        if imageWaitStatus != nil { return .attention }
         if (interrupted || paused) && result == nil { return .attention }
         if preparing || running { return .running }
         if pending { return .attention }
@@ -328,6 +353,7 @@ struct AskToolStepRow: View {
     }
 
     private var statusText: String {
+        if let imageWaitStatus { return imageWaitStatus }
         if interrupted && result == nil { return L("ask.image.interrupted") }
         if paused && result == nil { return L("ask.recovery.timeline.paused") }
         if preparing { return L("ask.tool.preparing") }
@@ -444,7 +470,7 @@ struct AskToolStepRow: View {
                                 AskProjectReviewView(review: review, exportPatch: exportProjectPatch)
                             } else if !result.resultText.isEmpty {
                                 AskMonoBlock(title: "", text: result.resultText,
-                                             isError: AskPresentation.toolState(result: result) == .failed)
+                                             isError: state == .failed)
                             }
                             ForEach(Array(result.retainedResultImages.enumerated()), id: \.offset) { _, url in
                                 AskToolImageView(url: url)

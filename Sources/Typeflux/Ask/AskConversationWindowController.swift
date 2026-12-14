@@ -84,6 +84,7 @@ final class AskConversationWindowController: NSObject, NSWindowDelegate {
                         return token
                     }
                 }
+                let host = AskDeviceBuiltinHost(transport: AskDeviceTransport(), token: token, imageOwner: owner)
                 return AskLocalEngine(directory: directory,
                     budgetEnabled: search.defaults.bool(forKey: "ask.budgetEnabled"), contextLimits: { reference in
                         let model = ModelRegistry.read(search.defaults)?.resolve(reference)?.1
@@ -97,7 +98,7 @@ final class AskConversationWindowController: NSObject, NSWindowDelegate {
                         let credential = try? await token()
                         return await AskAuxiliaryInference.complete(inference, run: run, device: device,
                             library: modelLibrary, client: modelClient, cloudToken: credential)
-                    }, builtinTools: AskDeviceBuiltinHost(transport: AskDeviceTransport(), token: token), allowsCloudModels: true, requiresExclusiveAccess: true)
+                    }, builtinTools: host, allowsCloudModels: true, requiresExclusiveAccess: true)
             })
         return AskApplicationAPI.routed(
             cloud: deviceAPI, local: local ?? AskLocalEngine(webTools: AskLocalWebTools(searchProvider: {

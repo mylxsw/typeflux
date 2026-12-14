@@ -1913,6 +1913,41 @@ final class AskConversationModel: ObservableObject {
         return value
     }
 
+    func checkImageResult(_ target: AskImageResultTarget) async throws {
+        guard selected?.id == target.conversationId, let route = credentials(for: target.conversationId),
+              !route.token.isEmpty, selected?.messages.contains(where: {
+                  $0.id == target.messageId && $0.imageJobs?[target.callId]?.owner == route.account
+              }) == true else { throw CancellationError() }
+        let generation = queueSession
+        let response = try await api.checkImageResult(target, token: route.token)
+        try Task.checkCancellation()
+        guard response.id == target.conversationId, generation == queueSession,
+              session()?.owner == route.account, !deletedConversationIDs.contains(response.id),
+              let previous = snapshots[response.id], response.isNewer(than: previous) else { return }
+
+        // Save and display the result without invoking the normal run acceptance
+        // hooks for titles, queued sends or execution recovery.
+        let value = previous.reconciling(response, preservingEqualRevisionContent: true)
+        try await cache.save(value, owner: route.owner)
+        if let workspaces {
+            do {
+                try await workspaces.saveConversation(value, owner: route.account)
+            } catch {
+                ErrorLogStore.shared.log("Ask workspace conversation save failed: \(error.localizedDescription)")
+            }
+        }
+        try Task.checkCancellation()
+        guard generation == queueSession, session()?.owner == route.account,
+              !deletedConversationIDs.contains(value.id),
+              let latest = snapshots[value.id], value.isNewer(than: latest) else { return }
+        let updated = latest.reconciling(value, preservingEqualRevisionContent: true)
+        if quickAsk?.conversationId == updated.id { objectWillChange.send() }
+        snapshots[updated.id] = updated
+        if selected?.id == updated.id {
+            selected = selected?.reconciling(updated, preservingEqualRevisionContent: true) ?? updated
+        }
+    }
+
     func accept(_ incoming: AskConversation, route: AskRoute, operationId: UUID? = nil) async throws {
         let acceptingSession = queueSession
         try Task.checkCancellation()

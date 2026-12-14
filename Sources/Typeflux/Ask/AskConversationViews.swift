@@ -159,6 +159,7 @@ struct AskConversationView: View {
         .tint(AskTheme.accent)
         .environment(\.askContextImageAccess, model.contextImageAccess(launcher: false))
         .environment(\.askRemoteImageAccess, model.remoteImageAccess)
+        .environment(\.askCheckImageResult, model.checkImageResult)
         .environment(\.askEditGeneratedImage, { asset in
             let images = model.selected?.messages.compactMap(\.generatedImage) ?? []
             let number = (images.firstIndex(where: { $0.assetId == asset.assetId }) ?? 0) + 1
@@ -1718,6 +1719,8 @@ struct AskConversationView: View {
                              runningToolIDs: batch?.running ?? [],
                              queuedToolIDs: batch.map { Set((run?.pending ?? []).map(\.id)).subtracting($0.running).subtracting(completed.keys) } ?? [],
                              imageRunActive: run?.isActive == true && group.messages.contains { $0.runId == nil || $0.runId == run?.id },
+                             imageConversationID: model.selectedId,
+                             imageAccount: model.owner,
                              imageStartedAt: model.selectedImageStartTimes,
                              runStep: live || halted ? phase?.step : nil,
                              outputs: item.outputs,

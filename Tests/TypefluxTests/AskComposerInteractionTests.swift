@@ -281,8 +281,15 @@ struct AskComposerInteractionTests {
 }
 
 extension AskComposerInteractionTests {
-    @Test(arguments: [true, false])
-    func workspaceStopRestoresSendAfterImageOrTextRun(generatesImage: Bool) async throws {
+    @Test func workspaceStopRestoresSendAfterImageRun() async throws {
+        try await checkWorkspaceStop(generatesImage: true)
+    }
+
+    @Test func workspaceStopRestoresSendAfterTextRun() async throws {
+        try await checkWorkspaceStop(generatesImage: false)
+    }
+
+    private func checkWorkspaceStop(generatesImage: Bool) async throws {
         let accessibility = AskWorkspaceTestAccessibility()
         defer { accessibility.restore() }
         let previousLanguage = AppLocalization.shared.language

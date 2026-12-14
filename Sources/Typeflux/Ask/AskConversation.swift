@@ -21,6 +21,20 @@ struct AskGeneratedImage: Codable, Equatable, Sendable {
     }
 }
 
+struct AskImageJobReceipt: Codable, Equatable, Sendable {
+    enum State: String, Codable, Sendable { case unconfirmed, processing, failed, completed }
+
+    let id: String
+    let owner: String
+    var state: State = .unconfirmed
+}
+
+struct AskImageResultTarget: Codable, Hashable, Sendable {
+    let conversationId: String
+    let messageId: String
+    let callId: String
+}
+
 struct AskMessage: Codable, Identifiable, Equatable, Sendable {
     var answerOnly: Bool? = nil
     var id: String
@@ -48,6 +62,8 @@ struct AskMessage: Codable, Identifiable, Equatable, Sendable {
     var harness: AskHarnessContract? = nil
     var diagnostic: AskResultDiagnostic? = nil
     var generatedImage: AskGeneratedImage? = nil
+    /// Job receipts keyed by tool call on the original assistant message.
+    var imageJobs: [String: AskImageJobReceipt]?
 
     /// A correctable precondition is diagnostic detail, not a failed user task.
     var isRecoverableToolRefusal: Bool {
