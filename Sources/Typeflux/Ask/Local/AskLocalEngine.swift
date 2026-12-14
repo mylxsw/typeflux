@@ -66,6 +66,7 @@ actor AskLocalEngine: AskAPI, AskRunRouteAccess {
         let task: Task<[AskBuiltinToolOutput], Never>
     }
     var readFlights: [String: AskReadBatchFlight] = [:]
+    var imageResultReads: Set<AskImageResultTarget> = []
     private var builtinFlights: [String: BuiltinFlight] = [:]
     private let summarize: (@Sendable (AskInference, String, String) async -> AskInferenceResult)?
     private struct Preparation {
@@ -208,10 +209,21 @@ actor AskLocalEngine: AskAPI, AskRunRouteAccess {
 
     func isTemporary(_ id: String) -> Bool { temporaryIDs.contains(AskConversationID.canonical(id)) }
 
+    func isWaitingForImage(_ target: AskImageResultTarget, record: AskLocalRecord) -> Bool {
+        guard let run = record.conversation.run, let index = record.imageCallIndex(target) else { return false }
+        return builtinFlights[target.conversationId]?.runID == run.id
+            && record.conversation.messages[index].runId == run.id
+            && run.pending.contains { $0.id == target.callId }
+    }
+
     func record(_ id: String) throws -> AskLocalRecord {
         try loadAll()
         let id = AskConversationID.canonical(id)
         guard Self.validID(id), var record = records[id] else { throw AskLocalError.message(L("ask.local.notFound")) }
+        if let owner = (builtinTools as? AskDeviceBuiltinHost)?.imageOwner, record.backfillImageReceipts(owner: owner) {
+            record.conversation.revision += 1
+            try persist(record)
+        }
         guard (try? resolveTurn(record)) != nil else { return record }
         record.conversation.memory = record.conversation.memory?.usable(at: now())
         if record.conversation.memory == nil, let payload = record.conversation.run?.inference?.payload {
@@ -668,6 +680,7 @@ actor AskLocalEngine: AskAPI, AskRunRouteAccess {
         guard records[conversation.id] == nil else { return }
         var record = AskLocalRecord(conversation: conversation)
         record.conversation.memory = nil
+        for index in record.conversation.messages.indices { record.conversation.messages[index].imageJobs = nil }
         record.conversation.run?.inference = nil
         record.conversation.run?.pending = []
         record.conversation.run?.budgetEnabled = nil
@@ -896,12 +909,17 @@ actor AskLocalEngine: AskAPI, AskRunRouteAccess {
             // Persist the completed tool receipt before awaiting read-only image work.
             record.conversation.run?.status = "running"
             try save(&record)
+            let baseline = records[record.conversation.id]
             let revision = record.conversation.revision
             promptConversation = record.conversation
             promptConversation.messages = await prepareImages(promptConversation.messages)
             try Task.checkCancellation()
             // Cancellation, deletion, steering and privacy changes may have advanced the record.
-            guard let latest = records[record.conversation.id], latest.conversation.revision == revision else { throw conflict() }
+            guard let latest = records[record.conversation.id],
+                  latest.conversation.revision == revision
+                    || record.mergeImageSubmissions(from: latest, since: baseline) else {
+                throw conflict()
+            }
             _ = try resolveTurn(latest)
         }
         let payload = promptBuilder.conversation(promptInput(promptConversation, record))
@@ -1125,8 +1143,22 @@ actor AskLocalEngine: AskAPI, AskRunRouteAccess {
             }
             let original = record
             let host = builtinTools
-            let inputs = calls.map { AskBuiltinToolInput(call: $0, conversation: original.conversation,
-                                                        budgeted: original.conversation.run?.budgetEnabled == true) }
+            let targets = calls.map { call -> AskImageResultTarget? in
+                guard AskImageCardState.isImageTool(call.function.name),
+                      let message = original.conversation.messages.last(where: {
+                          $0.role == "assistant" && $0.runId == original.conversation.run?.id
+                              && $0.toolCalls?.contains(call) == true
+                      }) else { return nil }
+                return .init(conversationId: original.conversation.id, messageId: message.id, callId: call.id)
+            }
+            let inputs = zip(calls, targets).map { call, target in
+                var input = AskBuiltinToolInput(call: call, conversation: original.conversation,
+                    budgeted: original.conversation.run?.budgetEnabled == true)
+                if let target {
+                    input.imageSubmitted = { id in try await self.recordImageSubmission(id, target: target) }
+                }
+                return input
+            }
             let allowed = calls.enumerated().map { builtinAllowed($0.element, count: original.cloudCalls + $0.offset) }
             let flightID = UUID()
             // The coordinator is owned and awaited here. All effects run in
@@ -1167,11 +1199,18 @@ actor AskLocalEngine: AskAPI, AskRunRouteAccess {
                   latest.conversation.run?.agentBinding == original.conversation.run?.agentBinding,
                   latest.conversation.run?.status == "running",
                   Array((latest.conversation.run?.pending ?? []).prefix(calls.count)) == calls else {
+                for (target, output) in zip(targets, outputs) where latest.canCheckImageResult {
+                    if let target, let job = output.terminalImageJob,
+                       latest.applyImageJob(job, target: target, at: now()) {
+                        latest.conversation.revision += 1
+                        try persist(latest)
+                    }
+                }
                 if let accountingError { throw accountingError }
                 return latest.conversation
             }
             record = latest
-            for (call, result) in zip(calls, outputs) {
+            for ((call, target), result) in zip(zip(calls, targets), outputs) {
                 if let plan = result.plan {
                     record.conversation.run?.plan = plan
                     record.conversation.run?.taskProgress?.planCheckpoint = false
@@ -1184,10 +1223,27 @@ actor AskLocalEngine: AskAPI, AskRunRouteAccess {
                     toolCallId: call.id, isError: result.isError, createdAt: now(), runId: record.conversation.run?.id)
                 message.generatedImage = result.generatedImage
                 record.conversation.messages.append(message)
+                if let target, let job = result.terminalImageJob {
+                    // Pending calls are removed together after the wave.
+                    let pending = record.conversation.run?.pending
+                    _ = record.applyImageJob(job, target: target, at: now())
+                    if let pending { record.conversation.run?.pending = pending }
+                }
                 record.backfillImageUsage()
                 if !["update_plan", "read_conversation_history"].contains(call.function.name) { record.cloudCalls += 1 }
             }
             record.conversation.run?.pending.removeFirst(calls.count)
+            // The paid job is still independently recoverable. A local wait
+            // ending without a terminal result must not drive the next model step.
+            let imageWaitInterrupted = zip(targets, outputs).contains { target, output in
+                guard let target else { return false }
+                return output.terminalImageJob == nil && record.imageReceipt(target) != nil
+            }
+            if imageWaitInterrupted {
+                closePending(&record, reason: "Stopped waiting for an image result. Do not repeat this action.",
+                             status: .cancelled)
+                record.conversation.run?.status = "cancelled"
+            }
             // Keep completion in memory if disk persistence fails, preventing
             // a duplicate receipt from invoking a completed wave again.
             records[record.conversation.id] = record
@@ -1198,6 +1254,7 @@ actor AskLocalEngine: AskAPI, AskRunRouteAccess {
             }
             if let accountingError { throw accountingError }
             try Task.checkCancellation()
+            if imageWaitInterrupted { return record.conversation }
         }
         if let call = record.conversation.run?.pending.first {
             do { try reserveBudgetTool(record, call: call) } catch { return try stopBudget(&record, error: error) }
@@ -1368,6 +1425,7 @@ actor AskLocalEngine: AskAPI, AskRunRouteAccess {
         let prepared = try sanitizedPrompt(AskRouteJSON.decodeRaw(JSONSerialization.data(withJSONObject: hostPayload)))
         let messages = record.conversation.messages.map { AskAgentTurnMessage(role: $0.role, content: $0.text, callID: $0.toolCallId) }
         let outcome = previous ?? (messages.last?.role == "tool" ? .tools(Array(messages.reversed().prefix { $0.role == "tool" }.reversed())) : nil)
+        let baseline = records[record.conversation.id]
         let decision: AskAgentDecision
         do {
             decision = try await adapter.next(.init(runID: run.id, binding: binding, turnSequence: sequence, messages: messages,
@@ -1377,7 +1435,9 @@ actor AskLocalEngine: AskAPI, AskRunRouteAccess {
             throw AskLocalError.implementationUnavailable
         }
         try Task.checkCancellation()
-        guard let latest = records[record.conversation.id], latest.conversation.revision == scope.revision,
+        guard let latest = records[record.conversation.id],
+              latest.conversation.revision == scope.revision
+                || record.mergeImageSubmissions(from: latest, since: baseline),
               latest.agentState == record.agentState,
               latest.conversation.run?.id == scope.runID, latest.conversation.run?.deviceId == scope.deviceID,
               latest.conversation.run?.status != "cancelled", latest.conversation.run?.status != "failed",

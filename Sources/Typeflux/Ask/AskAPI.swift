@@ -28,6 +28,7 @@ enum AskHistorySyncStatus: String, Codable, Sendable {
 }
 
 protocol AskConversationAccess: Sendable {
+    func checkImageResult(_ target: AskImageResultTarget, token: String) async throws -> AskConversation
     func historySyncStatus(token: String) async -> AskHistorySyncStatus
     func updateTitle(id: String, request: AskTitleRequest, token: String) async throws -> AskConversation
     func list(token: String, offset: Int) async throws -> [AskConversationSummary]
@@ -76,6 +77,9 @@ extension AskAgentRuntime {
 }
 
 extension AskConversationAccess {
+    func checkImageResult(_ target: AskImageResultTarget, token: String) async throws -> AskConversation {
+        throw AskLocalError.message(L("ask.image.checkFailed"))
+    }
     func historySyncStatus(token: String) async -> AskHistorySyncStatus { .idle }
     func updateTitle(id: String, request: AskTitleRequest, token: String) async throws -> AskConversation {
         throw AskLocalError.message(L("ask.models.requestError"))

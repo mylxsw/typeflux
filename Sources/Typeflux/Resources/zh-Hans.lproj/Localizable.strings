@@ -7624,6 +7624,9 @@
 "ask.image.waitHint" = "可以离开此对话，稍后回来查看。";
 "ask.image.approval" = "等待你确认";
 "ask.image.approvalHint" = "确认下方请求后开始生成图片。";
+"ask.image.checkResult" = "查看原任务结果";
+"ask.image.cloudProcessing" = "云端仍在生成";
+"ask.image.checkFailed" = "暂时无法查看原任务，请重试。";
 "ask.image.interrupted" = "图片结果尚未确认";
 "ask.image.interruptedHint" = "云端仍可能完成，请先查看处理过程，不必重复生成。";
 "ask.image.failed" = "图片请求未完成";

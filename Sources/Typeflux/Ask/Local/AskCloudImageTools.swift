@@ -67,7 +67,10 @@ struct AskCloudImageJob: Decodable, Sendable {
     var deadline: Date
 
     var output: AskBuiltinToolOutput? {
-        if state == "succeeded", let imageUrl {
+        if state == "succeeded" {
+            guard let imageUrl else {
+                return .init(text: "Image result URL is missing. Do not generate again automatically.", isError: true)
+            }
             let image = AskGeneratedImage(assetId: id, url: imageUrl)
             guard image.safeURL != nil else { return .init(text: "Image result URL is invalid. Do not generate again automatically.", isError: true) }
             return .init(text: "Image created. asset_id=\(id) URL=\(imageUrl)", isError: false, generatedImage: image)
@@ -126,6 +129,16 @@ extension AskDeviceBuiltinHost {
         return definitions() + catalog.definitions
     }
 
+    func readImageJob(id: String, token: String) async throws -> AskCloudImageJob {
+        let job = try await images.job(id: id, token: token)
+        guard let expected = UUID(uuidString: id), UUID(uuidString: job.id) == expected,
+              ["queued", "submitting", "processing", "unknown_outcome", "succeeded", "failed"].contains(job.state),
+              job.state != "succeeded" || job.output?.generatedImage != nil else {
+            throw ChatAPIError.invalidResponse
+        }
+        return job
+    }
+
     func executeImage(_ input: AskBuiltinToolInput) async -> AskBuiltinToolOutput {
         struct Arguments: Decodable {
             var prompt: String
@@ -152,9 +165,14 @@ extension AskDeviceBuiltinHost {
             let request = AskCloudImageRequest(operation: input.call.function.name == "image_edit" ? "edit" : "generate",
                 prompt: args.prompt, model: args.model, aspectRatio: args.aspectRatio, resolution: args.resolution, inputAssetIds: refs)
             var job = try await images.create(request, key: key, token: token())
+            guard UUID(uuidString: job.id) != nil else { throw ChatAPIError.invalidResponse }
             submitted = job
+            try await input.imageSubmitted?(job.id)
             while true {
-                if let output = job.output { return output }
+                if var output = job.output {
+                    output.terminalImageJob = job
+                    return output
+                }
                 try Task.checkCancellation()
                 // The durable server job owns the generation deadline. A transient
                 // polling error never repeats the paid POST or discards the job ID.
@@ -163,16 +181,22 @@ extension AskDeviceBuiltinHost {
                 }
                 try await imagePollWait()
                 let credential = try await token()
-                do { job = try await images.job(id: job.id, token: credential) }
-                catch is CancellationError { throw CancellationError() }
-                catch ChatAPIError.unauthorized { throw ChatAPIError.unauthorized }
-                catch ChatAPIError.server(let code, let message) where code == "IMAGE_NOT_FOUND" {
+                do {
+                    job = try await readImageJob(id: job.id, token: credential)
+                } catch is CancellationError {
+                    throw CancellationError()
+                } catch ChatAPIError.unauthorized {
+                    throw ChatAPIError.unauthorized
+                } catch ChatAPIError.server(let code, let message) where code == "IMAGE_NOT_FOUND" {
                     throw ChatAPIError.server(code: code, message: message)
+                } catch {
+                    continue
                 }
-                catch { continue }
             }
         } catch {
-            let receipt = submitted.map { " job_id=\($0.id). The cloud job may still finish." } ?? " The request may already have reached the service."
+            if let submitted {
+                return .init(text: "Stopped waiting for the image result. job_id=\(submitted.id). The cloud job may still finish. Do not automatically submit another image request.", isError: true)
+            }
             let reason: String
             switch error {
             case ChatAPIError.server(let code, let message): reason = code + (message.map { ": " + $0 } ?? "")
@@ -180,7 +204,7 @@ extension AskDeviceBuiltinHost {
             case ChatAPIError.invalidResponse: reason = "The cloud response could not be decoded"
             default: reason = error.localizedDescription
             }
-            return .init(text: "Image request did not complete: \(reason).\(receipt) Do not automatically submit another image request.", isError: true)
+            return .init(text: "Image request did not complete: \(reason). The request may already have reached the service. Do not automatically submit another image request.", isError: true)
         }
     }
 }

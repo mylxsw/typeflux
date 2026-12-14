@@ -113,6 +113,13 @@ extension AskConversationModel {
               !selectedRecoveryEntries.contains(where: \.readUnavailable),
               taskModeHandoff?.stalled != true,
               !recoveryPresentation.otherDevice else { return }
+        // A checkpointed image job can be read directly from its card. Do not
+        // start a model-driven inspection of a paid submission on reopen.
+        if value.messages.contains(where: { message in
+            message.runId == run.id && run.pending.contains { call in
+                message.imageJobs?[call.id]?.owner == owner
+            }
+        }) { return }
         let key = value.id + "/" + run.id
         if canRetransmitReceipts {
             let receiptIDs = selectedRecoveryEntries.filter { !$0.acknowledged && $0.receipt != nil }

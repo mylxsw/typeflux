@@ -288,6 +288,8 @@ enum AskActivity {
         if group.calls.contains(where: { call in resultsByID[call.id] == nil }) { return .running }
         if group.steps.contains(where: { call in
             let result = resultsByID[call.id]
+            let receipt = group.messages.first { $0.toolCalls?.contains(call) == true }?.imageJobs?[call.id]
+            if receipt?.state == .unconfirmed || receipt?.state == .processing { return false }
             return result?.isRecoverableToolRefusal != true && AskPresentation.toolState(result: result) == .failed
         }) { return .failed }
         return .done

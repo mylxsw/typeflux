@@ -21,6 +21,10 @@ struct AskApplicationAPI: AskAPI {
         }
     }
 
+    func checkImageResult(_ target: AskImageResultTarget, token: String) async throws -> AskConversation {
+        try await conversations.checkImageResult(target, token: token)
+    }
+
     func updateTitle(id: String, request: AskTitleRequest, token: String) async throws -> AskConversation {
         try await conversations.updateTitle(id: id, request: request, token: token)
     }

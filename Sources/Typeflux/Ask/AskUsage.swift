@@ -223,14 +223,39 @@ extension AskConversation {
         for index in result.messages.indices
         where result.messages[index].role == "tool" && result.messages[index].harness == nil {
             let message = result.messages[index]
-            if let old = prior.messages.first(where: { $0.id == message.id && $0.toolCallId == message.toolCallId }) {
-                result.messages[index].harness = old.harness
-                result.messages[index].diagnostic = old.diagnostic
-                result.messages[index].runId = old.runId ?? message.runId
-            }
+            guard let old = prior.messages.first(where: { $0.id == message.id && $0.toolCallId == message.toolCallId }),
+                  !result.hasTerminalImageResult(at: index) else { continue }
+            result.messages[index].harness = old.harness
+            result.messages[index].diagnostic = old.diagnostic
+            result.messages[index].runId = old.runId ?? message.runId
         }
         return result
     }
+    // The device engine replaces the stopped tool result in place. Its terminal
+    // job receipt explains why the same message now has no harness or diagnostic.
+    private func hasTerminalImageResult(at index: Int) -> Bool {
+        let result = messages[index]
+        guard result.isError == true || result.generatedImage != nil,
+              let callID = result.toolCallId, let runID = result.runId,
+              let source = messages.prefix(index).last(where: { message in
+                  message.role == "assistant" && message.runId == runID
+                      && message.toolCalls?.contains {
+                          $0.id == callID && AskImageCardState.isImageTool($0.function.name)
+                      } == true
+              }),
+              let receipt = source.imageJobs?[callID], !receipt.owner.isEmpty,
+              let jobID = UUID(uuidString: receipt.id) else { return false }
+        switch receipt.state {
+        case .completed:
+            guard result.isError == false, let image = result.generatedImage, image.safeURL != nil else { return false }
+            return UUID(uuidString: image.assetId) == jobID
+        case .failed:
+            return result.isError == true && result.generatedImage == nil
+        case .processing, .unconfirmed:
+            return false
+        }
+    }
+
     func isNewer(than older: Self) -> Bool {
         revision > older.revision || correctsEstimate(in: older) || (usage?.version ?? 0) > (older.usage?.version ?? 0)
             || (run?.id == older.run?.id && run?.recovery?.version == 1

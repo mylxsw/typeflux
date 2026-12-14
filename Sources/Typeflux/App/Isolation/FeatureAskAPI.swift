@@ -30,6 +30,15 @@ struct FeatureAskAPI: AskAPI {
     func models(token: String) async throws -> [AskCloudModel] { try await invoke("ask.models.21", Call21(token: token)) }
     func models(token: String, scenario: String) async throws -> [AskCloudModel] { try await invoke("ask.models.22", Call22(token: token, scenario: scenario)) }
 
+    func checkImageResult(_ target: AskImageResultTarget, token: String) async throws -> AskConversation {
+        try await invoke("ask.checkImageResult.24", CheckImageResult(target: target, token: token))
+    }
+
+    private struct CheckImageResult: Codable, Sendable {
+        let target: AskImageResultTarget
+        let token: String
+    }
+
     private func invoke<Input: Encodable & Sendable, Output: Decodable & Sendable>(_ method: String, _ value: Input) async throws -> Output {
         let generation = await generation()
         let call = FeatureAskCall(generation: generation, payload: try JSONEncoder().encode(value))
@@ -121,6 +130,9 @@ struct FeatureAskAPI: AskAPI {
             case "ask.upload.23":
                 let value = try JSONDecoder().decode(Call16.self, from: payload)
                 result = try JSONEncoder().encode(try await api.upload(conversationId: value.conversationId, token: value.token))
+            case "ask.checkImageResult.24":
+                let value = try JSONDecoder().decode(CheckImageResult.self, from: payload)
+                result = try JSONEncoder().encode(try await api.checkImageResult(value.target, token: value.token))
             default: throw FeatureRPC.Failure.invalidMessage
             }
             reply = .init(payload: result, error: nil)
