@@ -489,6 +489,14 @@ actor AskDeviceAPI: AskAPI {
         return route.isEmpty ? await commit(value, owner: owner) : value
     }
 
+    func checkImageResult(_ target: AskImageResultTarget, token: String) async throws -> AskConversation {
+        let owner = try await resolveAccount(token)
+        // Lookup only an already-open account engine. This path does not fetch,
+        // adopt or upload a conversation or start history/billing work.
+        let engine = try ensureAvailable(target.conversationId, owner: owner)
+        return try await engine.checkImageResult(target, owner: owner, token: token)
+    }
+
     func updateTitle(id: String, request: AskTitleRequest, token: String) async throws -> AskConversation {
         let owner = try await account(token), (api, route) = try await execution(id, owner: owner)
         let value = try await api.updateTitle(id: id, request: request, token: route)

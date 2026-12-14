@@ -22,6 +22,7 @@ struct AskBuiltinToolInput: Sendable {
     let conversation: AskConversation
     /// Restricts transport after authorization; it does not grant approval.
     let budgeted: Bool
+    var imageSubmitted: (@Sendable (String) async throws -> Void)?
 }
 
 struct AskBuiltinToolOutput: Sendable {
@@ -29,6 +30,7 @@ struct AskBuiltinToolOutput: Sendable {
     var isError: Bool
     var plan: [AskPlanItem]?
     var generatedImage: AskGeneratedImage?
+    var terminalImageJob: AskCloudImageJob?
 }
 
 struct DefaultAskBuiltinToolHost: AskBuiltinToolHosting {

@@ -2,14 +2,23 @@ import SwiftUI
 
 /// Generation and image download are different operations; a download retry never creates a job.
 enum AskImageCardState: Equatable {
-    case hidden, generating, interrupted, failed, ready(AskGeneratedImage)
+    case hidden, generating, interrupted, processing, failed, ready(AskGeneratedImage)
 
     static func isImageTool(_ name: String) -> Bool { ["image_generate", "image_edit"].contains(name) }
 
-    static func resolve(result: AskMessage?, status: AskActivity.Status, active: Bool, started: Bool) -> Self {
+    static func resolve(result: AskMessage?, status: AskActivity.Status, active: Bool, started: Bool,
+                        receipt: AskImageJobReceipt? = nil) -> Self {
+        if result?.isError != true, let image = result?.generatedImage,
+           AskRemoteImageLoader.eligible(image) != nil { return .ready(image) }
+        if let receipt {
+            switch receipt.state {
+            case .completed, .failed: return .failed
+            case .processing: return .processing
+            case .unconfirmed:
+                return result == nil && active && started && status != .paused ? .generating : .interrupted
+            }
+        }
         if let result {
-            if result.isError != true, let image = result.generatedImage,
-               AskRemoteImageLoader.eligible(image) != nil { return .ready(image) }
             if let outcome = result.harness?.outcome,
                outcome.safeStatus == .denied || outcome.safeStatus == .invalid || outcome.eventDispatched == false ||
                 (outcome.safeStatus == .cancelled && !started && outcome.eventDispatched != true) { return .hidden }
@@ -32,6 +41,17 @@ extension EnvironmentValues {
     }
 }
 
+private struct AskCheckImageResultKey: EnvironmentKey {
+    static let defaultValue: (@MainActor (AskImageResultTarget) async throws -> Void)? = nil
+}
+
+extension EnvironmentValues {
+    var askCheckImageResult: (@MainActor (AskImageResultTarget) async throws -> Void)? {
+        get { self[AskCheckImageResultKey.self] }
+        set { self[AskCheckImageResultKey.self] = newValue }
+    }
+}
+
 struct AskImageGenerationCard: View {
     let call: AskToolCall
     let result: AskMessage?
@@ -39,12 +59,23 @@ struct AskImageGenerationCard: View {
     let active: Bool
     let startedAt: Date?
 
-    private var state: AskImageCardState { .resolve(result: result, status: status, active: active, started: startedAt != nil) }
+    var receipt: AskImageJobReceipt?
+    var target: AskImageResultTarget?
+    @Environment(\.askCheckImageResult) private var checkResult
+    @State private var checking = false
+    @State private var checkFailed = false
+
+    private var state: AskImageCardState {
+        .resolve(result: result, status: status, active: active, started: startedAt != nil, receipt: receipt)
+    }
+
+    private var cardID: String { "ask.image.card." + call.id }
 
     var body: some View {
         Group {
             switch state {
-            case .ready(let image): AskRemoteImageView(asset: image)
+            case .ready(let image):
+                AskRemoteImageView(asset: image).accessibilityIdentifier(cardID)
             case .hidden: EmptyView()
             case .generating:
                 let startedAt = startedAt ?? .now
@@ -53,17 +84,45 @@ struct AskImageGenerationCard: View {
                         detail: L("ask.image.elapsed", max(0, Int(timeline.date.timeIntervalSince(startedAt)))),
                         hint: L("ask.image.waitHint"), spinning: true)
                 }
-            case .interrupted:
-                AskImagePlaceholder(title: L("ask.image.interrupted"), detail: nil,
-                                    hint: L("ask.image.interruptedHint"), spinning: false)
+                .accessibilityIdentifier(cardID)
+            case .interrupted, .processing:
+                let title = L(state == .processing ? "ask.image.cloudProcessing" : "ask.image.interrupted")
+                VStack(alignment: .leading, spacing: 8) {
+                    AskImagePlaceholder(title: title, detail: nil,
+                                        hint: L("ask.image.interruptedHint"), spinning: false)
+                        .accessibilityIdentifier(cardID)
+                    if let target, let checkResult {
+                        Button(L("ask.image.checkResult")) {
+                            guard !checking else { return }
+                            checking = true
+                            checkFailed = false
+                            Task { @MainActor in
+                                defer { checking = false }
+                                do {
+                                    try await checkResult(target)
+                                } catch is CancellationError {
+                                    return
+                                } catch {
+                                    checkFailed = true
+                                }
+                            }
+                        }
+                        .disabled(checking)
+                        .accessibilityIdentifier("ask.image.checkResult." + call.id)
+                        if checking { ProgressView().controlSize(.small) }
+                        if checkFailed {
+                            Text(L("ask.image.checkFailed")).font(.caption).foregroundStyle(StudioTheme.textSecondary)
+                        }
+                    }
+                }
             case .failed:
                 AskImagePlaceholder(title: L("ask.image.failed"), detail: nil,
                                     hint: L("ask.image.failedHint"), spinning: false)
+                    .accessibilityIdentifier(cardID)
             }
         }
         .frame(maxWidth: 400, alignment: .leading)
         .padding(.bottom, state == .hidden ? 0 : 10)
-        .accessibilityIdentifier("ask.image.card." + call.id)
     }
 }
 

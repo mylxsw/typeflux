@@ -7624,6 +7624,9 @@
 "ask.image.waitHint" = "You can leave this conversation and return later.";
 "ask.image.approval" = "Waiting for your approval";
 "ask.image.approvalHint" = "Review the request below to start creating the image.";
+"ask.image.checkResult" = "View original job result";
+"ask.image.cloudProcessing" = "Still generating in the cloud";
+"ask.image.checkFailed" = "Couldn’t check the original job. Try again.";
 "ask.image.interrupted" = "Image result not yet confirmed";
 "ask.image.interruptedHint" = "Cloud generation may still finish. Check the process before generating again.";
 "ask.image.failed" = "Image request did not complete";

@@ -1,4 +1,6 @@
+import AppKit
 import Foundation
+import SwiftUI
 import Testing
 import TypefluxChat
 @testable import Typeflux
@@ -135,5 +137,442 @@ private struct CloudImageProber: CloudEndpointProbing {
         let reloaded = AskLocalEngine(directory: root, builtinTools: host(images), allowsCloudModels: true)
         let saved = try await reloaded.conversation(id: c.id, token: "")
         #expect(saved.messages.last?.generatedImage == c.messages.last?.generatedImage)
+    }
+}
+
+private actor ImageRecoveryHTTP: CloudHTTPSession {
+    static let id = "0d674b52-4549-4167-bde1-afebc7ce26e2"
+    var requests: [URLRequest] = []
+    var state = "processing"
+    var delayRead = false
+    var delayCreate = false
+
+    private var response: String {
+        let url = state == "succeeded" ? #","image_url":"https://example.com/recovered.png""# : ""
+        return """
+        {"code":"OK","data":{"id":"\(Self.id)","state":"\(state)","deadline":"2099-11-17T09:00:00Z"\(url)}}
+        """
+    }
+
+    func setState(_ state: String, delayRead: Bool = false, delayCreate: Bool = false) {
+        self.state = state
+        self.delayRead = delayRead
+        self.delayCreate = delayCreate
+    }
+
+    func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+        requests.append(request)
+        let body: String
+        switch request.url?.path {
+        case "/api/v1/image-models":
+            body = #"{"code":"OK","data":{"models":[{"alias":"image:gpt","generate":true,"edit":true}],"default_generate_model":"image:gpt","default_edit_model":"image:gpt"}}"#
+        case "/api/v1/image-assets":
+            body = #"{"code":"OK","data":{"id":"uploaded-ref"}}"#
+        case "/api/v1/image-jobs":
+            for _ in 0..<500 where delayCreate { try? await Task.sleep(for: .milliseconds(10)); await Task.yield() }
+            body = response
+        case "/api/v1/image-jobs/" + Self.id:
+            for _ in 0..<500 where delayRead { try await Task.sleep(for: .milliseconds(10)) }
+            body = response
+        default:
+            throw URLError(.unsupportedURL)
+        }
+        return (Data(body.utf8), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+    }
+}
+
+private struct ImageRecoveryHistory: AskDeviceTransporting {
+    func list(token _: String, offset _: Int) async throws -> [AskConversationSummary] { [] }
+    func snapshot(id _: String, token _: String) async throws -> AskDeviceSnapshot? { nil }
+    func put(id _: String, snapshot _: AskDeviceSnapshot, token _: String) async throws { }
+    func webTool(name _: String, arguments _: String, token _: String) async throws -> AskBuiltinToolOutput {
+        Issue.record("Unexpected tool execution")
+        throw URLError(.unsupportedURL)
+    }
+}
+
+private actor ImageRecoveryModelClient: AskModelCompleting {
+    private(set) var calls = 0
+
+    func complete(provider _: RegisteredProvider, connection _: SettingsStore.TextLLMConfiguration,
+                  payload _: String, onUsage _: (@Sendable (AskTokenUsage) async -> Void)?,
+                  onProgress _: (@Sendable (AskStreamProgress) async -> Void)?) async throws -> (String, [AskToolCall]) {
+        calls += 1
+        throw URLError(.unsupportedURL)
+    }
+}
+
+@Suite(.serialized, .exclusiveUIState)
+@MainActor struct AskImageResultRecoveryTests {
+    private func api(_ root: URL, http: ImageRecoveryHTTP) -> AskApplicationAPI {
+        let history = ImageRecoveryHistory()
+        let local = Self.makeLegacy(root)
+        let device = AskDeviceAPI(root: root, legacy: local, transport: history, resolveAccount: { token in
+            switch token {
+            case "token-a": return "a"
+            case "token-b": return "b"
+            default: throw AuthError.unauthorized
+            }
+        }, factory: { owner, directory in Self.makeEngine(directory, owner: owner, http: http) })
+        return .routed(cloud: device, local: local)
+    }
+
+    private nonisolated static func makeLegacy(_ root: URL) -> AskLocalEngine {
+        AskLocalEngine(directory: root.appendingPathComponent("legacy"))
+    }
+
+    private nonisolated static func makeEngine(_ directory: URL, owner: String, http: ImageRecoveryHTTP) -> AskLocalEngine {
+        let selector = CloudEndpointSelector(baseURLs: [URL(string: "https://cloud.example")!], prober: CloudImageProber())
+        let images = AskCloudImageTransport(executor: .init(selector: selector, session: http))
+        return AskLocalEngine(directory: directory, builtinTools: AskDeviceBuiltinHost(
+            transport: ImageRecoveryHistory(), token: { "token-" + owner }, images: images, imageOwner: owner,
+            imagePollWait: { try await Task.sleep(for: .seconds(15)) }), allowsCloudModels: true)
+    }
+
+    private func propose(_ name: String, editing: Bool, api: AskApplicationAPI) async throws -> (AskConversation, AskImageResultTarget) {
+        var request = AskSendRequest(id: "user-image", deviceId: "device", text: "Create an image", tools: [], modelRef: "cloud:default")
+        request.kind = editing ? "chat" : "work"
+        if editing { request.modelRef = "local:fixture" }
+        request.deviceCreate = true
+        request.clientToolApproval = true
+        if editing { request.image = "data:image/png;base64,eA==" }
+        let start = try await api.send(conversationId: "conversation", request: request, token: "token-a")
+        let run = try #require(start.run)
+        let arguments = editing ? #"{"prompt":"blue","image_refs":["user-image"]}"# : #"{"prompt":"blue"}"#
+        let call = AskToolCall(id: "image-call", function: .init(name: name, arguments: arguments))
+        let pending = try await api.inferenceResult(conversationId: start.id, request: .init(
+            runId: run.id, deviceId: run.deviceId, inferenceId: #require(run.inference?.id),
+            content: "", toolCalls: [call], usage: .init(promptTokens: 1, completionTokens: 1, totalTokens: 2)), token: "token-a")
+        let source = try #require(pending.messages.last)
+        try #require(source.toolCalls == [call])
+        return (pending, .init(conversationId: start.id, messageId: source.id, callId: call.id))
+    }
+
+    private func waitForRequest(_ http: ImageRecoveryHTTP, path: String, count: Int = 1) async throws {
+        for _ in 0..<300 {
+            if await http.requests.filter({ $0.url?.path == path }).count >= count { return }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try #require(Bool(false), "Missing HTTP request: \(path)")
+    }
+
+    @Test(arguments: ["image_generate", "image_edit"], [true, false])
+    func originalCardRecoversAcrossStopRestartAndDuplicateClicks(name: String, succeeds: Bool) async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let http = ImageRecoveryHTTP(), app = api(root, http: http)
+        let editing = name == "image_edit"
+        let (pending, target) = try await propose(name, editing: editing, api: app)
+        let runId = try #require(pending.run?.id)
+        let waiting = Task {
+            try await app.result(conversationId: pending.id, request: .init(approveExecution: true, runId: runId,
+                deviceId: "device", toolCallId: target.callId, content: "", isError: false), token: "token-a")
+        }
+        defer { waiting.cancel() }
+        try await waitForRequest(http, path: "/api/v1/image-jobs")
+        // Wait for the acknowledgement to be checkpointed, before the first poll.
+        for _ in 0..<300 {
+            let live = try await app.conversation(id: pending.id, token: "token-a")
+            if live.messages.last?.imageJobs?[target.callId]?.id == ImageRecoveryHTTP.id { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let checkpoint = try await app.conversation(id: pending.id, token: "token-a")
+        try #require(checkpoint.messages.last?.imageJobs?[target.callId]?.id == ImageRecoveryHTTP.id)
+        #expect((await http.requests.filter { $0.url?.path == "/api/v1/image-assets" }).count == (editing ? 1 : 0))
+
+        if succeeds {
+            let stopped = try await app.cancel(conversationId: pending.id, runId: runId, token: "token-a")
+            _ = try await waiting.value
+            #expect(stopped.run?.status == "cancelled")
+        } else {
+            waiting.cancel()
+            await #expect(throws: CancellationError.self) { try await waiting.value }
+        }
+        let reopened = api(root, http: http)
+        let saved = try await reopened.conversation(id: pending.id, token: "token-a")
+        #expect(saved.messages.first { $0.id == target.messageId }?.imageJobs?[target.callId]?.state == .unconfirmed)
+        let originalResultID = try #require(saved.messages.last?.id)
+        var otherRequest = AskSendRequest(id: "other-user", deviceId: "device", text: "Another conversation",
+            tools: [], modelRef: "cloud:default")
+        otherRequest.deviceCreate = true
+        otherRequest.kind = "work"
+        let otherConversation = try await reopened.send(conversationId: "other-conversation", request: otherRequest, token: "token-a")
+        let beforeRecovery = await http.requests.count
+        _ = try await reopened.list(token: "token-b", offset: 0)
+        let other = AskImageResultTarget(conversationId: "other-conversation", messageId: target.messageId, callId: target.callId)
+        for (invalid, token) in [(target, "token-b"), (other, "token-a"), (target, "wrong-token")] {
+            await #expect(throws: (any Error).self) { try await reopened.checkImageResult(invalid, token: token) }
+        }
+
+        let processing = try await reopened.checkImageResult(target, token: "token-a")
+        #expect(processing.messages.first { $0.id == target.messageId }?.imageJobs?[target.callId]?.state == .processing)
+        let path = "/api/v1/image-jobs/" + ImageRecoveryHTTP.id
+        await http.setState(succeeds ? "succeeded" : "failed", delayRead: true)
+        let first = Task { try await reopened.checkImageResult(target, token: "token-a") }
+        defer { first.cancel() }
+        try await waitForRequest(http, path: path, count: 2)
+        let selectedElsewhere = try await reopened.conversation(id: otherConversation.id, token: "token-a")
+        #expect(selectedElsewhere.messages == otherConversation.messages)
+        let duplicate = try await reopened.checkImageResult(target, token: "token-a")
+        #expect(duplicate == processing)
+        await http.setState(succeeds ? "succeeded" : "failed")
+        let finished = try await first.value
+        #expect(finished.run?.status == "cancelled" && finished.run?.inference == nil)
+        #expect(finished.messages.last?.id == originalResultID)
+        #expect(finished.messages.last?.isError == !succeeds)
+        #expect(finished.messages.last?.generatedImage?.assetId == (succeeds ? ImageRecoveryHTTP.id : nil))
+        let nextLaunch = api(root, http: http)
+        #expect(try await nextLaunch.conversation(id: pending.id, token: "token-a").messages == finished.messages)
+        _ = try await nextLaunch.checkImageResult(target, token: "token-a")
+
+        let recoveryRequests = await Array(http.requests.dropFirst(beforeRecovery))
+        #expect(recoveryRequests.count == 2)
+        for read in recoveryRequests {
+            #expect(read.httpMethod == "GET" && read.url?.path == path)
+            #expect(read.value(forHTTPHeaderField: "Authorization") == "Bearer token-a")
+            #expect(read.httpBody == nil && read.value(forHTTPHeaderField: "Idempotency-Key") == nil)
+        }
+    }
+
+    @Test(arguments: [true, false])
+    func terminalImageRecoveryKeepsStopMetadataOutOfModelAndCache(succeeds: Bool) async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let defaultsName = "image-reconciliation-" + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: defaultsName))
+        defer {
+            defaults.removePersistentDomain(forName: defaultsName)
+            try? FileManager.default.removeItem(at: root)
+        }
+        let http = ImageRecoveryHTTP(), app = api(root, http: http)
+        let name = succeeds ? "image_edit" : "image_generate"
+        let (pending, target) = try await propose(name, editing: succeeds, api: app)
+        let runID = try #require(pending.run?.id)
+        let waiting = Task {
+            try await app.result(conversationId: pending.id, request: .init(approveExecution: true, runId: runID,
+                deviceId: "device", toolCallId: target.callId, content: "", isError: false), token: "token-a")
+        }
+        defer { waiting.cancel() }
+        try await waitForRequest(http, path: "/api/v1/image-jobs")
+        for _ in 0..<300 {
+            let live = try await app.conversation(id: pending.id, token: "token-a")
+            if live.messages.last?.imageJobs?[target.callId] != nil { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let stopped = try await app.cancel(conversationId: pending.id, runId: runID, token: "token-a")
+        _ = try await waiting.value
+        let cancelled = try #require(stopped.messages.last)
+        try #require(cancelled.harness?.outcome?.safeStatus == .cancelled)
+        try #require(cancelled.diagnostic != nil)
+
+        let cacheURL = root.appendingPathComponent("presentation.sqlite")
+        let cache = try AskConversationCache(url: cacheURL)
+        let modelClient = ImageRecoveryModelClient()
+        let library = AskModelLibrary(defaults: defaults, automaticallyLoadsCatalog: false)
+        func makeModel(cache: AskConversationCache) -> AskConversationModel {
+            let model = AskConversationModel(api: app, cache: cache, tools: AskTestTools(), capture: AskTestCapture(),
+                deviceId: "device", modelLibrary: library, defaults: defaults,
+                session: { ("a", "token-a") }, modelClient: modelClient)
+            model.automaticRecoveryEnabled = false
+            return model
+        }
+
+        let model = makeModel(cache: cache)
+        defer { model.resetSession() }
+        await model.select(pending.id)
+        try #require(model.selected?.messages.last?.harness?.outcome?.safeStatus == .cancelled)
+        let requestCount = await http.requests.count
+        await http.setState(succeeds ? "succeeded" : "failed")
+        try await model.checkImageResult(target)
+        let displayed = try #require(model.selected)
+        let result = try #require(displayed.messages.last)
+        assertTerminalImageDisplay(in: displayed, target: target, resultID: cancelled.id, succeeds: succeeds)
+        let recorded = try #require(try await cache.load(id: pending.id, owner: "a"))
+        assertTerminalImageDisplay(in: recorded, target: target, resultID: cancelled.id, succeeds: succeeds)
+        #expect(displayed.reconciling(stopped).messages.last == result)
+
+        // A delayed observer can save the stopped revision after the GET completed.
+        try await cache.save(stopped, owner: "a")
+        let reopenedCache = try AskConversationCache(url: cacheURL)
+        let stored = try #require(try await reopenedCache.load(id: pending.id, owner: "a"))
+        assertTerminalImageDisplay(in: stored, target: target, resultID: cancelled.id, succeeds: succeeds)
+        let reopened = makeModel(cache: reopenedCache)
+        defer { reopened.resetSession() }
+        await reopened.select(pending.id)
+        let reopenedValue = try #require(reopened.selected)
+        assertTerminalImageDisplay(in: reopenedValue, target: target, resultID: cancelled.id, succeeds: succeeds)
+
+        // With no typed job receipt, preserve the generic legacy merge.
+        var legacy = displayed
+        let origin = try #require(legacy.messages.firstIndex { $0.id == target.messageId })
+        legacy.messages[origin].imageJobs = nil
+        #expect(legacy.reconciling(stopped).messages.last?.harness == cancelled.harness)
+        #expect(legacy.reconciling(stopped).messages.last?.diagnostic == cancelled.diagnostic)
+        legacy.messages[origin].imageJobs = stopped.messages[origin].imageJobs
+        #expect(legacy.reconciling(stopped).messages.last?.harness == cancelled.harness)
+        legacy.messages[origin].imageJobs = displayed.messages[origin].imageJobs
+        legacy.messages[origin].toolCalls?[0].function.name = "web_fetch"
+        #expect(legacy.reconciling(stopped).messages.last?.harness == cancelled.harness)
+
+        let reads = await Array(http.requests.dropFirst(requestCount))
+        let modelCalls = await modelClient.calls
+        let read = try #require(reads.first)
+        let path = "/api/v1/image-jobs/" + ImageRecoveryHTTP.id
+        #expect(reads.count == 1 && read.httpMethod == "GET" && read.url?.path == path)
+        let authorized = read.value(forHTTPHeaderField: "Authorization") == "Bearer token-a"
+        #expect(authorized && read.httpBody == nil)
+        #expect(modelCalls == 0)
+        print("IMAGE_RECOVERY tool=\(name) success=\(succeeds) requests=\(reads.count) "
+            + "method=\(read.httpMethod ?? "?") path=\(read.url?.path ?? "?") authenticated=\(authorized) "
+            + "submissions=\(reads.filter { $0.httpMethod == "POST" && $0.url?.path == "/api/v1/image-jobs" }.count) "
+            + "uploads=\(reads.filter { $0.url?.path == "/api/v1/image-assets" }.count) modelCalls=\(modelCalls)")
+    }
+
+    private func assertTerminalImageDisplay(in conversation: AskConversation, target: AskImageResultTarget,
+                                            resultID: String, succeeds: Bool) {
+        guard let result = conversation.messages.first(where: { $0.id == resultID }),
+              let source = conversation.messages.first(where: { $0.id == target.messageId }) else {
+            Issue.record("Missing the original assistant or tool message")
+            return
+        }
+        #expect(result.isError == !succeeds)
+        #expect(result.harness == nil && result.diagnostic == nil)
+        #expect(result.generatedImage?.assetId == (succeeds ? ImageRecoveryHTTP.id : nil))
+        #expect(AskPresentation.toolState(result: result) == (succeeds ? .done : .failed))
+        let group = AskActivityGroup(id: source.id, messages: [source])
+        let status = AskActivity.status(group, results: [result], streamingId: nil, approvalToolId: nil)
+        #expect(status == (succeeds ? .done : .failed))
+    }
+
+    @Test func lateTerminalResponseReplacesOnlyStoppedResult() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let http = ImageRecoveryHTTP(), app = api(root, http: http)
+        let (pending, target) = try await propose("image_generate", editing: false, api: app)
+        let runId = try #require(pending.run?.id)
+        await http.setState("succeeded", delayCreate: true)
+        let waiting = Task {
+            try await app.result(conversationId: pending.id, request: .init(approveExecution: true, runId: runId,
+                deviceId: "device", toolCallId: target.callId, content: "", isError: false), token: "token-a")
+        }
+        defer { waiting.cancel() }
+        try await waitForRequest(http, path: "/api/v1/image-jobs")
+        let stopped = try await app.cancel(conversationId: pending.id, runId: runId, token: "token-a")
+        #expect(stopped.messages.last?.generatedImage == nil)
+        await http.setState("succeeded")
+        let late = try await waiting.value
+        #expect(late.run?.status == "cancelled")
+        #expect(late.messages.last?.id == stopped.messages.last?.id)
+        #expect(late.messages.last?.generatedImage?.assetId == ImageRecoveryHTTP.id)
+        #expect(await http.requests.map(\.httpMethod) == ["GET", "POST"])
+    }
+
+    @Test func legacyRecognitionRequiresOriginalLocallyExecutedImageCall() throws {
+        let runId = "run"
+        let resultText = "Image request did not complete: \(CancellationError().localizedDescription). job_id=\(ImageRecoveryHTTP.id). The cloud job may still finish. Do not automatically submit another image request."
+        let call = AskToolCall(id: "call", function: .init(name: "image_edit", arguments: "{}"))
+        let source = AskMessage(id: "source", role: "assistant", text: "", toolCalls: [call], createdAt: .distantPast, runId: runId)
+        let result = AskMessage(id: "result", role: "tool", text: resultText, toolCallId: call.id, isError: true,
+                                createdAt: .now, runId: runId)
+        let value = AskConversation(id: "conversation", title: "", revision: 1, updatedAt: .now, messages: [source, result])
+        var base = AskLocalRecord(conversation: value)
+        base.localUsage = .init(since: source.createdAt, historicalGap: false, invocations: [
+            .init(deviceId: "device", usage: .init(id: "inference", runId: runId, messageId: source.id,
+                modelRef: "cloud:default", purpose: "answer", createdAt: source.createdAt, source: "client", status: "pending", version: 1))
+        ])
+        var trusted = base
+        let migrated = trusted.backfillImageReceipts(owner: "a")
+        #expect(migrated)
+        #expect(trusted.conversation.messages[0].imageJobs?[call.id] == .init(id: ImageRecoveryHTTP.id, owner: "a"))
+        let migratedAgain = trusted.backfillImageReceipts(owner: "a")
+        #expect(!migratedAgain)
+
+        var imported = base
+        imported.localUsage = nil
+        let migratedImported = imported.backfillImageReceipts(owner: "a")
+        #expect(!migratedImported)
+        var wrongTool = base
+        wrongTool.conversation.messages[0].toolCalls?[0].function.name = "web_fetch"
+        let migratedWrongTool = wrongTool.backfillImageReceipts(owner: "a")
+        #expect(!migratedWrongTool)
+        var plainText = base
+        plainText.conversation.messages[1].text = "untrusted prefix " + resultText
+        let migratedPlainText = plainText.backfillImageReceipts(owner: "a")
+        #expect(!migratedPlainText)
+        var wrongRole = base
+        wrongRole.conversation.messages[1].role = "assistant"
+        let migratedWrongRole = wrongRole.backfillImageReceipts(owner: "a")
+        #expect(!migratedWrongRole)
+        var wrongRun = base
+        wrongRun.conversation.messages[1].runId = "other"
+        let migratedWrongRun = wrongRun.backfillImageReceipts(owner: "a")
+        #expect(!migratedWrongRun)
+    }
+
+    @Test func originalImageResultButtonTargetsItsCard() async throws {
+        let accessibility = AskWorkspaceTestAccessibility()
+        let previousLanguage = AppLocalization.shared.language
+        AppLocalization.shared.setLanguage(.simplifiedChinese)
+        defer {
+            accessibility.restore()
+            AppLocalization.shared.setLanguage(previousLanguage)
+        }
+        let call = AskToolCall(id: "original-image", function: .init(name: "image_edit", arguments: "{}"))
+        let target = AskImageResultTarget(conversationId: "original-conversation", messageId: "original-step", callId: call.id)
+        var checks: [AskImageResultTarget] = []
+        let content = AskImageGenerationCard(call: call, result: nil, status: .paused, active: false,
+            startedAt: nil, receipt: .init(id: UUID().uuidString, owner: "synthetic"), target: target)
+            .environment(\.askCheckImageResult, { checks.append($0) })
+            .padding(20).frame(width: 460, height: 510).background(AskTheme.surface)
+            .environment(\.colorScheme, .dark)
+        let window = NSWindow(contentRect: NSRect(x: 100, y: 100, width: 460, height: 510),
+            styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let hosting = NSHostingView(rootView: content)
+        hosting.appearance = NSAppearance(named: .darkAqua)
+        window.contentView = hosting
+        window.makeKeyAndOrderFront(nil)
+        defer { window.close() }
+
+        let identifier = "ask.image.checkResult." + call.id
+        for _ in 0..<100 {
+            if AskWorkspaceTestAccessibility.element(identifier: identifier, in: window) != nil { break }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        if let path = ProcessInfo.processInfo.environment["TYPEFLUX_ASK_STOP_EVIDENCE"] {
+            let view = try #require(window.contentView)
+            view.layoutSubtreeIfNeeded()
+            let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+            view.cacheDisplay(in: view.bounds, to: bitmap)
+            let png = try #require(bitmap.representation(using: .png, properties: [:]))
+            try png.write(to: URL(fileURLWithPath: path).appendingPathComponent("image-original-result.png"))
+        }
+        let button = try #require(AskWorkspaceTestAccessibility.element(identifier: identifier, in: window))
+        #expect(AskWorkspaceTestAccessibility.value(button, "accessibilityLabel") as? String == L("ask.image.checkResult"))
+        let point = try AskWorkspaceTestAccessibility.center(identifier: identifier, in: window)
+        for type: NSEvent.EventType in [.leftMouseDown, .leftMouseUp] {
+            NSApp.sendEvent(try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0)))
+        }
+        for _ in 0..<100 {
+            if !checks.isEmpty { break }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(checks == [target])
+    }
+
+    @Test func recoveryCardDistinguishesJobStatesAndLocalizesControl() {
+        var receipt = AskImageJobReceipt(id: ImageRecoveryHTTP.id, owner: "a")
+        #expect(AskImageCardState.resolve(result: nil, status: .paused, active: true, started: true, receipt: receipt) == .interrupted)
+        receipt.state = .processing
+        #expect(AskImageCardState.resolve(result: nil, status: .paused, active: false, started: false, receipt: receipt) == .processing)
+        receipt.state = .failed
+        #expect(AskImageCardState.resolve(result: nil, status: .done, active: false, started: false, receipt: receipt) == .failed)
+        for language in AppLanguage.allCases {
+            for key in ["ask.image.checkResult", "ask.image.cloudProcessing", "ask.image.checkFailed",
+                        "ask.image.stopWaiting", "ask.image.stopHint", "ask.image.cloudBillingHint"] {
+                #expect(AppLocalization.shared.string(key, in: language) != key)
+            }
+        }
     }
 }
