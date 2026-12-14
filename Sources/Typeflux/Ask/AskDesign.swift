@@ -894,9 +894,12 @@ struct AskSendButton: View {
 /// The send button's place while a run works and nothing is typed: a filled
 /// stop square, so stopping never needs a separate control above the composer.
 struct AskStopButton: View {
+    var waitsForImage = false
     var action: () -> Void
 
     var body: some View {
+        let title = L(waitsForImage ? "ask.image.stopWaiting" : "ask.stop")
+        let hint = waitsForImage ? L("ask.image.stopHint") : title + " ⌘."
         Button(action: action) {
             // Just the square, like every other composer icon: no circle around it.
             RoundedRectangle(cornerRadius: 3, style: .continuous)
@@ -906,9 +909,10 @@ struct AskStopButton: View {
                 .contentShape(Circle())
         }
         .buttonStyle(AskPressableStyle())
-        .keyboardShortcut(".", modifiers: .command)
-        .help(L("ask.stop") + " ⌘.")
-        .accessibilityLabel(L("ask.stop"))
+        .keyboardShortcut(waitsForImage ? nil : KeyboardShortcut(".", modifiers: .command))
+        .help(waitsForImage ? title + "\n" + hint : hint)
+        .accessibilityLabel(title)
+        .accessibilityHint(hint)
     }
 }
 

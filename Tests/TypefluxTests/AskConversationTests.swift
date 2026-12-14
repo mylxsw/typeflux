@@ -308,6 +308,7 @@ final class AskTestTools: AskToolExecuting {
     }
     var fail = false
     var reportsError = false
+    var beforeExecution: (() async throws -> Void)?
     var bound: [String] = []
     func bindConversation(_ id: String) { bound.append(id) }
     var executionScope: AskProjectScope?
@@ -347,6 +348,7 @@ final class AskTestTools: AskToolExecuting {
     }
     func execute(_ call: AskToolCall, conversationId: String) async throws -> AskLocalToolOutput {
         executions += 1
+        try await beforeExecution?()
         if fail { throw AskLocalError.message("Tool unavailable") }
         return .init(content: "Observed source", isError: reportsError)
     }

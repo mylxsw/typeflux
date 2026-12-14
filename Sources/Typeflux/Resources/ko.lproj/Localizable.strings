@@ -7709,6 +7709,7 @@
 "ask.image.loadingHint" = "이미지가 여기에 표시됩니다.";
 "ask.image.stopWaiting" = "대기 중지";
 "ask.image.stopHint" = "이 응답을 중지합니다. 클라우드에서 이미지 생성이 완료되어 요금이 부과될 수 있습니다.";
+"ask.image.cloudBillingHint" = "대기를 중지해도 이미 제출된 클라우드 작업은 계속 진행되어 요금이 부과될 수 있습니다.";
 "terminal.launcher.label" = "터미널";
 "terminal.launcher.destination" = "런처";
 "terminal.launcher.windowDestination" = "독립 창";
