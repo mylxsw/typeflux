@@ -7641,6 +7641,7 @@
 "ask.image.loadingHint" = "圖片即將顯示在這裡。";
 "ask.image.stopWaiting" = "停止等待";
 "ask.image.stopHint" = "停止本輪回覆；雲端圖片仍可能生成完成並計費。";
+"ask.image.cloudBillingHint" = "停止等待後，已提交的雲端任務仍可能繼續生成並計費。";
 
 // Image approval details
 "ask.approval.q.imageGenerate" = "允許生成圖片？";

@@ -280,6 +280,119 @@ struct AskComposerInteractionTests {
     }
 }
 
+extension AskComposerInteractionTests {
+    @Test(arguments: [true, false])
+    func workspaceStopRestoresSendAfterImageOrTextRun(generatesImage: Bool) async throws {
+        let accessibility = AskWorkspaceTestAccessibility()
+        defer { accessibility.restore() }
+        let previousLanguage = AppLocalization.shared.language
+        AppLocalization.shared.setLanguage(.simplifiedChinese)
+        defer { AppLocalization.shared.setLanguage(previousLanguage) }
+
+        let suite = "ask-stop-test-" + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(true, forKey: "ask.sidebarCollapsed")
+        let fixture = try AskTestFixture(defaults: defaults)
+        let model = fixture.model
+        defer {
+            model.resetSession()
+            try? FileManager.default.removeItem(at: fixture.root)
+        }
+        model.setConversationKind(.chat, launcher: false)
+        await configureStopRun(fixture, generatesImage: generatesImage)
+        let (window, _) = try await host(AskConversationView(model: model).defaultAppStorage(defaults),
+                                         size: NSSize(width: 720, height: 740))
+        defer { window.close() }
+        let buttonID = "ask.composer.send"
+        let billingID = "ask.image.cloudBillingHint"
+        func element(_ identifier: String) -> NSObject? {
+            AskWorkspaceTestAccessibility.element(identifier: identifier, in: window)
+        }
+        func buttonLabel() -> String? {
+            element(buttonID).flatMap { AskWorkspaceTestAccessibility.value($0, "accessibilityLabel") as? String }
+        }
+        model.draft.text = generatesImage ? "生成一个蓝色方块" : "你好，合成测试"
+        model.draft.storesLocally = false
+        try await fixture.wait {
+            guard let button = element(buttonID) else { return false }
+            return AskWorkspaceTestAccessibility.value(button, "isAccessibilityEnabled") as? Bool == true
+        }
+        try clickStopScenarioControl(in: window)
+
+        try await startStopRun(fixture, generatesImage: generatesImage, in: window)
+        let runID = try #require(model.selected?.run?.id)
+        let expectedTitle = L(generatesImage ? "ask.image.stopWaiting" : "ask.stop")
+        try await fixture.wait {
+            buttonLabel() == expectedTitle && (element(billingID) != nil) == generatesImage
+        }
+        try checkStopControl(in: window, generatesImage: generatesImage)
+        try clickStopScenarioControl(in: window)
+        try await fixture.wait {
+            model.selected?.run?.status == "cancelled" && !model.isBusy
+                && buttonLabel() == L("ask.send") && element(billingID) == nil
+        }
+        #expect(await fixture.api.cancellations == [runID])
+        #expect(await fixture.api.results.isEmpty)
+        if generatesImage { try captureStopEvidence(window, name: "image-stopped") }
+    }
+
+    private func checkStopControl(in window: NSWindow, generatesImage: Bool) throws {
+        let buttonID = "ask.composer.send"
+        let frame = try AskWorkspaceTestAccessibility.frame(identifier: buttonID, in: window)
+        #expect(abs(frame.width - frame.height) < 1)
+        if generatesImage {
+            let stop = try #require(AskWorkspaceTestAccessibility.element(identifier: buttonID, in: window))
+            let help = AskWorkspaceTestAccessibility.value(stop, "accessibilityHelp") as? String
+            #expect(help?.contains(L("ask.image.stopHint")) == true)
+            try captureStopEvidence(window, name: "image-waiting")
+        }
+    }
+
+    private func configureStopRun(_ fixture: AskTestFixture, generatesImage: Bool) async {
+        if generatesImage {
+            let definition = AskToolDefinition(name: "image_generate", description: "Generate an image",
+                                               parameters: JSONValue(data: Data("{}".utf8)))
+            await fixture.api.setCloudTools([definition])
+            await fixture.api.pauseCloudApproval()
+            await fixture.api.setTool(.init(id: "synthetic-image", function: .init(
+                name: definition.name, arguments: #"{"prompt":"Blue square"}"#
+            )))
+        } else {
+            await fixture.api.setStreamsOnSend(true)
+        }
+    }
+
+    private func startStopRun(_ fixture: AskTestFixture, generatesImage: Bool, in window: NSWindow) async throws {
+        let model = fixture.model
+        if generatesImage {
+            try await fixture.wait { !model.pendingApprovals.isEmpty }
+            let id = try #require(model.selectedId)
+            #expect(AskWorkspaceTestAccessibility.element(identifier: "ask.image.cloudBillingHint", in: window) == nil)
+            model.approve(conversationId: id, allowed: true)
+            try await fixture.wait { model.isGeneratingImage && fixture.tools.executions == 0 }
+        } else {
+            try await fixture.wait { model.selected?.run?.status == "running" }
+        }
+    }
+
+    private func clickStopScenarioControl(in window: NSWindow) throws {
+        let point = try AskWorkspaceTestAccessibility.center(identifier: "ask.composer.send", in: window)
+        NSApp.sendEvent(try mouse(.leftMouseDown, window: window, point: point))
+        NSApp.sendEvent(try mouse(.leftMouseUp, window: window, point: point))
+    }
+
+    private func captureStopEvidence(_ window: NSWindow, name: String) throws {
+        guard let path = ProcessInfo.processInfo.environment["TYPEFLUX_ASK_STOP_EVIDENCE"] else { return }
+        let view = try #require(window.contentView)
+        view.layoutSubtreeIfNeeded()
+        let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        let png = try #require(bitmap.representation(using: .png, properties: [:]))
+        try png.write(to: URL(fileURLWithPath: path, isDirectory: true).appendingPathComponent(name + ".png"))
+    }
+}
+
 private extension AskComposerInteractionTests {
     /// The control's window frame once SwiftUI's layout animation has come to rest.
     func settledFrame(of view: NSView) async throws -> NSRect {

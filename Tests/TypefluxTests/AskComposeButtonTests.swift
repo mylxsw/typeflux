@@ -134,25 +134,31 @@ struct AskWorkspaceTestAccessibility {
     }
 
     static func frame(identifier: String, in window: NSWindow) throws -> NSRect {
+        let node = try #require(element(identifier: identifier, in: window),
+                                "Missing native control: \(identifier)")
+        let frame = try #require(value(node, "accessibilityFrame") as? NSValue)
+        return window.convertFromScreen(frame.rectValue)
+    }
+
+    static func value(_ object: NSObject, _ key: String) -> Any? {
+        object.responds(to: NSSelectorFromString(key)) ? object.value(forKey: key) : nil
+    }
+
+    static func element(identifier: String, in window: NSWindow) -> NSObject? {
         var seen = Set<ObjectIdentifier>()
-        func value(_ object: NSObject, _ key: String) -> Any? {
-            object.responds(to: NSSelectorFromString(key)) ? object.value(forKey: key) : nil
-        }
-        func find(_ object: NSObject) -> NSRect? {
+        func find(_ object: NSObject) -> NSObject? {
             guard seen.insert(ObjectIdentifier(object)).inserted else { return nil }
             if value(object, "accessibilityIdentifier") as? String == identifier,
                let frame = value(object, "accessibilityFrame") as? NSValue,
                frame.rectValue.width > 0, frame.rectValue.height > 0 {
-                return frame.rectValue
+                return object
             }
             for child in value(object, "accessibilityChildren") as? [NSObject] ?? [] {
                 if let found = find(child) { return found }
             }
             return nil
         }
-        let frame = try #require(find(window) ?? window.contentView.flatMap(find),
-                                 "Missing native control: \(identifier)")
-        return window.convertFromScreen(frame)
+        return find(window) ?? window.contentView.flatMap(find)
     }
 }
 

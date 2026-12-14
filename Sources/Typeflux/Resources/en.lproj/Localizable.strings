@@ -7639,6 +7639,7 @@
 "ask.image.loadingHint" = "Your image will appear here.";
 "ask.image.stopWaiting" = "Stop waiting";
 "ask.image.stopHint" = "Stops this reply. Cloud generation may still finish and incur a charge.";
+"ask.image.cloudBillingHint" = "Submitted cloud jobs may still finish and incur charges after you stop waiting.";
 
 // Image approval details
 "ask.approval.q.imageGenerate" = "Allow image generation?";
