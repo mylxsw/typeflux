@@ -351,10 +351,13 @@ extension AskComposerInteractionTests {
 
     private func configureStopRun(_ fixture: AskTestFixture, generatesImage: Bool) async {
         if generatesImage {
-            fixture.tools.additionalDefinitions = [AskLocalTools.imageGenerationDefinition]
-            fixture.tools.beforeExecution = { try await Task.sleep(for: .seconds(30)) }
-            let function = AskToolCall.Function(name: "generate_image", arguments: #"{"prompt":"Blue square"}"#)
-            await fixture.api.setTool(.init(id: "synthetic-image", type: "function", function: function))
+            let definition = AskToolDefinition(name: "image_generate", description: "Generate an image",
+                                               parameters: JSONValue(data: Data("{}".utf8)))
+            await fixture.api.setCloudTools([definition])
+            await fixture.api.pauseCloudApproval()
+            await fixture.api.setTool(.init(id: "synthetic-image", function: .init(
+                name: definition.name, arguments: #"{"prompt":"Blue square"}"#
+            )))
         } else {
             await fixture.api.setStreamsOnSend(true)
         }
@@ -367,7 +370,7 @@ extension AskComposerInteractionTests {
             let id = try #require(model.selectedId)
             #expect(AskWorkspaceTestAccessibility.element(identifier: "ask.image.cloudBillingHint", in: window) == nil)
             model.approve(conversationId: id, allowed: true)
-            try await fixture.wait { model.isGeneratingImage && fixture.tools.executions == 1 }
+            try await fixture.wait { model.isGeneratingImage && fixture.tools.executions == 0 }
         } else {
             try await fixture.wait { model.selected?.run?.status == "running" }
         }
