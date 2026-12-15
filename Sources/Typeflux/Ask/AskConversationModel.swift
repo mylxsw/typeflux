@@ -1926,41 +1926,57 @@ final class AskConversationModel: ObservableObject {
     }
 
     private func observeImageResults(_ id: String, awaitingSubmission: Bool = false) {
-        guard selectedId == id, imageResultObservation == nil,
-              let route = credentials(for: id), !route.token.isEmpty else { return }
-        let tracking = snapshots[id]?.hasAutomaticImageWait(owner: route.account, at: .now) == true
-        guard awaitingSubmission || tracking else { return }
+        guard imageResultObservation == nil, let route = imageObservationRoute(id),
+              awaitingSubmission || hasUnsettledImageWait(id, owner: route.account) else { return }
+        imageResultObservation = makeImageObservation(id, owner: route.account, awaitingSubmission: awaitingSubmission)
+    }
+
+    private func makeImageObservation(_ id: String, owner: String, awaitingSubmission: Bool) -> Task<Void, Never> {
         let selection = selectionGeneration
-        let session = queueSession
-        imageResultObservation = Task { [weak self] in
-            var receiptWindow = Date().addingTimeInterval(awaitingSubmission ? 45 : 0)
+        let generation = queueSession
+        return Task { [weak self] in
+            let startedAt = Date()
+            let observationLimit = startedAt.addingTimeInterval(31 * 60)
+            var receiptWindow = startedAt.addingTimeInterval(awaitingSubmission ? 45 : 0)
             defer {
                 if self?.selectionGeneration == selection { self?.imageResultObservation = nil }
             }
-            while !Task.isCancelled {
-                guard let self, self.session()?.owner == route.account, self.selectedId == id,
-                      !self.deletedConversationIDs.contains(id), let current = self.credentials(for: id),
-                      !current.token.isEmpty else { return }
-                let tracking = self.snapshots[id]?.hasAutomaticImageWait(owner: route.account, at: .now) == true
-                if awaitingSubmission && self.busyIds.contains(id) { receiptWindow = Date().addingTimeInterval(45) }
-                guard tracking || Date() < receiptWindow else { return }
+            while !Task.isCancelled, Date() < observationLimit {
+                guard let self, let route = imageObservationRoute(id), route.account == owner else { return }
+                if awaitingSubmission && busyIds.contains(id) { receiptWindow = Date().addingTimeInterval(45) }
+                // A stopped turn can acquire a receipt after the composer becomes idle.
+                guard Date() < receiptWindow || hasUnsettledImageWait(id, owner: owner) else { return }
                 do {
-                    if try await self.observeImageSnapshot(id: id, route: current, generation: session) { return }
+                    try await observeImageSnapshot(id: id, route: route, generation: generation)
                 } catch is CancellationError {
                     return
                 } catch {
-                    // Retry the local observation while the receipt is eligible.
+                    // Retry the local snapshot while the observation is eligible.
                 }
                 do { try await Task.sleep(for: .seconds(1)) } catch { return }
             }
         }
     }
 
-    private func observeImageSnapshot(id: String, route: AskRoute, generation: UUID) async throws -> Bool {
-        guard !busyIds.contains(id) else { return false }
+    private func imageObservationRoute(_ id: String) -> AskRoute? {
+        guard selectedId == id, !deletedConversationIDs.contains(id),
+              let route = credentials(for: id), !route.token.isEmpty,
+              session()?.owner == route.account else { return nil }
+        return route
+    }
+
+    private func hasUnsettledImageWait(_ id: String, owner: String) -> Bool {
+        // Keep observing past the GET cutoff briefly so a committed terminal
+        // snapshot can reach the card. The normal run observer covers later turn completion.
+        let cutoff = Date().addingTimeInterval(-60)
+        return snapshots[id]?.hasAutomaticImageWait(owner: owner, at: cutoff) == true
+    }
+
+    private func observeImageSnapshot(id: String, route: AskRoute, generation: UUID) async throws {
+        guard !busyIds.contains(id) else { return }
         let value = try await api.imageResultSnapshot(id: id, token: route.token)
+        guard !busyIds.contains(id) else { return }
         try await acceptImageSnapshot(value, id: id, route: route, generation: generation)
-        return !value.hasAutomaticImageWait(owner: route.account, at: .now) && value.run?.isActive == false
     }
 
     func checkImageResult(_ target: AskImageResultTarget) async throws {

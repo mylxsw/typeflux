@@ -20,16 +20,18 @@ enum AskImageCardState: Equatable {
         }
         if submission == .stopped { return .interrupted }
         if submission == .unconfirmed, result != nil || !active || status == .paused { return .submissionUnconfirmed }
-        if let result {
-            if let outcome = result.harness?.outcome,
-               outcome.safeStatus == .denied || outcome.safeStatus == .invalid || outcome.eventDispatched == false ||
-                (outcome.safeStatus == .cancelled && !started && outcome.eventDispatched != true) { return .hidden }
-            guard started || result.generatedImage != nil || result.harness?.outcome?.eventDispatched == true else { return .hidden }
-            return .failed
-        }
+        if let result { return unresolvedResultState(result, started: started) }
         guard started else { return .hidden }
         if !active || status == .paused { return .interrupted }
         return .generating
+    }
+
+    private static func unresolvedResultState(_ result: AskMessage, started: Bool) -> Self {
+        let outcome = result.harness?.outcome
+        if let outcome,
+           outcome.safeStatus == .denied || outcome.safeStatus == .invalid || outcome.eventDispatched == false ||
+            (outcome.safeStatus == .cancelled && !started && outcome.eventDispatched != true) { return .hidden }
+        return started || result.generatedImage != nil || outcome?.eventDispatched == true ? .failed : .hidden
     }
 }
 
