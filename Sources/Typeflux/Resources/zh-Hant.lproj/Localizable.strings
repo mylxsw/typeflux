@@ -7626,6 +7626,7 @@
 "ask.image.waitHint" = "可以離開此對話，稍後回來查看。";
 "ask.image.approval" = "等待你確認";
 "ask.image.approvalHint" = "確認下方請求後開始生成圖片。";
+"ask.image.submissionUnconfirmed" = "圖片請求提交未確認";
 "ask.image.checkResult" = "查看原任務結果";
 "ask.image.cloudProcessing" = "雲端仍在生成";
 "ask.image.checkFailed" = "暫時無法查看原任務，請重試。";

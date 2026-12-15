@@ -93,7 +93,8 @@ struct AskActivityBlock: View, Equatable {
                 AskImageGenerationCard(call: call,
                     result: results.first { $0.toolCallId == call.id },
                     status: status, active: imageRunActive,
-                    startedAt: imageStartedAt[call.id], receipt: receipt, target: target)
+                    startedAt: imageStartedAt[call.id], receipt: receipt, target: target,
+                    submission: message?.imageSubmissions?[call.id])
             }
             if let resolution, !resolution.reason.isEmpty {
                 Text(resolution.reason).font(.system(size: 12)).foregroundStyle(StudioTheme.textSecondary).textSelection(.enabled)
@@ -284,7 +285,8 @@ struct AskActivityBlock: View, Equatable {
                 case let .note(text):
                     AskActivityNarration(text: text)
                 case let .tool(call, messageID):
-                    let imageJobState = group.messages.first { $0.id == messageID }?.imageJobs?[call.id]?.state
+                    let source = group.messages.first { $0.id == messageID }
+                    let imageJobState = source?.imageJobs?[call.id]?.state
                     let interrupted = AskImageCardState.isImageTool(call.function.name)
                         && (!imageRunActive || status == .paused)
                     AskToolStepRow(call: call, result: index[call.id],
@@ -292,6 +294,7 @@ struct AskActivityBlock: View, Equatable {
                                    pending: approvalToolId == call.id, running: runningToolIDs.contains(call.id), queued: queuedToolIDs.contains(call.id),
                                    paused: status == .paused,
                                    interrupted: interrupted, imageJobState: imageJobState,
+                                   imageSubmission: source?.imageSubmissions?[call.id],
                                    exportProjectPatch: exportProjectPatch)
                 }
             }
@@ -315,6 +318,7 @@ struct AskToolStepRow: View {
     var paused = false
     var interrupted = false
     var imageJobState: AskImageJobReceipt.State?
+    var imageSubmission: AskImageSubmission?
     var exportProjectPatch: ((AskWorkspaceRef) throws -> Data)?
     var startsExpanded = false
     @State private var userExpanded: Bool?
@@ -337,6 +341,9 @@ struct AskToolStepRow: View {
     }
 
     private var imageWaitStatus: String? {
+        if imageJobState == nil, imageSubmission == .unconfirmed, result != nil || paused || interrupted {
+            return L("ask.image.submissionUnconfirmed")
+        }
         if imageJobState == .processing { return L("ask.image.cloudProcessing") }
         if imageJobState == .unconfirmed && (result != nil || paused || interrupted) {
             return L("ask.image.interrupted")

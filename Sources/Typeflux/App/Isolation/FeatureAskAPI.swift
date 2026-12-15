@@ -30,6 +30,10 @@ struct FeatureAskAPI: AskAPI {
     func models(token: String) async throws -> [AskCloudModel] { try await invoke("ask.models.21", Call21(token: token)) }
     func models(token: String, scenario: String) async throws -> [AskCloudModel] { try await invoke("ask.models.22", Call22(token: token, scenario: scenario)) }
 
+    func imageResultSnapshot(id: String, token: String) async throws -> AskConversation {
+        try await invoke("ask.imageResultSnapshot.25", Call16(conversationId: id, token: token))
+    }
+
     func checkImageResult(_ target: AskImageResultTarget, token: String) async throws -> AskConversation {
         try await invoke("ask.checkImageResult.24", CheckImageResult(target: target, token: token))
     }
@@ -133,6 +137,10 @@ struct FeatureAskAPI: AskAPI {
             case "ask.checkImageResult.24":
                 let value = try JSONDecoder().decode(CheckImageResult.self, from: payload)
                 result = try JSONEncoder().encode(try await api.checkImageResult(value.target, token: value.token))
+            case "ask.imageResultSnapshot.25":
+                let value = try JSONDecoder().decode(Call16.self, from: payload)
+                let snapshot = try await api.imageResultSnapshot(id: value.conversationId, token: value.token)
+                result = try JSONEncoder().encode(snapshot)
             default: throw FeatureRPC.Failure.invalidMessage
             }
             reply = .init(payload: result, error: nil)

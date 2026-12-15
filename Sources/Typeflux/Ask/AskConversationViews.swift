@@ -1697,7 +1697,7 @@ struct AskConversationView: View {
         case let .activity(group):
             let batch = model.selectedId.flatMap { model.readBatchProgress[$0] }
             let completed = AskActivity.resultIndex(batch?.completed ?? [])
-            let results = group.calls.compactMap { activityCache.resultsByID[$0.id] ?? completed[$0.id] }
+            let results = activityCache.results(for: group, live: completed)
             let isLatest = latestActivityID == group.id
             // The run's latest block stays live between steps, while no answer follows it yet,
             // and stops spinning with every other indicator once the run waits for a decision.

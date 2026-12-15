@@ -1,20 +1,134 @@
 import Foundation
+import os
+import TypefluxChat
+
+let imageTrackingLog = Logger(subsystem: "ai.gulu.app.typeflux", category: "AskImageTracking")
 
 extension AskLocalEngine {
-    func recordImageSubmission(_ id: String, target: AskImageResultTarget) throws {
+    struct ImageTracking {
+        let id: UUID
+        let task: Task<Void, Never>
+    }
+
+    func admitImageSubmission(_ target: AskImageResultTarget) throws {
+        guard var record = records[target.conversationId], let index = record.imageCallIndex(target),
+              record.conversation.run?.id == record.conversation.messages[index].runId,
+              record.conversation.run?.status == "running",
+              !record.didDispatchImage(target) else {
+            throw CancellationError()
+        }
+        var attempts = record.conversation.messages[index].imageSubmissions ?? [:]
+        attempts[target.callId] = .unconfirmed
+        record.conversation.messages[index].imageSubmissions = attempts
+        record.conversation.revision += 1
+        try persist(record)
+    }
+
+    func recordImageSubmission(_ job: AskCloudImageJob, target: AskImageResultTarget) throws {
         guard let owner = (builtinTools as? AskDeviceBuiltinHost)?.imageOwner,
               var record = records[target.conversationId],
-              let index = record.imageCallIndex(target) else { return }
+              let index = record.imageCallIndex(target), record.didDispatchImage(target) else { return }
         guard record.conversation.messages[index].imageJobs?[target.callId] == nil else { return }
+        let stopped = record.conversation.messages[index].imageSubmissions?[target.callId] == .stopped
+        let deadline = min(job.deadline.addingTimeInterval(60), now().addingTimeInterval(30 * 60))
         var jobs = record.conversation.messages[index].imageJobs ?? [:]
-        jobs[target.callId] = .init(id: id, owner: owner)
+        jobs[target.callId] = .init(id: job.id, owner: owner, automaticUntil: stopped ? nil : deadline)
         record.conversation.messages[index].imageJobs = jobs
         record.conversation.revision += 1
         do { try persist(record) } catch {
-            // Preserve the paid receipt in memory until another snapshot can be written.
+            // Keep the paid receipt available to the engine for the next write.
             records[target.conversationId] = record
             throw error
         }
+    }
+
+    func resumeImageTracking(conversationID: String? = nil, excluding deleted: Set<String> = []) {
+        guard let host = builtinTools as? AskDeviceBuiltinHost, let owner = host.imageOwner else { return }
+        let candidates = conversationID.map { records[$0].map { [$0] } ?? [] } ?? Array(records.values)
+        for record in candidates where !deleted.contains(record.conversation.id) {
+            for target in record.imageTargets {
+                guard let receipt = record.imageReceipt(target), receipt.owner == owner,
+                      receipt.isAutomaticallyTracked(at: now()),
+                      !isWaitingForImage(target, record: record), imageTracking[target] == nil else { continue }
+                let id = UUID()
+                let task = Task { [weak self] in
+                    guard let self else { return }
+                    await self.trackImage(target, id: id, owner: owner, host: host)
+                }
+                imageTracking[target] = .init(id: id, task: task)
+            }
+        }
+    }
+
+    func cancelImageTracking(conversationID: String? = nil, runID: String? = nil) {
+        let targets = Set(imageTracking.keys).union(imageResultReads.keys)
+        for target in targets where conversationID == nil || target.conversationId == conversationID {
+            if let runID, let record = records[target.conversationId], let index = record.imageCallIndex(target),
+               record.conversation.messages[index].runId != runID { continue }
+            imageTracking.removeValue(forKey: target)?.task.cancel()
+            imageResultReads[target]?.cancel()
+        }
+    }
+
+    private func trackImage(_ target: AskImageResultTarget, id: UUID, owner: String, host: AskDeviceBuiltinHost) async {
+        defer { if imageTracking[target]?.id == id { imageTracking[target] = nil } }
+        var delay = 2
+        var terminalJob: AskCloudImageJob?
+        while !Task.isCancelled {
+            guard let record = records[target.conversationId], let receipt = record.imageReceipt(target),
+                  receipt.owner == owner, let deadline = receipt.automaticUntil else { return }
+            guard now() < deadline else {
+                disableImageTracking(target)
+                imageTrackingLog.info("Image tracking ended: confirmation deadline")
+                return
+            }
+            do {
+                terminalJob = try await pollImage(target, receipt: receipt, host: host, terminalJob: terminalJob)
+                delay = 2
+            } catch AuthError.unauthorized {
+                imageTrackingLog.info("Image tracking paused: account unavailable")
+                return
+            } catch ChatAPIError.server(let code, _) where code == "IMAGE_NOT_FOUND" {
+                disableImageTracking(target)
+                imageTrackingLog.info("Image tracking ended: job missing")
+                return
+            } catch {
+                guard !Task.isCancelled else { return }
+                imageTrackingLog.info("Image query interrupted: will retry")
+                delay = min(delay * 2, 30)
+            }
+            do { try await host.imageRecoveryWait(.seconds(delay)) } catch { return }
+        }
+    }
+
+    private func pollImage(_ target: AskImageResultTarget, receipt: AskImageJobReceipt,
+                           host: AskDeviceBuiltinHost,
+                           terminalJob: AskCloudImageJob?) async throws -> AskCloudImageJob? {
+        let token = try await host.token()
+        let job: AskCloudImageJob
+        if let terminalJob {
+            job = terminalJob
+        } else {
+            guard let read = try await readImageJob(target, receipt: receipt, host: host, token: token) else { return nil }
+            job = read
+        }
+        try Task.checkCancellation()
+        // A newer turn may already have staged its prompt. Hold the terminal
+        // reply until we can update history without disturbing that turn.
+        guard records[target.conversationId]?.canCheckImageResult == true else {
+            return job.output == nil ? nil : job
+        }
+        _ = try applyReadImageJob(job, target: target, receipt: receipt)
+        return nil
+    }
+
+    private func disableImageTracking(_ target: AskImageResultTarget) {
+        guard var record = records[target.conversationId], record.canCheckImageResult,
+              let index = record.imageCallIndex(target) else { return }
+        record.conversation.messages[index].imageJobs?[target.callId]?.automaticUntil = nil
+        record.conversation.messages[index].imageJobs?[target.callId]?.state = .unconfirmed
+        record.conversation.revision += 1
+        try? persist(record)
     }
 
     func checkImageResult(_ target: AskImageResultTarget, owner: String, token: String) async throws -> AskConversation {
@@ -29,16 +143,39 @@ extension AskLocalEngine {
         guard original.canCheckImageResult, !isWaitingForImage(target, record: original) else {
             throw AskLocalError.message(L("ask.image.checkFailed"))
         }
-        guard imageResultReads.insert(target).inserted else { return original.conversation }
-        defer { imageResultReads.remove(target) }
-
-        let job = try await host.readImageJob(id: receipt.id, token: token)
+        guard let job = try await readImageJob(target, receipt: receipt, host: host, token: token) else {
+            return original.conversation
+        }
         try Task.checkCancellation()
+        return try applyReadImageJob(job, target: target, receipt: receipt)
+    }
+
+    private func readImageJob(_ target: AskImageResultTarget, receipt: AskImageJobReceipt,
+                              host: AskDeviceBuiltinHost, token: String) async throws -> AskCloudImageJob? {
+        guard imageResultReads[target] == nil else { return nil }
+        let read = Task {
+            let session = try await host.imageSession()
+            _ = try await host.token()
+            try Task.checkCancellation()
+            let job = try await host.readImageJob(id: receipt.id, token: token)
+            guard try await host.imageSession() == session else { throw CancellationError() }
+            _ = try await host.token()
+            try Task.checkCancellation()
+            return job
+        }
+        imageResultReads[target] = read
+        defer { imageResultReads[target] = nil }
+        return try await read.value
+    }
+
+    private func applyReadImageJob(_ job: AskCloudImageJob, target: AskImageResultTarget,
+                                   receipt: AskImageJobReceipt) throws -> AskConversation {
         guard var latest = records[target.conversationId], let current = latest.imageReceipt(target),
-              current.id == receipt.id, current.owner == owner else { throw CancellationError() }
-        guard latest.canCheckImageResult else { throw AskLocalError.message(L("ask.image.checkFailed")) }
-        // A late normal completion may have saved the result during this GET.
+              current.id == receipt.id, current.owner == receipt.owner else { throw CancellationError() }
+        guard latest.canCheckImageResult else { return latest.conversation }
+        let originalRunID = latest.imageCallIndex(target).flatMap { latest.conversation.messages[$0].runId }
         let interruptedRun = latest.conversation.run?.recovery?.blocksExecution == true
+            && originalRunID == latest.conversation.run?.id
             && latest.conversation.run?.pending.contains(where: { $0.id == target.callId }) == true
         guard latest.applyImageJob(job, target: target, at: now()) else { return latest.conversation }
         if interruptedRun, latest.conversation.run?.pending.isEmpty == true {
@@ -52,6 +189,40 @@ extension AskLocalEngine {
 }
 
 extension AskLocalRecord {
+    var imageTargets: [AskImageResultTarget] {
+        conversation.messages.flatMap { message in
+            (message.imageJobs ?? [:]).keys.map {
+                .init(conversationId: conversation.id, messageId: message.id, callId: $0)
+            }
+        }
+    }
+
+    func didDispatchImage(_ target: AskImageResultTarget) -> Bool {
+        guard let index = imageCallIndex(target) else { return false }
+        let message = conversation.messages[index]
+        return message.imageJobs?[target.callId] != nil || message.imageSubmissions?[target.callId] != nil
+    }
+
+    mutating func stopImageWaits(runID: String) -> Bool {
+        var changed = false
+        for index in conversation.messages.indices where conversation.messages[index].runId == runID {
+            let message = conversation.messages[index]
+            for call in message.toolCalls ?? [] where AskImageCardState.isImageTool(call.function.name) {
+                let receipt = message.imageJobs?[call.id]
+                guard receipt != nil || message.imageSubmissions?[call.id] == .unconfirmed,
+                      receipt?.state != .completed, receipt?.state != .failed,
+                      message.imageSubmissions?[call.id] != .stopped else { continue }
+                var attempts = conversation.messages[index].imageSubmissions ?? [:]
+                attempts[call.id] = .stopped
+                conversation.messages[index].imageSubmissions = attempts
+                conversation.messages[index].imageJobs?[call.id]?.automaticUntil = nil
+                changed = true
+            }
+        }
+        if changed { imageTrackingLog.info("Image waiting stopped by user") }
+        return changed
+    }
+
     var canCheckImageResult: Bool {
         conversation.run?.isActive != true || conversation.run?.recovery?.blocksExecution == true
     }
@@ -115,6 +286,7 @@ extension AskLocalRecord {
         guard state != receipt.state else { return false }
         conversation.messages[index].imageJobs?[target.callId]?.state = state
         if let output {
+            conversation.messages[index].imageJobs?[target.callId]?.automaticUntil = nil
             if let resultIndex = conversation.messages.indices.first(where: {
                 let message = conversation.messages[$0]
                 return $0 > index && message.role == "tool" && message.runId == runId
