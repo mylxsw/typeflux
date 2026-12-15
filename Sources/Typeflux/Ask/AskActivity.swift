@@ -85,6 +85,7 @@ enum AskActivity {
                       fileChanges: [String: [AskWorkspaceFileChange]] = [:],
                       cache: AskActivityOutputCache? = nil) -> [AskTranscriptItem] {
         let index = resultIndex(results)
+        let byRun = resultsByRun(results)
         var items: [AskTranscriptItem] = []
         var pending: [AskMessage] = []
         var taskMessages: [AskMessage] = []
@@ -96,7 +97,8 @@ enum AskActivity {
         }
         func flushOutcome() {
             let group = AskActivityGroup(id: taskID, messages: taskMessages)
-            let outputs = cache?.outputs(group, results: index) ?? self.outputs(group, resultIndex: index)
+            let scoped = scopedResults(for: group, byID: index, byRun: byRun)
+            let outputs = cache?.outputs(group, results: scoped) ?? self.outputs(group, resultIndex: scoped)
             let changes = taskMessages.flatMap { fileChanges[$0.id] ?? [] }
             if !outputs.isEmpty || !changes.isEmpty {
                 items.append(.init(kind: .outcome(.init(id: "outcome-" + taskID,
@@ -156,10 +158,34 @@ enum AskActivity {
                    uniquingKeysWith: { first, _ in first })
     }
 
+    static func resultsByRun(_ results: [AskMessage]) -> [String: [String: AskMessage]] {
+        let withRun = results.compactMap { result in result.runId.map { ($0, result) } }
+        return Dictionary(grouping: withRun, by: { $0.0 }).mapValues { resultIndex($0.map { $0.1 }) }
+    }
+
+    static func scopedResults(for group: AskActivityGroup, byID: [String: AskMessage],
+                              byRun: [String: [String: AskMessage]]) -> [String: AskMessage] {
+        var scoped: [String: AskMessage] = [:]
+        for message in group.messages {
+            for call in message.toolCalls ?? [] {
+                let candidate = byID[call.id]
+                if AskImageCardState.isImageTool(call.function.name), let runID = message.runId {
+                    // A provider can reuse a call ID in another turn. Keep its
+                    // generated image with the originating run.
+                    let legacy = candidate?.runId == nil && message.imageJobs?[call.id] == nil ? candidate : nil
+                    scoped[call.id] = byRun[runID]?[call.id] ?? legacy
+                } else {
+                    scoped[call.id] = candidate
+                }
+            }
+        }
+        return scoped
+    }
+
     /// Images produced by tools (screen and page captures are context, not results)
     /// and the pages read with web_fetch, in order and without duplicates.
     static func outputs(_ group: AskActivityGroup, results: [AskMessage]) -> AskRunOutputs {
-        outputs(group, resultIndex: resultIndex(results))
+        outputs(group, resultIndex: scopedResults(for: group, byID: resultIndex(results), byRun: resultsByRun(results)))
     }
 
     static func outputs(_ group: AskActivityGroup, resultIndex: [String: AskMessage]) -> AskRunOutputs {
@@ -288,8 +314,10 @@ enum AskActivity {
         if group.calls.contains(where: { call in resultsByID[call.id] == nil }) { return .running }
         if group.steps.contains(where: { call in
             let result = resultsByID[call.id]
-            let receipt = group.messages.first { $0.toolCalls?.contains(call) == true }?.imageJobs?[call.id]
-            if receipt?.state == .unconfirmed || receipt?.state == .processing { return false }
+            let source = group.messages.first { $0.toolCalls?.contains(call) == true }
+            let receipt = source?.imageJobs?[call.id]
+            if receipt?.state == .unconfirmed || receipt?.state == .processing
+                || (receipt == nil && source?.imageSubmissions?[call.id] == .unconfirmed) { return false }
             return result?.isRecoverableToolRefusal != true && AskPresentation.toolState(result: result) == .failed
         }) { return .failed }
         return .done

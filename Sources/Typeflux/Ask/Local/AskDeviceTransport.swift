@@ -32,6 +32,7 @@ struct AskDeviceSnapshot: Codable, Equatable, Sendable {
             for index in value.messages.indices {
                 value.messages[index].harness = nil
                 value.messages[index].imageJobs = nil
+                value.messages[index].imageSubmissions = nil
             }
             self.conversation = value
         }
@@ -126,6 +127,8 @@ struct AskDeviceBuiltinHost: AskBuiltinToolHosting {
     var images: any AskCloudImageTransporting = AskCloudImageTransport()
     var imageOwner: String?
     var imagePollWait: @Sendable () async throws -> Void = { try await Task.sleep(for: .seconds(2)) }
+    var imageSession: @Sendable () async throws -> Int = { 0 }
+    var imageRecoveryWait: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     private let local = DefaultAskBuiltinToolHost(webTools: .init())
 
     func definitions() -> [AskToolDefinition] {

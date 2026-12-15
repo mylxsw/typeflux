@@ -79,7 +79,7 @@ private struct CloudImageProber: CloudEndpointProbing {
         let images = CloudImageFixture()
         await images.configure(failCreate: true)
         let output = await host(images).execute(.init(call: .init(id: "call", function: .init(name: "image_generate", arguments: #"{"prompt":"cat"}"#)), conversation: conversation(), budgeted: false))
-        #expect(output.isError && output.text.contains("Do not automatically submit"))
+        #expect(output.isError && output.text.contains("Do not resubmit automatically"))
         #expect(await images.creates.count == 1)
         #expect(await images.reads == 0)
     }
@@ -146,6 +146,11 @@ private actor ImageRecoveryHTTP: CloudHTTPSession {
     var state = "processing"
     var delayRead = false
     var delayCreate = false
+    var failCreate = false
+    var failNextRead = false
+
+    func failSubmission() { failCreate = true }
+    func interruptNextRead() { failNextRead = true }
 
     private var response: String {
         let url = state == "succeeded" ? #","image_url":"https://example.com/recovered.png""# : ""
@@ -163,21 +168,36 @@ private actor ImageRecoveryHTTP: CloudHTTPSession {
     func data(for request: URLRequest) async throws -> (Data, URLResponse) {
         requests.append(request)
         let body: String
+        var status = 200
         switch request.url?.path {
         case "/api/v1/image-models":
             body = #"{"code":"OK","data":{"models":[{"alias":"image:gpt","generate":true,"edit":true}],"default_generate_model":"image:gpt","default_edit_model":"image:gpt"}}"#
         case "/api/v1/image-assets":
             body = #"{"code":"OK","data":{"id":"uploaded-ref"}}"#
         case "/api/v1/image-jobs":
+            if failCreate { throw URLError(.networkConnectionLost) }
             for _ in 0..<500 where delayCreate { try? await Task.sleep(for: .milliseconds(10)); await Task.yield() }
             body = response
         case "/api/v1/image-jobs/" + Self.id:
-            for _ in 0..<500 where delayRead { try await Task.sleep(for: .milliseconds(10)) }
-            body = response
+            if failNextRead {
+                failNextRead = false
+                throw URLError(.networkConnectionLost)
+            }
+            for _ in 0..<500 where delayRead {
+                if Task.isCancelled { break }
+                try? await Task.sleep(for: .milliseconds(10))
+            }
+            if state == "missing" {
+                status = 404
+                body = #"{"code":"IMAGE_NOT_FOUND"}"#
+            } else {
+                body = response
+            }
         default:
             throw URLError(.unsupportedURL)
         }
-        return (Data(body.utf8), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        return (Data(body.utf8), HTTPURLResponse(url: request.url!, statusCode: status,
+                                                httpVersion: nil, headerFields: nil)!)
     }
 }
 
@@ -205,6 +225,11 @@ private actor ImageRecoveryModelClient: AskModelCompleting {
 @Suite(.serialized, .exclusiveUIState)
 @MainActor struct AskImageResultRecoveryTests {
     private func api(_ root: URL, http: ImageRecoveryHTTP) -> AskApplicationAPI {
+        stack(root, http: http).app
+    }
+
+    private func stack(_ root: URL, http: ImageRecoveryHTTP,
+                       foregroundWait: Duration = .seconds(15)) -> (app: AskApplicationAPI, device: AskDeviceAPI) {
         let history = ImageRecoveryHistory()
         let local = Self.makeLegacy(root)
         let device = AskDeviceAPI(root: root, legacy: local, transport: history, resolveAccount: { token in
@@ -213,27 +238,32 @@ private actor ImageRecoveryModelClient: AskModelCompleting {
             case "token-b": return "b"
             default: throw AuthError.unauthorized
             }
-        }, factory: { owner, directory in Self.makeEngine(directory, owner: owner, http: http) })
-        return .routed(cloud: device, local: local)
+        }, factory: { owner, directory in
+            Self.makeEngine(directory, owner: owner, http: http, foregroundWait: foregroundWait)
+        })
+        return (.routed(cloud: device, local: local), device)
     }
 
     private nonisolated static func makeLegacy(_ root: URL) -> AskLocalEngine {
         AskLocalEngine(directory: root.appendingPathComponent("legacy"))
     }
 
-    private nonisolated static func makeEngine(_ directory: URL, owner: String, http: ImageRecoveryHTTP) -> AskLocalEngine {
+    private nonisolated static func makeEngine(_ directory: URL, owner: String, http: ImageRecoveryHTTP,
+                                               foregroundWait: Duration) -> AskLocalEngine {
         let selector = CloudEndpointSelector(baseURLs: [URL(string: "https://cloud.example")!], prober: CloudImageProber())
         let images = AskCloudImageTransport(executor: .init(selector: selector, session: http))
         return AskLocalEngine(directory: directory, builtinTools: AskDeviceBuiltinHost(
             transport: ImageRecoveryHistory(), token: { "token-" + owner }, images: images, imageOwner: owner,
-            imagePollWait: { try await Task.sleep(for: .seconds(15)) }), allowsCloudModels: true)
+            imagePollWait: { try await Task.sleep(for: foregroundWait) },
+            imageRecoveryWait: { _ in try await Task.sleep(for: .milliseconds(30)) }), allowsCloudModels: true)
     }
 
-    private func propose(_ name: String, editing: Bool, api: AskApplicationAPI) async throws -> (AskConversation, AskImageResultTarget) {
+    private func propose(_ name: String, editing: Bool, api: AskApplicationAPI, temporary: Bool = false) async throws -> (AskConversation, AskImageResultTarget) {
         var request = AskSendRequest(id: "user-image", deviceId: "device", text: "Create an image", tools: [], modelRef: "cloud:default")
         request.kind = editing ? "chat" : "work"
         if editing { request.modelRef = "local:fixture" }
         request.deviceCreate = true
+        request.temporary = temporary
         request.clientToolApproval = true
         if editing { request.image = "data:image/png;base64,eA==" }
         let start = try await api.send(conversationId: "conversation", request: request, token: "token-a")
@@ -280,14 +310,10 @@ private actor ImageRecoveryModelClient: AskModelCompleting {
         try #require(checkpoint.messages.last?.imageJobs?[target.callId]?.id == ImageRecoveryHTTP.id)
         #expect((await http.requests.filter { $0.url?.path == "/api/v1/image-assets" }).count == (editing ? 1 : 0))
 
-        if succeeds {
-            let stopped = try await app.cancel(conversationId: pending.id, runId: runId, token: "token-a")
-            _ = try await waiting.value
-            #expect(stopped.run?.status == "cancelled")
-        } else {
-            waiting.cancel()
-            await #expect(throws: CancellationError.self) { try await waiting.value }
-        }
+        let stopped = try await app.cancel(conversationId: pending.id, runId: runId, token: "token-a")
+        _ = try await waiting.value
+        #expect(stopped.run?.status == "cancelled")
+        await http.setState("processing", delayRead: true)
         let reopened = api(root, http: http)
         let saved = try await reopened.conversation(id: pending.id, token: "token-a")
         #expect(saved.messages.first { $0.id == target.messageId }?.imageJobs?[target.callId]?.state == .unconfirmed)
@@ -304,6 +330,10 @@ private actor ImageRecoveryModelClient: AskModelCompleting {
             await #expect(throws: (any Error).self) { try await reopened.checkImageResult(invalid, token: token) }
         }
 
+        // Neither reopening nor an account switch should restart a stopped wait.
+        try await Task.sleep(for: .milliseconds(80))
+        #expect(await http.requests.count == beforeRecovery)
+        await http.setState("processing")
         let processing = try await reopened.checkImageResult(target, token: "token-a")
         #expect(processing.messages.first { $0.id == target.messageId }?.imageJobs?[target.callId]?.state == .processing)
         let path = "/api/v1/image-jobs/" + ImageRecoveryHTTP.id
@@ -443,13 +473,15 @@ private actor ImageRecoveryModelClient: AskModelCompleting {
         #expect(status == (succeeds ? .done : .failed))
     }
 
-    @Test func lateTerminalResponseReplacesOnlyStoppedResult() async throws {
+    @Test(arguments: [true, false])
+    func lateSubmissionRespectsStopBeforeReceipt(terminal: Bool) async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let http = ImageRecoveryHTTP(), app = api(root, http: http)
         let (pending, target) = try await propose("image_generate", editing: false, api: app)
         let runId = try #require(pending.run?.id)
-        await http.setState("succeeded", delayCreate: true)
+        let state = terminal ? "succeeded" : "processing"
+        await http.setState(state, delayCreate: true)
         let waiting = Task {
             try await app.result(conversationId: pending.id, request: .init(approveExecution: true, runId: runId,
                 deviceId: "device", toolCallId: target.callId, content: "", isError: false), token: "token-a")
@@ -458,11 +490,18 @@ private actor ImageRecoveryModelClient: AskModelCompleting {
         try await waitForRequest(http, path: "/api/v1/image-jobs")
         let stopped = try await app.cancel(conversationId: pending.id, runId: runId, token: "token-a")
         #expect(stopped.messages.last?.generatedImage == nil)
-        await http.setState("succeeded")
+        await http.setState(state)
         let late = try await waiting.value
         #expect(late.run?.status == "cancelled")
         #expect(late.messages.last?.id == stopped.messages.last?.id)
-        #expect(late.messages.last?.generatedImage?.assetId == ImageRecoveryHTTP.id)
+        #expect(late.messages.last?.generatedImage?.assetId == (terminal ? ImageRecoveryHTTP.id : nil))
+        let reopened = api(root, http: http)
+        let saved = try await reopened.conversation(id: pending.id, token: "token-a")
+        let source = try #require(saved.messages.first { $0.id == target.messageId })
+        #expect(source.imageJobs?[target.callId]?.id == ImageRecoveryHTTP.id)
+        #expect(source.imageSubmissions?[target.callId] == .stopped)
+        #expect(!saved.hasAutomaticImageWait(owner: "a", at: .now))
+        try await Task.sleep(for: .milliseconds(80))
         #expect(await http.requests.map(\.httpMethod) == ["GET", "POST"])
     }
 
@@ -570,9 +609,304 @@ private actor ImageRecoveryModelClient: AskModelCompleting {
         #expect(AskImageCardState.resolve(result: nil, status: .done, active: false, started: false, receipt: receipt) == .failed)
         for language in AppLanguage.allCases {
             for key in ["ask.image.checkResult", "ask.image.cloudProcessing", "ask.image.checkFailed",
-                        "ask.image.stopWaiting", "ask.image.stopHint", "ask.image.cloudBillingHint"] {
+                        "ask.image.stopWaiting", "ask.image.stopHint", "ask.image.cloudBillingHint",
+                        "ask.image.submissionUnconfirmed"] {
                 #expect(AppLocalization.shared.string(key, in: language) != key)
             }
+        }
+    }
+}
+
+extension AskImageResultRecoveryTests {
+    @Test(arguments: ["image_generate", "image_edit"])
+    func successfulImageWaitContinuesTheOriginalTurn(name: String) async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let http = ImageRecoveryHTTP()
+        let (app, _) = stack(root, http: http, foregroundWait: .milliseconds(80))
+        let (pending, target) = try await propose(name, editing: name == "image_edit", api: app)
+        let waiting = try approve(pending, target, app: app)
+        defer { waiting.cancel() }
+        try await waitForRequest(http, path: "/api/v1/image-jobs")
+        await http.setState("succeeded")
+        let result = try await waiting.value
+        #expect(result.run?.id == pending.run?.id)
+        #expect(result.run?.status == "waiting_inference" && result.run?.inference != nil)
+        #expect(result.messages.last?.generatedImage?.assetId == ImageRecoveryHTTP.id)
+        #expect((await http.requests).filter { $0.url?.path == "/api/v1/image-jobs" }.count == 1)
+    }
+
+    @Test(arguments: ["image_generate", "image_edit"])
+    func cancelledWaitRecoversOnOriginalCardWithoutClick(name: String) async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let defaultsName = "image-auto-" + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: defaultsName))
+        defer {
+            defaults.removePersistentDomain(forName: defaultsName)
+            try? FileManager.default.removeItem(at: root)
+        }
+        let http = ImageRecoveryHTTP()
+        let (app, device) = stack(root, http: http)
+        let editing = name == "image_edit"
+        let (pending, target) = try await propose(name, editing: editing, api: app)
+        await http.setState("processing", delayCreate: !editing)
+        let waiting = try approve(pending, target, app: app)
+        defer { waiting.cancel() }
+        try await waitForRequest(http, path: "/api/v1/image-jobs")
+        let path = "/api/v1/image-jobs/" + ImageRecoveryHTTP.id
+        if editing {
+            // The original waiter has the receipt but is suspended before its first GET.
+            for _ in 0..<150 {
+                let value = try await app.imageResultSnapshot(id: pending.id, token: "token-a")
+                if value.hasAutomaticImageWait(owner: "a", at: .now) { break }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            let checkpoint = try await app.imageResultSnapshot(id: pending.id, token: "token-a")
+            try #require(checkpoint.hasAutomaticImageWait(owner: "a", at: .now))
+        }
+        await http.interruptNextRead()
+        waiting.cancel()
+        await http.setState("processing", delayRead: true)
+        await #expect(throws: CancellationError.self) { try await waiting.value }
+        let interrupted = try await app.imageResultSnapshot(id: pending.id, token: "token-a")
+        let originalResultID = try #require(interrupted.messages.last?.id)
+        #expect(interrupted.run?.status == "cancelled")
+        #expect(interrupted.hasAutomaticImageWait(owner: "a", at: .now))
+        try await waitForRequest(http, path: path, count: 2)
+        let requestCount = await http.requests.count
+        _ = try await app.checkImageResult(target, token: "token-a")
+        #expect(await http.requests.count == requestCount)
+
+        // Suspend the old engine's tracking, then restore from disk under the
+        // same account. Keep the read in flight until selection is established.
+        await device.imageAccountDidChange(token: nil)
+        let (reopened, reopenedDevice) = stack(root, http: http)
+        await reopenedDevice.imageAccountDidChange(token: "token-a")
+        let cache = try AskConversationCache(url: root.appendingPathComponent("cache.sqlite"))
+        let modelClient = ImageRecoveryModelClient()
+        let model = AskConversationModel(api: reopened, cache: cache, tools: AskTestTools(), capture: AskTestCapture(),
+            deviceId: "device", modelLibrary: AskModelLibrary(defaults: defaults, automaticallyLoadsCatalog: false),
+            defaults: defaults, session: { ("a", "token-a") }, modelClient: modelClient)
+        model.automaticRecoveryEnabled = false
+        defer { model.resetSession() }
+        await model.select(pending.id)
+        try #require(model.selected?.messages.last?.generatedImage == nil)
+        await http.setState("succeeded")
+        for _ in 0..<350 {
+            if model.selected?.messages.last?.generatedImage != nil { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let displayed = try #require(model.selected)
+        assertTerminalImageDisplay(in: displayed, target: target, resultID: originalResultID, succeeds: true)
+        let cached = try #require(try await cache.load(id: pending.id, owner: "a"))
+        #expect(cached.messages == displayed.messages)
+        let requests = await http.requests
+        let submissions = requests.filter { $0.url?.path == "/api/v1/image-jobs" }
+        let uploads = requests.filter { $0.url?.path == "/api/v1/image-assets" }
+        let reads = requests.filter { $0.url?.path == path }
+        let modelCalls = await modelClient.calls
+        #expect(submissions.count == 1 && submissions.first?.httpMethod == "POST")
+        #expect(uploads.count == (editing ? 1 : 0))
+        #expect(reads.count >= 3 && reads.allSatisfy {
+            $0.httpMethod == "GET" && $0.httpBody == nil && $0.value(forHTTPHeaderField: "Authorization") == "Bearer token-a"
+        })
+        #expect(modelCalls == 0)
+        print("IMAGE_AUTO tool=\(name) POST=\(submissions.count) upload=\(uploads.count) GET=\(reads.count) model=\(modelCalls) originalCard=\(displayed.messages.last?.id == originalResultID)")
+    }
+
+    @Test func reusedImageCallIDDoesNotDisplayAnOlderTurnsResult() throws {
+        let date = Date()
+        let call = AskToolCall(id: "reused", function: .init(name: "image_generate", arguments: "{}"))
+        var source = AskMessage(id: "image-first", role: "assistant", text: "", toolCalls: [call],
+                                createdAt: date, runId: "run-first")
+        source.imageJobs = [call.id: .init(id: ImageRecoveryHTTP.id, owner: "a", state: .completed)]
+        let image = AskGeneratedImage(assetId: ImageRecoveryHTTP.id, url: "https://example.com/result.png")
+        let result = AskMessage(id: "result", role: "tool", text: "", toolCallId: call.id,
+                                createdAt: date, runId: source.runId, generatedImage: image)
+        let user = AskMessage(id: "user-next", role: "user", text: "Next", createdAt: date, runId: "run-next")
+        let next = AskMessage(id: "image-next", role: "assistant", text: "", toolCalls: [call],
+                              createdAt: date, runId: user.runId)
+        let cache = AskActivityOutputCache()
+        let items = cache.prepare(conversationID: "conversation", messages: [source, user, next], results: [result], changes: [:])
+        #expect(cache.results(for: .init(id: source.id, messages: [source]), live: [:]) == [result])
+        #expect(cache.results(for: .init(id: next.id, messages: [next]), live: [:]).isEmpty)
+        #expect(items.flatMap(\.outputs.generatedImages) == [image])
+    }
+
+    @Test func terminalImageWaitDoesNotReplaceANewerTurn() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let http = ImageRecoveryHTTP()
+        let (app, _) = stack(root, http: http)
+        let (pending, target) = try await propose("image_generate", editing: false, api: app)
+        let waiting = try approve(pending, target, app: app)
+        defer { waiting.cancel() }
+        try await waitForRequest(http, path: "/api/v1/image-jobs")
+        await http.setState("processing", delayRead: true)
+        waiting.cancel()
+        _ = try? await waiting.value
+        let path = "/api/v1/image-jobs/" + ImageRecoveryHTTP.id
+        try await waitForRequest(http, path: path)
+        let stopped = try await app.imageResultSnapshot(id: pending.id, token: "token-a")
+        let resultID = try #require(stopped.messages.last?.id)
+        let next = try await app.send(conversationId: pending.id, request: .init(
+            id: "next-question", deviceId: "device", text: "What is next?", tools: [], modelRef: "cloud:default"), token: "token-a")
+        let run = try #require(next.run)
+        #expect(run.id != pending.run?.id)
+        await http.setState("succeeded")
+        let answer = try await app.inferenceResult(conversationId: pending.id, request: .init(
+            runId: run.id, deviceId: run.deviceId, inferenceId: #require(run.inference?.id),
+            content: "The new answer", usage: .init(promptTokens: 1, completionTokens: 1, totalTokens: 2)), token: "token-a")
+        #expect(answer.run?.status == "completed")
+        for _ in 0..<150 {
+            let snapshot = try await app.imageResultSnapshot(id: pending.id, token: "token-a")
+            if snapshot.messages.contains(where: { $0.id == resultID && $0.generatedImage != nil }) { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let latest = try await app.imageResultSnapshot(id: pending.id, token: "token-a")
+        #expect(latest.run?.id == run.id && latest.run?.status == "completed")
+        #expect(latest.messages.last?.text == "The new answer")
+        #expect(latest.messages.first { $0.id == resultID }?.generatedImage?.assetId == ImageRecoveryHTTP.id)
+        #expect((await http.requests).filter { $0.url?.path == "/api/v1/image-jobs" }.count == 1)
+    }
+
+    @Test func unknownSubmissionStaysUnconfirmedAfterReopen() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let http = ImageRecoveryHTTP(), app = api(root, http: http)
+        let (pending, target) = try await propose("image_generate", editing: false, api: app)
+        await http.failSubmission()
+        let waiting = try approve(pending, target, app: app)
+        defer { waiting.cancel() }
+        let result = try await waiting.value
+        #expect(result.run?.status == "cancelled")
+        #expect(result.messages.last?.text.contains("submission is unconfirmed") == true)
+        let reopened = api(root, http: http)
+        let saved = try await reopened.conversation(id: pending.id, token: "token-a")
+        let source = try #require(saved.messages.first { $0.id == target.messageId })
+        #expect(source.imageSubmissions?[target.callId] == .unconfirmed)
+        #expect(source.imageJobs?[target.callId] == nil)
+        await #expect(throws: (any Error).self) { try await reopened.checkImageResult(target, token: "token-a") }
+        #expect((await http.requests).map(\.httpMethod) == ["GET", "POST"])
+    }
+
+    @Test(arguments: [false, true])
+    func deletingConversationDiscardsInFlightImageResult(temporary: Bool) async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let http = ImageRecoveryHTTP()
+        let (app, device) = stack(root, http: http)
+        let (pending, target) = try await propose("image_generate", editing: false, api: app,
+                                                  temporary: temporary)
+        let waiting = try approve(pending, target, app: app)
+        defer { waiting.cancel() }
+        try await waitForRequest(http, path: "/api/v1/image-jobs")
+        await http.setState("succeeded", delayRead: true)
+        waiting.cancel()
+        _ = try? await waiting.value
+        let path = "/api/v1/image-jobs/" + ImageRecoveryHTTP.id
+        try await waitForRequest(http, path: path)
+        await device.imageAccountDidChange(token: "token-b")
+        await #expect(throws: (any Error).self) { try await app.imageResultSnapshot(id: pending.id, token: "token-b") }
+        try await app.delete(conversationId: pending.id, token: "token-a")
+        await http.setState("succeeded")
+        await device.imageAccountDidChange(token: "token-a")
+        let reopened = api(root, http: http)
+        await #expect(throws: (any Error).self) { try await reopened.conversation(id: pending.id, token: "token-a") }
+        #expect((await http.requests).filter { $0.url?.path == path }.count == 1)
+    }
+
+    @Test func missingImageJobStopsAutomaticReadsAcrossReopen() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let http = ImageRecoveryHTTP()
+        let (app, _) = stack(root, http: http)
+        let (pending, target) = try await propose("image_generate", editing: false, api: app)
+        let waiting = try approve(pending, target, app: app)
+        defer { waiting.cancel() }
+        try await waitForRequest(http, path: "/api/v1/image-jobs")
+        waiting.cancel()
+        _ = try? await waiting.value
+        let path = "/api/v1/image-jobs/" + ImageRecoveryHTTP.id
+        await http.setState("missing")
+        try await waitForRequest(http, path: path)
+        for _ in 0..<150 {
+            let value = try await app.imageResultSnapshot(id: pending.id, token: "token-a")
+            if !value.hasAutomaticImageWait(owner: "a", at: .now) { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let count = await http.requests.count
+        let reopened = api(root, http: http)
+        let saved = try await reopened.conversation(id: pending.id, token: "token-a")
+        #expect(!saved.hasAutomaticImageWait(owner: "a", at: .now))
+        #expect(saved.messages.first { $0.id == target.messageId }?.imageJobs?[target.callId]?.state == .unconfirmed)
+        try await Task.sleep(for: .milliseconds(80))
+        #expect(await http.requests.count == count)
+    }
+
+    @Test func modelStopCancelsAnApprovedImageWait() async throws {
+        let suite = "headless-stop-" + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        let fixture = try AskTestFixture(defaults: defaults)
+        let model = fixture.model
+        defer {
+            model.resetSession()
+            try? FileManager.default.removeItem(at: fixture.root)
+            defaults.removePersistentDomain(forName: suite)
+        }
+        model.setConversationKind(.chat, launcher: false)
+        let definition = AskToolDefinition(name: "image_generate", description: "Generate an image",
+                                           parameters: JSONValue(data: Data("{}".utf8)))
+        await fixture.api.setCloudTools([definition])
+        let (stream, response) = AsyncStream<Void>.makeStream()
+        let blockedResponse = Task { for await _ in stream {} }
+        defer { response.finish() }
+        await fixture.api.holdCloudApprovalResponse(blockedResponse)
+        await fixture.api.setTool(.init(id: "stop-image", function: .init(
+            name: definition.name, arguments: #"{"prompt":"Blue square"}"#)))
+        model.draft.text = "Create an image"
+        model.draft.storesLocally = false
+        try #require(model.submitDraft())
+        try await fixture.wait { !model.pendingApprovals.isEmpty }
+        let conversation = try #require(model.selected)
+        model.approve(conversationId: conversation.id, allowed: true)
+        try await fixture.wait { model.isGeneratingImage }
+        model.stop()
+        try await fixture.wait { model.selected?.run?.status == "cancelled" && !model.isBusy }
+        let runId = try #require(conversation.run?.id)
+        #expect(await fixture.api.cancellations == [runId])
+        #expect(await fixture.api.results.isEmpty)
+        #expect(!model.isGeneratingImage)
+    }
+
+    @Test func ordinaryTextStopStillSettlesTheActiveTurn() async throws {
+        let suite = "headless-stop-" + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        let fixture = try AskTestFixture(defaults: defaults)
+        defer {
+            fixture.model.resetSession()
+            try? FileManager.default.removeItem(at: fixture.root)
+            defaults.removePersistentDomain(forName: suite)
+        }
+        await fixture.api.setStreamsOnSend(true)
+        fixture.model.launcherDraft.text = "Summarize this text"
+        fixture.model.submitLauncher()
+        try await fixture.wait { fixture.model.selected?.run?.isActive == true && !fixture.model.busyIds.isEmpty }
+        let active = try #require(fixture.model.selected)
+        fixture.model.stop()
+        try await fixture.wait { fixture.model.selected?.run?.status == "cancelled" && fixture.model.busyIds.isEmpty }
+        let runId = try #require(active.run?.id)
+        #expect(await fixture.api.cancellations == [runId])
+        #expect(fixture.model.selected?.run?.id == active.run?.id)
+        #expect(fixture.model.selected?.messages.allSatisfy { $0.imageJobs == nil && $0.imageSubmissions == nil } == true)
+    }
+
+    private func approve(_ pending: AskConversation, _ target: AskImageResultTarget,
+                         app: AskApplicationAPI) throws -> Task<AskConversation, Error> {
+        let runId = try #require(pending.run?.id)
+        return Task {
+            try await app.result(conversationId: pending.id, request: .init(approveExecution: true, runId: runId,
+                deviceId: "device", toolCallId: target.callId, content: "", isError: false), token: "token-a")
         }
     }
 }

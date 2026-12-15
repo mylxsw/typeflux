@@ -27,6 +27,16 @@ struct AskImageJobReceipt: Codable, Equatable, Sendable {
     let id: String
     let owner: String
     var state: State = .unconfirmed
+    /// Only receipts created under automatic tracking have a deadline.
+    var automaticUntil: Date?
+
+    func isAutomaticallyTracked(at date: Date) -> Bool {
+        state != .completed && state != .failed && (automaticUntil.map { date < $0 } ?? false)
+    }
+}
+
+enum AskImageSubmission: String, Codable, Sendable {
+    case unconfirmed, stopped
 }
 
 struct AskImageResultTarget: Codable, Hashable, Sendable {
@@ -64,6 +74,8 @@ struct AskMessage: Codable, Identifiable, Equatable, Sendable {
     var generatedImage: AskGeneratedImage? = nil
     /// Job receipts keyed by tool call on the original assistant message.
     var imageJobs: [String: AskImageJobReceipt]?
+    /// Durable evidence of a dispatched request or an explicit stop, keyed by call.
+    var imageSubmissions: [String: AskImageSubmission]?
 
     /// A correctable precondition is diagnostic detail, not a failed user task.
     var isRecoverableToolRefusal: Bool {
@@ -426,3 +438,11 @@ struct AskDraft: Codable, Equatable, Sendable {
 
 typealias AskCoding = ChatCoding
 typealias AskConversationID = ChatConversationID
+
+extension AskConversation {
+    func hasAutomaticImageWait(owner: String, at date: Date) -> Bool {
+        messages.contains { message in
+            message.imageJobs?.values.contains { $0.owner == owner && $0.isAutomaticallyTracked(at: date) } == true
+        }
+    }
+}

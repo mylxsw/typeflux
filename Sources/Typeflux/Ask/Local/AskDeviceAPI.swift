@@ -33,6 +33,7 @@ actor AskDeviceAPI: AskAPI {
     private var accounts: [String: Account] = [:]
     private var tokens: [String: String] = [:]
     private var tokenOwners: [String: String] = [:]
+    private var reconstructedOutboxes: Set<String> = []
     private var workers: [String: Task<Void, Never>] = [:]
     private var failures: Set<String> = []
     private var retryAfter: [String: [String: Date]] = [:]
@@ -61,38 +62,70 @@ actor AskDeviceAPI: AskAPI {
             owner = bound; tokens[owner] = fresh; tokenOwners[fresh] = owner
         } else { throw AuthError.unauthorized }
         guard AskStorageIdentifier.isValid(owner), !token.isEmpty else { throw AuthError.unauthorized }
-        if accounts[owner] == nil {
-            let directory = root.appendingPathComponent(owner, isDirectory: true)
-            // Acquire before reading the outbox or constructing an engine. A
-            // second process must not upload, adopt or delete using stale state.
-            let lease = try requiresExclusiveAccess ? AskConversationDirectoryLease(directory: directory) : nil
-            let file = directory.appendingPathComponent("sync.json")
-            // A corrupt synchronization journal must not silently resurrect
-            // deleted history. Execution snapshots remain untouched on failure.
-            let journal: Journal = if FileManager.default.fileExists(atPath: file.path) {
-                try AskCoding.decoder().decode(Journal.self, from: Data(contentsOf: file))
-            } else { Journal() }
-            accounts[owner] = Account(
-                engine: factory(owner, directory.appendingPathComponent("conversations", isDirectory: true)),
-                lease: lease,
-                directory: directory,
-                journal: journal
-            )
-            // Execution snapshots are the durable outbox source. Recover a
-            // crash between committing an engine result and queuing its sync.
-            var offset = 0
-            while let engine = accounts[owner]?.engine {
-                let page = try await engine.list(token: "", offset: offset)
-                for item in page {
-                    let value = try await engine.conversation(id: item.id, token: "")
-                    queue(value, owner: owner)
-                }
-                offset += page.count
-                if page.count < 50 { break }
+        let engine = try openAccount(owner)
+        if reconstructedOutboxes.insert(owner).inserted {
+            do {
+                try await engine.restoreImageTracking(excluding: accounts[owner]?.journal.deleted ?? [])
+                try await reconstructOutbox(owner: owner, engine: engine)
+            } catch {
+                reconstructedOutboxes.remove(owner)
+                throw error
             }
         }
         startWorker(owner)
         return owner
+    }
+
+    private func reconstructOutbox(owner: String, engine: AskLocalEngine) async throws {
+        // Recover a crash between saving an engine result and queuing its sync.
+        var offset = 0
+        while true {
+            let page = try await engine.list(token: "", offset: offset)
+            for item in page {
+                let value = try await engine.conversation(id: item.id, token: "")
+                queue(value, owner: owner)
+            }
+            offset += page.count
+            if page.count < 50 { break }
+        }
+    }
+
+    /// Resume only local image receipts when the host restores authentication.
+    /// Opening here does not start the conversation history outbox.
+    func imageAccountDidChange(token: String?) async {
+        let owner: String?
+        if let token { owner = try? await resolveAccount(token) } else { owner = nil }
+        guard !Task.isCancelled else { return }
+        for (key, account) in accounts where key != owner {
+            guard !Task.isCancelled else { return }
+            await account.engine.pauseImageTrackingForAccountChange()
+        }
+        if !Task.isCancelled, let owner, let engine = try? openAccount(owner) {
+            try? await engine.restoreImageTracking(excluding: accounts[owner]?.journal.deleted ?? [])
+        }
+    }
+
+    private func openAccount(_ owner: String) throws -> AskLocalEngine {
+        if let account = accounts[owner] { return account.engine }
+        guard AskStorageIdentifier.isValid(owner) else { throw AuthError.unauthorized }
+        let directory = root.appendingPathComponent(owner, isDirectory: true)
+        // Acquire before reading the outbox or constructing an engine. A
+        // second process must not upload, adopt or delete using stale state.
+        let lease = try requiresExclusiveAccess ? AskConversationDirectoryLease(directory: directory) : nil
+        let file = directory.appendingPathComponent("sync.json")
+        // A corrupt synchronization journal must not silently resurrect
+        // deleted history. Execution snapshots remain untouched on failure.
+        let journal: Journal = if FileManager.default.fileExists(atPath: file.path) {
+            try AskCoding.decoder().decode(Journal.self, from: Data(contentsOf: file))
+        } else { Journal() }
+        let engine = factory(owner, directory.appendingPathComponent("conversations", isDirectory: true))
+        accounts[owner] = Account(
+            engine: engine,
+            lease: lease,
+            directory: directory,
+            journal: journal
+        )
+        return engine
     }
 
     private func persist(_ owner: String) throws {
@@ -487,6 +520,14 @@ actor AskDeviceAPI: AskAPI {
         let owner = try await account(token), (api, route) = try await execution(id, owner: owner)
         let value = try await api.resume(conversationId: id, runId: runId, token: route)
         return route.isEmpty ? await commit(value, owner: owner) : value
+    }
+
+    func imageResultSnapshot(id: String, token: String) async throws -> AskConversation {
+        let owner = try await resolveAccount(token)
+        let engine = try ensureAvailable(id, owner: owner)
+        let value = try await engine.conversation(id: id, token: "")
+        guard try await resolveAccount(token) == owner else { throw CancellationError() }
+        return value
     }
 
     func checkImageResult(_ target: AskImageResultTarget, token: String) async throws -> AskConversation {

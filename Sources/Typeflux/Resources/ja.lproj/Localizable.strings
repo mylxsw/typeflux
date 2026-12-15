@@ -7694,6 +7694,7 @@
 "ask.image.waitHint" = "この会話を離れても、後から確認できます。";
 "ask.image.approval" = "承認を待っています";
 "ask.image.approvalHint" = "下のリクエストを確認すると、画像の生成が始まります。";
+"ask.image.submissionUnconfirmed" = "画像リクエストの送信を確認できません";
 "ask.image.checkResult" = "元のジョブの結果を確認";
 "ask.image.cloudProcessing" = "クラウドで生成中";
 "ask.image.checkFailed" = "元のジョブを確認できませんでした。もう一度お試しください。";
