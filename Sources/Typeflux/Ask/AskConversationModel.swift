@@ -645,7 +645,16 @@ final class AskConversationModel: ObservableObject {
     let launcherImageScope = AskImagePresentationScope()
     let conversationImageScope = AskImagePresentationScope()
     let remoteImageScope = AskRemoteImageScope()
-    var selectionGeneration = UUID() { didSet { cancelAttachmentWork(launcher: false); remoteImageScope.invalidate(); conversationImageScope.invalidate() } }
+    var selectionGeneration = UUID() {
+        didSet {
+            cancelAttachmentWork(launcher: false)
+            remoteImageScope.invalidate()
+            conversationImageScope.invalidate()
+            imageResultObservation?.cancel()
+            imageResultObservation = nil
+        }
+    }
+    private var imageResultObservation: Task<Void, Never>?
     private var selectionObservation: Task<Void, Never>?
 
     func stopSelectionObservation() {
@@ -1290,6 +1299,9 @@ final class AskConversationModel: ObservableObject {
             reconcileConfirmedQueuedSubmission(fromAuthenticated: value)
             guard generation == selectionGeneration else { return }
             selected = snapshots[id] ?? latest; isLoadingSelection = false
+            observeImageResults(id, awaitingSubmission: latest.run?.pending.contains {
+                AskImageCardState.isImageTool($0.function.name)
+            } == true)
             await refreshRecovery(selected ?? latest, route: current)
             guard generation == selectionGeneration, owner == current.account else { return }
             switchToVisionModelIfNeeded(launcher: false); normalizeScreenshotChoices()
@@ -1913,6 +1925,60 @@ final class AskConversationModel: ObservableObject {
         return value
     }
 
+    private func observeImageResults(_ id: String, awaitingSubmission: Bool = false) {
+        guard imageResultObservation == nil, let route = imageObservationRoute(id),
+              awaitingSubmission || hasUnsettledImageWait(id, owner: route.account) else { return }
+        imageResultObservation = makeImageObservation(id, owner: route.account, awaitingSubmission: awaitingSubmission)
+    }
+
+    private func makeImageObservation(_ id: String, owner: String, awaitingSubmission: Bool) -> Task<Void, Never> {
+        let selection = selectionGeneration
+        let generation = queueSession
+        return Task { [weak self] in
+            let startedAt = Date()
+            let observationLimit = startedAt.addingTimeInterval(31 * 60)
+            var receiptWindow = startedAt.addingTimeInterval(awaitingSubmission ? 45 : 0)
+            defer {
+                if self?.selectionGeneration == selection { self?.imageResultObservation = nil }
+            }
+            while !Task.isCancelled, Date() < observationLimit {
+                guard let self, let route = imageObservationRoute(id), route.account == owner else { return }
+                if awaitingSubmission && busyIds.contains(id) { receiptWindow = Date().addingTimeInterval(45) }
+                // A stopped turn can acquire a receipt after the composer becomes idle.
+                guard Date() < receiptWindow || hasUnsettledImageWait(id, owner: owner) else { return }
+                do {
+                    try await observeImageSnapshot(id: id, route: route, generation: generation)
+                } catch is CancellationError {
+                    return
+                } catch {
+                    // Retry the local snapshot while the observation is eligible.
+                }
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+            }
+        }
+    }
+
+    private func imageObservationRoute(_ id: String) -> AskRoute? {
+        guard selectedId == id, !deletedConversationIDs.contains(id),
+              let route = credentials(for: id), !route.token.isEmpty,
+              session()?.owner == route.account else { return nil }
+        return route
+    }
+
+    private func hasUnsettledImageWait(_ id: String, owner: String) -> Bool {
+        // Keep observing past the GET cutoff briefly so a committed terminal
+        // snapshot can reach the card. The normal run observer covers later turn completion.
+        let cutoff = Date().addingTimeInterval(-60)
+        return snapshots[id]?.hasAutomaticImageWait(owner: owner, at: cutoff) == true
+    }
+
+    private func observeImageSnapshot(id: String, route: AskRoute, generation: UUID) async throws {
+        guard !busyIds.contains(id) else { return }
+        let value = try await api.imageResultSnapshot(id: id, token: route.token)
+        guard !busyIds.contains(id) else { return }
+        try await acceptImageSnapshot(value, id: id, route: route, generation: generation)
+    }
+
     func checkImageResult(_ target: AskImageResultTarget) async throws {
         guard selected?.id == target.conversationId, let route = credentials(for: target.conversationId),
               !route.token.isEmpty, selected?.messages.contains(where: {
@@ -1920,8 +1986,12 @@ final class AskConversationModel: ObservableObject {
               }) == true else { throw CancellationError() }
         let generation = queueSession
         let response = try await api.checkImageResult(target, token: route.token)
+        try await acceptImageSnapshot(response, id: target.conversationId, route: route, generation: generation)
+    }
+
+    private func acceptImageSnapshot(_ response: AskConversation, id: String, route: AskRoute, generation: UUID) async throws {
         try Task.checkCancellation()
-        guard response.id == target.conversationId, generation == queueSession,
+        guard response.id == id, generation == queueSession,
               session()?.owner == route.account, !deletedConversationIDs.contains(response.id),
               let previous = snapshots[response.id], response.isNewer(than: previous) else { return }
 
@@ -1929,6 +1999,9 @@ final class AskConversationModel: ObservableObject {
         // hooks for titles, queued sends or execution recovery.
         let value = previous.reconciling(response, preservingEqualRevisionContent: true)
         try await cache.save(value, owner: route.owner)
+        try Task.checkCancellation()
+        guard generation == queueSession, session()?.owner == route.account,
+              !deletedConversationIDs.contains(value.id) else { return }
         if let workspaces {
             do {
                 try await workspaces.saveConversation(value, owner: route.account)
@@ -2004,7 +2077,10 @@ final class AskConversationModel: ObservableObject {
         snapshots[value.id] = value
         reconcileConfirmedSupplements(fromAuthenticated: incoming, allowTerminal: incoming.revision >= value.revision
             && incoming.run?.id == value.run?.id && incoming.run?.status == value.run?.status)
-        if selected?.id == value.id { selected = selected?.reconciling(value, preservingEqualRevisionContent: true) ?? value }
+        if selected?.id == value.id {
+            selected = selected?.reconciling(value, preservingEqualRevisionContent: true) ?? value
+            observeImageResults(value.id)
+        }
         if let inferenceID = progressInferenceIDs[value.id], value.run?.inference?.id != inferenceID {
             inferenceProgress[value.id] = nil; progressInferenceIDs[value.id] = nil
         }
@@ -2350,6 +2426,7 @@ final class AskConversationModel: ObservableObject {
                             }
                             if AskImageCardState.isImageTool(call.function.name), self.imageExecutionStarts[identity.key] == nil {
                                 self.imageExecutionStarts[identity.key] = .init(identity: identity, date: Date())
+                                self.observeImageResults(identity.conversationId, awaitingSubmission: true)
                             }
                         }
                         if cloudDefinition != nil {
@@ -2555,12 +2632,15 @@ final class AskConversationModel: ObservableObject {
         // Task ownership belongs to the current account/conversation/generation.
         // Observed runs neither grant nor revoke it; only our admitted scope
         // authorizes tool interruption, independently of the displayed run.
+        let waitForImageStop = !current.token.isEmpty && admittedScope != nil
+            && capturedRun?.pending.contains { AskImageCardState.isImageTool($0.function.name) } == true
         if let operationId, let operationOwner = operationOwners[operationId],
            operationOwner.account == current.account, operationOwner.conversationId == id,
            generation == operationId,
            let operation = operations[id] {
             permissionModes[id] = .standard
-            operation.cancel()
+            // Record explicit Stop on the engine before cancelling a paid image wait.
+            if !waitForImageStop { operation.cancel() }
             if let admittedScope { tools.cancelProjectRun(admittedScope) }
             approve(conversationId: id, allowed: false)
             if controllingConversationId == id { controllingConversationId = nil; onControlChanged?(false) }
@@ -2589,11 +2669,18 @@ final class AskConversationModel: ObservableObject {
                 let stopped = try await api.cancel(conversationId: id, runId: run.id, partial: partial, token: current.token)
                 guard owner == current.account, session()?.owner == current.account,
                       snapshots[id]?.run?.id == capturedRun.id, operationGenerations[id] == generation else { return }
+                if waitForImageStop { operations[id]?.cancel() }
                 pendingSends[id] = nil
                 try await accept(stopped, route: current)
+                if waitForImageStop, let operationId, stopped.run?.isActive == false {
+                    // The backend has stopped the turn. The admitted POST may
+                    // still deliver its receipt, independently of the composer.
+                    finishOperation(id, operationId: operationId)
+                }
             } catch {
                 guard session()?.owner == current.account, snapshots[id]?.run?.id == capturedRun.id,
                       operationGenerations[id] == generation else { return }
+                if waitForImageStop { operations[id]?.cancel() }
                 await reportOperationError(error, id: id, owner: current.account)
             }
         }

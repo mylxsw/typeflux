@@ -34,7 +34,9 @@ actor AskTestAPI: AskAPI {
     var cloudToolDefinitions: [AskToolDefinition] = []
     func setCloudTools(_ tools: [AskToolDefinition]) { cloudToolDefinitions = tools }
     private var holdCloudApproval = false
+    private var admittedCloudResponse: Task<Void, Never>?
     func pauseCloudApproval() { holdCloudApproval = true }
+    func holdCloudApprovalResponse(_ response: Task<Void, Never>) { admittedCloudResponse = response }
     var failReceipts = false
     func setFailReceipts(_ value: Bool) { failReceipts = value }
     var failAfterSend = false
@@ -155,8 +157,13 @@ actor AskTestAPI: AskAPI {
     }
     func result(conversationId: String, request: AskToolResultRequest, token: String) async throws -> AskConversation {
         if failReceipts { throw URLError(.notConnectedToInternet) }
-        if holdCloudApproval, request.approveExecution == true {
-            try await Task.sleep(for: .seconds(30))
+        if request.approveExecution == true {
+            if let admittedCloudResponse {
+                await admittedCloudResponse.value
+                try Task.checkCancellation()
+            } else if holdCloudApproval {
+                try await Task.sleep(for: .seconds(30))
+            }
         }
         results.append(request)
         var value = try await conversation(id: conversationId, token: token)

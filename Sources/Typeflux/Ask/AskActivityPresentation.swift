@@ -80,6 +80,15 @@ final class AskActivityOutputCache {
     private(set) var decodeCount = 0
     private(set) var preparationCount = 0
     private(set) var resultsByID: [String: AskMessage] = [:]
+    private var resultsByRun: [String: [String: AskMessage]] = [:]
+
+    func results(for group: AskActivityGroup, live: [String: AskMessage]) -> [AskMessage] {
+        let scoped = AskActivity.scopedResults(for: group, byID: resultsByID, byRun: resultsByRun)
+        return group.calls.compactMap { call in
+            if AskImageCardState.isImageTool(call.function.name) { return scoped[call.id] }
+            return scoped[call.id] ?? live[call.id]
+        }
+    }
 
     func prepare(conversationID: String?, messages: [AskMessage], results: [AskMessage],
                  changes: [String: [AskWorkspaceFileChange]]) -> [AskTranscriptItem] {
@@ -92,6 +101,7 @@ final class AskActivityOutputCache {
             prepared = []
             committedMessageIDs = []; liveMessage = nil; livePrepared = []
             resultsByID = [:]
+            resultsByRun = [:]
             self.conversationID = conversationID
         }
         guard self.messages != messages || self.results != results || self.changes != changes else { return prepared }
@@ -101,6 +111,7 @@ final class AskActivityOutputCache {
         self.results = results
         self.changes = changes
         resultsByID = AskActivity.resultIndex(results)
+        resultsByRun = AskActivity.resultsByRun(results)
         preparationCount += 1
         prepared = AskActivity.items(messages, results: results, fileChanges: changes, cache: self)
         return prepared
