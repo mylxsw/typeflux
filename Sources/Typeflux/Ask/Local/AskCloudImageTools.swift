@@ -1,4 +1,5 @@
 import Foundation
+import os
 import TypefluxChat
 
 struct AskCloudImageCatalog: Decodable, Sendable {
@@ -59,7 +60,7 @@ struct AskCloudImageRequest: Codable, Sendable {
     var inputAssetIds: [String]
 }
 
-struct AskCloudImageJob: Decodable, Sendable {
+struct AskCloudImageJob: Codable, Equatable, Sendable {
     var id: String
     var state: String
     var imageUrl: String?
@@ -114,13 +115,28 @@ struct AskCloudImageTransport: AskCloudImageTransporting {
 
     private func request<T: Decodable>(_ path: String, body: Data? = nil, key: String? = nil, token: String) async throws -> T {
         let path = "/api/v1" + path
-        let (data, response) = try await executor.execute(apiPath: path) { base in
+        let build: @Sendable (URL) -> URLRequest = { base in
             var request = ChatRequest.make(baseURL: base, path: path, method: body == nil ? "GET" : "POST", body: body, token: token, timeout: 30)
             if let key { request.setValue(key, forHTTPHeaderField: "Idempotency-Key") }
             return request
         }
+        let (data, response): (Data, HTTPURLResponse)
+        if key != nil {
+            let endpoint = await executor.configuredPrimaryEndpoint()
+            var request = build(endpoint)
+            TypefluxCloudRequestHeaders.applyClientInfo(to: &request)
+            let (body, rawResponse) = try await executor.session.data(for: request)
+            guard let http = rawResponse as? HTTPURLResponse else { throw ChatAPIError.invalidResponse }
+            (data, response) = (body, http)
+        } else {
+            (data, response) = try await executor.execute(apiPath: path, build: build)
+        }
         return try ChatRequest.decode(data: data, statusCode: response.statusCode)
     }
+}
+
+private enum ImageSubmissionError: Error {
+    case unconfirmed
 }
 
 extension AskDeviceBuiltinHost {
@@ -164,25 +180,48 @@ extension AskDeviceBuiltinHost {
             let key = "device-image:" + AskToolPolicy.digest([input.conversation.id, input.conversation.run?.id ?? "", input.call.id].joined(separator: ":"))
             let request = AskCloudImageRequest(operation: input.call.function.name == "image_edit" ? "edit" : "generate",
                 prompt: args.prompt, model: args.model, aspectRatio: args.aspectRatio, resolution: args.resolution, inputAssetIds: refs)
-            var job = try await images.create(request, key: key, token: token())
-            guard UUID(uuidString: job.id) != nil else { throw ChatAPIError.invalidResponse }
+            let session = try await imageSession()
+            try Task.checkCancellation()
+            // Once admitted, finish reading this one POST response even when the
+            // conversation's structured wait is cancelled.
+            let submission = Task {
+                try await input.imageWillSubmit?()
+                guard try await imageSession() == session else { throw CancellationError() }
+                let credential = try await token()
+                do {
+                    let job = try await images.create(request, key: key, token: credential)
+                    guard UUID(uuidString: job.id) != nil else { throw ChatAPIError.invalidResponse }
+                    // This response belongs to the account that authorized the POST.
+                    // The callback is bound to that engine and rejects deleted calls.
+                    try await input.imageSubmitted?(job)
+                    return job
+                } catch {
+                    throw ImageSubmissionError.unconfirmed
+                }
+            }
+            var job = try await submission.value
             submitted = job
-            try await input.imageSubmitted?(job.id)
+            guard try await imageSession() == session else { throw CancellationError() }
+            _ = try await token()
+            let waitUntil = min(job.deadline.addingTimeInterval(60), Date().addingTimeInterval(30 * 60))
             while true {
-                if var output = job.output {
+                if var output = job.output, job.state == "failed" || output.generatedImage != nil {
                     output.terminalImageJob = job
                     return output
                 }
                 try Task.checkCancellation()
                 // The durable server job owns the generation deadline. A transient
                 // polling error never repeats the paid POST or discards the job ID.
-                guard Date() < job.deadline.addingTimeInterval(60) else {
+                guard Date() < waitUntil else {
                     return .init(text: "Image job \(job.id) is still awaiting confirmation. Do not generate again automatically.", isError: true)
                 }
                 try await imagePollWait()
                 let credential = try await token()
                 do {
                     job = try await readImageJob(id: job.id, token: credential)
+                    guard try await imageSession() == session else { throw CancellationError() }
+                    _ = try await token()
+                    try Task.checkCancellation()
                 } catch is CancellationError {
                     throw CancellationError()
                 } catch ChatAPIError.unauthorized {
@@ -197,14 +236,13 @@ extension AskDeviceBuiltinHost {
             if let submitted {
                 return .init(text: "Stopped waiting for the image result. job_id=\(submitted.id). The cloud job may still finish. Do not automatically submit another image request.", isError: true)
             }
-            let reason: String
-            switch error {
-            case ChatAPIError.server(let code, let message): reason = code + (message.map { ": " + $0 } ?? "")
-            case ChatAPIError.unauthorized: reason = "Cloud sign-in is no longer valid"
-            case ChatAPIError.invalidResponse: reason = "The cloud response could not be decoded"
-            default: reason = error.localizedDescription
+            if error is ImageSubmissionError {
+                imageTrackingLog.info("Image submission ended without a valid receipt")
+                return .init(text: "Image submission is unconfirmed. The service may have received it. "
+                             + "Do not resubmit automatically.", isError: true)
             }
-            return .init(text: "Image request did not complete: \(reason). The request may already have reached the service. Do not automatically submit another image request.", isError: true)
+            return .init(text: "Image request stopped before submission. "
+                         + "Do not automatically submit another image request.", isError: true)
         }
     }
 }

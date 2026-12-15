@@ -14,6 +14,10 @@ struct AskRoutedAPI: AskAPI {
     private func api(_ token: String) -> any AskAPI { token.isEmpty ? local : cloud }
     func historySyncStatus(token: String) async -> AskHistorySyncStatus { await api(token).historySyncStatus(token: token) }
 
+    func imageResultSnapshot(id: String, token: String) async throws -> AskConversation {
+        try await api(token).imageResultSnapshot(id: id, token: token)
+    }
+
     func checkImageResult(_ target: AskImageResultTarget, token: String) async throws -> AskConversation {
         try await api(token).checkImageResult(target, token: token)
     }

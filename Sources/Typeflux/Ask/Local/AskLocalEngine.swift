@@ -1,5 +1,6 @@
 // swiftlint:disable file_length
 import Foundation
+import os
 
 /// Engine-only state stored next to a local conversation.
 struct AskLocalRecord: Codable, Equatable, Sendable {
@@ -25,6 +26,7 @@ struct AskLocalRecord: Codable, Equatable, Sendable {
     var readBatchCallIDs: [String]?
     /// Messages sent into the running run that the model has not read yet.
     var steering: [AskMessage]?
+    var deferredImageChanges: [AskDeferredImageChange]?
 }
 
 /// Runs Ask conversations entirely on this Mac with the user's own models, for
@@ -66,7 +68,8 @@ actor AskLocalEngine: AskAPI, AskRunRouteAccess {
         let task: Task<[AskBuiltinToolOutput], Never>
     }
     var readFlights: [String: AskReadBatchFlight] = [:]
-    var imageResultReads: Set<AskImageResultTarget> = []
+    var imageResultReads: [AskImageResultTarget: Task<AskCloudImageJob, Error>] = [:]
+    var imageTracking: [AskImageResultTarget: ImageTracking] = [:]
     private var builtinFlights: [String: BuiltinFlight] = [:]
     private let summarize: (@Sendable (AskInference, String, String) async -> AskInferenceResult)?
     private struct Preparation {
@@ -172,15 +175,18 @@ actor AskLocalEngine: AskAPI, AskRunRouteAccess {
         record.conversation.revision += 1
         record.conversation.updatedAt = now()
         record.conversation.run?.updatedAt = now()
-        try persist(record)
+        record.deferredImageChanges = records[record.conversation.id]?.deferredImageChanges
+        record.applyDeferredImages(at: now())
+        try persist(record, replacingImageChanges: true)
     }
 
     /// Metering can arrive after a run ends without changing content or activity dates.
     /// A temporary conversation never reaches the disk.
-    func persist(_ record: AskLocalRecord) throws {
+    func persist(_ record: AskLocalRecord, replacingImageChanges: Bool = false) throws {
         try requireStoreOwnership()
         var record = record
         let cached = records[record.conversation.id]
+        if !replacingImageChanges { record.deferredImageChanges = cached?.deferredImageChanges }
         record.agentRoutes = try AskRunRouteArchive.merging(cached: cached?.agentRoutes, incoming: record.agentRoutes,
             previous: cached?.conversation.run, current: record.conversation.run)
         if !temporaryIDs.contains(record.conversation.id) {
@@ -220,6 +226,10 @@ actor AskLocalEngine: AskAPI, AskRunRouteAccess {
         try loadAll()
         let id = AskConversationID.canonical(id)
         guard Self.validID(id), var record = records[id] else { throw AskLocalError.message(L("ask.local.notFound")) }
+        if record.applyDeferredImages(at: now()) {
+            record.conversation.revision += 1
+            try persist(record, replacingImageChanges: true)
+        }
         if let owner = (builtinTools as? AskDeviceBuiltinHost)?.imageOwner, record.backfillImageReceipts(owner: owner) {
             record.conversation.revision += 1
             try persist(record)
@@ -256,6 +266,20 @@ actor AskLocalEngine: AskAPI, AskRunRouteAccess {
 
     // MARK: - AskAPI
 
+    func pauseImageTrackingForAccountChange() {
+        cancelImageTracking()
+        for (id, flight) in builtinFlights {
+            guard let pending = records[id]?.conversation.run?.pending,
+                  pending.contains(where: { AskImageCardState.isImageTool($0.function.name) }) else { continue }
+            flight.task.cancel()
+        }
+    }
+
+    func restoreImageTracking(excluding deleted: Set<String>) throws {
+        try loadAll()
+        resumeImageTracking(excluding: deleted)
+    }
+
     func list(token _: String, offset: Int) async throws -> [AskConversationSummary] {
         try loadAll()
         return records.values.map(\.conversation).filter { !temporaryIDs.contains($0.id) }
@@ -283,6 +307,10 @@ actor AskLocalEngine: AskAPI, AskRunRouteAccess {
         try loadAll()
         let id = AskConversationID.canonical(conversationId)
         guard Self.validID(id) else { return }
+        if records[id]?.imageTargets.isEmpty == false {
+            imageTrackingLog.info("Image tracking ended: conversation removed")
+        }
+        cancelImageTracking(conversationID: id)
         summaries.removeValue(forKey: id)?.task.cancel()
         let readFlight = readFlights[id]
         readFlight?.task.cancel()
@@ -520,7 +548,15 @@ actor AskLocalEngine: AskAPI, AskRunRouteAccess {
         guard let run = record.conversation.run, run.id == runId else { throw conflict() }
         _ = try resolveTurn(record)
         summaries.removeValue(forKey: AskConversationID.canonical(conversationId))?.task.cancel()
-        guard run.isActive else { return record.conversation }
+        let stoppedImages = record.stopImageWaits(runID: runId)
+        if stoppedImages { cancelImageTracking(conversationID: record.conversation.id, runID: runId) }
+        guard run.isActive else {
+            if stoppedImages {
+                record.conversation.revision += 1
+                try persist(record)
+            }
+            return record.conversation
+        }
         if let partial, partial.runId == run.id, run.status == "waiting_inference",
            let inference = run.inference, inference.id == partial.inferenceId, partial.deviceId == run.deviceId {
             try settleInference(record, partial)
@@ -680,7 +716,10 @@ actor AskLocalEngine: AskAPI, AskRunRouteAccess {
         guard records[conversation.id] == nil else { return }
         var record = AskLocalRecord(conversation: conversation)
         record.conversation.memory = nil
-        for index in record.conversation.messages.indices { record.conversation.messages[index].imageJobs = nil }
+        for index in record.conversation.messages.indices {
+            record.conversation.messages[index].imageJobs = nil
+            record.conversation.messages[index].imageSubmissions = nil
+        }
         record.conversation.run?.inference = nil
         record.conversation.run?.pending = []
         record.conversation.run?.budgetEnabled = nil
@@ -1155,21 +1194,27 @@ actor AskLocalEngine: AskAPI, AskRunRouteAccess {
                 var input = AskBuiltinToolInput(call: call, conversation: original.conversation,
                     budgeted: original.conversation.run?.budgetEnabled == true)
                 if let target {
-                    input.imageSubmitted = { id in try await self.recordImageSubmission(id, target: target) }
+                    input.imageWillSubmit = { try await self.admitImageSubmission(target) }
+                    input.imageSubmitted = { job in try await self.recordImageSubmission(job, target: target) }
                 }
                 return input
             }
+            let previouslyDispatched = targets.map { $0.map { original.didDispatchImage($0) } ?? false }
             let allowed = calls.enumerated().map { builtinAllowed($0.element, count: original.cloudCalls + $0.offset) }
             let flightID = UUID()
-            // The coordinator is owned and awaited here. All effects run in
-            // structured children; cancellation reaches every request, and the
-            // coordinator cannot complete until their cleanup has returned.
+            // Cancellation ends the structured tool wait. An admitted image
+            // POST finishes reading its receipt before that child returns.
             let task = Task {
                 await withTaskGroup(of: (Int, AskBuiltinToolOutput).self) { group in
                     for (index, input) in inputs.enumerated() {
                         group.addTask {
+                            guard !previouslyDispatched[index] else {
+                                return (index, .init(text: "This image request was already dispatched. "
+                                                     + "Do not submit it again.", isError: true))
+                            }
                             guard allowed[index] else { return (index, AskBuiltinToolOutput(
-                                text: "Web tool limit for this request reached. Answer with the information gathered so far.", isError: true)) }
+                                text: "Web tool limit for this request reached. "
+                                    + "Answer with the information gathered so far.", isError: true)) }
                             guard !Task.isCancelled else { return (index, AskBuiltinToolOutput(text: "Tool execution cancelled.", isError: true)) }
                             return (index, await host.execute(input))
                         }
@@ -1182,6 +1227,7 @@ actor AskLocalEngine: AskAPI, AskRunRouteAccess {
             builtinFlights[record.conversation.id] = .init(id: flightID, runID: record.conversation.run?.id ?? "", task: task)
             let outputs = await withTaskCancellationHandler(operation: { await task.value }, onCancel: { task.cancel() })
             if builtinFlights[original.conversation.id]?.id == flightID { builtinFlights[original.conversation.id] = nil }
+            defer { resumeImageTracking(conversationID: original.conversation.id) }
             // Original-root settlement is independent of replacement/deletion,
             // cancellation, binding validation and content persistence.
             var accountingError: Error?
@@ -1199,15 +1245,13 @@ actor AskLocalEngine: AskAPI, AskRunRouteAccess {
                   latest.conversation.run?.agentBinding == original.conversation.run?.agentBinding,
                   latest.conversation.run?.status == "running",
                   Array((latest.conversation.run?.pending ?? []).prefix(calls.count)) == calls else {
-                for (target, output) in zip(targets, outputs) where latest.canCheckImageResult {
-                    if let target, let job = output.terminalImageJob,
-                       latest.applyImageJob(job, target: target, at: now()) {
-                        latest.conversation.revision += 1
-                        try persist(latest)
+                for (target, output) in zip(targets, outputs) {
+                    if let target, let job = output.terminalImageJob, let receipt = latest.imageReceipt(target) {
+                        _ = try applyReadImageJob(job, target: target, receipt: receipt)
                     }
                 }
                 if let accountingError { throw accountingError }
-                return latest.conversation
+                return records[original.conversation.id]?.conversation ?? latest.conversation
             }
             record = latest
             for ((call, target), result) in zip(zip(calls, targets), outputs) {
@@ -1237,9 +1281,15 @@ actor AskLocalEngine: AskAPI, AskRunRouteAccess {
             // ending without a terminal result must not drive the next model step.
             let imageWaitInterrupted = zip(targets, outputs).contains { target, output in
                 guard let target else { return false }
-                return output.terminalImageJob == nil && record.imageReceipt(target) != nil
+                let interrupted = Task.isCancelled || output.terminalImageJob == nil
+                return interrupted && record.didDispatchImage(target)
             }
             if imageWaitInterrupted {
+                if Task.isCancelled {
+                    imageTrackingLog.info("Image wait handed off: conversation operation cancelled")
+                } else {
+                    imageTrackingLog.info("Image wait ended before the chat turn advanced")
+                }
                 closePending(&record, reason: "Stopped waiting for an image result. Do not repeat this action.",
                              status: .cancelled)
                 record.conversation.run?.status = "cancelled"
@@ -1497,6 +1547,7 @@ extension AskLocalRecord {
     private enum CodingKeys: String, CodingKey {
         case agentRoutes, agentState, summaryFallback, summaryUnavailable, contextLimits, typedContentEnabled, conversation
         case timeZone, locale, localDate, builtinTools, discoveredMCP, lastInferenceId, localUsage, cloudCalls, approvedCloudCallId, steering
+        case deferredImageChanges
     }
 
     init(from decoder: Decoder) throws {
@@ -1518,5 +1569,6 @@ extension AskLocalRecord {
         cloudCalls = try values.decode(Int.self, forKey: .cloudCalls)
         approvedCloudCallId = try values.decodeIfPresent(String.self, forKey: .approvedCloudCallId)
         steering = try values.decodeIfPresent([AskMessage].self, forKey: .steering)
+        deferredImageChanges = try values.decodeIfPresent([AskDeferredImageChange].self, forKey: .deferredImageChanges)
     }
 }

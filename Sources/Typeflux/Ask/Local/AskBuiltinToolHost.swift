@@ -22,7 +22,8 @@ struct AskBuiltinToolInput: Sendable {
     let conversation: AskConversation
     /// Restricts transport after authorization; it does not grant approval.
     let budgeted: Bool
-    var imageSubmitted: (@Sendable (String) async throws -> Void)?
+    var imageWillSubmit: (@Sendable () async throws -> Void)?
+    var imageSubmitted: (@Sendable (AskCloudImageJob) async throws -> Void)?
 }
 
 struct AskBuiltinToolOutput: Sendable {

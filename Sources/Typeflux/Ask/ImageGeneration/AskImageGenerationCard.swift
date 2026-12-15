@@ -2,12 +2,12 @@ import SwiftUI
 
 /// Generation and image download are different operations; a download retry never creates a job.
 enum AskImageCardState: Equatable {
-    case hidden, generating, interrupted, processing, failed, ready(AskGeneratedImage)
+    case hidden, generating, interrupted, submissionUnconfirmed, processing, failed, ready(AskGeneratedImage)
 
     static func isImageTool(_ name: String) -> Bool { ["image_generate", "image_edit"].contains(name) }
 
     static func resolve(result: AskMessage?, status: AskActivity.Status, active: Bool, started: Bool,
-                        receipt: AskImageJobReceipt? = nil) -> Self {
+                        receipt: AskImageJobReceipt? = nil, submission: AskImageSubmission? = nil) -> Self {
         if result?.isError != true, let image = result?.generatedImage,
            AskRemoteImageLoader.eligible(image) != nil { return .ready(image) }
         if let receipt {
@@ -18,16 +18,20 @@ enum AskImageCardState: Equatable {
                 return result == nil && active && started && status != .paused ? .generating : .interrupted
             }
         }
-        if let result {
-            if let outcome = result.harness?.outcome,
-               outcome.safeStatus == .denied || outcome.safeStatus == .invalid || outcome.eventDispatched == false ||
-                (outcome.safeStatus == .cancelled && !started && outcome.eventDispatched != true) { return .hidden }
-            guard started || result.generatedImage != nil || result.harness?.outcome?.eventDispatched == true else { return .hidden }
-            return .failed
-        }
+        if submission == .stopped { return .interrupted }
+        if submission == .unconfirmed, result != nil || !active || status == .paused { return .submissionUnconfirmed }
+        if let result { return unresolvedResultState(result, started: started) }
         guard started else { return .hidden }
         if !active || status == .paused { return .interrupted }
         return .generating
+    }
+
+    private static func unresolvedResultState(_ result: AskMessage, started: Bool) -> Self {
+        let outcome = result.harness?.outcome
+        if let outcome,
+           outcome.safeStatus == .denied || outcome.safeStatus == .invalid || outcome.eventDispatched == false ||
+            (outcome.safeStatus == .cancelled && !started && outcome.eventDispatched != true) { return .hidden }
+        return started || result.generatedImage != nil || outcome?.eventDispatched == true ? .failed : .hidden
     }
 }
 
@@ -61,12 +65,14 @@ struct AskImageGenerationCard: View {
 
     var receipt: AskImageJobReceipt?
     var target: AskImageResultTarget?
+    var submission: AskImageSubmission?
     @Environment(\.askCheckImageResult) private var checkResult
     @State private var checking = false
     @State private var checkFailed = false
 
     private var state: AskImageCardState {
-        .resolve(result: result, status: status, active: active, started: startedAt != nil, receipt: receipt)
+        .resolve(result: result, status: status, active: active, started: startedAt != nil,
+                 receipt: receipt, submission: submission)
     }
 
     private var cardID: String { "ask.image.card." + call.id }
@@ -85,6 +91,10 @@ struct AskImageGenerationCard: View {
                         hint: L("ask.image.waitHint"), spinning: true)
                 }
                 .accessibilityIdentifier(cardID)
+            case .submissionUnconfirmed:
+                AskImagePlaceholder(title: L("ask.image.submissionUnconfirmed"), detail: nil,
+                                    hint: L("ask.image.interruptedHint"), spinning: false)
+                    .accessibilityIdentifier(cardID)
             case .interrupted, .processing:
                 let title = L(state == .processing ? "ask.image.cloudProcessing" : "ask.image.interrupted")
                 VStack(alignment: .leading, spacing: 8) {

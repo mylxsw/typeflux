@@ -50,13 +50,15 @@ final class AskConversationWindowController: NSObject, NSWindowDelegate {
                         modelClient: (any AskModelCompleting)? = nil,
                         device: (any AskAPI)? = nil,
                         service: AskApplicationService = .shared) -> AskApplicationAPI {
+        let isolated = cloud != nil || local != nil || modelClient != nil || device != nil
         let create = {
             makeConfiguredAPI(settings: settings, modelLibrary: modelLibrary,
                               cloud: cloud ?? AskAPIClient(), local: local,
-                              modelClient: modelClient ?? AskDeviceModelClient(), device: device)
+                              modelClient: modelClient ?? AskDeviceModelClient(), device: device,
+                              imageRecoveryService: isolated ? nil : service)
         }
         // Explicitly injected dependencies describe an isolated composition.
-        if cloud != nil || local != nil || modelClient != nil || device != nil { return create() }
+        if isolated { return create() }
         if let peer = FeatureProcess.peer {
             let remote = FeatureAskAPI(connection: peer)
             return .init(runtime: remote, conversations: remote, modelAccess: remote)
@@ -65,9 +67,10 @@ final class AskConversationWindowController: NSObject, NSWindowDelegate {
     }
 
     private static func makeConfiguredAPI(settings: SettingsStore, modelLibrary: AskModelLibrary,
-                                         cloud: any AskAPI, local: (any AskAPI)?,
-                                         modelClient: any AskModelCompleting,
-                                         device: (any AskAPI)?) -> AskApplicationAPI {
+                                          cloud: any AskAPI, local: (any AskAPI)?,
+                                          modelClient: any AskModelCompleting,
+                                          device: (any AskAPI)?,
+                                          imageRecoveryService: AskApplicationService?) -> AskApplicationAPI {
         let search = AskSearchSettings(defaults: settings.defaults)
         let deviceAPI = device ?? AskDeviceAPI(root: TypefluxDataDirectories.data.appendingPathComponent("AskDevice", isDirectory: true),
             legacy: cloud, resolveAccount: { token in
@@ -84,7 +87,13 @@ final class AskConversationWindowController: NSObject, NSWindowDelegate {
                         return token
                     }
                 }
-                let host = AskDeviceBuiltinHost(transport: AskDeviceTransport(), token: token, imageOwner: owner)
+                let host = AskDeviceBuiltinHost(transport: AskDeviceTransport(), token: token, imageOwner: owner,
+                    imageSession: {
+                        try await MainActor.run {
+                            guard AuthState.shared.userProfile?.id == owner else { throw AuthError.unauthorized }
+                            return AuthState.shared.sessionGeneration
+                        }
+                    })
                 return AskLocalEngine(directory: directory,
                     budgetEnabled: search.defaults.bool(forKey: "ask.budgetEnabled"), contextLimits: { reference in
                         let model = ModelRegistry.read(search.defaults)?.resolve(reference)?.1
@@ -100,6 +109,7 @@ final class AskConversationWindowController: NSObject, NSWindowDelegate {
                             library: modelLibrary, client: modelClient, cloudToken: credential)
                     }, builtinTools: host, allowsCloudModels: true, requiresExclusiveAccess: true)
             })
+        if let deviceAPI = deviceAPI as? AskDeviceAPI { imageRecoveryService?.bindImageRecovery(deviceAPI) }
         return AskApplicationAPI.routed(
             cloud: deviceAPI, local: local ?? AskLocalEngine(webTools: AskLocalWebTools(searchProvider: {
             search.configuration
