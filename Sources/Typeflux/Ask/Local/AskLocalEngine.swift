@@ -26,6 +26,7 @@ struct AskLocalRecord: Codable, Equatable, Sendable {
     var readBatchCallIDs: [String]?
     /// Messages sent into the running run that the model has not read yet.
     var steering: [AskMessage]?
+    var deferredImageChanges: [AskDeferredImageChange]?
 }
 
 /// Runs Ask conversations entirely on this Mac with the user's own models, for
@@ -174,15 +175,18 @@ actor AskLocalEngine: AskAPI, AskRunRouteAccess {
         record.conversation.revision += 1
         record.conversation.updatedAt = now()
         record.conversation.run?.updatedAt = now()
-        try persist(record)
+        record.deferredImageChanges = records[record.conversation.id]?.deferredImageChanges
+        record.applyDeferredImages(at: now())
+        try persist(record, replacingImageChanges: true)
     }
 
     /// Metering can arrive after a run ends without changing content or activity dates.
     /// A temporary conversation never reaches the disk.
-    func persist(_ record: AskLocalRecord) throws {
+    func persist(_ record: AskLocalRecord, replacingImageChanges: Bool = false) throws {
         try requireStoreOwnership()
         var record = record
         let cached = records[record.conversation.id]
+        if !replacingImageChanges { record.deferredImageChanges = cached?.deferredImageChanges }
         record.agentRoutes = try AskRunRouteArchive.merging(cached: cached?.agentRoutes, incoming: record.agentRoutes,
             previous: cached?.conversation.run, current: record.conversation.run)
         if !temporaryIDs.contains(record.conversation.id) {
@@ -222,6 +226,10 @@ actor AskLocalEngine: AskAPI, AskRunRouteAccess {
         try loadAll()
         let id = AskConversationID.canonical(id)
         guard Self.validID(id), var record = records[id] else { throw AskLocalError.message(L("ask.local.notFound")) }
+        if record.applyDeferredImages(at: now()) {
+            record.conversation.revision += 1
+            try persist(record, replacingImageChanges: true)
+        }
         if let owner = (builtinTools as? AskDeviceBuiltinHost)?.imageOwner, record.backfillImageReceipts(owner: owner) {
             record.conversation.revision += 1
             try persist(record)
@@ -1237,15 +1245,13 @@ actor AskLocalEngine: AskAPI, AskRunRouteAccess {
                   latest.conversation.run?.agentBinding == original.conversation.run?.agentBinding,
                   latest.conversation.run?.status == "running",
                   Array((latest.conversation.run?.pending ?? []).prefix(calls.count)) == calls else {
-                for (target, output) in zip(targets, outputs) where latest.canCheckImageResult {
-                    if let target, let job = output.terminalImageJob,
-                       latest.applyImageJob(job, target: target, at: now()) {
-                        latest.conversation.revision += 1
-                        try persist(latest)
+                for (target, output) in zip(targets, outputs) {
+                    if let target, let job = output.terminalImageJob, let receipt = latest.imageReceipt(target) {
+                        _ = try applyReadImageJob(job, target: target, receipt: receipt)
                     }
                 }
                 if let accountingError { throw accountingError }
-                return latest.conversation
+                return records[original.conversation.id]?.conversation ?? latest.conversation
             }
             record = latest
             for ((call, target), result) in zip(zip(calls, targets), outputs) {
@@ -1541,6 +1547,7 @@ extension AskLocalRecord {
     private enum CodingKeys: String, CodingKey {
         case agentRoutes, agentState, summaryFallback, summaryUnavailable, contextLimits, typedContentEnabled, conversation
         case timeZone, locale, localDate, builtinTools, discoveredMCP, lastInferenceId, localUsage, cloudCalls, approvedCloudCallId, steering
+        case deferredImageChanges
     }
 
     init(from decoder: Decoder) throws {
@@ -1562,5 +1569,6 @@ extension AskLocalRecord {
         cloudCalls = try values.decode(Int.self, forKey: .cloudCalls)
         approvedCloudCallId = try values.decodeIfPresent(String.self, forKey: .approvedCloudCallId)
         steering = try values.decodeIfPresent([AskMessage].self, forKey: .steering)
+        deferredImageChanges = try values.decodeIfPresent([AskDeferredImageChange].self, forKey: .deferredImageChanges)
     }
 }

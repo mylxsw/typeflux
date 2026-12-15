@@ -60,7 +60,7 @@ struct AskCloudImageRequest: Codable, Sendable {
     var inputAssetIds: [String]
 }
 
-struct AskCloudImageJob: Decodable, Sendable {
+struct AskCloudImageJob: Codable, Equatable, Sendable {
     var id: String
     var state: String
     var imageUrl: String?
@@ -191,8 +191,8 @@ extension AskDeviceBuiltinHost {
                 do {
                     let job = try await images.create(request, key: key, token: credential)
                     guard UUID(uuidString: job.id) != nil else { throw ChatAPIError.invalidResponse }
-                    guard try await imageSession() == session else { throw CancellationError() }
-                    _ = try await token()
+                    // This response belongs to the account that authorized the POST.
+                    // The callback is bound to that engine and rejects deleted calls.
                     try await input.imageSubmitted?(job)
                     return job
                 } catch {
@@ -201,6 +201,8 @@ extension AskDeviceBuiltinHost {
             }
             var job = try await submission.value
             submitted = job
+            guard try await imageSession() == session else { throw CancellationError() }
+            _ = try await token()
             let waitUntil = min(job.deadline.addingTimeInterval(60), Date().addingTimeInterval(30 * 60))
             while true {
                 if var output = job.output, job.state == "failed" || output.generatedImage != nil {
