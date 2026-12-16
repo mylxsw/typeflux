@@ -65,7 +65,8 @@ extension SemanticFileStore {
             if let old {
                 try execute("""
                 UPDATE jobs SET attempts=attempts+CASE WHEN state='failed' THEN 1 ELSE 0 END,
-                    state='partial',reason=NULL WHERE path=? AND generation=?
+                    state='partial',reason=CASE WHEN encoding_failures>0 THEN reason ELSE NULL END
+                WHERE path=? AND generation=?
                 """, [path, old])
                 return old
             }

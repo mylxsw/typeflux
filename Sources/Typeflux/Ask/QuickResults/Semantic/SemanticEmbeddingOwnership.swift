@@ -9,7 +9,10 @@ final class SemanticEmbeddingOwnership: @unchecked Sendable {
     private let requiresLifecycle: Bool
     private var gate: ModuleWorkerGate?
     private var waiter: CheckedContinuation<Void, Never>?
-    struct Authorization: Sendable { let generation: UUID? }
+    struct Authorization: Sendable {
+        let generation: UUID?
+        var revocationID: UUID?
+    }
 
     init(requiresLifecycle: Bool = false) { self.requiresLifecycle = requiresLifecycle }
     func bind(_ gate: ModuleWorkerGate) -> Bool {
@@ -19,9 +22,32 @@ final class SemanticEmbeddingOwnership: @unchecked Sendable {
             self.gate = gate; return true
         }
     }
-    func authorization() -> Authorization { state.withLock { .init(generation: try? gate?.admit()) } }
+    func authorization() -> Authorization {
+        state.withLock {
+            guard let gate else { return .init(generation: nil) }
+            let revocationID = gate.admission.revocationID
+            guard let generation = try? gate.admit(), gate.admission.revocationID == revocationID else {
+                return .init(generation: nil)
+            }
+            return .init(generation: generation, revocationID: revocationID)
+        }
+    }
+
+    func authorizationAfterRecovery(_ previous: Authorization) -> Authorization {
+        state.withLock {
+            guard let generation = previous.generation, let revocationID = previous.revocationID,
+                  let recovered = gate?.recoveredGeneration(after: generation, revocationID: revocationID) else {
+                return previous
+            }
+            return .init(generation: recovered, revocationID: revocationID)
+        }
+    }
+
     func permits(_ authorization: Authorization) -> Bool {
-        state.withLock { gate.map { $0.permits(authorization.generation) } ?? !requiresLifecycle }
+        state.withLock {
+            guard let gate else { return !requiresLifecycle }
+            return gate.permits(authorization.generation) && gate.admission.revocationID == authorization.revocationID
+        }
     }
     func invalidVector(_ authorization: Authorization) {
         state.withLock { gate?.failed(authorization.generation, configuration: false) }
@@ -89,6 +115,11 @@ final class SemanticEmbeddingOwners: @unchecked Sendable {
     }
     func authorization() -> Authorization {
         .init(query: query.authorization(), indexing: indexing.authorization(), media: media.authorization())
+    }
+
+    func authorizationAfterRecovery(_ previous: Authorization) -> Authorization {
+        .init(query: previous.query, indexing: indexing.authorizationAfterRecovery(previous.indexing),
+              media: media.authorizationAfterRecovery(previous.media))
     }
 
     /// Admission only: no waiting, filesystem work, cancellation or producer replay.

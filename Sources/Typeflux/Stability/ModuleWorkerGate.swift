@@ -32,6 +32,15 @@ final class ModuleWorkerGate: @unchecked Sendable {
         return current == generation
     }
 
+    // A new generation can continue a recoverable fault within the original grant.
+    // Explicit disable or shutdown breaks that continuity, even if re-enabled before the retry.
+    func recoveredGeneration(after generation: UUID, revocationID: UUID) -> UUID? {
+        guard admission.revocationID == revocationID,
+              lock.withLock({ fault == generation && disposition == .recover }),
+              let current = try? admit(), admission.revocationID == revocationID else { return nil }
+        return current
+    }
+
     func failed(_ generation: UUID?, configuration: Bool) {
         guard let generation, permits(generation) else { return }
         lock.withLock {
