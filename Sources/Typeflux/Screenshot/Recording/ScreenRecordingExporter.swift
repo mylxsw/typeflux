@@ -54,8 +54,8 @@ struct ScreenRecordingFiles {
         return actual.deletingLastPathComponent().path == actualRoot.path
     }
 
-    func prepareOriginalPublication(_ source: URL, in directory: URL, name: String) async throws -> ScreenRecordingPublication {
-        guard ownsSource(source) else { throw ScreenRecordingPublication.Failure.unavailable }
+    func prepareOriginalPublication(_ source: ClipboardPlaybackSource, in directory: URL, name: String) async throws -> ScreenRecordingPublication {
+        guard ownsSource(source.url) else { throw ScreenRecordingPublication.Failure.unavailable }
         return try await ScreenRecordingPublication.prepareOriginal(source: source, directory: directory,
             name: name, protectedRoot: root)
     }

@@ -27,10 +27,17 @@ struct ScreenRecordingPreviewView: View {
             header.frame(height: 46).disabled(model.state == .exporting)
             stage
             transport.padding(.horizontal, 14).frame(height: 40)
-            ScreenRecordingTimelineView(model: model).padding(.horizontal, 16).padding(.top, 4)
-            ScreenRecordingTrimBar(model: model, showsShortcutHints: showsShortcutHints)
-                .padding(.horizontal, 16).frame(height: 44)
-                .disabled(model.duration <= 0 || model.state != .preview)
+            if model.duration > 0 {
+                ScreenRecordingTimelineView(model: model).padding(.horizontal, 16).padding(.top, 4)
+                ScreenRecordingTrimBar(model: model, showsShortcutHints: showsShortcutHints)
+                    .padding(.horizontal, 16).frame(height: 44)
+                    .disabled(model.state != .preview)
+            } else {
+                Text(L(model.isTimelineLoading ? "recording.timelineLoading" : "recording.timelineFramesUnavailable"))
+                    .font(.system(size: 11)).foregroundStyle(StudioTheme.textTertiary)
+                    .frame(maxWidth: .infinity).frame(height: ScreenRecordingTimelineView.stripHeight)
+                    .padding(.horizontal, 16)
+            }
             if model.gifTooLong {
                 ScreenRecordingGIFLimitBanner(model: model).padding(.horizontal, 16).padding(.bottom, 8)
             }

@@ -13,7 +13,6 @@ struct ScreenRecordingPreviewMedia: @unchecked Sendable {
     var audio: MediaRecordingTimeline.Audio? = nil
     var duration: Double = 0
     var audioTrackCount: Int? = nil
-    var validatedSource: ClipboardPlaybackSource? = nil
 
     var audioNoticeKey: String {
         switch audio {
