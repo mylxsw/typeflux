@@ -41,6 +41,10 @@ final class ScreenshotCoordinator {
     /// The capture or delivery in flight, so tests can wait for it.
     private(set) var pendingTask: Task<Void, Never>?
     private let captureQueue = ScreenshotTaskQueue<ScreenSnapshot>()
+    // A missing system callback still owns its slot. Allow only one independent
+    // recovery capture, and only after the normal queue has timed out.
+    private let recoveryQueue = ScreenshotTaskQueue<ScreenSnapshot>()
+    private var primaryTimedOut = false
     private var displayCaptureTask: Task<Void, Never>?
     private var captureTimeoutTask: Task<Void, Never>?
     var captureTimeout: Duration = .seconds(5)
@@ -180,14 +184,30 @@ final class ScreenshotCoordinator {
         permissionGuide.dismiss()
         state = .capturing
         followUpOnCommit = followUp
+        if !captureQueue.isOccupied { primaryTimedOut = false }
+        beginDisplayCapture(mode: mode, followUp: followUp, recovering: primaryTimedOut)
+    }
+
+    private func beginDisplayCapture(mode: ScreenshotMode, followUp: ScreenshotFollowUp?, recovering: Bool) {
         let session = session
         let (preferredDisplay, expectedDisplays) = displayTargets()
         captureTimeoutTask = Task { [weak self, captureTimeout] in
             do { try await Task.sleep(for: captureTimeout) } catch { return }
-            self?.captureTimedOut(session: session)
+            guard !Task.isCancelled, let self, self.session == session else { return }
+            if !recovering {
+                primaryTimedOut = true
+                if state == .capturing, followUp == .recognizeText, !recoveryQueue.isOccupied {
+                    // Fence both late frames and the cancelled caller's completion.
+                    self.session += 1
+                    stopCapturingDisplays()
+                    beginDisplayCapture(mode: mode, followUp: followUp, recovering: true)
+                    return
+                }
+            }
+            captureTimedOut(session: session)
         }
-        let capture = capture
-        let captureQueue = captureQueue
+        let capture: any ScreenCapturing = recovering ? self.capture.recoveryCapturer : self.capture
+        let captureQueue = recovering ? recoveryQueue : self.captureQueue
         let displayCaptureTask = Task { [weak self] in
             ShortcutLatency.record(.captureStarted)
             let result: Result<ScreenSnapshot, Error>

@@ -61,6 +61,17 @@ struct ScreenCaptureServiceTests {
         #expect(snapshot.displays.count == 2 && direct.loads == 1)
     }
 
+    @Test func recoveryBypassesStalledDirectCaptureWithoutChangingNormalCapture() async throws {
+        let direct = Source(), filtered = Source()
+        let service = ScreenCaptureService(permission: FakeScreenCapturePermission(granted: true),
+            captureControlWindowIDs: { [] }, loadDirectContent: { direct.content() },
+            loadContent: { filtered.content() })
+        _ = try await service.recoveryCapturer.snapshot(.init(windowExclusion: .screenshotControls))
+        #expect(filtered.loads == 1 && direct.loads == 0)
+        _ = try await service.snapshot(.init(windowExclusion: .screenshotControls))
+        #expect(filtered.loads == 1 && direct.loads == 1)
+    }
+
     @Test func filteredRequestsNeverUseUnfilteredPixels() async throws {
         for exclusion in [ScreenCaptureRequest.WindowExclusion.ownApplication, .screenshotControls] {
             let filtered = Source()
