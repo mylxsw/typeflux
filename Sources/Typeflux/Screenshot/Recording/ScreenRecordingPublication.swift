@@ -105,48 +105,74 @@ final class ScreenRecordingPublication: @unchecked Sendable {
                  protectedRoot: URL, expectedSource: ClipboardPlaybackSource?,
                  slot: AskToolPixelBudget.Lease, rename: @escaping Rename,
                  cancelled: () -> Bool) throws {
-        guard directory.isFileURL, directory.path.utf8.count <= 4096 else { throw Failure.unavailable }
         source = try ClipboardPlaybackSource(url, limit: Self.maximumBytes)
         guard expectedSource == nil || source == expectedSource else { throw Failure.changed }
-        self.slot = slot; self.rename = rename
-        let root = try AskSecureDirectory.openRoot(protectedRoot, create: true, privateRoot: false).url.path
-        let requestedPath = directory.resolvingSymlinksInPath().path
-        let resolvedRoot = URL(fileURLWithPath: root).resolvingSymlinksInPath().path
-        guard requestedPath != resolvedRoot, !requestedPath.hasPrefix(resolvedRoot + "/") else { throw Failure.unavailable }
-        parent = try AskSecureDirectory.openRoot(directory, create: true, privateRoot: false)
+        self.slot = slot
+        self.rename = rename
+        parent = try Self.openDestination(directory, protectedRoot: protectedRoot)
         self.directory = try parent.url
-        guard self.directory.path != root, !self.directory.path.hasPrefix(root + "/") else { throw Failure.unavailable }
         journal = try AskSecureDirectory.openRoot(url.deletingLastPathComponent(), create: false, privateRoot: false)
-        let entries = journal.entries(limit: 1025)
-        guard entries.count <= 1024, entries.filter({ $0.hasPrefix(".publication-") }).count < 16 else { throw Failure.unavailable }
-        if let chosen {
-            guard chosen.isFileURL, chosen.deletingLastPathComponent().standardizedFileURL == directory.standardizedFileURL,
-                  AskSecureDirectory.validName(chosen.lastPathComponent), chosen.lastPathComponent.utf8.count <= 255
-            else { throw Failure.unavailable }
-            target = chosen.lastPathComponent
-            expected = try Self.identity(parent, target)
-        } else {
-            let base = ScreenRecordingLayout.fileName(name ?? "Typeflux Recording")
-            var candidate: String?
-            for suffix in 0..<10_000 {
-                let name = base + (suffix == 0 ? "" : " (\(suffix + 1))") + "." + fileExtension
-                if try Self.identity(parent, name) == nil { candidate = name; break }
-            }
-            guard let candidate else { throw Failure.unavailable }; target = candidate
-            expected = nil
-        }
-        self.destination = self.directory.appendingPathComponent(target)
+        (target, expected) = try Self.selectTarget(chosen, directory: directory, parent: parent,
+                                                  name: name, fileExtension: fileExtension)
+        destination = self.directory.appendingPathComponent(target)
         let id = UUID(); stage = ".typeflux-recording-" + id.uuidString
         receiptURL = url.deletingLastPathComponent().appendingPathComponent(".publication-" + id.uuidString + ".json")
         receipt = Receipt(id: id, source: url.lastPathComponent, destination: self.destination.path, bytes: Int(source.bytes), phase: .preparing)
-        try journal.createFile(receiptURL.lastPathComponent, data: JSONEncoder().encode(receipt))
+        try Self.reserveReceipt(receipt, in: journal, name: receiptURL.lastPathComponent)
         let output = openat(parent.descriptor, stage, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
         guard output >= 0 else { throw Failure.unavailable }
         var complete = false
         defer { close(output); if !complete { try? parent.remove(stage) } }
-        let input = open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        try Self.copySource(source, to: output, cancelled: cancelled)
+        guard let staged = try Self.identity(parent, stage) else { throw Failure.changed }; self.staged = staged
+        receipt.phase = .prepared
+        try Self.write(receipt, in: journal, name: receiptURL.lastPathComponent)
+        complete = true
+    }
+    private static func openDestination(_ directory: URL, protectedRoot: URL) throws -> AskSecureDirectory {
+        guard directory.isFileURL, directory.path.utf8.count <= 4096 else { throw Failure.unavailable }
+        let root = try AskSecureDirectory.openRoot(protectedRoot, create: true, privateRoot: false).url.path
+        let requestedPath = directory.resolvingSymlinksInPath().path
+        let resolvedRoot = URL(fileURLWithPath: root).resolvingSymlinksInPath().path
+        guard requestedPath != resolvedRoot, !requestedPath.hasPrefix(resolvedRoot + "/") else { throw Failure.unavailable }
+        let parent = try AskSecureDirectory.openRoot(directory, create: true, privateRoot: false)
+        let actualPath = try parent.url.path
+        guard actualPath != root, !actualPath.hasPrefix(root + "/") else { throw Failure.unavailable }
+        return parent
+    }
+
+    private static func selectTarget(_ chosen: URL?, directory: URL, parent: AskSecureDirectory,
+                                     name: String?, fileExtension: String) throws -> (String, Identity?) {
+        if let chosen {
+            guard chosen.isFileURL, chosen.deletingLastPathComponent().standardizedFileURL == directory.standardizedFileURL,
+                  AskSecureDirectory.validName(chosen.lastPathComponent), chosen.lastPathComponent.utf8.count <= 255
+            else { throw Failure.unavailable }
+            return (chosen.lastPathComponent, try identity(parent, chosen.lastPathComponent))
+        }
+        let base = ScreenRecordingLayout.fileName(name ?? "Typeflux Recording")
+        for suffix in 0..<10_000 {
+            let candidate = base + (suffix == 0 ? "" : " (\(suffix + 1))") + "." + fileExtension
+            if try identity(parent, candidate) == nil { return (candidate, nil) }
+        }
+        throw Failure.unavailable
+    }
+
+    private static func reserveReceipt(_ receipt: Receipt, in journal: AskSecureDirectory, name: String) throws {
+        // Hold the directory lock across quota inspection and reservation, including across feature processes.
+        try journal.lock()
+        defer { _ = flock(journal.descriptor, LOCK_UN) }
+        let entries = journal.entries(limit: 1025)
+        guard entries.count <= 1024, entries.filter({ $0.hasPrefix(".publication-") }).count < 16 else {
+            throw Failure.unavailable
+        }
+        try journal.createFile(name, data: JSONEncoder().encode(receipt))
+    }
+
+    private static func copySource(_ source: ClipboardPlaybackSource, to output: Int32,
+                                   cancelled: () -> Bool) throws {
+        let input = open(source.url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
         guard input >= 0 else { throw Failure.unavailable }; defer { close(input) }
-        var info = try Self.checkedInput(input, source: source)
+        var info = try checkedInput(input, source: source)
         let before = Identity(info)
         var buffer = [UInt8](repeating: 0, count: 64 * 1024), total = 0
         while true {
@@ -167,11 +193,8 @@ final class ScreenRecordingPublication: @unchecked Sendable {
         }
         guard total == source.bytes, fstat(input, &info) == 0, Identity(info) == before else { throw Failure.changed }
         try source.check()
-        guard let staged = try Self.identity(parent, stage) else { throw Failure.changed }; self.staged = staged
-        receipt.phase = .prepared
-        try Self.write(receipt, in: journal, name: receiptURL.lastPathComponent)
-        complete = true
     }
+
     private static func checkedInput(_ input: Int32, source: ClipboardPlaybackSource) throws -> stat {
         var info = stat()
         guard fstat(input, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1,

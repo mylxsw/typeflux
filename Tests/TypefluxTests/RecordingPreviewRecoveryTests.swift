@@ -157,41 +157,12 @@ struct RecordingPreviewRecoveryTests {
         #expect(fixture.model.previewOutputSize == CGSize(width: 1440, height: 900))
 
         let bytes = try Data(contentsOf: source)
-        let destination = fixture.model.destinationDirectory
-        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
-        fixture.model.fileName = "Synthetic recording"
-        let occupied = destination.appendingPathComponent("Synthetic recording.mov")
-        try Data([42]).write(to: occupied)
-        fixture.model.outputDirectory = source.deletingLastPathComponent()
-        fixture.model.saveOriginal(); await fixture.model.pendingTask?.value
-        #expect(fixture.model.error == L("recording.originalSaveFailed"))
-        #expect(fixture.model.originalSavedURL == nil)
-        fixture.model.outputDirectory = destination
-        fixture.model.saveOriginal(); fixture.model.cancelExport()
-        await fixture.model.pendingTask?.value
-        #expect(fixture.model.originalSavedURL == nil)
-        #expect(try FileManager.default.contentsOfDirectory(atPath: destination.path) == [occupied.lastPathComponent])
-        fixture.model.saveOriginal(); await fixture.model.pendingTask?.value
-        let saved = try #require(fixture.model.originalSavedURL)
-        #expect(saved.lastPathComponent == "Synthetic recording (2).mov")
-        #expect(try Data(contentsOf: occupied) == Data([42]))
-        #expect(try Data(contentsOf: saved) == bytes)
-        #expect(try Data(contentsOf: source) == bytes)
-
         _ = NSApplication.shared
         let settings = SettingsStore(defaults: UserDefaults(suiteName: fixture.suite)!)
         let presenter = ScreenRecordingWindowController(settings: settings, preview: ScreenRecordingVisualTests.Devices())
-        presenter.show(fixture.model)
-        let editor = try #require(presenter.window)
-        let content = try #require(editor.contentView)
-        let bitmap = try #require(content.bitmapImageRepForCachingDisplay(in: content.bounds))
-        content.cacheDisplay(in: content.bounds, to: bitmap)
-        try ScreenshotSnapshotSupport.write(#require(bitmap.cgImage), name: "recording-sparse-preview-original-saved")
-        #expect(!presenter.windowShouldClose(editor))
-        await fixture.model.pendingTask?.value
-        presenter.hide()
-        #expect(fixture.model.state == .idle)
-        #expect(try Data(contentsOf: source) == bytes)
+        // The old presenter retires its model on deinit. Keep it alive through both reopens.
+        defer { withExtendedLifetime(presenter) {} }
+        try await saveOriginalAndClose(fixture, using: presenter, source: source, bytes: bytes)
         fixture.model.recover(source); await fixture.model.pendingTask?.value
         try await SettingsBehaviorTestSupport.wait { fixture.model.canExport }
         #expect(fixture.model.playback.failed)
@@ -219,6 +190,44 @@ struct RecordingPreviewRecoveryTests {
         await registry.shutdown()
     }
 
+    private func saveOriginalAndClose(_ fixture: ScreenRecordingCoordinatorTests.Fixture,
+                                      using presenter: ScreenRecordingWindowController, source: URL, bytes: Data) async throws {
+        let destination = fixture.model.destinationDirectory
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+        fixture.model.fileName = "Synthetic recording"
+        let occupied = destination.appendingPathComponent("Synthetic recording.mov")
+        try Data([42]).write(to: occupied)
+        fixture.model.outputDirectory = source.deletingLastPathComponent()
+        fixture.model.saveOriginal(); await fixture.model.pendingTask?.value
+        #expect(fixture.model.error == L("recording.originalSaveFailed"))
+        #expect(fixture.model.originalSavedURL == nil)
+        fixture.model.outputDirectory = destination
+        fixture.model.saveOriginal(); fixture.model.cancelExport()
+        await fixture.model.pendingTask?.value
+        #expect(fixture.model.originalSavedURL == nil)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: destination.path) == [occupied.lastPathComponent])
+        fixture.model.saveOriginal(); await fixture.model.pendingTask?.value
+        let saved = try #require(fixture.model.originalSavedURL)
+        #expect(saved.lastPathComponent == "Synthetic recording (2).mov")
+        #expect(try Data(contentsOf: occupied) == Data([42]))
+        #expect(try Data(contentsOf: saved) == bytes)
+        #expect(try Data(contentsOf: source) == bytes)
+
+        presenter.show(fixture.model)
+        let editor = try #require(presenter.window)
+        let content = try #require(editor.contentView)
+        let bitmap = try #require(content.bitmapImageRepForCachingDisplay(in: content.bounds))
+        content.cacheDisplay(in: content.bounds, to: bitmap)
+        try ScreenshotSnapshotSupport.write(#require(bitmap.cgImage), name: "recording-sparse-preview-original-saved")
+        #expect(!presenter.windowShouldClose(editor))
+        await fixture.model.pendingTask?.value
+        presenter.hide()
+        #expect(fixture.model.state == .idle)
+        #expect(try Data(contentsOf: source) == bytes)
+    }
+}
+
+extension RecordingPreviewRecoveryTests {
     private func previewWithoutMediaServices() async throws -> (ScreenRecordingCoordinatorTests.Fixture, URL) {
         let fixture = fixture(failures: .max)
         fixture.model.loadMetadata = { _ in throw MediaFailure.unavailable }
