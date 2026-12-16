@@ -131,7 +131,7 @@ struct AskTranslationLanguagePair: View {
     var body: some View {
         HStack(spacing: 2) {
             Menu {
-                Button(L("ask.translation.stack.detect")) { rerun(["source": ""]) }
+                Button(L("ask.translation.stack.detect")) { rerun(["source": "", AskTranslatePlugin.targetOption: ""]) }
                 ForEach(AskTranslationLanguages.common, id: \.self) { code in
                     Button(AskTranslationLanguages.name(code, in: stack.interface)) { rerun(["source": code]) }
                 }
@@ -187,39 +187,6 @@ struct AskTranslationLanguagePair: View {
     }
 }
 
-struct AskTranslationServiceIcon: View {
-    var service: AskTranslationService
-    private var color: Color {
-        switch service.kind {
-        case .device: .gray
-        case .ai: AskTheme.accent
-        case let .provider(provider):
-            switch provider {
-            case .deepl: Color(red: 0.05, green: 0.18, blue: 0.29)
-            case .youdao: .red
-            case .google, .baidu: .blue
-            case .microsoft, .tencent: .cyan
-            case .volcengine: .orange
-            }
-        }
-    }
-
-    var body: some View {
-        Group {
-            if let provider = service.provider {
-                Text(String(provider.title.prefix(1))).font(.system(
-                    size: 10,
-                    weight: .bold
-                ))
-            } else {
-                Image(systemName: service.symbol).aiSymbolTint(service.symbol).font(.system(size: 10, weight: .semibold))
-            }
-        }
-        .foregroundStyle(.white).frame(width: 19, height: 19)
-        .background(color, in: RoundedRectangle(cornerRadius: 5))
-    }
-}
-
 private struct AskTranslationResultView: View {
     var result: AskTranslationResult
     var stack: AskTranslationStack
@@ -232,6 +199,7 @@ private struct AskTranslationResultView: View {
     var onAction: (AskPluginAction) -> Void
     var onSelect: () -> Void
     @State private var hovering = false
+    private let defaults: UserDefaults
     @AppStorage private var collapsePreference: Int
     private var compact: Bool {
         result.isCollapsed(preference: collapsePreference, lookup: stack.isLookup)
@@ -240,6 +208,7 @@ private struct AskTranslationResultView: View {
     init(result: AskTranslationResult, stack: AskTranslationStack, original: String, number: Int,
          selected: Bool, actions: [AskPluginAction], starred: Bool, running: Bool,
          defaults: UserDefaults?, onAction: @escaping (AskPluginAction) -> Void, onSelect: @escaping () -> Void) {
+        self.defaults = defaults ?? .standard
         self.result = result
         self.stack = stack
         self.original = original
@@ -288,7 +257,7 @@ private struct AskTranslationResultView: View {
             .buttonStyle(.plain).foregroundStyle(StudioTheme.textTertiary)
             .accessibilityLabel(L(compact ? "ask.translation.stack.expand" : "ask.translation.stack.collapse"))
             .accessibilityIdentifier("ask.translation.result." + result.id + ".collapse")
-            AskTranslationServiceIcon(service: result.service)
+            AskTranslationServiceIcon(service: result.service, defaults: defaults)
             Text(result.name).font(.system(size: 12, weight: .semibold)).foregroundStyle(StudioTheme.textSecondary)
                 .lineLimit(1).layoutPriority(1)
             if result.card != nil {

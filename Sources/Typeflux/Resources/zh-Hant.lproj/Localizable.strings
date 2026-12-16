@@ -2855,8 +2855,8 @@
 "ask.settings.plugins.title" = "關鍵詞";
 "ask.settings.plugins.footnote" = "在超級搜尋框開頭輸入關鍵詞和空白，例如「fy hello」。關鍵詞後面沒有內容時，按 ↩ 處理選取的文字。";
 "ask.settings.plugins.translate.subtitle" = "優先本機翻譯；需要時用「設定 → 模型」中的文字處理模型";
-"ask.settings.plugins.translate.second" = "第二語言";
-"ask.settings.plugins.translate.secondSubtitle" = "內容已是介面語言時，譯成這種語言";
+"ask.settings.plugins.translate.second" = "與英語互譯";
+"ask.settings.plugins.translate.secondSubtitle" = "英文譯為所選語言，所選語言譯為英文。";
 "ask.settings.plugins.translate.auto" = "自動判斷方向";
 "ask.settings.plugins.translate.into" = "譯成%@";
 "ask.settings.plugins.translate.target" = "目標語言";
@@ -3178,7 +3178,7 @@
 "ask.settings.keywords.search" = "搜尋關鍵詞或功能";
 "ask.settings.keywords.sheet.add" = "新增";
 "ask.settings.keywords.sheet.addTitle" = "新增%@關鍵詞";
-"ask.settings.keywords.sheet.autoHint" = "「自動判斷方向」：外文譯成介面語言，介面語言譯成第二語言。";
+"ask.settings.keywords.sheet.autoHint" = "英文譯為所選語言，所選語言譯為英文。";
 "ask.settings.keywords.sheet.delete" = "刪除";
 "ask.settings.keywords.sheet.editTitle" = "編輯關鍵詞";
 "ask.settings.keywords.sheet.insertInput" = "插入要處理的內容";

@@ -283,6 +283,8 @@ struct AskTranslationSettingsModelTests {
         let options = AskTranslationSettingsModel.modelOptions(providers: providers, selected: "")
         #expect(options.map(\.value) == ["", "custom:fast"])
         #expect(options[0].label == L("ask.translation.model.follow") && options[1].label == "Mine · Fast")
+        let cloud = AskTranslationSettingsModel.modelOptions(providers: [], selected: "cloud:default")
+        #expect(cloud.last?.label == LLMRemoteProvider.typefluxCloud.displayName)
         let gone = AskTranslationSettingsModel.modelOptions(providers: providers, selected: "custom:gone")
         #expect(gone.last?.value == "custom:gone" && gone.last?.label == L("ask.translation.model.pickAgain"))
     }

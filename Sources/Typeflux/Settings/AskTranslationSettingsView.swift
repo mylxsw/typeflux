@@ -68,7 +68,7 @@ struct AskTranslationSettingsView: View {
                 .accessibilityLabel(L("ask.translation.stack.reorder"))
             TFCheckbox(title: title(service),
                        isOn: Binding(get: { service.enabled }, set: { model.setEnabled(service.id, $0) }))
-            AskTranslationServiceIcon(service: service)
+            AskTranslationServiceIcon(service: service, defaults: model.store.defaults)
             Text(title(service)).font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(TFColors.textPrimary).opacity(service.enabled ? 1 : 0.55)
                 .lineLimit(1)

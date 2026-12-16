@@ -247,10 +247,10 @@ enum AskKeywordListPresentation {
             if let target = keyword.options[AskTranslatePlugin.targetOption], !target.isEmpty {
                 return L("ask.settings.plugins.translate.into", AskTranslationLanguages.name(target, in: interface))
             }
-            let primary = AskTranslationLanguages.code(for: interface)
+            let primary = AskTranslationLanguages.english
             return L("ask.settings.keywords.summary.auto",
                      AskTranslationLanguages.name(primary, in: interface),
-                     AskTranslationLanguages.name(secondLanguage, in: interface))
+                     AskTranslationLanguages.name(AskTranslationLanguages.preferred(secondLanguage), in: interface))
         case .prompt:
             let customPrompt = keyword.options[AskPromptPlugin.promptOption]?
                 .trimmingCharacters(in: .whitespacesAndNewlines)

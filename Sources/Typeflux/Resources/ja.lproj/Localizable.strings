@@ -2848,8 +2848,8 @@
 "ask.settings.plugins.title" = "キーワード";
 "ask.settings.plugins.footnote" = "ランチャーの先頭にキーワードとスペースを入力します（例：「fy hello」）。後ろが空なら ↩ で選択中のテキストを処理します。";
 "ask.settings.plugins.translate.subtitle" = "デバイス上の翻訳を優先し、必要なら「設定 → モデル」のテキストモデルを使用";
-"ask.settings.plugins.translate.second" = "第2言語";
-"ask.settings.plugins.translate.secondSubtitle" = "インターフェイス言語のテキストはこの言語に翻訳します";
+"ask.settings.plugins.translate.second" = "英語と相互翻訳";
+"ask.settings.plugins.translate.secondSubtitle" = "英語は選択した言語に、選択した言語は英語に翻訳します。";
 "ask.settings.plugins.translate.auto" = "方向を自動判定";
 "ask.settings.plugins.translate.into" = "%@に翻訳";
 "ask.settings.plugins.translate.target" = "翻訳先の言語";
@@ -3171,7 +3171,7 @@
 "ask.settings.keywords.search" = "キーワードを検索";
 "ask.settings.keywords.sheet.add" = "追加";
 "ask.settings.keywords.sheet.addTitle" = "%@キーワードを追加";
-"ask.settings.keywords.sheet.autoHint" = "「方向を自動判定」：外国語は表示言語へ、表示言語は第2言語へ翻訳します。";
+"ask.settings.keywords.sheet.autoHint" = "英語は選択した言語に、選択した言語は英語に翻訳します。";
 "ask.settings.keywords.sheet.delete" = "削除";
 "ask.settings.keywords.sheet.editTitle" = "キーワードを編集";
 "ask.settings.keywords.sheet.insertInput" = "処理するテキストを挿入";

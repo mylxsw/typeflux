@@ -2858,8 +2858,8 @@
 "ask.settings.plugins.title" = "Keywords";
 "ask.settings.plugins.footnote" = "Type a keyword and a space at the start of the launcher, e.g. “fy hello”. With nothing after it, Return works on the selected text.";
 "ask.settings.plugins.translate.subtitle" = "On-device first; the text model in Settings → Models when needed";
-"ask.settings.plugins.translate.second" = "Second language";
-"ask.settings.plugins.translate.secondSubtitle" = "Text already in the interface language is translated into this";
+"ask.settings.plugins.translate.second" = "Translate with English";
+"ask.settings.plugins.translate.secondSubtitle" = "English text translates into the selected language and vice versa.";
 "ask.settings.plugins.translate.auto" = "Detect the direction";
 "ask.settings.plugins.translate.into" = "Into %@";
 "ask.settings.plugins.translate.target" = "Target language";
@@ -3181,7 +3181,7 @@
 "ask.settings.keywords.search" = "Search keywords";
 "ask.settings.keywords.sheet.add" = "Add";
 "ask.settings.keywords.sheet.addTitle" = "Add a %@ keyword";
-"ask.settings.keywords.sheet.autoHint" = "“Detect direction”: foreign text goes into your interface language, interface-language text into the second language.";
+"ask.settings.keywords.sheet.autoHint" = "English text translates into the selected language and vice versa.";
 "ask.settings.keywords.sheet.delete" = "Delete";
 "ask.settings.keywords.sheet.editTitle" = "Edit keyword";
 "ask.settings.keywords.sheet.insertInput" = "inserts the text to work on";
