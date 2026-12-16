@@ -2,18 +2,23 @@ import AppKit
 import CoreGraphics
 import Foundation
 import Testing
+import TypefluxMediaProtocol
 @testable import Typeflux
 
 /// Reads a fixed text, or fails, counting the calls.
 private final class StubRecognizer: ImageTextRecognizing, @unchecked Sendable {
     var lines: [String]
     var fails = false
-    private(set) var calls = 0
+    var unavailableAttempts = 0
+    private let lock = NSLock()
+    private var attempts = 0
+    var calls: Int { lock.withLock { attempts } }
 
     init(_ lines: [String]) { self.lines = lines }
 
     func recognizeText(in source: ImageTextSource) async throws -> RecognizedText {
-        calls += 1
+        let attempt = lock.withLock { attempts += 1; return attempts }
+        if attempt <= unavailableAttempts { throw MediaFailure.unavailable }
         if fails { throw ImageTilingError.unreadable }
         return RecognizedText(lines: lines.enumerated().map { index, text in
             RecognizedText.Line(text: text, confidence: 1,
@@ -263,6 +268,35 @@ struct AskScreenshotFollowUpTests {
         #expect(model.plugins.keyword == nil)
     }
 
+    @Test(arguments: [1, 2])
+    func temporaryOCRUnavailabilityRetriesOnlyOnce(failures: Int) async throws {
+        let (fixture, recognizer) = try fixture(["Recovered"])
+        defer { fixture.model.resetSession() }
+        recognizer.unavailableAttempts = failures
+        let screenshot = fixture.model.makeLauncherScreenshot(image())
+        fixture.model.launcherScreenshot = screenshot
+        let result = await screenshot.source.recognition.result
+        #expect(recognizer.calls == 2)
+        if failures == 1 {
+            let text = try result.get()
+            #expect(text.string == "Recovered")
+        } else {
+            #expect(throws: MediaFailure.unavailable) { try result.get() }
+        }
+    }
+
+    @Test func closingScreenshotCancelsPendingOCRRetry() async throws {
+        let (fixture, recognizer) = try fixture(["Stale"])
+        defer { fixture.model.resetSession() }
+        recognizer.unavailableAttempts = 1
+        let screenshot = fixture.model.makeLauncherScreenshot(image())
+        fixture.model.launcherScreenshot = screenshot
+        try await fixture.wait { recognizer.calls == 1 }
+        fixture.model.releaseLauncherScreenshot()
+        _ = await screenshot.source.recognition.result
+        #expect(recognizer.calls == 1)
+    }
+
     @Test func ordinaryLauncherOpeningReleasesThePreviousScreenshot() throws {
         let (fixture, _) = try fixture(["old text"])
         defer { fixture.model.resetSession() }
@@ -305,8 +339,6 @@ struct AskScreenshotFollowUpTests {
     @Test func realRecognitionReturnsTextToTheLauncher() async throws {
         let fixture = try AskTestFixture()
         defer { fixture.model.resetSession() }
-        let data = ClipboardTestSupport.imageData(width: 1200, height: 240, text: "SCREENSHOT OCR 2026")
-        let cgImage = try #require(NSBitmapImageRep(data: data)?.cgImage)
         fixture.model.screenshotTextRecognizer = TiledImageTextRecognizer(base: VisionImageTextRecognizer(
             worker: MediaWorker(timeout: 90, run: { request, cancelled in
                 try ManagedProcess().runBlocking(request, isCancelled: cancelled)
@@ -315,12 +347,18 @@ struct AskScreenshotFollowUpTests {
             fixture.model.resetLauncherForPresentation(preservingScreenshot: true)
             prepared()
         }
-        fixture.model.handle(.recognizeText, image: .init(image: cgImage, scale: 1, isLongImage: false))
-        let screenshot = try #require(fixture.model.launcherScreenshot)
-        let recognized = try await screenshot.source.recognition.value
-        #expect(recognized.string?.contains("SCREENSHOT OCR 2026") == true)
-        try await fixture.wait { fixture.model.plugins.output != nil }
-        #expect(fixture.model.plugins.output?.body.contains("SCREENSHOT OCR 2026") == true)
+        for number in 2026...2030 {
+            let expected = "SCREENSHOT OCR \(number)"
+            let data = ClipboardTestSupport.imageData(width: 1200, height: 240, text: expected)
+            let cgImage = try #require(NSBitmapImageRep(data: data)?.cgImage)
+            fixture.model.handle(.recognizeText, image: .init(image: cgImage, scale: 1, isLongImage: false))
+            let screenshot = try #require(fixture.model.launcherScreenshot)
+            let recognized = try await screenshot.source.recognition.value
+            #expect(recognized.string?.contains(expected) == true)
+            try await fixture.wait { fixture.model.plugins.output != nil }
+            #expect(fixture.model.plugins.output?.body.contains(expected) == true)
+            fixture.model.finishPluginResult()
+        }
     }
 
     @Test func aStaleLauncherOpeningDoesNothing() throws {

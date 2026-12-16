@@ -59,8 +59,13 @@ final class MediaWorker: @unchecked Sendable {
     // The synchronous helper call waits for IPC responses dispatched through Swift tasks.
     // Holders of the two preview slots must leave executor threads free for those responses.
     static func runPreview<T: Sendable>(_ body: @escaping @Sendable () throws -> T) async throws -> T {
+        try await runBlockingMedia(qos: .utility, body)
+    }
+
+    static func runBlockingMedia<T: Sendable>(qos: DispatchQoS.QoSClass,
+                                               _ body: @escaping @Sendable () throws -> T) async throws -> T {
         try await withCheckedThrowingContinuation { continuation in
-            DispatchQueue.global(qos: .utility).async {
+            DispatchQueue.global(qos: qos).async {
                 continuation.resume(with: Result { try body() })
             }
         }

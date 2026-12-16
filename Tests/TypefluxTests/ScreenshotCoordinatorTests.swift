@@ -98,6 +98,7 @@ final class ScreenshotCoordinatorTests: XCTestCase {
     }
 
     /// Blocks the capture until the test lets it finish, to look at `capturing`.
+    @MainActor
     private final class GatedCapturer: ScreenCapturing {
         var continuation: CheckedContinuation<Void, Never>?
         var calls = 0
@@ -466,6 +467,53 @@ final class ScreenshotCoordinatorTests: XCTestCase {
         XCTAssertEqual(sut.state, .selecting)
         XCTAssertEqual(overlay.presented.count, 1)
         sut.cancel()
+    }
+
+    func testOCRRecoversWithoutWaitingForLostCallbackAndIgnoresLateImage() async throws {
+        let capturer = GatedCapturer(snapshot: Self.snapshot())
+        let sut = makeCoordinator(capturer: capturer)
+        sut.captureTimeout = .milliseconds(300)
+        sut.start(followUp: .recognizeText)
+        try await SettingsBehaviorTestSupport.wait { capturer.calls == 1 }
+        let original = try XCTUnwrap(capturer.continuation)
+        defer { sut.cancel() }
+        try await SettingsBehaviorTestSupport.wait { capturer.calls == 2 }
+        capturer.continuation?.resume()
+        try await SettingsBehaviorTestSupport.wait { sut.state == .selecting }
+        XCTAssertEqual(sut.followUpOnCommit, .recognizeText)
+        XCTAssertTrue(toasts.shown.isEmpty)
+        sut.cancel()
+
+        // Subsequent OCR requests must still work with the first callback outstanding.
+        sut.start(followUp: .recognizeText)
+        try await SettingsBehaviorTestSupport.wait { capturer.calls == 3 }
+        original.resume()
+        await Task.yield()
+        XCTAssertEqual(sut.state, .capturing)
+        capturer.continuation?.resume()
+        await sut.pendingTask?.value
+        XCTAssertEqual(sut.state, .selecting)
+        XCTAssertEqual(overlay.presented.count, 2)
+        XCTAssertTrue(toasts.shown.isEmpty)
+    }
+
+    func testRepeatedOCRTimeoutCapsOutstandingNativeRequestsAtTwo() async throws {
+        let capturer = GatedCapturer(snapshot: Self.snapshot())
+        let sut = makeCoordinator(capturer: capturer)
+        sut.captureTimeout = .milliseconds(200)
+        sut.start(followUp: .recognizeText)
+        try await SettingsBehaviorTestSupport.wait { capturer.calls == 1 }
+        let first = try XCTUnwrap(capturer.continuation)
+        defer { first.resume() }
+        try await SettingsBehaviorTestSupport.wait { capturer.calls == 2 }
+        let second = try XCTUnwrap(capturer.continuation)
+        defer { second.resume() }
+        try await SettingsBehaviorTestSupport.wait { sut.state == .idle }
+        sut.start(followUp: .recognizeText)
+        await sut.pendingTask?.value
+        XCTAssertEqual(capturer.calls, 2)
+        XCTAssertEqual(toasts.shown, [.captureTimedOut, .captureTimedOut])
+        XCTAssertTrue(overlay.presented.isEmpty)
     }
 
     func testSuccessfulCaptureCancelsItsTimeout() async throws {
