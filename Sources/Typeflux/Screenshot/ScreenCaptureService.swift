@@ -35,6 +35,7 @@ enum ScreenCaptureError: Error, Equatable {
 }
 
 protocol ScreenCapturing {
+    var recoveryCapturer: any ScreenCapturing { get }
     /// Captures the requested displays at once. Never asks for Screen Recording access:
     /// throws `permissionDenied` instead, so a prompt only follows an explicit user action.
     func snapshot(_ request: ScreenCaptureRequest) async throws -> ScreenSnapshot
@@ -44,6 +45,8 @@ protocol ScreenCapturing {
 }
 
 extension ScreenCapturing {
+    var recoveryCapturer: any ScreenCapturing { self }
+
     func progressiveSnapshot(preferredDisplayID: CGDirectDisplayID?,
                              expectedDisplayIDs: [CGDirectDisplayID],
                              receive: @escaping @MainActor (ScreenSnapshot) -> Void) async throws -> ScreenSnapshot {
@@ -62,6 +65,14 @@ struct ScreenCaptureService: ScreenCapturing {
     private var loadDirectContent: (() async throws -> ScreenCaptureContent)?
     private let ownProcessID: pid_t
     private let captureControlWindowIDs: @MainActor () -> [CGWindowID]
+
+    // Avoid repeating a stalled direct capture on macOS 26. The filtered
+    // backend still applies the current screenshot window exclusions.
+    var recoveryCapturer: any ScreenCapturing {
+        var copy = self
+        copy.loadDirectContent = nil
+        return copy
+    }
 
     init(permission: any ScreenCapturePermissionProviding = ScreenCapturePermission.live,
          ownProcessID: pid_t = ProcessInfo.processInfo.processIdentifier,

@@ -47,7 +47,8 @@ struct VisionImageTextRecognizer: ImageTextRecognizing {
         let readRevision = self.readRevision, readPixels = self.readPixels
         let cancelled: @Sendable () -> Bool = { cancellation.isCancelled || !worker.permits(authorization) }
         return try await withTaskCancellationHandler {
-            let result = try await Task.detached(priority: .userInitiated) {
+            // The synchronous helper waits for IPC serviced by Swift tasks.
+            let result = try await MediaWorker.runBlockingMedia(qos: .userInitiated) {
                 if cancelled() { throw CancellationError() }
                 let media: MediaWorker.Input, options: MediaTextInput?, revision: ClipboardImageRevision?
                 switch input.value {
@@ -66,7 +67,7 @@ struct VisionImageTextRecognizer: ImageTextRecognizing {
                 if case let .url(url) = input.value, revision?.matches(url) != true { throw MediaFailure.unreadable }
                 if cancelled() { throw CancellationError() }
                 return result
-            }.value
+            }
             try Task.checkCancellation()
             if cancelled() { throw CancellationError() }
             return result

@@ -35,6 +35,7 @@ final class ScreenshotTaskQueue<Value> {
 
     private var active: Work?
     private var pending: Work?
+    var isOccupied: Bool { active != nil || pending != nil }
 
     func capture(_ operation: @escaping @MainActor () async throws -> Value) async throws -> Value {
         let work = Work(operation: operation)
