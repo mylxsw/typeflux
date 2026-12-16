@@ -212,8 +212,6 @@ struct ScreenRecordingPreviewView: View {
             .help(L("recording.discard"))
             .accessibilityLabel(L("recording.discard"))
             .accessibilityIdentifier("recording.preview.discard")
-            .modifier(EditorShortcutHint(key: model.state == .preview ? "esc" : nil,
-                                         visible: showsShortcutHints))
             Divider().frame(height: 20)
             TFSegmentedControl(options: [TFOption(ScreenRecordingFormat.mp4, "MP4"), TFOption(.gif, "GIF")],
                                selection: $model.options.format, size: .regular,

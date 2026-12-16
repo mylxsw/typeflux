@@ -73,7 +73,9 @@ extension ScreenRecordingCoordinator {
         }
         if edit.rate != 1 {
             parts.append(ScreenRecordingEdit.rateTitle(edit.rate))
-            parts.append(L("recording.outputSeconds", outputDuration))
+            if duration > 0, outputDuration > 0 {
+                parts.append(L("recording.outputSeconds", outputDuration))
+            }
         }
         return parts.joined(separator: " · ")
     }

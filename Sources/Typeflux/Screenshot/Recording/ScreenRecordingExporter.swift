@@ -18,6 +18,7 @@ struct ScreenRecordingExporter: ScreenRecordingExporting {
 struct ScreenRecordingFiles {
     let root: URL
     var manager: FileManager = .default
+    var renameOriginal: ScreenRecordingPublication.Rename = { try ScreenRecordingPublication.renameFile($0, $1, $2) }
 
     static var live: Self {
         Self(root: TypefluxDataDirectories.data.appendingPathComponent("Recordings", isDirectory: true))
@@ -57,18 +58,22 @@ struct ScreenRecordingFiles {
     func prepareOriginalPublication(_ source: ClipboardPlaybackSource, in directory: URL, name: String) async throws -> ScreenRecordingPublication {
         guard ownsSource(source.url) else { throw ScreenRecordingPublication.Failure.unavailable }
         return try await ScreenRecordingPublication.prepareOriginal(source: source, directory: directory,
-            name: name, protectedRoot: root)
+            name: name, protectedRoot: root, rename: renameOriginal)
+    }
+
+    func captureDestination(_ url: URL) throws -> ScreenRecordingPublication.ApprovedDestination {
+        try ScreenRecordingPublication.captureDestination(url, protectedRoot: root)
     }
 
     func preparePublication(
         _ source: URL, in directory: URL, format: ScreenRecordingFormat,
-        date: Date = Date(), name: String? = nil, destinationURL: URL? = nil
+        date: Date = Date(), name: String? = nil, approvedDestination: ScreenRecordingPublication.ApprovedDestination? = nil
     ) async throws -> ScreenRecordingPublication {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd HH.mm.ss"
         let base = name ?? ("Typeflux Recording " + formatter.string(from: date))
         return try await ScreenRecordingPublication.prepare(source: source, directory: directory, format: format,
-            name: base, destination: destinationURL, protectedRoot: root)
+            name: base, destination: approvedDestination, protectedRoot: root)
     }
 }
