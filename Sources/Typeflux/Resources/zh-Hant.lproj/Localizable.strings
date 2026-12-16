@@ -8072,3 +8072,13 @@
 "screenshot.toast.imageUnreadable" = "無法打開這張圖片";
 "screenshot.toast.imageTooLarge" = "圖片太大（超過 1 億像素），無法編輯";
 "screenshot.toast.stitchFull" = "最多拼接 %d 張";
+
+"ask.translation.offline" = "連線失敗";
+"ask.translation.system" = "需要 macOS 26 或更新版本";
+"ask.translation.source" = "請選擇原文語言";
+"ask.translation.low" = "本次翻譯點數不足";
+"ask.translation.reset" = "%@ 恢復";
+"ask.translation.useCloud" = "使用 Typeflux Cloud";
+"ask.translation.configureModel" = "設定模型";
+"ask.translation.buy" = "購買點數";
+"ask.translation.downloadPack" = "下載語言包";

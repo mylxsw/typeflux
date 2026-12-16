@@ -43,6 +43,7 @@ final class AskTranslationPanelModel: ObservableObject {
     var onInsert: (String) -> Void = { _ in }
     var onSpeak: (String, String) -> Void = { _, _ in }
     var onSettings: () -> Void = {}
+    var onModels: () -> Void = {}
     var onWordBook: (String?) -> Void = { _ in }
     var onOpenURL: (URL) -> Void = { NSWorkspace.shared.open($0) }
     private(set) var dismissedAt: Date?
@@ -260,7 +261,9 @@ final class AskTranslationPanelModel: ObservableObject {
                 translate()
             }
         } else {
-            copy(number: 1, closes: true)
+            if let index = stack.results.firstIndex(where: { $0.completedText != nil }) {
+                copy(number: index + 1, closes: true)
+            }
         }
     }
 

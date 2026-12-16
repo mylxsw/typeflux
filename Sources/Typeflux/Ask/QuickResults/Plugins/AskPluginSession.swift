@@ -175,7 +175,7 @@ final class AskPluginSession: ObservableObject {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if plugin.id == AskTranslatePlugin.id, let previousRequest = request,
            previousRequest.origin == .argument, previousRequest.text != trimmed {
-            for key in ["retryService", "skipService", "regenerateService", AskTranslatePlugin.generationOption] {
+            for key in ["useCloud", "retryService", "skipService", "regenerateService", AskTranslatePlugin.generationOption] {
                 overrides.removeValue(forKey: key)
             }
         }
@@ -281,7 +281,7 @@ final class AskPluginSession: ObservableObject {
         }
         if plugin?.id == AskTranslatePlugin.id, !AskTranslatePlugin.opensWordBook(request?.options ?? [:]) {
             ranBefore = (isPlanCurrent && plan?.values["submitted"] == "true") || options["regenerateService"] != nil
-            for key in ["retryService", "skipService", "regenerateService", AskTranslatePlugin.generationOption] {
+            for key in ["useCloud", "retryService", "skipService", "regenerateService", AskTranslatePlugin.generationOption] {
                 overrides.removeValue(forKey: key)
             }
         }

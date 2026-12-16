@@ -156,6 +156,9 @@ final class OpenAICompatibleLLMService: LLMService {
     }
 
     private func resolveConnection(for config: SettingsStore.TextLLMConfiguration) async throws -> ResolvedLLMCall {
+        if LLMFeatureContext.isTranslation {
+            try AskTranslationAccess.validate(config)
+        }
         if config.provider == .typefluxCloud {
             let token = await AuthState.shared.validAccessToken()
             guard let token else {
@@ -238,7 +241,8 @@ final class OpenAICompatibleLLMService: LLMService {
     func complete(systemPrompt: String, userPrompt: String) async throws -> String {
         let llmConfig = configuration()
         let (effectiveSystemPrompt, effectiveUserPrompt) = prompts(system: systemPrompt, user: userPrompt)
-        return try await RequestRetry.perform(operationName: "LLM completion request") { [weak self] in
+        return try await RequestRetry.perform(operationName: "LLM completion request",
+                                              shouldRetry: { AskTranslationAccess.shouldRetry($0) }) { [weak self] in
             guard let self else { throw CancellationError() }
             // Re-resolve on each attempt so typefluxCloud retries pick up the
             // current lowest-latency endpoint when an earlier attempt failed.
@@ -263,7 +267,8 @@ final class OpenAICompatibleLLMService: LLMService {
     func completeJSON(systemPrompt: String, userPrompt: String, schema: LLMJSONSchema) async throws -> String {
         let llmConfig = configuration()
         let (effectiveSystemPrompt, effectiveUserPrompt) = prompts(system: systemPrompt, user: userPrompt)
-        return try await RequestRetry.perform(operationName: "LLM JSON completion request") { [weak self] in
+        return try await RequestRetry.perform(operationName: "LLM JSON completion request",
+                                              shouldRetry: { AskTranslationAccess.shouldRetry($0) }) { [weak self] in
             guard let self else { throw CancellationError() }
             let call = try await resolveConnection(for: llmConfig)
             let additionalHeaders = headers(for: call.connection, scenario: .automaticVocabulary, feature: LLMFeatureContext.feature ?? .automaticVocabulary)
@@ -298,7 +303,13 @@ final class OpenAICompatibleLLMService: LLMService {
         } catch {
             if let cloudBaseURL {
                 await CloudEndpointRegistry.shared.reportFailure(cloudBaseURL, error: error)
+                if LLMFeatureContext.isTranslation, (error as NSError).code == 401 {
+                    throw TypefluxCloudLLMError.notLoggedIn
+                }
                 throw RequestRetry.protectingPaidCloudFailure(error)
+            }
+            if LLMFeatureContext.isTranslation, error is TypefluxCloudBillingError || error is CloudCreditsExhaustedError {
+                throw AskTranslationServiceError.quota
             }
             throw error
         }
@@ -982,6 +993,9 @@ enum RemoteLLMClient {
             throw NSError(domain: "LLM", code: 1, userInfo: [NSLocalizedDescriptionKey: "Invalid response."])
         }
         guard (200 ..< 300).contains(http.statusCode) else {
+            if LLMFeatureContext.isTranslation, let exhausted = CloudCreditsExhaustedError.parse(data: data) {
+                throw exhausted
+            }
             if let billingError = TypefluxCloudBillingError.fromHTTPStatus(http.statusCode, bodyData: data) {
                 throw billingError
             }
@@ -1172,6 +1186,9 @@ enum SSEClient {
                 errorBodyData.append(byte)
             }
             NetworkDebugLogger.logResponse(http, data: errorBodyData)
+            if LLMFeatureContext.isTranslation, let exhausted = CloudCreditsExhaustedError.parse(data: errorBodyData) {
+                throw exhausted
+            }
             if let billingError = TypefluxCloudBillingError.fromHTTPStatus(http.statusCode, bodyData: errorBodyData) {
                 throw billingError
             }

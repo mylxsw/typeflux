@@ -99,7 +99,7 @@ struct AskTranslationPanelControllerTests {
                                synonyms: ["chance", "luck"])
         for (appearance, mode) in [("dark", AppearanceMode.dark), ("light", .light)] {
             fixture.settings.appearanceMode = mode
-            for name in ["panel", "word", "error", "shot"] {
+            for name in ["panel", "word", "error", "shot", "credits", "setup", "key"] {
                 let isWord = name == "word"
                 let text = isWord ? "serendipity" : name == "shot"
                     ? "Deploy the patch behind the feature flag first. Roll back if error rates rise above 1%." :
@@ -126,6 +126,21 @@ struct AskTranslationPanelControllerTests {
                                   state: .done(isWord ? "机缘巧合；意外的好运" : name == "shot"
                                       ? "首先在特性标志后部署补丁。如果错误率超过1%，就回滚。"
                                       : "快速修复昨天发布了，但根本原因仍然未知。")))
+                if ["credits", "setup", "key"].contains(name) {
+                    rows = Array(rows.prefix(2))
+                    if name == "setup" {
+                        rows[0].state = .failed(.presenting(AskOnDeviceTranslationError.downloadRequired, service: .device,
+                                                           source: "en", target: "zh-Hans", interface: .simplifiedChinese))
+                    }
+                    let error: Error = switch name {
+                    case "credits": CloudCreditsExhaustedError(details: .init(periodEnd: "2027-01-01T00:00:00Z", purchasable: true))
+                    case "key": NSError(domain: "SSE", code: 401)
+                    default: AskTranslationAccess.missingKey
+                    }
+                    if name != "credits" { rows[1].name = "AI · OpenAI" }
+                    rows[1].state = .failed(.presenting(error, service: .ai(), source: "en", target: "zh-Hans",
+                                                       interface: .simplifiedChinese))
+                }
                 if name == "error" {
                     rows.append(.init(service: .provider(.google), name: "Google", state: .failed(.init(
                         message: L("ask.translation.error.notConfigured"), recovery: .configure
