@@ -69,6 +69,7 @@ struct AskTranslationPanelView: View {
                                         showsLanguageBar: false,
                                         defaults: model.settings.defaults,
                                         onAction: model.perform, onSelect: model.select)
+                    .environment(\.pinTranslationForRecovery, $model.pinned)
                     .padding(.horizontal, 6)
             }
             if let notice = model.notice {
@@ -77,8 +78,17 @@ struct AskTranslationPanelView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .translationContentHeight(.notice)
             }
-            footer
-                .translationContentHeight(.footer)
+            Group {
+                if model.feedback == nil, model.stack.results.contains(where: {
+                    if case .failed = $0.state { return true }
+                    return false
+                }) {
+                    Color.clear.frame(height: 0)
+                } else {
+                    footer
+                }
+            }
+            .translationContentHeight(.footer)
         }
         .onPreferenceChange(AskTranslationContentHeight.self) { heights in
             let required: [AskTranslationContentHeight.Part] = [.title, .original, .results, .footer]
@@ -176,9 +186,6 @@ struct AskTranslationPanelView: View {
                 .frame(height: editorHeight).padding(.horizontal, 9)
                 .accessibilityIdentifier("ask.translation.panel.original")
             HStack(spacing: 2) {
-                if !model.text.isEmpty {
-                    Text(L("ask.translation.panel.characters", model.text.count))
-                }
                 if model.isDirty, !model.trimmedText.isEmpty, !model.running {
                     HStack(spacing: 4) {
                         Text("↩").font(.system(size: 10, weight: .semibold))

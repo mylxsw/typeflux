@@ -8067,3 +8067,13 @@
 "screenshot.toast.imageUnreadable" = "この画像を開けません";
 "screenshot.toast.imageTooLarge" = "画像が大きすぎて編集できません（1 億画素超）";
 "screenshot.toast.stitchFull" = "つなげられるのは %d 枚までです";
+
+"ask.translation.offline" = "接続できません";
+"ask.translation.system" = "macOS 26 以降が必要です";
+"ask.translation.source" = "原文の言語を選択してください";
+"ask.translation.low" = "クレジット不足";
+"ask.translation.reset" = "%@ にリセット";
+"ask.translation.useCloud" = "Typeflux Cloud を使用";
+"ask.translation.configureModel" = "モデルを設定";
+"ask.translation.buy" = "クレジットを購入";
+"ask.translation.downloadPack" = "言語パックをダウンロード";

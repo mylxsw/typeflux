@@ -59,7 +59,8 @@ struct AskTranslationResult: Equatable, Identifiable, Sendable, Codable {
 /// A failure belongs to one service, with an actionable and credential-safe message.
 struct AskTranslationFailure: Equatable, Sendable, Codable {
     enum Recovery: Equatable, Sendable, Codable {
-        case configure, skip, retry, languages, none
+        case configure, skip, retry, languages, none, signIn, setup
+        case credits(purchasable: Bool?, remaining: Double?, plans: Bool)
         case download(source: String, target: String)
     }
     var message: String
@@ -70,6 +71,7 @@ struct AskTranslationFailure: Equatable, Sendable, Codable {
         if service.kind == .device {
             return onDeviceFailure(error, source: source, target: target, interface: interface)
         }
+        if service.isAI, let failure = AskTranslationAccess.failure(error, interface: interface) { return failure }
         switch error {
         case AskTranslationServiceError.notConfigured: return Self(
                 message: L("ask.translation.error.notConfigured"),
@@ -95,7 +97,9 @@ struct AskTranslationFailure: Equatable, Sendable, Codable {
                 message: L("ask.translation.error.tooLong"),
                 recovery: .none
             )
-        case is URLError: return Self(message: L("ask.translation.stack.network"), recovery: .retry)
+        case let network as URLError:
+            return Self(message: L(network.code == .timedOut ? "ask.translation.stack.network" : "ask.translation.offline"),
+                        recovery: .retry)
         case let failure as AskPluginFailure: return Self(
                 message: failure.message,
                 recovery: failure.retry ? .retry : .configure
@@ -107,6 +111,13 @@ struct AskTranslationFailure: Equatable, Sendable, Codable {
 
     private static func onDeviceFailure(_ error: Error, source: String?, target: String,
                                         interface: AppLanguage) -> Self {
+        guard #available(macOS 26, *) else {
+            return Self(message: L("ask.translation.system"), recovery: .none)
+        }
+        if error is AskPluginFailure {
+            return Self(message: L(source == nil ? "ask.translation.source" : "ask.plugin.translate.unavailable"),
+                        recovery: .none)
+        }
         guard error is AskOnDeviceTranslationError, let source else {
             return Self(message: L("ask.plugin.translate.unavailable"), recovery: .languages)
         }
@@ -118,7 +129,9 @@ struct AskTranslationFailure: Equatable, Sendable, Codable {
 
     func action(for service: AskTranslationService) -> AskPluginAction? {
         switch recovery {
-        case .configure:
+        case .signIn: .init(kind: .signIn, title: L("ask.submission.signIn"), symbol: "person")
+        case .credits: nil
+        case .setup, .configure:
             .init(kind: service.provider.map(AskPluginAction.Kind.configureTranslation) ?? .openSettings,
                   title: L("ask.translation.stack.configure"), symbol: "gearshape")
         case .skip: .init(
@@ -231,11 +244,15 @@ final class AskTranslationFanout {
         )
         let targeted = request.options["retryService"] != nil || request.options["regenerateService"] != nil
         let reuse = identity == next && request.submitted && (previousSubmitted || targeted)
+        let identityMatchesInput = identity == nil || (identity?.text == next.text && identity?.source == next.source
+            && identity?.target == next.target)
         identity = next
         if let skip = request.options["skipService"], reuse {
             skipped.insert(skip)
         }
-        let only = request.options["regenerateService"] ?? (reuse ? request.options["retryService"] : nil)
+        // A retry must never submit unrelated services, even after a window handoff.
+        let retry = identityMatchesInput ? request.options["retryService"] : nil
+        let only = request.options["regenerateService"] ?? retry
         let firstAI = request.services.first {
             $0.isAI && ($0.enabled || request.options["regenerateService"] == $0.id)
         }
@@ -247,6 +264,10 @@ final class AskTranslationFanout {
                     name: name(service)
                 )
                 : AskTranslationResult(service: service, name: name(service))
+            if service.id == only, service.isAI, request.options["useCloud"] == service.id {
+                row.service.kind = .ai(modelReference: "cloud:default")
+                row.name = name(row.service)
+            }
             if service.id == only, request.options["regenerateService"] != nil {
                 row.fromWordBook = false
             }

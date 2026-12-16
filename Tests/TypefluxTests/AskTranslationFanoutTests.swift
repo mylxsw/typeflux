@@ -383,7 +383,7 @@ extension AskTranslationFanoutTests {
             case .unsupported:
                 guard case let .failed(failure) = row.state else { Issue.record("Missing unsupported error"); continue }
                 #expect(failure.message == L("ask.plugin.translate.unavailable"))
-                #expect(failure.action(for: .device)?.kind == .manageTranslationLanguages)
+                #expect(failure.action(for: .device) == nil)
             }
         }
     }

@@ -8072,3 +8072,13 @@
 "screenshot.toast.imageUnreadable" = "Couldn't open this image";
 "screenshot.toast.imageTooLarge" = "This image is too large to edit (over 100 MP)";
 "screenshot.toast.stitchFull" = "Up to %d images can be stitched";
+
+"ask.translation.offline" = "Connection failed";
+"ask.translation.system" = "Requires macOS 26";
+"ask.translation.source" = "Select the source language";
+"ask.translation.low" = "Insufficient credits";
+"ask.translation.reset" = "Resets %@";
+"ask.translation.useCloud" = "Use Typeflux Cloud";
+"ask.translation.configureModel" = "Configure model";
+"ask.translation.buy" = "Buy credits";
+"ask.translation.downloadPack" = "Download language pack";

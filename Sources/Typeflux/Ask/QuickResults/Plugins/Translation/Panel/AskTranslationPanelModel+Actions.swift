@@ -154,6 +154,12 @@ extension AskTranslationPanelModel {
             translate()
         case let .rerun(options):
             rerun(options)
+        case .configureTranslationModel:
+            pinned = true
+            onModels()
+        case .signIn:
+            pinned = true
+            LoginWindowController.shared.show()
         case .swapTranslation: swapLanguages()
         case .configureTranslation, .manageTranslationLanguages, .downloadTranslationLanguages,
              .openSettings, .openWordBook: openDestination(action.kind)
@@ -170,7 +176,9 @@ extension AskTranslationPanelModel {
         case .manageTranslationLanguages: onOpenURL(AskTranslationSettingsModel.languagePackagesURL)
         case let .downloadTranslationLanguages(source, target):
             configuration.downloadLanguages(source: source, target: target)
-        default: onSettings()
+        default:
+            pinned = true
+            onSettings()
         }
     }
 

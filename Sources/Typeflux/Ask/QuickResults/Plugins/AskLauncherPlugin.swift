@@ -120,6 +120,7 @@ struct AskPluginAction: Equatable, Sendable {
         case openSettings
         /// Opens the usage guide, searching for this text when it is not empty (`help 截图`).
         case openHelp(query: String)
+        case configureTranslationModel
         case configureTranslation(AskTranslationProvider)
         case manageTranslationLanguages
         case downloadTranslationLanguages(source: String, target: String)

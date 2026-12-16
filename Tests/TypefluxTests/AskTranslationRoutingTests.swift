@@ -71,7 +71,9 @@ struct AskTranslationRoutingTests {
         if case .failed = rows[0].state {} else { Issue.record("Device failure missing") }
         if case let .failed(failure) = rows[1].state { #expect(failure.recovery == .configure) } else { Issue.record("Provider failure missing") }
         #expect(rows[2].completedText != nil && ai.requests.count == 1)
-        #expect(output.action(for: .enter) == nil, "a failed first item cannot copy another service implicitly")
+        let translation = try #require(rows[2].completedText)
+        #expect(output.action(for: .enter)?.kind == .copy(translation))
+        #expect(output.action(for: .commandC) == nil, "Explicit selection still targets the failed row")
     }
 
     @Test func checkedAIOwnsTheKeywordOverrideAndRegenerationTarget() async throws {

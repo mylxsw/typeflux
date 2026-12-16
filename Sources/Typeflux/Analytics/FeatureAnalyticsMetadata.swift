@@ -13,7 +13,7 @@ extension AskPluginAction.Kind {
         case .terminalAutomationSettings: "terminalAutomationSettings"
         case .openSettings: "openSettings"
         case .openHelp: "openHelp"
-        case .configureTranslation: "configureTranslation"
+        case .configureTranslation, .configureTranslationModel: "configureTranslation"
         case .manageTranslationLanguages: "manageTranslationLanguages"
         case .downloadTranslationLanguages: "downloadTranslationLanguages"
         case .swapTranslation: "swapTranslation"
