@@ -14,8 +14,9 @@ final class ScreenRecordingPublication: @unchecked Sendable {
         var destination: String
         var bytes: Int
         var phase: Phase
+        var displacedName: String? = nil
     }
-    enum Failure: Error, LocalizedError {
+    enum Failure: Error, LocalizedError, Equatable {
         case unavailable, changed, unknown, duplicate
         var errorDescription: String? {
             switch self {
@@ -24,7 +25,7 @@ final class ScreenRecordingPublication: @unchecked Sendable {
             }
         }
     }
-    typealias Rename = @Sendable (Int32, String, String, Bool) throws -> Void
+    typealias Rename = @Sendable (Int32, String, String) throws -> Void
     let destination: URL
     let receiptURL: URL
     private let parent: AskSecureDirectory
@@ -34,6 +35,7 @@ final class ScreenRecordingPublication: @unchecked Sendable {
     private let target: String
     private let directory: URL
     private let expected: Identity?
+    private let approvedDestination: ApprovedDestination?
     private var staged: Identity?
     private let slot: AskToolPixelBudget.Lease
     private let rename: Rename
@@ -41,17 +43,50 @@ final class ScreenRecordingPublication: @unchecked Sendable {
     private var attempted = false
     private var preserveStage = false
     private var receipt: Receipt
-    private struct Identity: Equatable {
+    fileprivate struct Identity: Equatable, Sendable {
         let device: dev_t, inode: ino_t, size: off_t, modified: Int, changed: Int, modifiedNanos: Int, changedNanos: Int
         init(_ value: stat) {
             device = value.st_dev; inode = value.st_ino; size = value.st_size
             modified = value.st_mtimespec.tv_sec; changed = value.st_ctimespec.tv_sec
             modifiedNanos = value.st_mtimespec.tv_nsec; changedNanos = value.st_ctimespec.tv_nsec
         }
+
+        func matchesAfterMove(_ other: Identity) -> Bool {
+            device == other.device && inode == other.inode && size == other.size
+                && modified == other.modified && modifiedNanos == other.modifiedNanos
+        }
     }
+    /// A single Save-panel choice, captured before confirmation and held across encoding.
+    struct ApprovedDestination: @unchecked Sendable {
+        let url: URL
+        fileprivate let parent: AskSecureDirectory
+        fileprivate let expected: Identity?
+
+        func matches(_ selection: URL) throws -> Bool {
+            guard selection.isFileURL, selection.lastPathComponent == url.lastPathComponent else { return false }
+            let selectedParent = try AskSecureDirectory.openRoot(selection.deletingLastPathComponent(),
+                                                                create: false, privateRoot: false)
+            return try ScreenRecordingPublication.sameDirectory(parent, selectedParent) && isCurrent()
+        }
+
+        fileprivate func isCurrent() throws -> Bool {
+            let reopened = try AskSecureDirectory.openRoot(url.deletingLastPathComponent(), create: false, privateRoot: false)
+            return try ScreenRecordingPublication.sameDirectory(parent, reopened)
+                && ScreenRecordingPublication.identity(parent, url.lastPathComponent) == expected
+        }
+    }
+
+    static func captureDestination(_ url: URL, protectedRoot: URL) throws -> ApprovedDestination {
+        let name = url.lastPathComponent
+        guard url.isFileURL, AskSecureDirectory.validName(name), name.utf8.count <= 255 else { throw Failure.unavailable }
+        let parent = try openDestination(url.deletingLastPathComponent(), protectedRoot: protectedRoot, create: false)
+        return try ApprovedDestination(url: parent.url.appendingPathComponent(name), parent: parent,
+                                       expected: identity(parent, name))
+    }
+
     static func prepare(source: URL, directory: URL, format: ScreenRecordingFormat, name: String?,
-                        destination: URL?, protectedRoot: URL,
-                        rename: @escaping Rename = { try ScreenRecordingPublication.renameFile($0, $1, $2, $3) },
+                        destination: ApprovedDestination?, protectedRoot: URL,
+                        rename: @escaping Rename = { try ScreenRecordingPublication.renameFile($0, $1, $2) },
                         beforeCopy: @escaping @Sendable () -> Void = {}) async throws -> ScreenRecordingPublication {
         try await prepare(source: source, directory: directory, fileExtension: format.rawValue, name: name,
                           destination: destination, protectedRoot: protectedRoot, rename: rename, beforeCopy: beforeCopy)
@@ -78,14 +113,15 @@ final class ScreenRecordingPublication: @unchecked Sendable {
     }
 
     static func prepareOriginal(source: ClipboardPlaybackSource, directory: URL, name: String,
-                                protectedRoot: URL) async throws -> ScreenRecordingPublication {
+                                protectedRoot: URL,
+                                rename: @escaping Rename = { try ScreenRecordingPublication.renameFile($0, $1, $2) }) async throws -> ScreenRecordingPublication {
         try await prepare(source: source.url, directory: directory, fileExtension: "mov", name: name,
-                          destination: nil, protectedRoot: protectedRoot, expectedSource: source)
+                          destination: nil, protectedRoot: protectedRoot, expectedSource: source, rename: rename)
     }
 
     private static func prepare(source: URL, directory: URL, fileExtension: String, name: String?,
-                        destination: URL?, protectedRoot: URL, expectedSource: ClipboardPlaybackSource? = nil,
-                        rename: @escaping Rename = { try ScreenRecordingPublication.renameFile($0, $1, $2, $3) },
+                        destination: ApprovedDestination?, protectedRoot: URL, expectedSource: ClipboardPlaybackSource? = nil,
+                        rename: @escaping Rename = { try ScreenRecordingPublication.renameFile($0, $1, $2) },
                         beforeCopy: @escaping @Sendable () -> Void = {}) async throws -> ScreenRecordingPublication {
         try Task.checkCancellation()
         let slot = try slots.acquire(bytes: 1), cancelled = AskSearchCancellation()
@@ -101,7 +137,7 @@ final class ScreenRecordingPublication: @unchecked Sendable {
             return result
         } onCancel: { cancelled.cancel() }
     }
-    private init(source url: URL, directory: URL, fileExtension: String, name: String?, destination chosen: URL?,
+    private init(source url: URL, directory: URL, fileExtension: String, name: String?, destination chosen: ApprovedDestination?,
                  protectedRoot: URL, expectedSource: ClipboardPlaybackSource?,
                  slot: AskToolPixelBudget.Lease, rename: @escaping Rename,
                  cancelled: () -> Bool) throws {
@@ -109,11 +145,21 @@ final class ScreenRecordingPublication: @unchecked Sendable {
         guard expectedSource == nil || source == expectedSource else { throw Failure.changed }
         self.slot = slot
         self.rename = rename
-        parent = try Self.openDestination(directory, protectedRoot: protectedRoot)
-        self.directory = try parent.url
+        approvedDestination = chosen
+        if let chosen {
+            let selection = directory.appendingPathComponent(chosen.url.lastPathComponent)
+            guard try chosen.matches(selection) else { throw Failure.changed }
+            parent = chosen.parent
+            self.directory = chosen.url.deletingLastPathComponent()
+            target = chosen.url.lastPathComponent
+            expected = chosen.expected
+        } else {
+            parent = try Self.openDestination(directory, protectedRoot: protectedRoot)
+            self.directory = try parent.url
+            target = try Self.availableTarget(in: parent, name: name, fileExtension: fileExtension)
+            expected = nil
+        }
         journal = try AskSecureDirectory.openRoot(url.deletingLastPathComponent(), create: false, privateRoot: false)
-        (target, expected) = try Self.selectTarget(chosen, directory: directory, parent: parent,
-                                                  name: name, fileExtension: fileExtension)
         destination = self.directory.appendingPathComponent(target)
         let id = UUID(); stage = ".typeflux-recording-" + id.uuidString
         receiptURL = url.deletingLastPathComponent().appendingPathComponent(".publication-" + id.uuidString + ".json")
@@ -129,30 +175,29 @@ final class ScreenRecordingPublication: @unchecked Sendable {
         try Self.write(receipt, in: journal, name: receiptURL.lastPathComponent)
         complete = true
     }
-    private static func openDestination(_ directory: URL, protectedRoot: URL) throws -> AskSecureDirectory {
+    private static func openDestination(_ directory: URL, protectedRoot: URL, create: Bool = true) throws -> AskSecureDirectory {
         guard directory.isFileURL, directory.path.utf8.count <= 4096 else { throw Failure.unavailable }
         let root = try AskSecureDirectory.openRoot(protectedRoot, create: true, privateRoot: false).url.path
         let requestedPath = directory.resolvingSymlinksInPath().path
         let resolvedRoot = URL(fileURLWithPath: root).resolvingSymlinksInPath().path
         guard requestedPath != resolvedRoot, !requestedPath.hasPrefix(resolvedRoot + "/") else { throw Failure.unavailable }
-        let parent = try AskSecureDirectory.openRoot(directory, create: true, privateRoot: false)
+        let parent = try AskSecureDirectory.openRoot(directory, create: create, privateRoot: false)
         let actualPath = try parent.url.path
         guard actualPath != root, !actualPath.hasPrefix(root + "/") else { throw Failure.unavailable }
         return parent
     }
 
-    private static func selectTarget(_ chosen: URL?, directory: URL, parent: AskSecureDirectory,
-                                     name: String?, fileExtension: String) throws -> (String, Identity?) {
-        if let chosen {
-            guard chosen.isFileURL, chosen.deletingLastPathComponent().standardizedFileURL == directory.standardizedFileURL,
-                  AskSecureDirectory.validName(chosen.lastPathComponent), chosen.lastPathComponent.utf8.count <= 255
-            else { throw Failure.unavailable }
-            return (chosen.lastPathComponent, try identity(parent, chosen.lastPathComponent))
-        }
+    private static func sameDirectory(_ first: AskSecureDirectory, _ second: AskSecureDirectory) throws -> Bool {
+        var left = stat(), right = stat()
+        guard fstat(first.descriptor, &left) == 0, fstat(second.descriptor, &right) == 0 else { throw Failure.unavailable }
+        return left.st_dev == right.st_dev && left.st_ino == right.st_ino
+    }
+
+    private static func availableTarget(in parent: AskSecureDirectory, name: String?, fileExtension: String) throws -> String {
         let base = ScreenRecordingLayout.fileName(name ?? "Typeflux Recording")
         for suffix in 0..<10_000 {
             let candidate = base + (suffix == 0 ? "" : " (\(suffix + 1))") + "." + fileExtension
-            if try identity(parent, candidate) == nil { return (candidate, nil) }
+            if try identity(parent, candidate) == nil { return candidate }
         }
         throw Failure.unavailable
     }
@@ -211,25 +256,91 @@ final class ScreenRecordingPublication: @unchecked Sendable {
         try source.check()
         guard let staged, try parent.url == directory, try Self.identity(parent, stage) == staged,
               try Self.identity(parent, target) == expected else { throw Failure.changed }
+        let displaced = expected.map { _ in stage + ".previous" }
         receipt.phase = .committing
+        receipt.displacedName = displaced
         try Self.write(receipt, in: journal, name: receiptURL.lastPathComponent)
         guard authorize(), !Task.isCancelled else {
-            receipt.phase = .cancelled; try? Self.write(receipt, in: journal, name: receiptURL.lastPathComponent)
+            cancelReceipt()
             throw CancellationError()
         }
-        preserveStage = true
-        do { try rename(parent.descriptor, stage, target, expected != nil) }
-        catch {
-            receipt.phase = .unknown; try? Self.write(receipt, in: journal, name: receiptURL.lastPathComponent)
-            throw Failure.unknown
+        if let displaced, let expected {
+            try publishReplacing(expected, displaced: displaced)
+        } else {
+            try publishExclusively()
+        }
+        guard (try? parent.url) == directory,
+              let published = try? Self.identity(parent, target), published.matchesAfterMove(staged)
+        else { throw markUnknown() }
+        if let displaced, let expected,
+           let claimed = try? Self.identity(parent, displaced), claimed.matchesAfterMove(expected),
+           unlinkat(parent.descriptor, displaced, 0) == 0 {
+            receipt.displacedName = nil
         }
         receipt.phase = .published
         // Acknowledgement persistence failure cannot undo a successful rename.
         try? Self.write(receipt, in: journal, name: receiptURL.lastPathComponent)
         return destination
     }
-    static func renameFile(_ descriptor: Int32, _ source: String, _ destination: String, _ replace: Bool) throws {
-        guard renameatx_np(descriptor, source, descriptor, destination, replace ? 0 : UInt32(RENAME_EXCL)) == 0
+    private func publishExclusively() throws {
+        preserveStage = true
+        do { try rename(parent.descriptor, stage, target) }
+        catch { throw markUnknown() }
+    }
+
+    private func publishReplacing(_ expected: Identity, displaced: String) throws {
+        do {
+            guard try approvedDestination?.isCurrent() == true else { throw Failure.changed }
+        } catch {
+            cancelReceipt()
+            throw error
+        }
+        // Claim the observed file under a private name. Every move is exclusive, including rollback,
+        // so a creator appearing after the identity check can never be overwritten.
+        guard restoreOrClaim(from: target, to: displaced) else {
+            cancelReceipt()
+            throw Failure.changed
+        }
+
+        do {
+            guard let claimed = try Self.identity(parent, displaced), claimed.matchesAfterMove(expected) else {
+                throw Failure.changed
+            }
+            guard try parent.url == directory else { throw Failure.changed }
+        } catch {
+            guard restoreOrClaim(from: displaced, to: target) else { throw markUnknown() }
+            cancelReceipt()
+            throw error
+        }
+
+        preserveStage = true
+        do { try rename(parent.descriptor, stage, target) }
+        catch {
+            // An empty name can safely be restored. A published or competing file stays in place.
+            if restoreOrClaim(from: displaced, to: target) { receipt.displacedName = nil }
+            throw markUnknown()
+        }
+    }
+
+    private func markUnknown() -> Failure {
+        preserveStage = true
+        receipt.phase = .unknown
+        try? Self.write(receipt, in: journal, name: receiptURL.lastPathComponent)
+        return .unknown
+    }
+
+    private func cancelReceipt() {
+        receipt.displacedName = nil
+        receipt.phase = .cancelled
+        try? Self.write(receipt, in: journal, name: receiptURL.lastPathComponent)
+    }
+
+    private func restoreOrClaim(from oldName: String, to newName: String) -> Bool {
+        renameatx_np(parent.descriptor, oldName, parent.descriptor, newName, UInt32(RENAME_EXCL)) == 0
+    }
+
+    static func renameFile(_ descriptor: Int32, _ source: String, _ destination: String) throws {
+        guard renameatx_np(descriptor, source, descriptor, destination, UInt32(RENAME_EXCL)) == 0
         else { throw Failure.unknown }
     }
     private static func identity(_ parent: AskSecureDirectory, _ name: String) throws -> Identity? {

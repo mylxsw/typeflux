@@ -546,14 +546,20 @@ extension ScreenRecordingCoordinator {
             } catch {
                 guard access.allows() else { return }
                 if !(error is CancellationError) {
-                    self?.error = L("recording.originalSaveFailed")
+                    self?.error = (error as? ScreenRecordingPublication.Failure) == .unknown
+                        ? error.localizedDescription : L("recording.originalSaveFailed")
                     Self.logPreviewFailure(error, stage: "saveOriginal")
                 }
             }
         }
     }
 
-    func export(directory: URL? = nil, destinationURL: URL? = nil, copy: Bool = false) {
+    func captureSaveAsDestination(_ url: URL) throws -> ScreenRecordingPublication.ApprovedDestination {
+        guard canExport else { throw ScreenRecordingPublication.Failure.unavailable }
+        return try files.captureDestination(url)
+    }
+
+    func export(directory: URL? = nil, approvedDestination: ScreenRecordingPublication.ApprovedDestination? = nil, copy: Bool = false) {
         guard state == .preview, previewAuthorized, let sourceURL, let sessionDirectory else { return }
         let trim = ScreenRecordingTrim(start: trimStart, end: trimEnd, rate: edit.rate, volumes: edit.volumes)
         guard trimIsValid else { error = ScreenRecordingFailure.invalidRange.localizedDescription; return }
@@ -573,7 +579,7 @@ extension ScreenRecordingCoordinator {
         progress = 0
         let format = options.format
         let output = sessionDirectory.appendingPathComponent(UUID().uuidString + "." + format.rawValue)
-        let destination = directory ?? outputDirectory ?? saveDirectory()
+        let destination = approvedDestination?.url.deletingLastPathComponent() ?? directory ?? outputDirectory ?? saveDirectory()
         let name = ScreenRecordingLayout.fileName(fileName)
         let token = generation, epoch = previewScope.epoch
         pendingTask = Task { [weak self, exporter, files] in
@@ -593,7 +599,7 @@ extension ScreenRecordingCoordinator {
                 try original.check()
                 guard self?.generation == token, self?.previewAuthorized == true, self?.previewScope.epoch == epoch else { throw CancellationError() }
                 let prepared = try await files.preparePublication(output, in: destination, format: format,
-                    name: name, destinationURL: destinationURL)
+                    name: name, approvedDestination: approvedDestination)
                 let published = try prepared.commit { [weak self] in
                     guard let self else { return false }
                     return generation == token && previewAuthorized && previewScope.epoch == epoch && state == .exporting

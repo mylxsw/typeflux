@@ -38,12 +38,12 @@ private final class RecordingPreviewAttempts: @unchecked Sendable {
 @Suite("Recording preview recovery", .exclusiveUIState)
 @MainActor
 struct RecordingPreviewRecoveryTests {
-    private func fixture(failures: Int = 0) -> ScreenRecordingCoordinatorTests.Fixture {
+    private func fixture(failures: Int = 0, renameOriginal: ScreenRecordingPublication.Rename? = nil) -> ScreenRecordingCoordinatorTests.Fixture {
         let attempts = RecordingPreviewAttempts(failures: failures)
         return .init(playback: ClipboardAudioPlayback(video: true, open: { _ in
             try attempts.next()
             return RecoverableRecordingPlayback()
-        }))
+        }), renameOriginal: renameOriginal)
     }
 
     private func preview(_ fixture: ScreenRecordingCoordinatorTests.Fixture) async {
@@ -244,6 +244,10 @@ extension RecordingPreviewRecoveryTests {
         let folder = fixture.model.destinationDirectory
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         fixture.model.fileName = "Offline media services"
+        #expect(ScreenRecordingWindowController.performEditorCharacter("]", on: fixture.model))
+        #expect(fixture.model.edit.rate != 1)
+        #expect(fixture.model.exportSummary.contains(ScreenRecordingEdit.rateTitle(fixture.model.edit.rate)))
+        #expect(!fixture.model.exportSummary.contains(L("recording.outputSeconds", 0.0)))
         let existing = folder.appendingPathComponent("Offline media services.mov")
         try Data([42]).write(to: existing)
         _ = NSApplication.shared
@@ -265,6 +269,35 @@ extension RecordingPreviewRecoveryTests {
         #expect(try Data(contentsOf: saved) == original)
         #expect(try Data(contentsOf: existing) == Data([42]))
         #expect(try Data(contentsOf: source) == original)
+        await fixture.clean()
+    }
+
+    @Test(arguments: [false, true])
+    func originalSaveReportsUnknownRenameAndRetainsSource(didRename: Bool) async throws {
+        let fixture = fixture(failures: .max, renameOriginal: { fd, stage, target in
+            if didRename { try ScreenRecordingPublication.renameFile(fd, stage, target) }
+            throw CocoaError(.fileWriteUnknown)
+        })
+        fixture.model.loadMetadata = { _ in throw MediaFailure.unavailable }
+        fixture.model.loadTimeline = { _ in throw MediaFailure.unavailable }
+        await preview(fixture)
+        try await SettingsBehaviorTestSupport.wait { fixture.model.canSaveOriginal }
+        let source = try #require(fixture.model.sourceURL)
+        let bytes = try Data(contentsOf: source)
+        fixture.model.fileName = "Uncertain original"
+        let output = fixture.model.destinationDirectory.appendingPathComponent("Uncertain original.mov")
+        fixture.model.saveOriginal(); await fixture.model.pendingTask?.value
+        #expect(fixture.model.error == L("recording.publicationUnknown"))
+        #expect(fixture.model.originalSavedURL == nil && fixture.model.savedURL == nil)
+        #expect(fixture.model.state == .preview)
+        let receipts = try FileManager.default.contentsOfDirectory(at: source.deletingLastPathComponent(), includingPropertiesForKeys: nil)
+            .filter { $0.lastPathComponent.hasPrefix(".publication-") }
+        #expect(receipts.count == 1)
+        let receipt = try JSONDecoder().decode(ScreenRecordingPublication.Receipt.self, from: Data(contentsOf: #require(receipts.first)))
+        #expect(receipt.phase == .unknown)
+        #expect(FileManager.default.fileExists(atPath: output.path) == didRename)
+        if didRename { #expect(try Data(contentsOf: output) == bytes) }
+        #expect(try Data(contentsOf: source) == bytes)
         await fixture.clean()
     }
 

@@ -38,7 +38,7 @@ private actor PublicationExporter: ScreenRecordingExporting {
             try Data([7, 8, 9]).write(to: original)
             destination = root.appendingPathComponent("saved")
         }
-        func prepare(rename: @escaping ScreenRecordingPublication.Rename = { try ScreenRecordingPublication.renameFile($0, $1, $2, $3) },
+        func prepare(rename: @escaping ScreenRecordingPublication.Rename = { try ScreenRecordingPublication.renameFile($0, $1, $2) },
                      gate: @escaping @Sendable () -> Void = {}) async throws -> ScreenRecordingPublication {
             try await ScreenRecordingPublication.prepare(source: source, directory: destination, format: .mp4,
                 name: "Result", destination: nil, protectedRoot: files.root, rename: rename, beforeCopy: gate)
@@ -98,8 +98,8 @@ private actor PublicationExporter: ScreenRecordingExporting {
     func testUnknownRenameBeforeOrAfterEffectKeepsReceiptAndNeverRetries() async throws {
         for didRename in [false, true] {
             let fixture = try Fixture(); defer { fixture.clean() }
-            let publication = try await fixture.prepare(rename: { fd, source, target, replace in
-                if didRename { try ScreenRecordingPublication.renameFile(fd, source, target, replace) }
+            let publication = try await fixture.prepare(rename: { fd, source, target in
+                if didRename { try ScreenRecordingPublication.renameFile(fd, source, target) }
                 throw CocoaError(.fileWriteUnknown)
             })
             XCTAssertThrowsError(try publication.commit { true }) { error in
@@ -308,6 +308,61 @@ private actor PublicationExporter: ScreenRecordingExporting {
         await fixture.clean()
     }
 
+    func testSaveAsRejectsDestinationChangesDuringEncodingAndCanRetry() async throws {
+        for change in SaveAsChange.allCases {
+            let exporter = PublicationExporter()
+            let fixture = ScreenRecordingCoordinatorTests.Fixture(exporter: exporter)
+            fixture.model.loadTimeline = { _ in .init() }
+            await fixture.recording(); fixture.model.stop(); await fixture.model.pendingTask?.value
+            let source = try XCTUnwrap(fixture.model.sourceURL)
+            let original = try Data(contentsOf: source)
+            fixture.model.setTrimStart(0.1)
+            fixture.model.setTrimEnd(0.9)
+            fixture.model.setRate(2)
+            fixture.model.fileName = "Keep edits"
+            let edit = fixture.model.edit
+            let trim = [fixture.model.trimStart, fixture.model.trimEnd]
+            let folder = fixture.model.destinationDirectory
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let target = folder.appendingPathComponent("Explicit.mp4")
+            let previous = Data([11, 12])
+            let competing = Data([21, 22, 23])
+            if change != .created { try previous.write(to: target) }
+
+            let panel = ScreenRecordingSavePanelSelection(format: .mp4, capture: fixture.model.captureSaveAsDestination)
+            try panel.captureSelection("Explicit", in: folder)
+            fixture.model.export(approvedDestination: try panel.approvedDestination(for: target))
+            try await wait { await exporter.ready }
+            let moved = try change.write(competing, at: target)
+            await exporter.resolve()
+            await fixture.model.pendingTask?.value
+
+            XCTAssertEqual(fixture.model.state, .preview, "\(change)")
+            XCTAssertEqual(fixture.model.error, L("recording.publicationUnavailable"))
+            XCTAssertNil(fixture.model.savedURL)
+            XCTAssertTrue(fixture.publishedURLs.isEmpty)
+            XCTAssertEqual(try Data(contentsOf: target), competing)
+            XCTAssertEqual(try Data(contentsOf: source), original)
+            if let moved { XCTAssertEqual(try Data(contentsOf: moved), previous) }
+            XCTAssertEqual(fixture.model.fileName, "Keep edits")
+            XCTAssertEqual(fixture.model.edit, edit)
+            XCTAssertEqual([fixture.model.trimStart, fixture.model.trimEnd], trim)
+
+            let retry = folder.appendingPathComponent("Retry.mp4")
+            try panel.captureSelection(retry.lastPathComponent, in: folder)
+            fixture.model.export(approvedDestination: try panel.approvedDestination(for: retry))
+            try await wait { await exporter.ready }
+            await exporter.resolve()
+            await fixture.model.pendingTask?.value
+            XCTAssertEqual(fixture.model.state, .completed)
+            XCTAssertEqual(fixture.model.savedURL?.resolvingSymlinksInPath(), retry.resolvingSymlinksInPath())
+            XCTAssertEqual(try Data(contentsOf: retry), Data([4, 5, 6]))
+            XCTAssertEqual(try Data(contentsOf: target), competing)
+            XCTAssertEqual(try Data(contentsOf: source), original)
+            await fixture.clean()
+        }
+    }
+
     func testAccountRevocationAndOwnerReleaseFenceUncooperativeEncoder() async throws {
         for release in [false, true] {
             let exporter = PublicationExporter()
@@ -328,4 +383,28 @@ private actor PublicationExporter: ScreenRecordingExporting {
         }
     }
 
+}
+
+private enum SaveAsChange: CaseIterable {
+    case created, modified, replaced, movedDirectory
+
+    func write(_ bytes: Data, at target: URL) throws -> URL? {
+        var previous: URL?
+        switch self {
+        case .created, .modified:
+            break
+        case .replaced:
+            let moved = target.deletingLastPathComponent().appendingPathComponent("Previous.mp4")
+            try FileManager.default.moveItem(at: target, to: moved)
+            previous = moved
+        case .movedDirectory:
+            let parent = target.deletingLastPathComponent()
+            let moved = parent.deletingLastPathComponent().appendingPathComponent("previous-folder")
+            try FileManager.default.moveItem(at: parent, to: moved)
+            try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: false)
+            previous = moved.appendingPathComponent(target.lastPathComponent)
+        }
+        try bytes.write(to: target)
+        return previous
+    }
 }
