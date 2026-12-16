@@ -282,6 +282,80 @@ private final class ModelHealthClock: @unchecked Sendable {
         }
     }
 
+    @Test(arguments: [false, true])
+    func indexingAutomaticallyRecoversAfterRefusalOrHelperExit(exits: Bool) async throws {
+        let (base, root, reader, models) = try SemanticFileServiceTests().fixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let good = root.appendingPathComponent("reference.txt").path
+        reader.directoryEntries = [reader.path, good].map { .init(path: $0, kind: .file, modified: reader.modified) }
+        try installIndexRetryScript(in: root, exits: exits)
+        let shell = URL(fileURLWithPath: "/bin/sh")
+        let owners = SemanticEmbeddingOwners(requiresLifecycle: true)
+        let modules = SemanticModelModules(readers: owners, healthDirectory: root, executable: shell)
+        let registry = ModuleRegistry(modules.registrations)
+        let service = SemanticFileSearchService(settings: base.settings, directory: root, helper: shell,
+            supported: true, watcher: SemanticFixtureWatcher(), access: { true }, automaticStart: false,
+            budgetEnabled: false, lowPowerMode: { false }, thermalConstrained: { false }, batchInterval: 3 * 60 * 60,
+            models: models, makeReader: { reader }, makeQuery: { _, _ in SemanticFixtureQuery() },
+            embeddingOwners: owners)
+        do {
+            let failures = await registry.startAll()
+            try #require(failures.isEmpty)
+            let module = try #require(modules.modules.first { $0.domain == .indexing })
+            let original = try #require(module.module.health.current?.generation)
+            #expect(service.setEnabled(true))
+            let url = root.appendingPathComponent("semantic-files.sqlite")
+            try await SemanticFileServiceTests.wait {
+                service.phase == .ready && service.diagnostics != nil
+            }
+            let store = try SemanticFileStore(url: url)
+            let pending = try #require(try store.job(reader.path))
+            #expect(pending.state == .partial && pending.extracted)
+            #expect(service.status().action != .retry)
+            #expect(ContentIndexActivitySource.activities(for: service.activityInput).isEmpty)
+            if exits {
+                #expect(pending.reason == nil && service.diagnostics?.stage == .waiting)
+                #expect(try store.hasQueuedWork())
+            } else {
+                #expect(pending.reason == "encoding-failed")
+                #expect(try store.job(good)?.state == .done)
+            }
+            try await SemanticFileServiceTests.wait {
+                service.phase == .ready && (try? store.job(reader.path)?.state) == .done
+            }
+            #expect(try store.job(reader.path)?.generation == pending.generation)
+            #expect(try store.job(good)?.state == .done)
+            #expect((module.module.health.current?.generation != original) == exits)
+        } catch {
+            await service.shutdown()
+            await registry.shutdown()
+            throw error
+        }
+        await service.shutdown()
+        await registry.shutdown()
+    }
+
+    private func installIndexRetryScript(in root: URL, exits: Bool) throws {
+        let model = root.appendingPathComponent("embeddinggemma-2-Q8_0.gguf")
+        let data = try JSONEncoder().encode([semanticVector()])
+        let vector = try #require(String(bytes: data, encoding: .utf8))
+        let failure = exits ? "exit 7" : #"printf '%s\n' '{"entries":[],"error":5}'"#
+        let script = """
+        while IFS= read -r line; do
+          case "$line" in
+            *handbook.txt*)
+              if [ ! -f "$0.attempted" ]; then
+                touch "$0.attempted"
+                \(failure)
+                continue
+              fi ;;
+          esac
+          printf '%s\\n' '{"entries":[],"embeddings":\(vector)}'
+        done
+        """
+        try Data(script.utf8).write(to: model)
+    }
+
     @Test func serviceKeepsOriginalModelGrantUntilExplicitRestartAndPreservesFallback() async throws {
         let (base, root, reader, models) = try SemanticFileServiceTests().fixture()
         defer { try? FileManager.default.removeItem(at: root) }

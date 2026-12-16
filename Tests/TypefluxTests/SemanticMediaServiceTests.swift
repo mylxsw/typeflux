@@ -33,7 +33,7 @@ struct SemanticMediaServiceTests {
         _ = try await runtime.handle(.init(destination: .background, action: "shutdown"))
     }
 
-    private func fixture(idle: Bool, mediaFailure: Bool = false,
+    private func fixture(idle: Bool,
                          idleCheck: (@Sendable () -> Bool)? = nil,
                          mediaBefore: ((SemanticMediaInput) throws -> Void)? = nil) throws
         -> (SemanticFileSearchService, URL, SemanticFixtureWatcher, SemanticMediaFixtureReader,
@@ -45,9 +45,6 @@ struct SemanticMediaServiceTests {
         let media = SemanticFixtureMediaEncoder(), watcher = SemanticFixtureWatcher()
         let encoder = SemanticFixtureEncoder()
         media.before = mediaBefore
-        if mediaFailure {
-            media.before = { _ in throw URLError(.badServerResponse) }
-        }
         let service = SemanticFileSearchService(settings: original.settings, directory: root,
                                                 helper: URL(fileURLWithPath: "/usr/bin/true"), supported: true,
                                                 watcher: watcher,
@@ -94,14 +91,26 @@ struct SemanticMediaServiceTests {
         await service.clear(removeModel: true)
     }
 
-    @Test func mediaFailureDoesNotInvalidateTheTextModelOrDocumentIndex() async throws {
-        let (service, root, _, _, _) = try fixture(idle: true, mediaFailure: true)
+    @Test func mediaOutageRecoversSilentlyAndKeepsDocumentIndex() async throws {
+        let restored = AskSearchCancellation()
+        let (service, root, _, _, _) = try fixture(idle: true, mediaBefore: { _ in
+            if !restored.isCancelled { throw URLError(.badServerResponse) }
+        })
         defer { try? FileManager.default.removeItem(at: root) }
         #expect(service.setEnabled(true))
-        try await SemanticFileServiceTests.wait { service.phase == .failed }
-        #expect(service.mediaFailed && service.modelReady && service.isEnabled)
-        #expect(service.status().action == .retry)
+        try await SemanticFileServiceTests.wait { service.phase == .ready && service.diagnostics?.stage == .waiting }
+        #expect(!service.mediaFailed && service.modelReady && service.isEnabled)
+        #expect(service.status().action != .retry)
+        #expect(ContentIndexActivitySource.activities(for: service.activityInput).isEmpty)
+        let store = try SemanticFileStore(url: root.appendingPathComponent("semantic-files.sqlite"))
+        #expect(try store.job(root.path + "/image.png")?.reason == nil)
+        #expect(try store.hasQueuedWork())
         #expect(await service.search("reimbursement", type: .all, limit: 5).map(\.name) == ["document.md"])
+        restored.cancel()
+        try await SemanticFileServiceTests.wait {
+            service.phase == .ready && (try? store.job(root.path + "/image.png")?.state) == .done
+        }
+        #expect(await service.search("reimbursement", type: .document, limit: 5).map(\.name) == ["document.md"])
         #expect(FileManager.default.fileExists(atPath: service.mediaModelURL.path))
         #expect(service.storage().model > 0)
         await service.clear(removeModel: true)

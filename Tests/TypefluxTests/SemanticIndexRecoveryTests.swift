@@ -32,12 +32,14 @@ private final class RecoveryEncoder: SemanticEmbedding {
     var calls = 0
     var texts = 0
     var before: (() throws -> Void)?
+    var inspect: (([String]) throws -> Void)?
     func embed(_ values: [String], cancelled: () -> Bool) throws -> [[Float]] {
         if cancelled() {
             throw CancellationError()
         }
         calls += 1; texts += values.count
         try before?()
+        try inspect?(values)
         return values.map { _ in semanticVector() }
     }
 }
@@ -157,6 +159,65 @@ struct SemanticIndexRecoveryTests {
         #expect(try reopened.job(file.path)?.state == .done)
         #expect(try hits(reopened, root, "tailzebra").count == 1)
         #expect(try recovery.texts + prior == (reopened.counts().chunks))
+    }
+
+    @Test(arguments: [false, true])
+    func encodingFailureRetriesAcrossReopenThenRecoversOrQuarantines(permanent: Bool) throws {
+        let root = try semanticFixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let bad = root.appendingPathComponent("a.txt"), good = root.appendingPathComponent("b.txt")
+        try "badzebra".write(to: bad, atomically: true, encoding: .utf8)
+        try "goodzebra".write(to: good, atomically: true, encoding: .utf8)
+        let url = root.appendingPathComponent("index.sqlite")
+        let store = try SemanticFileStore(url: url), reader = RecoveryReader(), encoder = RecoveryEncoder()
+        encoder.inspect = { values in
+            if values.contains(where: { $0.contains("badzebra") }) { throw SemanticEmbeddingRefusal.rejected }
+        }
+
+        #expect(try run(root, store, reader, encoder).files == 1)
+        let first = try #require(try store.job(bad.path))
+        #expect(first.extracted && first.state == .partial && first.reason == "encoding-failed")
+        #expect(try store.job(good.path)?.state == .done)
+        let reopened = try SemanticFileStore(url: url)
+        #expect(try reopened.encodingRetryDelay() != nil)
+        let reads = reader.textReads
+        let calls = encoder.calls
+        if !permanent { encoder.inspect = nil }
+        for _ in 0 ..< (permanent ? 2 : 1) {
+            try execute(url, "UPDATE work_queue SET retry_after=0 WHERE retry_after IS NOT NULL")
+            _ = try run(root, reopened, reader, encoder)
+        }
+        #expect(encoder.calls == calls + (permanent ? 2 : 1))
+        #expect(reader.textReads == reads)
+        #expect(try reopened.job(bad.path)?.generation == first.generation)
+        #expect(try reopened.job(bad.path)?.state == (permanent ? .skipped : .done))
+        #expect(try reopened.encodingRetryDelay() == nil)
+        if permanent {
+            let finalCalls = encoder.calls
+            try reopened.enqueue([(bad.path, .document)])
+            _ = try run(root, reopened, reader, encoder)
+            #expect(encoder.calls == finalCalls)
+            try "replacementzebra".write(to: bad, atomically: true, encoding: .utf8)
+            try reopened.enqueue([(bad.path, .document)])
+            _ = try run(root, reopened, reader, encoder)
+            #expect(try reopened.job(bad.path)?.state == .done)
+            #expect(try reopened.job(bad.path)?.generation != first.generation)
+        }
+    }
+
+    @Test func invalidEncodingInputIsCheckpointedAndDoesNotRetry() throws {
+        let root = try semanticFixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let path = root.appendingPathComponent("invalid.txt")
+        try "syntheticzebra".write(to: path, atomically: true, encoding: .utf8)
+        let store = try SemanticFileStore(url: root.appendingPathComponent("index.sqlite"))
+        let encoder = RecoveryEncoder()
+        encoder.before = { throw SemanticEmbeddingRefusal.invalidInput }
+        #expect(try run(root, store, RecoveryReader(), encoder).skipped == 1)
+        #expect(try store.job(path.path)?.state == .skipped)
+        #expect(try store.job(path.path)?.reason == "encoding-failed")
+        #expect(try store.encodingRetryDelay() == nil)
+        #expect(try !store.hasQueuedWork())
     }
 
     @Test func `round robin lets small file finish before long file`() throws {
