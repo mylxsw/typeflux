@@ -557,6 +557,7 @@ final class SemanticFileSearchService: ObservableObject, SemanticFileSearching {
 
     private func reconcilePending(lifecycle: AskSearchCancellation, fingerprint: String) {
         guard ownsLifecycle(lifecycle, fingerprint: fingerprint), phase == .ready || phase == .failed || pausedReady,
+              let readerAuthorization, readerAuthorization.allowsIndexing(in: readers),
               modelReady, !backgroundPaused, let database = store, let scope, let eventJournal else { return }
         if let serviceRetryAfter, serviceRetryAfter > .now {
             scheduleReconcile(after: ContinuousClock.now.duration(to: serviceRetryAfter),
@@ -592,13 +593,6 @@ final class SemanticFileSearchService: ObservableObject, SemanticFileSearching {
                     return
                 }
             }
-            // Only the current coordinator can admit a new run. Detached scopes
-            // and query workers keep the original generation for their lifetime.
-            let authorization = readers.authorization()
-            guard authorization.allowsIndexing(in: readers) else {
-                deferIndexing(lifecycle: lifecycle, fingerprint: fingerprint)
-                return
-            }
             rescan?.cancel(); rescan = nil
             let scanStart = initialWork?.scanStartEventID
             let revision = batchInterval > 0 ? try eventJournal.latestRevision() : nil
@@ -610,7 +604,7 @@ final class SemanticFileSearchService: ObservableObject, SemanticFileSearching {
             pendingProcessingRetry = false
             indexProgress = nil
             phase = .indexing
-            beginIndexing(database, scope: scope, token: lifecycle, readerAuthorization: authorization,
+            beginIndexing(database, scope: scope, token: lifecycle, readerAuthorization: readerAuthorization,
                           directories: initialWork?.directories ?? [], scanStartEventID: scanStart,
                           prunePending: initialWork?.prunePending ?? false, processedEventID: scanStart == nil ? eventID : nil,
                           eventRevision: revision)
@@ -666,11 +660,15 @@ extension SemanticFileSearchService {
                                scanStartEventID: UInt64? = nil, prunePending: Bool = false,
                                processedEventID: UInt64? = nil, eventRevision: Int64? = nil) {
         let fingerprint = settingsFingerprint
-        guard ownsLifecycle(token, fingerprint: fingerprint), let documentSource else { return }
+        guard ownsLifecycle(token, fingerprint: fingerprint), let documentSource,
+              let embeddingAuthorization else { return }
         let makeEncoder = makeEncoder, mediaModels = mediaModels, embeddingOwners = embeddingOwners
-        // Capture authorization before scheduling, on the current coordinator.
-        let indexingAuthorization = embeddingOwners.indexing.authorization()
-        let mediaAuthorization = embeddingOwners.media.authorization()
+        // The reader grant belongs to this service lifecycle. Only known recoverable
+        // encoder faults can renew a generation without an explicit service start.
+        let recovered = embeddingOwners.authorizationAfterRecovery(embeddingAuthorization)
+        self.embeddingAuthorization = recovered
+        let indexingAuthorization = recovered.indexing
+        let mediaAuthorization = recovered.media
         let reader = readers.indexing.scope(generation: readerAuthorization.indexing)
         let priorityReader = readers.priority.scope(generation: readerAuthorization.priority)
         let makeMediaEncoder: SemanticMediaWorker.Factory = self.makeMediaEncoder ?? { helper, model, projector in

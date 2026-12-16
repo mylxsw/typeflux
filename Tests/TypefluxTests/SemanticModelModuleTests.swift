@@ -60,6 +60,39 @@ private final class ModelHealthClock: @unchecked Sendable {
         XCTAssertTrue(owners.query.isIdle && owners.indexing.isIdle && owners.media.isIdle)
     }
 
+    func testEmbeddingRecoveryRespectsExplicitRevocationAndConfigurationFaults() throws {
+        let root = try semanticFixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        for scenario in ["recoverable", "disabled", "configuration"] {
+            let admission = ModuleAdmission()
+            let health = ModuleHealthChannel()
+            let gate = ModuleWorkerGate(admission: admission, health: health,
+                store: ModuleHealthStore(url: root.appendingPathComponent(scenario)))
+            let owner = SemanticEmbeddingOwnership(requiresLifecycle: true)
+            XCTAssertTrue(owner.bind(gate))
+
+            func publishReady() {
+                health.publish(.init(state: .ready, generation: UUID(), pendingStarts: 0,
+                                     activeOperations: 0, hasLifecycleWork: false, failure: nil))
+            }
+
+            publishReady()
+            let original = owner.authorization()
+            XCTAssertTrue(owner.permits(original))
+            gate.failed(original.generation, configuration: scenario == "configuration")
+            XCTAssertFalse(owner.permits(owner.authorizationAfterRecovery(original)))
+            if scenario == "disabled" {
+                admission.setEnabled(false)
+                admission.setEnabled(true)
+            }
+
+            publishReady()
+            XCTAssertFalse(owner.permits(original))
+            XCTAssertEqual(owner.permits(owner.authorizationAfterRecovery(original)), scenario == "recoverable")
+            XCTAssertTrue(owner.permits(owner.authorization()))
+        }
+    }
+
     func testControlledRefusalAndMalformedPromisedVectorsAreDifferent() async throws {
         let vector = String(decoding: try JSONEncoder().encode([semanticVector()]), as: UTF8.self)
         for response in ["{\"entries\":[],\"error\":22}", "{\"entries\":[],\"error\":5}",

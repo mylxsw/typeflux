@@ -24,10 +24,16 @@ extension SemanticFileStore {
         var audioCovered: Double?
         var videoChecked: Double?
 
+        private var isSilentEncodingOutcome: Bool {
+            (state == "partial" || state == "skipped")
+                && (reason == "encoding-failed" || reason == "media-encoding-failed")
+        }
+
+        var visibleReason: String? { isSilentEncodingOutcome ? nil : reason }
+
         var canRetry: Bool {
             generation != nil && (state == "partial" || state == "failed")
-                && reason != "password-required" && reason != "unsupported-document"
-                && !(state == "partial" && (reason == "encoding-failed" || reason == "media-encoding-failed"))
+                && reason != "password-required" && reason != "unsupported-document" && !isSilentEncodingOutcome
         }
 
         var displayState: String {
