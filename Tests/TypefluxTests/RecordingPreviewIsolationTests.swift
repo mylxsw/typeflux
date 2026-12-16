@@ -162,7 +162,27 @@ private final class RecordingPreviewClient: ClipboardPlaybackClient, @unchecked 
             return try ManagedProcess().runBlocking(request, isCancelled: { false })
         })
         let loaded = try await client.request(.load); XCTAssertTrue(loaded.video)
+        defer { client.stop() }
+        let initialFrame = try XCTUnwrap(loaded.frame)
+        let initialPixels = try XCTUnwrap(loaded.pixels)
+        let center = initialFrame.height / 2 * initialFrame.stride + initialFrame.width / 2 * 4
+        XCTAssertGreaterThan(Int(initialPixels[center]), Int(initialPixels[center + 2]) + 100)
         _ = try await client.request(.volume, fraction: 0)
+        let started = try await client.request(.play)
+        XCTAssertEqual(started.phase, .playing)
+        var advanced = started
+        for _ in 0..<40 {
+            if advanced.elapsed >= 0.75, (advanced.frame?.time ?? 0) >= 0.75 { break }
+            try await Task.sleep(for: .milliseconds(50))
+            advanced = try await client.request(.status)
+        }
+        let laterFrame = try XCTUnwrap(advanced.frame)
+        let laterPixels = try XCTUnwrap(advanced.pixels)
+        XCTAssertGreaterThan(advanced.elapsed, started.elapsed + 0.5)
+        XCTAssertGreaterThan(laterFrame.time, initialFrame.time + 0.5)
+        XCTAssertEqual(laterFrame.stride, initialFrame.stride)
+        XCTAssertGreaterThan(Int(laterPixels[center + 2]), Int(laterPixels[center]) + 100)
+        print("Recording playback elapsed \(started.elapsed) → \(advanced.elapsed) s; frame PTS \(initialFrame.time) → \(laterFrame.time) s; center RGB red → blue")
         let playing = try await client.request(.playRange, fraction: nil, range: .init(start: 0.2, end: 0.6))
         XCTAssertEqual(playing.phase, .playing)
         try await Task.sleep(for: .milliseconds(750))
@@ -173,10 +193,6 @@ private final class RecordingPreviewClient: ClipboardPlaybackClient, @unchecked 
         _ = try await client.request(.playRange, fraction: nil, range: .init(start: 0.2, end: 0.6))
         _ = try await client.request(.pause)
         client.stop(); await pool.shutdown(); XCTAssertEqual(pool.activeCount, 0)
-        let folder = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent(".build/recording-preview-validation")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let copy = folder.appendingPathComponent("silent.mov"); try? FileManager.default.removeItem(at: copy)
-        try FileManager.default.copyItem(at: url, to: copy)
     }
     func testActualEditorRawPixelsAndNativeHideClearWithoutDeletingSource() async throws {
         _ = NSApplication.shared
@@ -189,9 +205,14 @@ private final class RecordingPreviewClient: ClipboardPlaybackClient, @unchecked 
         try await Task.sleep(for: .milliseconds(120)); host.layoutSubtreeIfNeeded()
         let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds)); host.cacheDisplay(in: host.bounds, to: rep)
         var blue = 0
-        for y in stride(from: 0, to: rep.pixelsHigh, by: 10) { for x in stride(from: 0, to: rep.pixelsWide, by: 10) {
-            if let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB), c.blueComponent - c.redComponent > 0.3 { blue += 1 }
-        } }
+        for row in stride(from: 0, to: rep.pixelsHigh, by: 10) {
+            for column in stride(from: 0, to: rep.pixelsWide, by: 10) {
+                if let color = rep.colorAt(x: column, y: row)?.usingColorSpace(.deviceRGB),
+                   color.blueComponent - color.redComponent > 0.3 {
+                    blue += 1
+                }
+            }
+        }
         XCTAssertGreaterThan(blue, 100)
         let folder = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent(".build/recording-preview-validation")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

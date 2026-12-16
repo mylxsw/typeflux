@@ -17,7 +17,7 @@ private actor PublicationExporter: ScreenRecordingExporting {
                 progress: @escaping @Sendable (Double) -> Void) async throws {
         calls += 1
         try Data([4, 5, 6]).write(to: destination)
-        for i in 0..<10_000 { progress(Double(i) / 10_000) }
+        for index in 0..<10_000 { progress(Double(index) / 10_000) }
         await withCheckedContinuation { pending = $0 }
         if fail { throw CocoaError(.fileWriteOutOfSpace) }
     }
@@ -27,14 +27,15 @@ private actor PublicationExporter: ScreenRecordingExporting {
 
 @MainActor final class RecordingPublicationIsolationTests: XCTestCase {
     private struct Fixture {
-        let root: URL, source: URL, destination: URL, files: ScreenRecordingFiles
+        let root: URL, source: URL, original: URL, destination: URL, files: ScreenRecordingFiles
         init() throws {
             root = try AskAttachmentFixture.directory()
             files = ScreenRecordingFiles(root: root.appendingPathComponent("sessions"))
             let session = try files.createSession(options: .init())
             source = session.appendingPathComponent("result.mp4")
             try Data([1, 2, 3]).write(to: source)
-            try Data([7, 8, 9]).write(to: session.appendingPathComponent("source.mov"))
+            original = session.appendingPathComponent("source.mov")
+            try Data([7, 8, 9]).write(to: original)
             destination = root.appendingPathComponent("saved")
         }
         func prepare(rename: @escaping ScreenRecordingPublication.Rename = { try ScreenRecordingPublication.renameFile($0, $1, $2, $3) },
@@ -52,110 +53,173 @@ private actor PublicationExporter: ScreenRecordingExporting {
         XCTFail("Publication did not settle")
     }
     func testPreparedBytesCommitOnceAndPersistIdentityWithoutDeletingOriginal() async throws {
-        let f = try Fixture(); defer { f.clean() }
-        let p = try await f.prepare()
-        XCTAssertTrue(p.mayDiscardSession); XCTAssertEqual(try receipt(p).phase, .prepared)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: p.destination.path))
-        let result = try p.commit { true }
+        let fixture = try Fixture(); defer { fixture.clean() }
+        let publication = try await fixture.prepare()
+        XCTAssertEqual(try receipt(publication).phase, .prepared)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: publication.destination.path))
+        let result = try publication.commit { true }
         XCTAssertEqual(try Data(contentsOf: result), Data([1, 2, 3]))
-        let saved = try receipt(p)
+        let saved = try receipt(publication)
         XCTAssertEqual(saved.phase, .published); XCTAssertEqual(saved.bytes, 3)
         XCTAssertEqual(saved.source, "result.mp4"); XCTAssertEqual(saved.destination, result.path)
-        XCTAssertThrowsError(try p.commit { XCTFail("Duplicate reached authorization"); return true })
-        XCTAssertTrue(FileManager.default.fileExists(atPath: f.source.path))
+        XCTAssertThrowsError(try publication.commit { XCTFail("Duplicate reached authorization"); return true })
+        XCTAssertEqual(try Data(contentsOf: fixture.source), Data([1, 2, 3]))
+        XCTAssertEqual(try Data(contentsOf: fixture.original), Data([7, 8, 9]))
         let permissions = try FileManager.default.attributesOfItem(atPath: result.path)[.posixPermissions] as? NSNumber
         XCTAssertEqual(permissions?.intValue, 0o600)
     }
     func testRevocationBeforeCommitLeavesDestinationUntouchedAndCleansOnlyPrivateStage() async throws {
-        let f = try Fixture(); defer { f.clean() }
-        var p: ScreenRecordingPublication? = try await f.prepare()
-        let target = try XCTUnwrap(p).destination, journal = try XCTUnwrap(p).receiptURL
-        XCTAssertThrowsError(try p!.commit { false })
-        XCTAssertEqual(try receipt(p!).phase, .cancelled)
-        p = nil
+        let fixture = try Fixture(); defer { fixture.clean() }
+        var publication: ScreenRecordingPublication? = try await fixture.prepare()
+        let target = try XCTUnwrap(publication).destination, journal = try XCTUnwrap(publication).receiptURL
+        XCTAssertThrowsError(try publication!.commit { false })
+        XCTAssertEqual(try receipt(publication!).phase, .cancelled)
+        publication = nil
         XCTAssertFalse(FileManager.default.fileExists(atPath: target.path))
-        XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: f.destination.path).isEmpty)
-        XCTAssertTrue(FileManager.default.fileExists(atPath: f.source.path)); XCTAssertTrue(FileManager.default.fileExists(atPath: journal.path))
+        XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: fixture.destination.path).isEmpty)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: fixture.source.path)); XCTAssertTrue(FileManager.default.fileExists(atPath: journal.path))
     }
     func testChangedSourceStageDestinationAndPinnedDirectoryRejectCommit() async throws {
         for kind in 0..<4 {
-            let f = try Fixture(); defer { f.clean() }
-            let p = try await f.prepare()
+            let fixture = try Fixture(); defer { fixture.clean() }
+            let publication = try await fixture.prepare()
             switch kind {
-            case 0: try Data([9, 8]).write(to: f.source)
+            case 0: try Data([9, 8]).write(to: fixture.source)
             case 1:
-                let stage = try XCTUnwrap(FileManager.default.contentsOfDirectory(atPath: f.destination.path).first)
-                try Data([9]).write(to: f.destination.appendingPathComponent(stage))
-            case 2: try Data([9]).write(to: p.destination)
-            default: try FileManager.default.moveItem(at: f.destination, to: f.root.appendingPathComponent("moved"))
+                let stage = try XCTUnwrap(FileManager.default.contentsOfDirectory(atPath: fixture.destination.path).first)
+                try Data([9]).write(to: fixture.destination.appendingPathComponent(stage))
+            case 2: try Data([9]).write(to: publication.destination)
+            default: try FileManager.default.moveItem(at: fixture.destination, to: fixture.root.appendingPathComponent("moved"))
             }
-            XCTAssertThrowsError(try p.commit { XCTFail("Changed identity reached authorization"); return true })
-            XCTAssertTrue(FileManager.default.fileExists(atPath: f.source.path))
+            XCTAssertThrowsError(try publication.commit { XCTFail("Changed identity reached authorization"); return true })
+            XCTAssertTrue(FileManager.default.fileExists(atPath: fixture.source.path))
         }
     }
     func testUnknownRenameBeforeOrAfterEffectKeepsReceiptAndNeverRetries() async throws {
         for didRename in [false, true] {
-            let f = try Fixture(); defer { f.clean() }
-            let p = try await f.prepare(rename: { fd, source, target, replace in
+            let fixture = try Fixture(); defer { fixture.clean() }
+            let publication = try await fixture.prepare(rename: { fd, source, target, replace in
                 if didRename { try ScreenRecordingPublication.renameFile(fd, source, target, replace) }
                 throw CocoaError(.fileWriteUnknown)
             })
-            XCTAssertThrowsError(try p.commit { true }) { error in
+            XCTAssertThrowsError(try publication.commit { true }) { error in
                 XCTAssertEqual(error.localizedDescription, L("recording.publicationUnknown"))
             }
-            XCTAssertEqual(try receipt(p).phase, .unknown)
-            XCTAssertEqual(FileManager.default.fileExists(atPath: p.destination.path), didRename)
-            XCTAssertTrue(FileManager.default.fileExists(atPath: f.source.path))
-            XCTAssertThrowsError(try p.commit { true })
-            let next = try await f.prepare(); XCTAssertFalse(next.mayDiscardSession)
+            XCTAssertEqual(try receipt(publication).phase, .unknown)
+            XCTAssertEqual(FileManager.default.fileExists(atPath: publication.destination.path), didRename)
+            XCTAssertTrue(FileManager.default.fileExists(atPath: fixture.source.path))
+            XCTAssertThrowsError(try publication.commit { true })
+            let originalReceipt = try Data(contentsOf: publication.receiptURL)
+            let next = try await fixture.prepare()
+            let later = try next.commit { true }
+            XCTAssertEqual(try Data(contentsOf: later), Data([1, 2, 3]))
+            XCTAssertEqual(try Data(contentsOf: publication.receiptURL), originalReceipt)
+            XCTAssertEqual(try receipt(publication).phase, .unknown)
+            XCTAssertEqual(try Data(contentsOf: fixture.original), Data([7, 8, 9]))
+            XCTAssertEqual(try Data(contentsOf: fixture.source), Data([1, 2, 3]))
+            if didRename {
+                XCTAssertEqual(try Data(contentsOf: publication.destination), Data([1, 2, 3]))
+                XCTAssertNotEqual(later, publication.destination)
+            }
         }
     }
     func testSparseOversizeLinksProtectedDestinationsAndMalformedTargetsFailBeforeCopy() async throws {
-        let f = try Fixture(); defer { f.clean() }
-        let fd = open(f.source.path, O_WRONLY); XCTAssertGreaterThanOrEqual(fd, 0)
+        let fixture = try Fixture(); defer { fixture.clean() }
+        let fd = open(fixture.source.path, O_WRONLY); XCTAssertGreaterThanOrEqual(fd, 0)
         XCTAssertEqual(ftruncate(fd, off_t(ScreenRecordingPublication.maximumBytes + 1)), 0); close(fd)
-        do { _ = try await f.prepare(); XCTFail("Oversize accepted") } catch {}
-        try FileManager.default.removeItem(at: f.source)
-        try FileManager.default.createSymbolicLink(at: f.source, withDestinationURL: f.source.deletingLastPathComponent().appendingPathComponent("source.mov"))
-        do { _ = try await f.prepare(); XCTFail("Symlink accepted") } catch {}
-        try FileManager.default.removeItem(at: f.source); try Data([1]).write(to: f.source)
-        for dir in [f.files.root, f.files.root.appendingPathComponent("child")] {
-            do { _ = try await f.files.preparePublication(f.source, in: dir, format: .mp4); XCTFail("Session destination accepted") } catch {}
+        do { _ = try await fixture.prepare(); XCTFail("Oversize accepted") } catch {}
+        try FileManager.default.removeItem(at: fixture.source)
+        try FileManager.default.createSymbolicLink(at: fixture.source, withDestinationURL: fixture.source.deletingLastPathComponent().appendingPathComponent("source.mov"))
+        do { _ = try await fixture.prepare(); XCTFail("Symlink accepted") } catch {}
+        try FileManager.default.removeItem(at: fixture.source); try Data([1]).write(to: fixture.source)
+        for dir in [fixture.files.root, fixture.files.root.appendingPathComponent("child")] {
+            do { _ = try await fixture.files.preparePublication(fixture.source, in: dir, format: .mp4); XCTFail("Session destination accepted") } catch {}
         }
-        try FileManager.default.createDirectory(at: f.destination, withIntermediateDirectories: true)
-        try FileManager.default.createSymbolicLink(at: f.destination.appendingPathComponent("Result.mp4"), withDestinationURL: f.source)
-        do { _ = try await f.prepare(); XCTFail("Linked target accepted") } catch {}
-        do { _ = try await ScreenRecordingPublication.prepare(source: f.source, directory: URL(string: "https://example.invalid")!, format: .mp4, name: nil, destination: nil, protectedRoot: f.files.root); XCTFail("Remote destination accepted") } catch {}
+        try FileManager.default.createDirectory(at: fixture.destination, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: fixture.destination.appendingPathComponent("Result.mp4"), withDestinationURL: fixture.source)
+        do { _ = try await fixture.prepare(); XCTFail("Linked target accepted") } catch {}
+        do {
+            _ = try await ScreenRecordingPublication.prepare(source: fixture.source, directory: URL(string: "https://example.invalid")!,
+                format: .mp4, name: nil, destination: nil, protectedRoot: fixture.files.root)
+            XCTFail("Remote destination accepted")
+        } catch {}
     }
     func testReceiptQuotaAndEarlierPartialOutputPreventDestructiveSuccessCleanup() async throws {
-        let f = try Fixture(); defer { f.clean() }
-        let folder = f.source.deletingLastPathComponent()
+        let fixture = try Fixture(); defer { fixture.clean() }
+        let folder = fixture.source.deletingLastPathComponent()
         try Data([99]).write(to: folder.appendingPathComponent("earlier-partial.gif"))
-        do { let p = try await f.prepare(); XCTAssertFalse(p.mayDiscardSession) }
-        for i in 0..<16 { try Data([1]).write(to: folder.appendingPathComponent(".publication-\(i).json")) }
-        do { _ = try await f.prepare(); XCTFail("Receipt quota accepted") } catch {}
-        XCTAssertTrue(FileManager.default.fileExists(atPath: folder.appendingPathComponent("earlier-partial.gif").path))
+        let published = try await commitPrepared(fixture)
+        XCTAssertEqual(try Data(contentsOf: published), Data([1, 2, 3]))
+
+        let earlier = folder.appendingPathComponent("earlier-partial.gif")
+        for index in 0..<14 {
+            try Data([1]).write(to: folder.appendingPathComponent(".publication-\(index).json"))
+        }
+        let left = Task { try await fixture.prepare() }
+        let right = Task { try await fixture.prepare() }
+        let contenders = await [left.result, right.result]
+        let admitted = contenders.compactMap { try? $0.get() }
+        XCTAssertEqual(admitted.count, 1)
+        let last = try XCTUnwrap(admitted.first)
+        XCTAssertEqual(try receipt(last).phase, .prepared)
+        let retained = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+        XCTAssertEqual(retained.filter { $0.hasPrefix(".publication-") }.count, 16)
+        do { _ = try await fixture.prepare(); XCTFail("Receipt quota accepted") } catch {}
+        XCTAssertEqual(Set(try FileManager.default.contentsOfDirectory(atPath: folder.path)), Set(retained))
+        XCTAssertEqual(try Data(contentsOf: earlier), Data([99]))
+        XCTAssertEqual(try Data(contentsOf: fixture.original), Data([7, 8, 9]))
+        XCTAssertEqual(try Data(contentsOf: fixture.source), Data([1, 2, 3]))
     }
+
+    private func commitPrepared(_ fixture: Fixture) async throws -> URL {
+        let publication = try await fixture.prepare()
+        return try publication.commit { true }
+    }
+
+    func testSameNameContendersNeverReplaceTheWinner() async throws {
+        let fixture = try Fixture()
+        defer { fixture.clean() }
+        let first = try await fixture.prepare()
+        let second = try await fixture.prepare()
+        XCTAssertEqual(first.destination, second.destination)
+        let winner = Data([42, 43])
+        XCTAssertThrowsError(try first.commit {
+            // Introduce the competitor after the destination identity check.
+            do {
+                try winner.write(to: first.destination, options: .withoutOverwriting)
+                return true
+            } catch {
+                XCTFail("Failed to create the competing file: \(error)")
+                return false
+            }
+        })
+        XCTAssertEqual(try receipt(first).phase, .unknown)
+        XCTAssertThrowsError(try second.commit { XCTFail("An occupied target reached authorization"); return true })
+        XCTAssertEqual(try Data(contentsOf: first.destination), winner)
+        XCTAssertEqual(try Data(contentsOf: fixture.original), Data([7, 8, 9]))
+        XCTAssertEqual(try Data(contentsOf: fixture.source), Data([1, 2, 3]))
+    }
+
     func testCancelledUncooperativePreparationRetainsBothAdmissionsUntilCompletion() async throws {
-        let f = try Fixture(); defer { f.clean() }
+        let fixture = try Fixture(); defer { fixture.clean() }
         let gate = PublicationGate()
-        let first = Task { try await f.prepare(gate: { gate.wait() }) }
-        let second = Task { try await f.prepare(gate: { gate.wait() }) }
+        let first = Task { try await fixture.prepare(gate: { gate.wait() }) }
+        let second = Task { try await fixture.prepare(gate: { gate.wait() }) }
         try await wait { gate.count == 2 }
         first.cancel(); second.cancel()
-        do { _ = try await f.prepare(); XCTFail("Cancelled host work released admission early") } catch {}
-        let cancelled = Task { try await f.prepare(gate: { XCTFail("Cancelled task dispatched copy") }) }
+        do { _ = try await fixture.prepare(); XCTFail("Cancelled host work released admission early") } catch {}
+        let cancelled = Task { try await fixture.prepare(gate: { XCTFail("Cancelled task dispatched copy") }) }
         cancelled.cancel(); _ = await cancelled.result
         gate.gate.signal(); gate.gate.signal()
         do { _ = try await first.value; XCTFail("Cancelled result returned") } catch {}
         do { _ = try await second.value; XCTFail("Cancelled result returned") } catch {}
-        let p = try await f.prepare(); XCTAssertEqual(try receipt(p).phase, .prepared)
+        let publication = try await fixture.prepare(); XCTAssertEqual(try receipt(publication).phase, .prepared)
     }
     func testCancelledPreparedCommitDoesNotAuthorizeOrPublish() async throws {
-        let f = try Fixture(); defer { f.clean() }; let p = try await f.prepare()
-        let task = Task { try p.commit { XCTFail("Cancelled commit authorized"); return true } }
+        let fixture = try Fixture(); defer { fixture.clean() }; let publication = try await fixture.prepare()
+        let task = Task { try publication.commit { XCTFail("Cancelled commit authorized"); return true } }
         task.cancel(); do { _ = try await task.value; XCTFail("Cancelled commit succeeded") } catch {}
-        XCTAssertFalse(FileManager.default.fileExists(atPath: p.destination.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: publication.destination.path))
     }
     func testProgressIsFiniteMonotonicAndCoalesced() {
         let progress = ScreenRecordingProgressBuffer()
@@ -193,18 +257,57 @@ private actor PublicationExporter: ScreenRecordingExporting {
             await fixture.clean()
         }
     }
-    func testSuccessfulLaterExportRetainsEarlierFailedOutputAndOriginal() async throws {
+    func testSuccessfulExportKeepsOriginalInLegacySessionWithoutOlderOutput() async throws {
         let fixture = ScreenRecordingCoordinatorTests.Fixture()
         fixture.model.loadTimeline = { _ in .init() }
         await fixture.recording(); fixture.model.stop(); await fixture.model.pendingTask?.value
         let source = try XCTUnwrap(fixture.model.sourceURL)
-        let earlier = source.deletingLastPathComponent().appendingPathComponent("old-partial.mp4")
-        try Data([22]).write(to: earlier)
-        fixture.model.export(); await fixture.model.pendingTask?.value
-        XCTAssertEqual(fixture.model.state, .completed); XCTAssertNotNil(fixture.model.savedURL)
-        XCTAssertEqual(try Data(contentsOf: earlier), Data([22])); XCTAssertTrue(FileManager.default.fileExists(atPath: source.path))
+        let originalBytes = try Data(contentsOf: source)
+        let session = source.deletingLastPathComponent()
+        try FileManager.default.removeItem(at: session.appendingPathComponent("source-kind.txt"))
+        XCTAssertEqual(Set(try FileManager.default.contentsOfDirectory(atPath: session.path)), ["source.mov", "options.json"])
+
+        fixture.model.export()
+        await fixture.model.pendingTask?.value
+        XCTAssertEqual(fixture.model.state, .completed)
+        XCTAssertNotNil(fixture.model.savedURL)
+        XCTAssertEqual(try Data(contentsOf: source), originalBytes)
+        XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: session.path).contains { $0.hasSuffix(".mp4") })
         await fixture.clean()
     }
+
+    func testSuccessfulLaterExportRetainsEarlierFailedOutputAndOriginal() async throws {
+        let exporter = PublicationExporter()
+        let fixture = ScreenRecordingCoordinatorTests.Fixture(exporter: exporter)
+        fixture.model.loadTimeline = { _ in .init() }
+        await fixture.recording(); fixture.model.stop(); await fixture.model.pendingTask?.value
+        let source = try XCTUnwrap(fixture.model.sourceURL)
+        let originalBytes = try Data(contentsOf: source)
+        let directory = source.deletingLastPathComponent()
+        // Legacy sessions might have neither source-kind metadata nor any earlier artifacts.
+        try FileManager.default.removeItem(at: directory.appendingPathComponent("source-kind.txt"))
+        fixture.model.export()
+        try await wait { await exporter.ready }
+        await exporter.resolve(fail: true)
+        await fixture.model.pendingTask?.value
+        XCTAssertEqual(fixture.model.state, .preview)
+        XCTAssertNil(fixture.model.savedURL)
+        let earlier = try XCTUnwrap(FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+            .first { $0.pathExtension == "mp4" })
+        let earlierBytes = try Data(contentsOf: earlier)
+
+        fixture.model.export()
+        try await wait { await exporter.ready }
+        await exporter.resolve()
+        await fixture.model.pendingTask?.value
+        XCTAssertEqual(fixture.model.state, .completed)
+        let saved = try XCTUnwrap(fixture.model.savedURL)
+        XCTAssertEqual(try Data(contentsOf: saved), Data([4, 5, 6]))
+        XCTAssertEqual(try Data(contentsOf: earlier), earlierBytes)
+        XCTAssertEqual(try Data(contentsOf: source), originalBytes)
+        await fixture.clean()
+    }
+
     func testAccountRevocationAndOwnerReleaseFenceUncooperativeEncoder() async throws {
         for release in [false, true] {
             let exporter = PublicationExporter()
