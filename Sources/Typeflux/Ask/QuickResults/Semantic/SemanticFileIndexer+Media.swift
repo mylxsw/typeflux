@@ -66,9 +66,9 @@ extension SemanticFileIndexer {
                             vector = try media.embed(input, cancelled: cancelled, beforeInference: encoder.release)
                         } catch is SemanticWorkBudget.Interrupted {
                             throw SemanticWorkBudget.Interrupted()
-                        } catch let error as SemanticMediaInputError {
-                            throw error
-                        } catch { throw SemanticMediaFailure.unavailable(error) }
+                        } catch SemanticFileStore.Failure.invalidVector {
+                            throw Failure.mediaIntegrity
+                        } catch { throw Failure.inference(error) }
                         try store.record(.vectorsInferred)
                         if cancelled() {
                             throw CancellationError()
@@ -112,8 +112,14 @@ extension SemanticFileIndexer {
                             try waitForIdle()
                             try store.setStage(.encoding)
                             try store.record(.encodingRequests)
-                            let vectors = try encoder.embed(batch.map { "title: \(title) | text: " + $0.text },
+                            let vectors: [[Float]]
+                            do {
+                                vectors = try encoder.embed(batch.map { "title: \(title) | text: " + $0.text },
                                                             cancelled: cancelled)
+                            } catch is SemanticWorkBudget.Interrupted {
+                                throw SemanticWorkBudget.Interrupted()
+                            } catch { throw Failure.inference(error) }
+                            try store.record(.vectorsInferred, count: vectors.count)
                             if cancelled() {
                                 throw CancellationError()
                             }

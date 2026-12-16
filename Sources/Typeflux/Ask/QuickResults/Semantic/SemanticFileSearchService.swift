@@ -72,6 +72,8 @@ final class SemanticFileSearchService: ObservableObject, SemanticFileSearching {
     private var downloadAttempt: SemanticDownloadProgressDelivery.Source?
     private let downloadProgress: SemanticDownloadProgressDelivery
     private var rescan: Task<Void, Never>?
+    private var serviceRetryDelay: Duration = .zero
+    private var serviceRetryAfter: ContinuousClock.Instant?
     private var countRefresh: Task<Void, Never>?
     private var countRefreshID: UUID?
     private struct CountRefreshRequest {
@@ -313,6 +315,7 @@ final class SemanticFileSearchService: ObservableObject, SemanticFileSearching {
             embeddingAuthorization = embeddingOwners.authorization()
         }
         initialWork = nil; pendingProcessingRetry = false
+        serviceRetryDelay = .zero; serviceRetryAfter = nil
         pausedIndexing = false; pausedReady = false
         pauseGate.setPaused(backgroundPaused)
         if fingerprint != key || !backgroundPaused {
@@ -440,7 +443,6 @@ final class SemanticFileSearchService: ObservableObject, SemanticFileSearching {
 
             } catch {
                 guard let self, !Task.isCancelled, self.ownsLifecycle(token, fingerprint: key) else { return }
-                if case SemanticMediaFailure.unavailable = error { self.mediaFailed = true }
                 if case SemanticFileStore.Failure.invalidVector = error {
                     self.modelReady = false
                 }
@@ -544,6 +546,7 @@ final class SemanticFileSearchService: ObservableObject, SemanticFileSearching {
     }
 
     private func scheduleReconcile(after delay: Duration, lifecycle: AskSearchCancellation, fingerprint: String) {
+        rescan?.cancel()
         self.rescan = Task { [weak self] in
             do { try await Task.sleep(for: delay) } catch { return }
             guard !Task.isCancelled else { return }
@@ -554,46 +557,77 @@ final class SemanticFileSearchService: ObservableObject, SemanticFileSearching {
 
     private func reconcilePending(lifecycle: AskSearchCancellation, fingerprint: String) {
         guard ownsLifecycle(lifecycle, fingerprint: fingerprint), phase == .ready || phase == .failed || pausedReady,
-              readerAuthorization?.allowsIndexing(in: readers) == true,
-              modelReady, let database = store, let scope, let eventJournal else { return }
+              modelReady, !backgroundPaused, let database = store, let scope, let eventJournal else { return }
+        if let serviceRetryAfter, serviceRetryAfter > .now {
+            scheduleReconcile(after: ContinuousClock.now.duration(to: serviceRetryAfter),
+                              lifecycle: lifecycle, fingerprint: fingerprint)
+            return
+        }
         do {
             let eventID = pendingEventID
+            let retryDelay = try database.encodingRetryDelay()
             let queued = try eventJournal.pending() || database.hasQueuedWork()
-            let maintenance = batchInterval > 0 && initialWork == nil && !queued
+            let maintenance = batchInterval > 0 && initialWork == nil && !queued && retryDelay == nil
                 ? try database.hasPendingSearchMaintenance() : false
             guard initialWork != nil || queued || maintenance else {
                 pendingProcessingRetry = false
+                if let retryDelay {
+                    scheduleReconcile(after: .seconds(retryDelay), lifecycle: lifecycle, fingerprint: fingerprint)
+                }
                 if eventID > committedEventID {
                     try database.saveEventID(eventID, scope: scope, volumeSignature: volumeSignature)
                     committedEventID = eventID
                 }
                 return
             }
-            if batchInterval > 0, initialWork?.manual != true, !pendingProcessingRetry {
+            if batchInterval > 0, initialWork?.manual != true, !pendingProcessingRetry,
+               retryDelay != 0, serviceRetryAfter == nil {
                 let delay = try database.automaticIndexDelay(interval: batchInterval, now: now(),
                                                             firstDiscovery: initialWork?.scanStartEventID != nil)
                 if delay > 0 {
                     if rescan == nil, !backgroundPaused {
-                        scheduleReconcile(after: .seconds(delay), lifecycle: lifecycle, fingerprint: fingerprint)
+                        scheduleReconcile(after: .seconds(min(delay, retryDelay ?? delay)),
+                                          lifecycle: lifecycle, fingerprint: fingerprint)
                     }
                     return
                 }
             }
-            guard !backgroundPaused else { return }
+            // Only the current coordinator can admit a new run. Detached scopes
+            // and query workers keep the original generation for their lifetime.
+            let authorization = readers.authorization()
+            guard authorization.allowsIndexing(in: readers) else {
+                deferIndexing(lifecycle: lifecycle, fingerprint: fingerprint)
+                return
+            }
             rescan?.cancel(); rescan = nil
             let scanStart = initialWork?.scanStartEventID
             let revision = batchInterval > 0 ? try eventJournal.latestRevision() : nil
-            if pendingProcessingRetry { nextReason = .retry }
-            else if initialWork == nil, queued { nextReason = .filesystem }
+            if pendingProcessingRetry || retryDelay == 0 || serviceRetryAfter != nil {
+                nextReason = .retry
+            } else if initialWork == nil, queued {
+                nextReason = .filesystem
+            }
             pendingProcessingRetry = false
             indexProgress = nil
             phase = .indexing
-            beginIndexing(database, scope: scope, token: lifecycle,
+            beginIndexing(database, scope: scope, token: lifecycle, readerAuthorization: authorization,
                           directories: initialWork?.directories ?? [], scanStartEventID: scanStart,
                           prunePending: initialWork?.prunePending ?? false, processedEventID: scanStart == nil ? eventID : nil,
                           eventRevision: revision)
         } catch {
             phase = .failed
+        }
+    }
+
+    private func deferIndexing(lifecycle: AskSearchCancellation, fingerprint: String) {
+        serviceRetryDelay = min(.seconds(60), max(.seconds(2), serviceRetryDelay * 2))
+        serviceRetryAfter = .now.advanced(by: serviceRetryDelay)
+        pausedIndexing = false
+        pausedReady = backgroundPaused
+        phase = pausedReady ? .paused : .ready
+        rescan?.cancel(); rescan = nil
+        if !pausedReady {
+            scheduleReconcile(after: serviceRetryDelay, lifecycle: lifecycle, fingerprint: fingerprint)
         }
     }
 
@@ -627,20 +661,22 @@ extension SemanticFileSearchService {
     // Keep resource ownership, cancellation and state checks in one operation.
     // swiftlint:disable:next function_body_length cyclomatic_complexity
     private func beginIndexing(_ database: SemanticFileStore, scope: AskFileScope, token: AskSearchCancellation,
+                               readerAuthorization: SemanticFileReaders.Authorization,
                                directories: [String] = [],
                                scanStartEventID: UInt64? = nil, prunePending: Bool = false,
                                processedEventID: UInt64? = nil, eventRevision: Int64? = nil) {
         let fingerprint = settingsFingerprint
         guard ownsLifecycle(token, fingerprint: fingerprint), let documentSource else { return }
         let makeEncoder = makeEncoder, mediaModels = mediaModels, embeddingOwners = embeddingOwners
-        let embeddingAuthorization = embeddingAuthorization
-        // Capture scopes before scheduling: an obsolete detached job must never
-        // mint a new reader generation after a newer service transition.
-        let reader = readers.indexing.scope(generation: readerAuthorization?.indexing)
-        let priorityReader = readers.priority.scope(generation: readerAuthorization?.priority)
+        // Capture authorization before scheduling, on the current coordinator.
+        let indexingAuthorization = embeddingOwners.indexing.authorization()
+        let mediaAuthorization = embeddingOwners.media.authorization()
+        let reader = readers.indexing.scope(generation: readerAuthorization.indexing)
+        let priorityReader = readers.priority.scope(generation: readerAuthorization.priority)
         let makeMediaEncoder: SemanticMediaWorker.Factory = self.makeMediaEncoder ?? { helper, model, projector in
             SemanticEmbeddingWorker(helper: helper, model: model, indexing: true, projector: projector,
-                timeout: 90, startupTimeout: 180, ownership: embeddingOwners.media, authorization: embeddingAuthorization?.media ?? .init(generation: nil), lifecycle: token)
+                                    timeout: 90, startupTimeout: 180, ownership: embeddingOwners.media,
+                                    authorization: mediaAuthorization, lifecycle: token)
         }
         let helper = helper, model = modelURL
         let projector = mediaModelURL, idle = idle, pauseGate = pauseGate
@@ -689,50 +725,55 @@ extension SemanticFileSearchService {
                     defer { reader.stop(); priorityReader.stop() }
                     guard !token.isCancelled else { throw CancellationError() }
                     return try budget.perform(cancelled: { token.isCancelled }) {
-                    var completed = false
-                    defer {
-                        try? database.updateBudget(budget.statistics, since: budgetStart)
-                        try? database.finishRun(stage: completed ? .complete : (token.isCancelled ? .cancelled : .failed),
-                                                now: now())
-                    }
-                    let encoder = makeEncoder?(helper, model) ?? SemanticEmbeddingWorker(
-                        helper: helper, model: model, indexing: true, ownership: embeddingOwners.indexing, authorization: embeddingAuthorization?.indexing ?? .init(generation: nil), lifecycle: token)
-                    defer { encoder.release() }
-                    // A factory can suspend while settings synchronously revoke this scope.
-                    guard !token.isCancelled else { throw CancellationError() }
-                    try database.beginRun(reason: reason, configuration: configuration, now: now())
-                    let media = SemanticMediaWorker(helper: helper, model: model, projector: projector,
-                        models: mediaModels, makeEncoder: makeMediaEncoder, progress: reportDownload,
-                        embeddingOwners: embeddingOwners, authorization: embeddingAuthorization?.media ?? .init(generation: nil))
-                    let result: SemanticFileIndexer.Summary
-                    if scanStartEventID == nil {
-                        result = try SemanticFileIndexer.reconcile(
-                            paths: [], scope: scope, store: database, reader: reader,
-                            encoder: encoder, media: media, idle: { idle() && !pauseGate.isPaused },
-                            paused: { pauseGate.isPaused }, documents: documents,
-                            priorityReader: priorityReader,
-                            cancelled: { token.isCancelled }, progress: reportProgress,
-                            directories: directories, prunePending: prunePending, current: reportCurrent
+                        var stage: SemanticIndexDiagnostics.Stage = .failed
+                        defer {
+                            try? database.updateBudget(budget.statistics, since: budgetStart)
+                            try? database.finishRun(stage: token.isCancelled ? .cancelled : stage, now: now())
+                        }
+                        let encoder = makeEncoder?(helper, model) ?? SemanticEmbeddingWorker(
+                            helper: helper, model: model, indexing: true, ownership: embeddingOwners.indexing,
+                            authorization: indexingAuthorization, lifecycle: token
                         )
-                    } else {
-                    result = try SemanticFileIndexer.run(scope: scope, store: database, reader: reader,
-                                                       encoder: encoder, media: media,
-                                                       idle: { idle() && !pauseGate.isPaused },
-                                                       paused: { pauseGate.isPaused },
-                                                       documents: documents,
-                                                       priorityReader: priorityReader,
-                                                       cancelled: { token.isCancelled }, progress: reportProgress,
-                                                       discovered: {
-                                                           guard !token.isCancelled else { throw CancellationError() }
-                                                           if let scanStartEventID {
-                                                               try database.saveEventID(scanStartEventID, scope: scope,
-                                                                                        volumeSignature: volumeSignature)
-                                                           }
-                                                       },
-                                                       current: reportCurrent)
-                    }
-                    completed = true
-                    return result
+                        defer { encoder.release() }
+                        // A factory can suspend while settings synchronously revoke this scope.
+                        guard !token.isCancelled else { throw CancellationError() }
+                        try database.beginRun(reason: reason, configuration: configuration, now: now())
+                        let media = SemanticMediaWorker(helper: helper, model: model, projector: projector,
+                            models: mediaModels, makeEncoder: makeMediaEncoder, progress: reportDownload,
+                            embeddingOwners: embeddingOwners, authorization: mediaAuthorization)
+                        do {
+                            let result: SemanticFileIndexer.Summary
+                            if scanStartEventID == nil {
+                                result = try SemanticFileIndexer.reconcile(
+                                    paths: [], scope: scope, store: database, reader: reader,
+                                    encoder: encoder, media: media, idle: { idle() && !pauseGate.isPaused },
+                                    paused: { pauseGate.isPaused }, documents: documents,
+                                    priorityReader: priorityReader,
+                                    cancelled: { token.isCancelled }, progress: reportProgress,
+                                    directories: directories, prunePending: prunePending, current: reportCurrent
+                                )
+                            } else {
+                                result = try SemanticFileIndexer.run(
+                                    scope: scope, store: database, reader: reader, encoder: encoder, media: media,
+                                    idle: { idle() && !pauseGate.isPaused }, paused: { pauseGate.isPaused },
+                                    documents: documents, priorityReader: priorityReader,
+                                    cancelled: { token.isCancelled }, progress: reportProgress,
+                                    discovered: {
+                                        guard !token.isCancelled else { throw CancellationError() }
+                                        if let scanStartEventID {
+                                            try database.saveEventID(scanStartEventID, scope: scope,
+                                                                     volumeSignature: volumeSignature)
+                                        }
+                                    },
+                                    current: reportCurrent
+                                )
+                            }
+                            stage = .complete
+                            return result
+                        } catch SemanticFileIndexer.Failure.serviceUnavailable {
+                            stage = .waiting
+                            throw SemanticFileIndexer.Failure.serviceUnavailable
+                        }
                     }
                 }.value
                 monitor?.cancel(); await monitor?.value
@@ -759,6 +800,7 @@ extension SemanticFileSearchService {
                 self.indexProgress = nil
                 self.currentProcessingPath = nil
                 self.initialWork = nil
+                self.serviceRetryDelay = .zero; self.serviceRetryAfter = nil
                 if self.backgroundPaused {
                     self.pausedIndexing = false
                     self.pausedReady = true
@@ -773,10 +815,17 @@ extension SemanticFileSearchService {
                 if let latest = delivery.finish(attempt) {
                     receiveIndexProgress(latest, database: database, lifecycle: token, attempt: attempt)
                 }
-                if case SemanticMediaFailure.unavailable = error { self.mediaFailed = true }
-                if case SemanticFileStore.Failure.invalidVector = error { self.modelReady = false }
                 self.mediaDownload = nil
                 self.currentProcessingPath = nil
+                if case SemanticFileIndexer.Failure.serviceUnavailable = error {
+                    self.indexProgress = nil
+                    self.diagnostics = try? database.runDiagnostics()
+                    self.requestCountRefresh(database, lifecycle: token, attempt: attempt, priorityChanged: true)
+                    self.deferIndexing(lifecycle: token, fingerprint: fingerprint)
+                    return
+                }
+                if case SemanticFileStore.Failure.invalidVector = error { self.modelReady = false }
+                if case SemanticFileIndexer.Failure.mediaIntegrity = error { self.mediaFailed = true }
                 self.phase = .failed
             }
         }

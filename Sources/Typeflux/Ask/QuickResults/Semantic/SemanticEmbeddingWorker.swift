@@ -96,7 +96,7 @@ enum SemanticModel {
     }
 }
 
-enum SemanticEmbeddingRefusal: Error { case rejected }
+enum SemanticEmbeddingRefusal: Error { case invalidInput, rejected }
 
 protocol SemanticEmbedding: AnyObject {
     func embed(_ texts: [String], cancelled: () -> Bool) throws -> [[Float]]
@@ -220,7 +220,13 @@ final class SemanticEmbeddingWorker: SemanticEmbedding, SemanticQueryEmbedding, 
             }
             trace.measure("model-encode", milliseconds: timing.encodingMilliseconds)
         }
-        if response.error != nil, response.embeddings == nil { throw SemanticEmbeddingRefusal.rejected }
+        if let error = response.error, response.embeddings == nil {
+            switch error {
+            case EINVAL: throw SemanticEmbeddingRefusal.invalidInput
+            case EIO: throw SemanticEmbeddingRefusal.rejected
+            default: throw AskFileReadError.unavailable
+            }
+        }
         guard response.error == nil, let vectors = response.embeddings, vectors.count == texts.count,
               vectors.allSatisfy(SemanticFileStore.valid) else {
             ownership.invalidVector(authorization); throw SemanticFileStore.Failure.invalidVector
@@ -240,7 +246,8 @@ final class SemanticEmbeddingWorker: SemanticEmbedding, SemanticQueryEmbedding, 
                                            isCancelled: { self.lifecycle.isCancelled || cancelled() })
             if response.error != nil, response.embeddings == nil {
                 if response.error == EINVAL { throw SemanticMediaInputError.unreadable }
-                throw SemanticEmbeddingRefusal.rejected
+                if response.error == EIO { throw SemanticEmbeddingRefusal.rejected }
+                throw AskFileReadError.unavailable
             }
             guard response.error == nil, response.embeddings?.count == 1, let vector = response.embeddings?.first,
                   SemanticFileStore.valid(vector) else {

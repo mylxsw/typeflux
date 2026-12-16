@@ -92,6 +92,9 @@ extension SemanticFileIndexer {
                     if cancelled() {
                         throw CancellationError()
                     }
+                    if let reader = reader as? SemanticScopedFileReader, reader.isUnavailable(after: error) {
+                        throw Failure.serviceUnavailable
+                    }
                     failed = true
                 }
             }

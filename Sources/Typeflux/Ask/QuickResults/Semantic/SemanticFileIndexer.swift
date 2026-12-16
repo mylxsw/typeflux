@@ -1,7 +1,5 @@
 import Foundation
 
-enum SemanticMediaFailure: Error { case unavailable(Error) }
-
 enum SemanticFileIndexer {
     struct Summary: Codable, Equatable, Sendable {
         enum Stage: String, Codable, Equatable, Sendable { case discovering, processing }
@@ -23,7 +21,7 @@ enum SemanticFileIndexer {
         var processedForProgress: Int { total == nil ? processed + priorityUpdates : processed }
     }
 
-    enum Failure: Error { case inference(Error) }
+    enum Failure: Error { case inference(Error), serviceUnavailable, mediaIntegrity }
 
     // Discovery and processing use durable queues; every turn is a bounded extraction/encoding batch.
     // swiftlint:disable:next function_parameter_count
@@ -186,17 +184,26 @@ enum SemanticFileIndexer {
                 try SemanticWorkBudget.current?.checkpoint(cancelled: cancelled)
                 continue
             } catch {
-                if cancelled() {
+                if cancelled() || error is CancellationError {
                     throw CancellationError()
                 }
-                if error is SemanticFileStore.Failure {
-                    throw error
-                }
+                if error is SemanticFileStore.Failure { throw error }
+                if case Failure.serviceUnavailable = error { throw error }
+                if case Failure.mediaIntegrity = error { throw error }
                 if case let Failure.inference(cause) = error {
-                    try store.failJob(path, reason: "encoding-failed"); throw cause
+                    if cause is SemanticFileStore.Failure { throw cause }
+                    if case SemanticEmbeddingRefusal.rejected = cause {
+                        encoder.release()
+                        media?.release()
+                        return try store.recordEncodingFailure(path, retryable: true, cancelled: cancelled)
+                    }
+                    if cause is SemanticEmbeddingRefusal || cause is SemanticMediaInputError {
+                        return try store.recordEncodingFailure(path, retryable: false, cancelled: cancelled)
+                    }
+                    throw Failure.serviceUnavailable
                 }
-                if error is SemanticMediaFailure {
-                    try store.failJob(path, reason: "media-encoding-failed"); throw error
+                if let reader = reader as? SemanticScopedFileReader, reader.isUnavailable(after: error) {
+                    throw Failure.serviceUnavailable
                 }
                 try store.failJob(path, reason: error is AskFileReadError ? "reader-failed" : "extraction-failed")
                 return .skipped

@@ -27,6 +27,7 @@ extension SemanticFileStore {
         var canRetry: Bool {
             generation != nil && (state == "partial" || state == "failed")
                 && reason != "password-required" && reason != "unsupported-document"
+                && !(state == "partial" && (reason == "encoding-failed" || reason == "media-encoding-failed"))
         }
 
         var displayState: String {

@@ -217,7 +217,7 @@ struct SemanticMediaIndexTests {
         #expect(try !FileManager.default.fileExists(atPath: #require(reader.scratch)))
     }
 
-    @Test func `unreadable media skips one file and model failure remains an error`() throws {
+    @Test func unreadableMediaSkipsOneFileAndOutageKeepsTheQueue() throws {
         let root = try semanticFixture(); defer { try? FileManager.default.removeItem(at: root) }
         let reader = SemanticMediaFixtureReader(root: root.path); reader.names = ["bad.png", "good.png"]
         let store = try SemanticFileStore(url: root.appendingPathComponent("index.sqlite"))
@@ -233,12 +233,14 @@ struct SemanticMediaIndexTests {
         #expect(result.files == 1 && result.skipped == 1)
         reader.modified = reader.modified.addingTimeInterval(1)
         media.before = { _ in throw URLError(.cannotLoadFromNetwork) }
-        #expect(throws: SemanticMediaFailure.self) {
+        #expect(throws: SemanticFileIndexer.Failure.self) {
             try SemanticFileIndexer.run(scope: semanticScope(root.path), store: store, reader: reader,
                                         encoder: SemanticFixtureEncoder(), media: media, cancelled: { false },
                                         progress: { _ in })
         }
         #expect(try store.counts().files == 1)
+        #expect(try store.job(root.path + "/bad.png")?.reason == nil)
+        #expect(try store.hasQueuedWork())
     }
 
     @Test func `invalid worker paths changed files and invalid vectors never commit`() throws {
