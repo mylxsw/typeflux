@@ -507,11 +507,14 @@ final class ScreenshotCoordinatorTests: XCTestCase {
         defer { first.resume() }
         try await SettingsBehaviorTestSupport.wait { capturer.calls == 2 }
         let second = try XCTUnwrap(capturer.continuation)
-        defer { second.resume() }
+        XCTAssertFalse(sut.needsCaptureRecovery)
         try await SettingsBehaviorTestSupport.wait { sut.state == .idle }
+        XCTAssertTrue(sut.needsCaptureRecovery)
         sut.start(followUp: .recognizeText)
         await sut.pendingTask?.value
         XCTAssertEqual(capturer.calls, 2)
+        second.resume()
+        try await SettingsBehaviorTestSupport.wait { !sut.needsCaptureRecovery }
         XCTAssertEqual(toasts.shown, [.captureTimedOut, .captureTimedOut])
         XCTAssertTrue(overlay.presented.isEmpty)
     }

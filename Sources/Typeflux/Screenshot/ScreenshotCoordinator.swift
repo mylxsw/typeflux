@@ -45,6 +45,13 @@ final class ScreenshotCoordinator {
     // recovery capture, and only after the normal queue has timed out.
     private let recoveryQueue = ScreenshotTaskQueue<ScreenSnapshot>()
     private var primaryTimedOut = false
+
+    // Retire only an idle worker with no usable capture path. A late callback
+    // frees its queue and automatically withdraws the retirement request.
+    var needsCaptureRecovery: Bool {
+        state == .idle && primaryTimedOut && captureQueue.isOccupied && recoveryQueue.isOccupied
+    }
+
     private var displayCaptureTask: Task<Void, Never>?
     private var captureTimeoutTask: Task<Void, Never>?
     var captureTimeout: Duration = .seconds(5)

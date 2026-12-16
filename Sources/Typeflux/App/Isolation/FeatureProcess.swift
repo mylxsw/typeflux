@@ -304,7 +304,7 @@ actor FeatureSupervisor {
     private var liveChannels: Set<UUID> = []
     private var callsInFlight: [UUID: Int] = [:]
     private var routesInFlight: [FeatureRole: Int] = [:]
-    private var backgroundRouteEpoch: UInt64 = 0
+    private var routeEpoch: [FeatureRole: UInt64] = [:]
     private var backgroundRetirement: Task<Void, Never>?
     private var focusedRole: FeatureRole = .host
     private var focusUptime: TimeInterval = 0
@@ -345,11 +345,12 @@ actor FeatureSupervisor {
                       [.chat, .screenshot, .background].contains(role), (routesInFlight[role] ?? 0) == 0,
                       let child = children[role] else { return Data() }
                 let channel = channelGenerations[role]
-                let backgroundEpoch = backgroundRouteEpoch
+                let epoch = routeEpoch[role]
                 let reply = try await child.peer.request("ui", payload: JSONEncoder().encode(FeatureCommand(destination: role, action: "idleAllowed")), timeout: .seconds(2))
                 guard try JSONDecoder().decode(Bool.self, from: reply), (routesInFlight[role] ?? 0) == 0,
                       channelGenerations[role] == channel,
-                      role != .background || (backgroundEpoch == backgroundRouteEpoch && backgroundRetirement == nil)
+                      routeEpoch[role] == epoch,
+                      role != .background || backgroundRetirement == nil
                 else { return Data() }
                 if role == .background {
                     let retirement = Task { await self.retireBackground(child, channel: channel) }
@@ -470,7 +471,8 @@ actor FeatureSupervisor {
         }
         ShortcutLatency.record(children[command.destination.processOwner] == nil ? .targetCold : .targetWarm, trace: command.latency)
         let owner = command.destination.processOwner
-        if owner == .background { backgroundRouteEpoch &+= 1 }
+        // A shortcut may start and finish routing while idleAllowed is in flight.
+        routeEpoch[owner, default: 0] &+= 1
         routesInFlight[owner, default: 0] += 1
         defer { routesInFlight[owner, default: 1] -= 1 }
         let child: Child
