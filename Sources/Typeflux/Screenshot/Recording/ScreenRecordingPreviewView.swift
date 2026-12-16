@@ -30,15 +30,21 @@ struct ScreenRecordingPreviewView: View {
             ScreenRecordingTimelineView(model: model).padding(.horizontal, 16).padding(.top, 4)
             ScreenRecordingTrimBar(model: model, showsShortcutHints: showsShortcutHints)
                 .padding(.horizontal, 16).frame(height: 44)
+                .disabled(model.duration <= 0 || model.state != .preview)
             if model.gifTooLong {
                 ScreenRecordingGIFLimitBanner(model: model).padding(.horizontal, 16).padding(.bottom, 8)
             }
-            if let error = model.error, !model.playback.failed {
+            if let error = model.error {
                 Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(StudioTheme.danger)
                     .font(.system(size: 12)).frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 10).padding(.vertical, 7)
                     .background(AskTheme.dangerSoft, in: RoundedRectangle(cornerRadius: 8))
                     .padding(.horizontal, 16).padding(.bottom, 8)
+            }
+            if let original = model.originalSavedURL {
+                Label(L("recording.originalSaved", original.lastPathComponent), systemImage: "checkmark")
+                    .font(.system(size: 12)).lineLimit(1).padding(.horizontal, 16).padding(.bottom, 8)
+                    .accessibilityIdentifier("recording.preview.originalSaved")
             }
             Divider()
             footer.frame(height: 60).padding(.horizontal, 14)
@@ -71,6 +77,7 @@ struct ScreenRecordingPreviewView: View {
             .popover(isPresented: $showsShortcuts, arrowEdge: .bottom) { ScreenRecordingShortcutsView() }
             TFMenuButton(title: L("recording.more"), systemImage: "ellipsis", kind: .plain,
                          size: .regular, iconOnly: true, actions: [
+                .action(L("recording.saveOriginal"), isEnabled: model.canSaveOriginal, model.saveOriginal),
                 .action(L("recording.revealOriginal"), isEnabled: model.sourceURL != nil, model.revealOriginal),
                 .action(L("recording.reloadPreview"), isEnabled: model.sourceURL != nil && !model.playback.isBusy,
                         model.reloadPreviewPlayback),
@@ -114,6 +121,9 @@ struct ScreenRecordingPreviewView: View {
                             .multilineTextAlignment(.center).padding(.bottom, 4)
                     }
                     Button(L("recording.reloadPreview"), action: model.reloadPreviewPlayback)
+                    Button(L("recording.saveOriginal"), action: model.saveOriginal)
+                        .disabled(!model.canSaveOriginal)
+                        .accessibilityIdentifier("recording.preview.saveOriginal")
                     Button(L("recording.revealOriginal"), action: model.revealOriginal)
                 }
                 .buttonStyle(ModelActionStyle()).padding(24)
@@ -139,8 +149,9 @@ struct ScreenRecordingPreviewView: View {
             .modifier(EditorShortcutHint(key: model.state == .preview && model.playback.isLoaded &&
                 !model.playback.isBusy ? "Space" : nil,
                                          visible: showsShortcutHints))
-            Text(ScreenRecordingLayout.preciseTime(model.currentTime)).font(.system(size: 12.5, design: .monospaced))
-                + Text(" / " + ScreenRecordingLayout.preciseTime(model.duration))
+            Text(model.playback.isLoaded ? ScreenRecordingLayout.preciseTime(model.currentTime) : "—")
+                .font(.system(size: 12.5, design: .monospaced))
+                + Text(" / " + (model.duration > 0 ? ScreenRecordingLayout.preciseTime(model.duration) : "—"))
                 .font(.system(size: 12.5, design: .monospaced)).foregroundColor(StudioTheme.textTertiary)
             Spacer()
             Button { showsSpeed.toggle() } label: {
@@ -209,8 +220,13 @@ struct ScreenRecordingPreviewView: View {
             .lineLimit(1).truncationMode(.tail).layoutPriority(-1)
             Spacer(minLength: 2)
             if model.state == .exporting {
-                ScreenRecordingExportProgress(progress: model.progress, format: model.options.format)
-                    .frame(width: 230, height: 30)
+                if model.savingOriginal {
+                    ProgressView().controlSize(.small)
+                    Text(L("recording.saveOriginal"))
+                } else {
+                    ScreenRecordingExportProgress(progress: model.progress, format: model.options.format)
+                        .frame(width: 230, height: 30)
+                }
                 Button(L("recording.cancelExport"), action: model.cancelExport)
                     .accessibilityIdentifier("recording.preview.cancelExport")
             } else {
@@ -233,9 +249,12 @@ struct ScreenRecordingPreviewView: View {
     }
 
     private var outputSpecs: String {
+        guard model.previewOutputSize.width > 0 else { return "—" }
         let fps = model.options.captureFPS
         return "\(Int(model.previewOutputSize.width)) × \(Int(model.previewOutputSize.height)) · \(fps) FPS · " +
-            L("recording.estimated", ByteCountFormatter.string(fromByteCount: model.estimatedBytes, countStyle: .file))
+            (model.estimatedBytes > 0
+                ? L("recording.estimated", ByteCountFormatter.string(fromByteCount: model.estimatedBytes, countStyle: .file))
+                : "—")
     }
 
     private var destinationMenu: some View {

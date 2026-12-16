@@ -5,12 +5,15 @@ import TypefluxMediaProtocol
 public enum MediaRecordingTimelineDecoder {
     public static func decode(_ request: MediaRequest, directory: URL) async throws -> MediaResponse {
         try request.validate()
-        guard request.operation == .recordingTimeline else { throw MediaFailure.invalidProtocol }
+        guard request.operation.isRecordingAnalysis else { throw MediaFailure.invalidProtocol }
         let input = directory.appendingPathComponent("input")
         let attributes = try FileManager.default.attributesOfItem(atPath: input.path)
         guard attributes[.type] as? FileAttributeType == .typeRegular,
               let bytes = attributes[.size] as? NSNumber, bytes.int64Value > 0,
               bytes.int64Value <= MediaRecordingTimeline.inputBytes else { throw MediaFailure.tooLarge }
+        if request.operation == .recordingMetadata {
+            try checkMovieBoxes(input, length: bytes.uint64Value)
+        }
         let hinted = directory.appendingPathComponent("timeline.mov")
         try FileManager.default.linkItem(at: input, to: hinted)
         defer { try? FileManager.default.removeItem(at: hinted) }
@@ -23,27 +26,32 @@ public enum MediaRecordingTimelineDecoder {
                   size.width <= 8192, size.height <= 8192, size.width * size.height <= 16_777_216 else { throw MediaFailure.tooLarge }
             let transformed = CGRect(origin: .zero, size: size).applying(try await track.load(.preferredTransform)).size
             let fps = try await track.load(.nominalFrameRate)
-            // Validate metadata before native frame allocation; placeholders are never returned.
+            let audioTracks = try await asset.loadTracks(withMediaType: .audio)
             var result = MediaRecordingTimeline(duration: duration, width: abs(transformed.width), height: abs(transformed.height),
-                fps: fps, rasters: Array(repeating: .init(width: 1, height: 1), count: 10), audio: .unavailable)
-            try result.validate()
-            result.rasters = []
+                fps: fps, rasters: [], audio: audioTracks.isEmpty ? .absent : .unavailable)
+            result.audioTrackCount = audioTracks.count
+            try result.validate(metadataOnly: true)
+            if request.operation == .recordingMetadata {
+                try checkCompressedSample(asset, track: track)
+                var response = MediaResponse(id: request.id)
+                response.timeline = result
+                return response
+            }
             let generator = AVAssetImageGenerator(asset: asset)
             generator.appliesPreferredTrackTransform = true
             generator.maximumSize = CGSize(width: 200, height: 120)
             defer { generator.cancelAllCGImageGeneration() }
+            let start = try await videoStart(track, duration: duration)
             for index in 0..<10 {
                 try Task.checkCancellation()
-                let image = try generator.copyCGImage(at: CMTime(seconds: duration * Double(index) / 10, preferredTimescale: 600), actualTime: nil)
+                let offset = CMTime(seconds: (duration - start.seconds) * Double(index) / 10, preferredTimescale: 600)
+                let image = try generator.copyCGImage(at: start + offset, actualTime: nil)
                 guard image.width <= 200, image.height <= 120 else { throw MediaFailure.tooLarge }
                 result.rasters.append(try MediaPreviewDecoder.write(image, index: index, page: nil, directory: directory))
             }
             do {
-                let tracks = try await asset.loadTracks(withMediaType: .audio)
-                guard tracks.count <= 8 else { throw MediaFailure.tooLarge }
-                if tracks.isEmpty { result.audio = .absent }
-                else {
-                    (result.waveform, result.tracks) = try waveform(asset, tracks: tracks, duration: duration)
+                if !audioTracks.isEmpty {
+                    (result.waveform, result.tracks) = try waveform(asset, tracks: audioTracks, duration: duration)
                     result.audio = .available
                 }
             } catch {
@@ -56,6 +64,68 @@ public enum MediaRecordingTimelineDecoder {
             try response.validate(for: request)
             return response
         } onCancel: { asset.cancelLoading() }
+    }
+
+    /// The track range includes leading empty edits. Only a nonempty segment has video samples.
+    static func videoStart(_ track: AVAssetTrack, duration: Double) async throws -> CMTime {
+        let segments = try await track.load(.segments)
+        let start: CMTime
+        if let segment = segments.first(where: { !$0.isEmpty }) {
+            start = segment.timeMapping.target.start
+        } else {
+            start = try await track.load(.timeRange).start
+        }
+        guard start.seconds.isFinite, start.seconds < duration else { throw MediaFailure.unreadable }
+        return max(.zero, start)
+    }
+
+    /// A readable header and first sample can survive a truncated media-data box.
+    /// Check declared top-level extents without loading the media payload.
+    private static func checkMovieBoxes(_ url: URL, length: UInt64) throws {
+        let file = try FileHandle(forReadingFrom: url)
+        defer { try? file.close() }
+        var offset: UInt64 = 0
+        var hasMovie = false, hasMedia = false
+        for _ in 0..<1024 {
+            if offset == length { break }
+            try Task.checkCancellation()
+            try file.seek(toOffset: offset)
+            guard let header = try file.read(upToCount: 8), header.count == 8 else { throw MediaFailure.unreadable }
+            var size = header.prefix(4).reduce(UInt64(0)) { ($0 << 8) | UInt64($1) }
+            var headerSize: UInt64 = 8
+            if size == 1 {
+                guard let extended = try file.read(upToCount: 8), extended.count == 8 else { throw MediaFailure.unreadable }
+                size = extended.reduce(UInt64(0)) { ($0 << 8) | UInt64($1) }
+                headerSize = 16
+            } else if size == 0 {
+                size = length - offset
+            }
+            guard size >= headerSize, size <= length - offset else { throw MediaFailure.unreadable }
+            if size > headerSize {
+                hasMovie = hasMovie || header.suffix(4).elementsEqual("moov".utf8)
+                hasMedia = hasMedia || header.suffix(4).elementsEqual("mdat".utf8)
+            }
+            offset += size
+        }
+        guard offset == length, hasMovie, hasMedia else { throw MediaFailure.unreadable }
+    }
+
+    /// Confirm the container references media bytes without starting a codec.
+    private static func checkCompressedSample(_ asset: AVAsset, track: AVAssetTrack) throws {
+        let reader = try AVAssetReader(asset: asset)
+        let output = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
+        output.alwaysCopiesSampleData = false
+        guard reader.canAdd(output) else { throw MediaFailure.unreadable }
+        reader.add(output)
+        defer { reader.cancelReading() }
+        try Task.checkCancellation()
+        guard reader.startReading() else { throw MediaFailure.unreadable }
+        for _ in 0..<32 {
+            try Task.checkCancellation()
+            guard let sample = output.copyNextSampleBuffer() else { break }
+            if CMSampleBufferGetNumSamples(sample) > 0, CMSampleBufferGetTotalSampleSize(sample) > 0 { return }
+        }
+        throw MediaFailure.unreadable
     }
 
     /// Returns the combined peaks plus one series per track; the PCM budget covers all tracks together.

@@ -74,8 +74,10 @@ struct ScreenRecordingTimelineView: View {
                     ))
                     .position(x: min(max(hover, 30), width - 30), y: -12).allowsHitTesting(false)
                 }
-                playhead(height: geometry.size.height).offset(x: min(width - 1, max(0, head)) - 5)
-                    .allowsHitTesting(false)
+                if model.playback.isLoaded {
+                    playhead(height: geometry.size.height).offset(x: min(width - 1, max(0, head)) - 5)
+                        .allowsHitTesting(false)
+                }
             }
             .coordinateSpace(name: "recording.timeline")
             .onContinuousHover { phase in
@@ -86,7 +88,7 @@ struct ScreenRecordingTimelineView: View {
                 }
             }
             .opacity(model.state == .exporting ? 0.5 : 1)
-            .allowsHitTesting(model.state == .preview)
+            .allowsHitTesting(model.state == .preview && model.duration > 0)
         }
         .frame(height: Self.height(model))
     }
@@ -120,12 +122,18 @@ struct ScreenRecordingTimelineView: View {
         }
         .frame(width: width, height: Self.stripHeight, alignment: .leading).background(.black)
         .clipShape(RoundedRectangle(cornerRadius: 7))
+        .overlay {
+            if model.media.thumbnails.isEmpty {
+                Text(L(model.isTimelineLoading ? "recording.timelineLoading" : "recording.timelineFramesUnavailable"))
+                    .font(.system(size: 11)).foregroundStyle(.white.opacity(0.8))
+            }
+        }
     }
 
     @ViewBuilder private func lanes(width: CGFloat) -> some View {
         let gif = model.options.format == .gif
         if model.edit.tracks.isEmpty {
-            if Self.laneCount(model) == 1 {
+            if Self.laneCount(model) == 1 && !model.media.thumbnails.isEmpty {
                 Text(L(model.media.audioNoticeKey)).font(.system(size: 11)).foregroundStyle(StudioTheme.textTertiary)
                     .frame(width: width, height: Self.laneHeight).background(AskTheme.controlSurface)
                     .clipShape(RoundedRectangle(cornerRadius: 6))

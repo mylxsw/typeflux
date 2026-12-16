@@ -82,6 +82,7 @@ final class ScreenRecordingSessionController {
         toast.showRecovery(source, open: { [weak self] in
             self?.recover(source)
         }, discard: { [weak self] in
+            guard ScreenRecordingWindowController.confirmDiscard(keepTitle: "recording.keep") else { return }
             model.discardRecovered(source)
             self?.offerRecovery()
         })

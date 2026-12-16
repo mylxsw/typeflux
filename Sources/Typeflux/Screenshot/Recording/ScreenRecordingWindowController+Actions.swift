@@ -2,7 +2,12 @@ import AppKit
 
 extension ScreenRecordingWindowController {
     func windowShouldClose(_: NSWindow) -> Bool {
-        requestClose(); return false
+        if let model, [.preview, .exporting].contains(model.state) {
+            model.cancel(keepRecording: true)
+        } else {
+            requestClose()
+        }
+        return false
     }
 
     func requestClose() {
@@ -10,14 +15,19 @@ extension ScreenRecordingWindowController {
         if model.state == .exporting {
             model.cancelExport(); return
         }
-        if [.recording, .paused, .preview].contains(model.state) {
-            let alert = NSAlert()
-            alert.messageText = L("recording.discardQuestion"); alert.informativeText = L("recording.discardHint")
-            alert.addButton(withTitle: L(model.state == .preview ? "recording.continueEditing" : "recording.keep"))
-            alert.addButton(withTitle: L("recording.discard"))
-            guard alert.runModal() == .alertSecondButtonReturn else { return }
+        if [.recording, .paused, .preview].contains(model.state),
+           !Self.confirmDiscard(keepTitle: model.state == .preview ? "recording.continueEditing" : "recording.keep") {
+            return
         }
         model.cancel()
+    }
+
+    static func confirmDiscard(keepTitle: String) -> Bool {
+        let alert = NSAlert()
+        alert.messageText = L("recording.discardQuestion"); alert.informativeText = L("recording.discardHint")
+        alert.addButton(withTitle: L(keepTitle))
+        alert.addButton(withTitle: L("recording.discard"))
+        return alert.runModal() == .alertSecondButtonReturn
     }
 
     func chooseDirectory() {

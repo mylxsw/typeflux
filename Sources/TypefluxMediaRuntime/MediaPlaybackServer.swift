@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import OSLog
 import TypefluxMediaProtocol
 
 @MainActor public protocol MediaPlaybackEngine: AnyObject {
@@ -11,6 +12,7 @@ import TypefluxMediaProtocol
 /// Only this child owns AVPlayer. No periodic observer or unbounded event stream is needed:
 /// the host requests one bounded snapshot, with an acknowledgement for each explicit command.
 @MainActor public final class MediaPlaybackServer {
+    private static let log = Logger(subsystem: "ai.gulu.app.typeflux", category: "MediaPlayback")
     private let engine: any MediaPlaybackEngine
     private let watchdog: @MainActor () -> Void
     private let lifetime: Duration
@@ -38,6 +40,8 @@ import TypefluxMediaProtocol
                 } catch {
                     // A controlled native refusal is distinct from corrupt transport.
                     // It can follow partial control effects and must never be replayed.
+                    let reason = (error as? MediaFailure)?.rawValue ?? "nativeFailure"
+                    Self.log.error("Playback command=\(request.kind.rawValue, privacy: .public) reason=\(reason, privacy: .public)")
                     let failure = MediaPlaybackMessage(id: request.id, sequence: sequence, kind: .failed)
                     try await Task.detached { try socket.send(failure, deadline: .now.advanced(by: .seconds(2))) }.value
                     return
@@ -65,6 +69,7 @@ import TypefluxMediaProtocol
     private let recording: Bool
     private var rangeEnd: Double?
     private var frames: MediaVideoFrames?
+    private var recordingVideoStart = CMTime.zero
     private var audioTracks: [AVAssetTrack] = []
     private var rate: Float = 1
     public init(video: Bool = false, recording: Bool = false) { self.video = video; self.recording = recording }
@@ -86,7 +91,12 @@ import TypefluxMediaProtocol
         let item = AVPlayerItem(asset: asset)
         // Speed changes keep voices at their natural pitch, matching export.
         item.audioTimePitchAlgorithm = .spectral
-        if video { frames = try await MediaVideoFrames(item: item, track: tracks[0], duration: seconds) }
+        if video {
+            frames = try await MediaVideoFrames(item: item, track: tracks[0], duration: seconds)
+            if recording {
+                recordingVideoStart = try await MediaRecordingTimelineDecoder.videoStart(tracks[0], duration: seconds)
+            }
+        }
         let value = AVPlayer(playerItem: item)
         // Loading is silent. Status failures are checked before every acknowledged control.
         player = value
@@ -142,12 +152,32 @@ import TypefluxMediaProtocol
                                        elapsed: elapsed, duration: duration)
         state.video = video; state.volume = Double(player.volume)
         if let frames {
-            let frame = try await frames.snapshot(at: CMTime(seconds: min(elapsed, max(0, duration - 0.001)), preferredTimescale: 600), refresh: refresh)
-            guard let frame else { throw MediaFailure.unavailable }
+            let position = CMTime(seconds: min(elapsed, max(0, duration - 0.001)), preferredTimescale: 600)
+            let initialAsset = recording && command.kind == .loadVideo ? player.currentItem?.asset : nil
+            let frame = try await videoSnapshot(frames, position: position, refresh: refresh, initialAsset: initialAsset)
             state.frame = frame.0; state.pixels = frame.1
         }
         return state
     }
+    private func videoSnapshot(_ frames: MediaVideoFrames, position: CMTime, refresh: Bool,
+                               initialAsset: AVAsset?) async throws -> (MediaPlaybackFrame, Data) {
+        let displayTime = max(position, recordingVideoStart)
+        if let initialAsset {
+            if let frame = try await frames.snapshot(at: displayTime, refresh: false) {
+                return frame
+            }
+            // A player waiting at the first frame need not spend the normal seek budget before trying the poster.
+            if let poster = try? await frames.initialFrame(asset: initialAsset, at: displayTime) {
+                return poster
+            }
+            try Task.checkCancellation()
+        }
+        if let frame = try await frames.snapshot(at: displayTime, refresh: refresh) {
+            return frame
+        }
+        throw MediaFailure.unavailable
+    }
+
     /// Recording previews only. An empty volume list changes speed alone, for recordings whose
     /// tracks the host could not list.
     private func apply(_ mix: MediaPlaybackMix?, to player: AVPlayer) throws {
@@ -167,6 +197,6 @@ import TypefluxMediaProtocol
     public func stop() {
         player?.pause(); player?.replaceCurrentItem(with: nil); player = nil; frames = nil; audioTracks = []; rate = 1
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
-        endObserver = nil; ended = false
+        endObserver = nil; ended = false; recordingVideoStart = .zero
     }
 }

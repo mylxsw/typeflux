@@ -26,7 +26,6 @@ final class ScreenRecordingPublication: @unchecked Sendable {
     typealias Rename = @Sendable (Int32, String, String, Bool) throws -> Void
     let destination: URL
     let receiptURL: URL
-    let mayDiscardSession: Bool
     private let parent: AskSecureDirectory
     private let journal: AskSecureDirectory
     private let source: ClipboardPlaybackSource
@@ -53,13 +52,27 @@ final class ScreenRecordingPublication: @unchecked Sendable {
                         destination: URL?, protectedRoot: URL,
                         rename: @escaping Rename = { try ScreenRecordingPublication.renameFile($0, $1, $2, $3) },
                         beforeCopy: @escaping @Sendable () -> Void = {}) async throws -> ScreenRecordingPublication {
+        try await prepare(source: source, directory: directory, fileExtension: format.rawValue, name: name,
+                          destination: destination, protectedRoot: protectedRoot, rename: rename, beforeCopy: beforeCopy)
+    }
+
+    static func prepareOriginal(source: URL, directory: URL, name: String,
+                                protectedRoot: URL) async throws -> ScreenRecordingPublication {
+        try await prepare(source: source, directory: directory, fileExtension: "mov", name: name,
+                          destination: nil, protectedRoot: protectedRoot)
+    }
+
+    private static func prepare(source: URL, directory: URL, fileExtension: String, name: String?,
+                        destination: URL?, protectedRoot: URL,
+                        rename: @escaping Rename = { try ScreenRecordingPublication.renameFile($0, $1, $2, $3) },
+                        beforeCopy: @escaping @Sendable () -> Void = {}) async throws -> ScreenRecordingPublication {
         try Task.checkCancellation()
         let slot = try slots.acquire(bytes: 1), cancelled = AskSearchCancellation()
         return try await withTaskCancellationHandler {
             let result = try await Task.detached(priority: .utility) {
                 beforeCopy()
                 if cancelled.isCancelled { throw CancellationError() }
-                return try Self(source: source, directory: directory, format: format, name: name,
+                return try Self(source: source, directory: directory, fileExtension: fileExtension, name: name,
                          destination: destination, protectedRoot: protectedRoot, slot: slot, rename: rename,
                          cancelled: { cancelled.isCancelled })
             }.value
@@ -67,36 +80,38 @@ final class ScreenRecordingPublication: @unchecked Sendable {
             return result
         } onCancel: { cancelled.cancel() }
     }
-    private init(source url: URL, directory: URL, format: ScreenRecordingFormat, name: String?, destination chosen: URL?,
+    private init(source url: URL, directory: URL, fileExtension: String, name: String?, destination chosen: URL?,
                  protectedRoot: URL, slot: AskToolPixelBudget.Lease, rename: @escaping Rename,
                  cancelled: () -> Bool) throws {
         guard directory.isFileURL, directory.path.utf8.count <= 4096 else { throw Failure.unavailable }
         source = try ClipboardPlaybackSource(url, limit: Self.maximumBytes)
         self.slot = slot; self.rename = rename
+        let root = try AskSecureDirectory.openRoot(protectedRoot, create: true, privateRoot: false).url.path
+        let requestedPath = directory.resolvingSymlinksInPath().path
+        let resolvedRoot = URL(fileURLWithPath: root).resolvingSymlinksInPath().path
+        guard requestedPath != resolvedRoot, !requestedPath.hasPrefix(resolvedRoot + "/") else { throw Failure.unavailable }
         parent = try AskSecureDirectory.openRoot(directory, create: true, privateRoot: false)
         self.directory = try parent.url
-        let root = try AskSecureDirectory.openRoot(protectedRoot, create: true, privateRoot: false).url.path
         guard self.directory.path != root, !self.directory.path.hasPrefix(root + "/") else { throw Failure.unavailable }
         journal = try AskSecureDirectory.openRoot(url.deletingLastPathComponent(), create: false, privateRoot: false)
         let entries = journal.entries(limit: 1025)
         guard entries.count <= 1024, entries.filter({ $0.hasPrefix(".publication-") }).count < 16 else { throw Failure.unavailable }
-        mayDiscardSession = entries.contains(url.lastPathComponent) && entries.contains("source.mov") && entries.contains("options.json")
-            && entries.allSatisfy { ["source.mov", "options.json", url.lastPathComponent].contains($0) }
         if let chosen {
             guard chosen.isFileURL, chosen.deletingLastPathComponent().standardizedFileURL == directory.standardizedFileURL,
                   AskSecureDirectory.validName(chosen.lastPathComponent), chosen.lastPathComponent.utf8.count <= 255
             else { throw Failure.unavailable }
             target = chosen.lastPathComponent
+            expected = try Self.identity(parent, target)
         } else {
             let base = ScreenRecordingLayout.fileName(name ?? "Typeflux Recording")
             var candidate: String?
             for suffix in 0..<10_000 {
-                let name = base + (suffix == 0 ? "" : " (\(suffix + 1))") + "." + format.rawValue
+                let name = base + (suffix == 0 ? "" : " (\(suffix + 1))") + "." + fileExtension
                 if try Self.identity(parent, name) == nil { candidate = name; break }
             }
             guard let candidate else { throw Failure.unavailable }; target = candidate
+            expected = nil
         }
-        expected = try Self.identity(parent, target)
         self.destination = self.directory.appendingPathComponent(target)
         let id = UUID(); stage = ".typeflux-recording-" + id.uuidString
         receiptURL = url.deletingLastPathComponent().appendingPathComponent(".publication-" + id.uuidString + ".json")
