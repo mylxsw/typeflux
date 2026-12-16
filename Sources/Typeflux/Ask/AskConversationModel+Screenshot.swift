@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import TypefluxMediaProtocol
 
 /// A screenshot handed to the launcher: the image, for a question about it, and its text,
 /// read on this Mac from the moment it arrives.
@@ -50,7 +51,17 @@ extension AskConversationModel: ScreenshotFollowUpHandling {
         let original = session()
         let recognition = Task { [weak self] in
             do {
-                let result = try await recognizer.recognizeText(in: .image(picture))
+                let result: RecognizedText
+                do {
+                    result = try await recognizer.recognizeText(in: .image(picture))
+                } catch MediaFailure.unavailable {
+                    // Allow the worker's first one-second recovery window to pass.
+                    // Only the current screenshot may start a fresh request.
+                    try await Task.sleep(for: .milliseconds(1250))
+                    try Task.checkCancellation()
+                    guard let self, self.session()?.owner == original?.owner else { throw CancellationError() }
+                    result = try await recognizer.recognizeText(in: .image(picture))
+                }
                 try Task.checkCancellation()
                 guard let self, self.session()?.owner == original?.owner else { throw CancellationError() }
                 return result

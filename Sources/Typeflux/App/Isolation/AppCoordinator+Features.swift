@@ -123,9 +123,15 @@ extension AppCoordinator {
         }
     }
 
+    private var needsCaptureRecovery: Bool {
+        FeatureProcess.role == .screenshot && di.screenshotCoordinator.needsCaptureRecovery
+    }
+
     func publishFeatureStatus() {
         if FeatureProcess.enabled, featureIdleRequest == nil,
-           featureIdlePolicy.shouldRetire(role: FeatureProcess.role, blocked: !allowsFeatureRetirement, uptime: ProcessInfo.processInfo.systemUptime) {
+           featureIdlePolicy.shouldRetire(role: FeatureProcess.role, blocked: !allowsFeatureRetirement,
+                                          uptime: ProcessInfo.processInfo.systemUptime,
+                                          needsCaptureRecovery: needsCaptureRecovery) {
             featureIdleRequest = Task { [weak self] in
                 defer { self?.featureIdleRequest = nil }
                 _ = try? await FeatureProcess.route(.init(destination: .host, action: "retireFeature", payload: Data(FeatureProcess.role.rawValue.utf8)))
@@ -282,7 +288,8 @@ extension AppCoordinator {
             let snapshot = try JSONDecoder().decode(FeatureIndexSnapshot.self, from: command.payload)
             AskFileIndex.shared.applyRemoteStatus(snapshot.names)
             SemanticFileSearchService.shared.applyRemoteSnapshot(snapshot.content)
-        case "idleAllowed": return try JSONEncoder().encode(allowsFeatureRetirement)
+        case "idleAllowed":
+            return try JSONEncoder().encode(allowsFeatureRetirement && (FeatureProcess.role != .screenshot || needsCaptureRecovery))
         case "ping": return Data()
         case "recoverModule":
             let request = try JSONDecoder().decode(FeatureModuleRecovery.self, from: command.payload)
