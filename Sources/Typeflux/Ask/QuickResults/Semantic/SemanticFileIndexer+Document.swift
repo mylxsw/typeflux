@@ -25,6 +25,9 @@ extension SemanticFileIndexer {
                 try store.record(.vectorReusedFiles)
                 return .done
             }
+            if let job = try store.job(path), job.state == .skipped,
+               job.version == SemanticFileStore.version(metadata), job.recipe == SemanticFileStore.mediaRecipe(path),
+               job.reason == "media-encoding-failed" { return .skipped }
             guard let media else { return .skipped }
             return try indexMedia(path, metadata: metadata, scope: scope, store: store, reader: reader,
                                   encoder: encoder, media: media, cancelled: cancelled, waitForIdle: waitForIdle) ?
@@ -49,6 +52,9 @@ extension SemanticFileIndexer {
             } catch {
                 if cancelled() {
                     throw CancellationError()
+                }
+                if let reader = reader as? SemanticScopedFileReader, reader.isUnavailable(after: error) {
+                    throw Failure.serviceUnavailable
                 }
                 try store.skipUnavailable(path, reason: "metadata-unavailable")
                 throw error

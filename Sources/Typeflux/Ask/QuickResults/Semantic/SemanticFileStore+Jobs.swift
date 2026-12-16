@@ -42,6 +42,11 @@ extension SemanticFileStore {
             CREATE INDEX IF NOT EXISTS work_priority ON work_queue(priority,turn);
             CREATE INDEX IF NOT EXISTS chunk_generation ON chunks(path,generation);
             """)
+            try addColumn("jobs", name: "encoding_failures", declaration: "INTEGER NOT NULL DEFAULT 0")
+            try addColumn("work_queue", name: "retry_after", declaration: "REAL")
+            try sql("""
+                CREATE INDEX IF NOT EXISTS work_encoding_retry ON work_queue(retry_after) WHERE retry_after IS NOT NULL
+                """)
             try addColumn("jobs", name: "recipe", declaration: "TEXT NOT NULL DEFAULT ''")
             try addColumn("jobs", name: "processing_seconds", declaration: "REAL")
             try addColumn("jobs", name: "completed_at", declaration: "REAL")
@@ -280,6 +285,37 @@ extension SemanticFileStore {
         }
     }
 
+    /// A refusal belongs to the current file version. Keep extraction and vector checkpoints.
+    func recordEncodingFailure(_ path: String, retryable: Bool, cancelled: () -> Bool) throws -> JobState {
+        let delays: [TimeInterval] = [2, 15]
+        let reason = SemanticMediaPriority.of(path) == .document ? "encoding-failed" : "media-encoding-failed"
+        return try lock.withLock {
+            try transaction {
+                if cancelled() { throw CancellationError() }
+                try execute("UPDATE jobs SET encoding_failures=encoding_failures+1,reason=? WHERE path=?",
+                            [reason, path])
+                let row = try statement("SELECT encoding_failures FROM jobs WHERE path=?")
+                let attempts: Int
+                do {
+                    defer { sqlite3_finalize(row) }
+                    bind(row, [path])
+                    guard sqlite3_step(row) == SQLITE_ROW else { throw Failure.database }
+                    attempts = Int(sqlite3_column_int64(row, 0))
+                }
+                if retryable, delays.indices.contains(attempts - 1) {
+                    try execute("UPDATE jobs SET state='partial' WHERE path=?", [path])
+                    try execute("UPDATE work_queue SET retry_after=? WHERE path=?",
+                                [Date.now.timeIntervalSince1970 + delays[attempts - 1], path])
+                    try recordLocked(.failures)
+                    return .partial
+                }
+                try execute("UPDATE jobs SET state='skipped' WHERE path=?", [path])
+                try recordLocked(.failures)
+                return .skipped
+            }
+        }
+    }
+
     func skipUnavailable(_ path: String, reason: String) throws {
         try lock.withLock {
             try transaction {
@@ -310,13 +346,11 @@ extension SemanticFileStore {
         try lock.withLock {
             let row = try statement("""
             SELECT w.path FROM work_queue w WHERE priority=?
-            AND (w.path IN (SELECT path FROM discovery) OR NOT EXISTS(
-                SELECT 1 FROM scan_directories d WHERE d.state<>'done'
-                AND (d.path='/' OR w.path=d.path OR substr(w.path,1,length(d.path)+1)=d.path||'/')))
+            AND (w.retry_after IS NULL OR w.retry_after<=?) AND \(Self.eligibleWork)
             ORDER BY turn LIMIT 1
             """)
             defer { sqlite3_finalize(row) }
-            bind(row, [priority.rawValue])
+            bind(row, [priority.rawValue, Date.now.timeIntervalSince1970])
             let step = sqlite3_step(row)
             guard step == SQLITE_ROW || step == SQLITE_DONE else { throw Failure.database }
             return step == SQLITE_ROW ? string(row, 0) : nil

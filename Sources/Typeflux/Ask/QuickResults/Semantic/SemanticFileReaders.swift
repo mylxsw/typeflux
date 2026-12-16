@@ -178,6 +178,10 @@ final class SemanticScopedFileReader: AskFileReading, @unchecked Sendable {
         self.lane = lane; self.token = token; self.generation = generation
     }
 
+    func isUnavailable(after error: Error) -> Bool {
+        !lane.permits(generation) || (error as? AskFileReadError) == .unavailable
+    }
+
     func read(_ request: AskFileReadRequest, isCancelled: () -> Bool) throws -> AskFileReadResponse {
         try lane.perform(token, generation: generation, cancelled: isCancelled) { reader in
             try reader.read(request, isCancelled: { token.isCancelled || isCancelled() || !lane.permits(generation) })

@@ -50,6 +50,9 @@ final class ModuleAdmission: @unchecked Sendable {
     private let lock = NSLock()
     private var enabled = true
     private var terminated = false
+    private var revocation = UUID()
+
+    var revocationID: UUID { lock.withLock { revocation } }
     private var dependencies: [ModuleHealthChannel] = []
 
     var permitsWork: Bool {
@@ -62,10 +65,16 @@ final class ModuleAdmission: @unchecked Sendable {
     }
 
     func setEnabled(_ enabled: Bool) {
-        lock.withLock { self.enabled = enabled && !terminated }
+        lock.withLock {
+            if self.enabled && !enabled { revocation = UUID() }
+            self.enabled = enabled && !terminated
+        }
     }
 
     func shutdown() {
-        lock.withLock { terminated = true; enabled = false }
+        lock.withLock {
+            revocation = UUID()
+            terminated = true; enabled = false
+        }
     }
 }

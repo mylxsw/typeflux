@@ -170,7 +170,7 @@ struct SemanticIndexDetailsView: View {
                 Text(AskLauncherSearchSettings.abbreviate((item.path as NSString).deletingLastPathComponent))
                     .font(.system(size: 11)).foregroundStyle(TFColors.textTertiary)
                     .lineLimit(1).truncationMode(.middle)
-                if let reason = item.reason {
+                if let reason = item.visibleReason {
                     Text(L(SemanticProcessingPresentation.reasonKey(reason)))
                         .font(.system(size: 11)).foregroundStyle(TFColors.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -178,7 +178,7 @@ struct SemanticIndexDetailsView: View {
                 Text(SemanticProcessingPresentation.progress(item))
                     .font(.system(size: 11)).foregroundStyle(TFColors.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
-                if retryFailed.contains(item.path) {
+                if item.canRetry, retryFailed.contains(item.path) {
                     Text(L("semantic.details.retryUnavailable"))
                         .font(.system(size: 11)).foregroundStyle(TFColors.textSecondary)
                 }

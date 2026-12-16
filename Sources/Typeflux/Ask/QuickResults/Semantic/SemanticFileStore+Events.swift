@@ -71,15 +71,30 @@ extension SemanticFileStore {
         }
     }
 
+    static let eligibleWork = """
+        (w.path IN (SELECT path FROM discovery) OR NOT EXISTS(
+            SELECT 1 FROM scan_directories d WHERE d.state<>'done'
+            AND (d.path='/' OR w.path=d.path OR substr(w.path,1,length(d.path)+1)=d.path||'/')))
+        """
+
+    func encodingRetryDelay(now: Date = .now) throws -> TimeInterval? {
+        try lock.withLock {
+            let row = try statement("SELECT MIN(w.retry_after) FROM work_queue w WHERE w.retry_after IS NOT NULL AND \(Self.eligibleWork)")
+            defer { sqlite3_finalize(row) }
+            guard sqlite3_step(row) == SQLITE_ROW else { throw Failure.database }
+            guard sqlite3_column_type(row, 0) != SQLITE_NULL else { return nil }
+            return max(0, sqlite3_column_double(row, 0) - now.timeIntervalSince1970)
+        }
+    }
+
     func hasQueuedWork() throws -> Bool {
         try lock.withLock {
             let row = try statement("""
-            SELECT 1 FROM work_queue w WHERE w.path IN (SELECT path FROM discovery) OR NOT EXISTS(
-                SELECT 1 FROM scan_directories d WHERE d.state<>'done' AND
-                (d.path='/' OR w.path=d.path OR substr(w.path,1,length(d.path)+1)=d.path||'/'))
+            SELECT 1 FROM work_queue w WHERE (w.retry_after IS NULL OR w.retry_after<=?) AND \(Self.eligibleWork)
             UNION ALL SELECT 1 FROM scan_requests LIMIT 1
             """)
             defer { sqlite3_finalize(row) }
+            bind(row, [Date.now.timeIntervalSince1970])
             let step = sqlite3_step(row)
             guard step == SQLITE_ROW || step == SQLITE_DONE else { throw Failure.database }
             return step == SQLITE_ROW
