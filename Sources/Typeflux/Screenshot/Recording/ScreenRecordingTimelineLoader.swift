@@ -42,7 +42,7 @@ final class ScreenRecordingTimelineLoader: @unchecked Sendable {
                             tracks: value.tracks,
                             size: .init(width: value.width, height: value.height), fps: value.fps,
                             fileBytes: Int64(source.bytes), audio: value.audio, duration: value.duration,
-                            audioTrackCount: value.audioTrackCount, validatedSource: metadataOnly ? source : nil)
+                            audioTrackCount: value.audioTrackCount)
                     }
                 try source.check()
                 if cancelled() { throw CancellationError() }

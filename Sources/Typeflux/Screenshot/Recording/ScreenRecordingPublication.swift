@@ -6,6 +6,7 @@ import Foundation
 final class ScreenRecordingPublication: @unchecked Sendable {
     static let maximumBytes = 8 * 1024 * 1024 * 1024
     private static let slots = AskToolPixelBudget(limit: 2)
+    private static let inspectionSlots = AskToolPixelBudget(limit: 2)
     struct Receipt: Codable, Equatable {
         enum Phase: String, Codable { case preparing, prepared, committing, published, unknown, cancelled }
         var id: UUID
@@ -56,14 +57,34 @@ final class ScreenRecordingPublication: @unchecked Sendable {
                           destination: destination, protectedRoot: protectedRoot, rename: rename, beforeCopy: beforeCopy)
     }
 
-    static func prepareOriginal(source: URL, directory: URL, name: String,
+    static func validateOriginal(_ source: ClipboardPlaybackSource) async throws {
+        let slot = try inspectionSlots.acquire(bytes: 1)
+        let inspection = Task.detached(priority: .utility) {
+            defer { withExtendedLifetime(slot) {} }
+            try Task.checkCancellation()
+            let input = open(source.url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+            guard input >= 0 else { throw Failure.unavailable }
+            defer { close(input) }
+            _ = try checkedInput(input, source: source)
+            var movie = OriginalMovie(descriptor: input)
+            try movie.validate(length: UInt64(source.bytes))
+            _ = try checkedInput(input, source: source)
+            try source.check()
+        }
+        try await withTaskCancellationHandler {
+            try await inspection.value
+            try Task.checkCancellation()
+        } onCancel: { inspection.cancel() }
+    }
+
+    static func prepareOriginal(source: ClipboardPlaybackSource, directory: URL, name: String,
                                 protectedRoot: URL) async throws -> ScreenRecordingPublication {
-        try await prepare(source: source, directory: directory, fileExtension: "mov", name: name,
-                          destination: nil, protectedRoot: protectedRoot)
+        try await prepare(source: source.url, directory: directory, fileExtension: "mov", name: name,
+                          destination: nil, protectedRoot: protectedRoot, expectedSource: source)
     }
 
     private static func prepare(source: URL, directory: URL, fileExtension: String, name: String?,
-                        destination: URL?, protectedRoot: URL,
+                        destination: URL?, protectedRoot: URL, expectedSource: ClipboardPlaybackSource? = nil,
                         rename: @escaping Rename = { try ScreenRecordingPublication.renameFile($0, $1, $2, $3) },
                         beforeCopy: @escaping @Sendable () -> Void = {}) async throws -> ScreenRecordingPublication {
         try Task.checkCancellation()
@@ -73,7 +94,7 @@ final class ScreenRecordingPublication: @unchecked Sendable {
                 beforeCopy()
                 if cancelled.isCancelled { throw CancellationError() }
                 return try Self(source: source, directory: directory, fileExtension: fileExtension, name: name,
-                         destination: destination, protectedRoot: protectedRoot, slot: slot, rename: rename,
+                         destination: destination, protectedRoot: protectedRoot, expectedSource: expectedSource, slot: slot, rename: rename,
                          cancelled: { cancelled.isCancelled })
             }.value
             try Task.checkCancellation()
@@ -81,10 +102,12 @@ final class ScreenRecordingPublication: @unchecked Sendable {
         } onCancel: { cancelled.cancel() }
     }
     private init(source url: URL, directory: URL, fileExtension: String, name: String?, destination chosen: URL?,
-                 protectedRoot: URL, slot: AskToolPixelBudget.Lease, rename: @escaping Rename,
+                 protectedRoot: URL, expectedSource: ClipboardPlaybackSource?,
+                 slot: AskToolPixelBudget.Lease, rename: @escaping Rename,
                  cancelled: () -> Bool) throws {
         guard directory.isFileURL, directory.path.utf8.count <= 4096 else { throw Failure.unavailable }
         source = try ClipboardPlaybackSource(url, limit: Self.maximumBytes)
+        guard expectedSource == nil || source == expectedSource else { throw Failure.changed }
         self.slot = slot; self.rename = rename
         let root = try AskSecureDirectory.openRoot(protectedRoot, create: true, privateRoot: false).url.path
         let requestedPath = directory.resolvingSymlinksInPath().path
@@ -123,11 +146,7 @@ final class ScreenRecordingPublication: @unchecked Sendable {
         defer { close(output); if !complete { try? parent.remove(stage) } }
         let input = open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
         guard input >= 0 else { throw Failure.unavailable }; defer { close(input) }
-        var info = stat()
-        guard fstat(input, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1,
-              info.st_size == source.bytes, info.st_dev == source.device, info.st_ino == source.inode,
-              info.st_mtimespec.tv_sec == source.modified, info.st_mtimespec.tv_nsec == source.modifiedNanos,
-              info.st_ctimespec.tv_sec == source.changed, info.st_ctimespec.tv_nsec == source.changedNanos else { throw Failure.changed }
+        var info = try Self.checkedInput(input, source: source)
         let before = Identity(info)
         var buffer = [UInt8](repeating: 0, count: 64 * 1024), total = 0
         while true {
@@ -153,6 +172,15 @@ final class ScreenRecordingPublication: @unchecked Sendable {
         try Self.write(receipt, in: journal, name: receiptURL.lastPathComponent)
         complete = true
     }
+    private static func checkedInput(_ input: Int32, source: ClipboardPlaybackSource) throws -> stat {
+        var info = stat()
+        guard fstat(input, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1,
+              info.st_size == source.bytes, info.st_dev == source.device, info.st_ino == source.inode,
+              info.st_mtimespec.tv_sec == source.modified, info.st_mtimespec.tv_nsec == source.modifiedNanos,
+              info.st_ctimespec.tv_sec == source.changed, info.st_ctimespec.tv_nsec == source.changedNanos else { throw Failure.changed }
+        return info
+    }
+
     /// Small descriptor-relative commit, no IPC or suspension after authorization.
     @MainActor func commit(authorize: () -> Bool) throws -> URL {
         guard lock.withLock({ if attempted { return false }; attempted = true; return true }) else { throw Failure.duplicate }
@@ -198,6 +226,85 @@ final class ScreenRecordingPublication: @unchecked Sendable {
         guard renameat(directory.descriptor, temporary, directory.descriptor, name) == 0 else { throw Failure.unavailable }
     }
     deinit { if !preserveStage { try? parent.remove(stage) }; withExtendedLifetime(slot) {} }
+}
+
+/// Bounded QuickTime structure inspection for saving original bytes. No codec or sample payload is loaded.
+private struct OriginalMovie {
+    let descriptor: Int32
+    private var remainingBoxes = 1024
+
+    init(descriptor: Int32) { self.descriptor = descriptor }
+
+    private struct Box {
+        let kind: String
+        let contents: Range<UInt64>
+    }
+
+    mutating func validate(length: UInt64) throws {
+        let topLevel = try boxes(in: 0..<length)
+        let payloads = topLevel.filter { $0.kind == "mdat" && !$0.contents.isEmpty }.map(\.contents)
+        guard !payloads.isEmpty, let movie = topLevel.first(where: { $0.kind == "moov" }) else {
+            throw ScreenRecordingPublication.Failure.unavailable
+        }
+        let movieBoxes = try boxes(in: movie.contents)
+        guard movieBoxes.contains(where: { $0.kind == "mvhd" && $0.contents.count >= 20 }) else {
+            throw ScreenRecordingPublication.Failure.unavailable
+        }
+        for track in movieBoxes where track.kind == "trak" {
+            guard let media = try child("mdia", of: track),
+                  let handler = try child("hdlr", of: media), handler.contents.count >= 12,
+                  try read(handler.contents.lowerBound + 8, count: 4).elementsEqual("vide".utf8),
+                  let info = try child("minf", of: media), let table = try child("stbl", of: info)
+            else { continue }
+            let offsets = try boxes(in: table.contents).first { $0.kind == "stco" || $0.kind == "co64" }
+            guard let offsets, offsets.contents.count >= 8 else { continue }
+            let start = offsets.contents.lowerBound
+            let count = try integer(start + 4, width: 4)
+            let stride: UInt64 = offsets.kind == "stco" ? 4 : 8
+            guard count > 0, count * stride == UInt64(offsets.contents.count - 8) else { continue }
+            let first = try integer(start + 8, width: Int(stride))
+            let last = try integer(start + 8 + (count - 1) * stride, width: Int(stride))
+            if payloads.contains(where: { $0.contains(first) }) && payloads.contains(where: { $0.contains(last) }) { return }
+        }
+        throw ScreenRecordingPublication.Failure.unavailable
+    }
+
+    private mutating func child(_ kind: String, of parent: Box) throws -> Box? {
+        try boxes(in: parent.contents).first { $0.kind == kind }
+    }
+
+    private mutating func boxes(in bounds: Range<UInt64>) throws -> [Box] {
+        var offset = bounds.lowerBound
+        var result: [Box] = []
+        while offset < bounds.upperBound {
+            try Task.checkCancellation()
+            let available = bounds.upperBound - offset
+            guard remainingBoxes > 0, available >= 8 else { throw ScreenRecordingPublication.Failure.unavailable }
+            remainingBoxes -= 1
+            let size32 = try integer(offset, width: 4)
+            let header: UInt64 = size32 == 1 ? 16 : 8
+            guard available >= header else { throw ScreenRecordingPublication.Failure.unavailable }
+            let size = size32 == 1 ? try integer(offset + 8, width: 8) : size32
+            // An unspecified extent cannot prove that a recorder's media payload was fully written.
+            guard size >= header, size <= available else { throw ScreenRecordingPublication.Failure.unavailable }
+            let kind = String(decoding: try read(offset + 4, count: 4), as: UTF8.self)
+            result.append(.init(kind: kind, contents: (offset + header)..<(offset + size)))
+            offset += size
+        }
+        return result
+    }
+
+    private func integer(_ offset: UInt64, width: Int) throws -> UInt64 {
+        try read(offset, count: width).reduce(UInt64(0)) { ($0 << 8) | UInt64($1) }
+    }
+
+    private func read(_ offset: UInt64, count: Int) throws -> [UInt8] {
+        var bytes = [UInt8](repeating: 0, count: count)
+        guard pread(descriptor, &bytes, count, off_t(offset)) == count else {
+            throw ScreenRecordingPublication.Failure.unavailable
+        }
+        return bytes
+    }
 }
 
 /// Poll a single latest value; native callbacks cannot enqueue unbounded MainActor tasks.

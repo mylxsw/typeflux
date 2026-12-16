@@ -148,7 +148,9 @@ struct RecordingPreviewRecoveryTests {
         fixture.model.start(); await fixture.model.pendingTask?.value
         fixture.model.stop(); await fixture.model.pendingTask?.value
         let source = try #require(fixture.model.sourceURL)
-        try await SettingsBehaviorTestSupport.wait { fixture.model.canSaveOriginal }
+        try await SettingsBehaviorTestSupport.wait {
+            fixture.model.canSaveOriginal && fixture.model.canExport && fixture.model.media.size.width > 0
+        }
         print("Synthetic region finished and metadata ready: \(started.duration(to: .now))")
         #expect(fixture.model.playback.failed && fixture.model.canExport)
         #expect(abs(fixture.model.duration - 12.47) < 0.05)
@@ -215,6 +217,98 @@ struct RecordingPreviewRecoveryTests {
         }
         await fixture.clean()
         await registry.shutdown()
+    }
+
+    private func previewWithoutMediaServices() async throws -> (ScreenRecordingCoordinatorTests.Fixture, URL) {
+        let fixture = fixture(failures: .max)
+        fixture.model.loadMetadata = { _ in throw MediaFailure.unavailable }
+        fixture.model.loadTimeline = { _ in throw MediaFailure.unavailable }
+        await preview(fixture)
+        try await SettingsBehaviorTestSupport.wait { fixture.model.canSaveOriginal && !fixture.model.isTimelineLoading }
+        #expect(fixture.model.playback.failed && !fixture.model.canExport)
+        return (fixture, try #require(fixture.model.sourceURL))
+    }
+
+    @Test func originalSaveUsesNoMediaServiceAndPreservesBytes() async throws {
+        let (fixture, source) = try await previewWithoutMediaServices()
+        let original = try Data(contentsOf: source)
+        let folder = fixture.model.destinationDirectory
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        fixture.model.fileName = "Offline media services"
+        let existing = folder.appendingPathComponent("Offline media services.mov")
+        try Data([42]).write(to: existing)
+        _ = NSApplication.shared
+        let attribute = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
+        let previous = NSApp.accessibilityAttributeValue(attribute)
+        NSApp.accessibilitySetValue(true, forAttribute: attribute)
+        defer { NSApp.accessibilitySetValue(previous ?? false, forAttribute: attribute) }
+        try await SettingsBehaviorTestSupport.withWindow(ScreenRecordingPreviewView(model: fixture.model),
+                                                         width: 920, height: 632) { _, content in
+            try SettingsBehaviorTestSupport.button(L("recording.saveOriginal"), in: content).press()
+            await fixture.model.pendingTask?.value
+            try await SettingsBehaviorTestSupport.wait { fixture.model.originalSavedURL != nil }
+            let bitmap = try #require(content.bitmapImageRepForCachingDisplay(in: content.bounds))
+            content.cacheDisplay(in: content.bounds, to: bitmap)
+            try ScreenshotSnapshotSupport.write(#require(bitmap.cgImage), name: "recording-original-all-helpers-unavailable")
+        }
+        let saved = try #require(fixture.model.originalSavedURL)
+        #expect(saved.lastPathComponent == "Offline media services (2).mov")
+        #expect(try Data(contentsOf: saved) == original)
+        #expect(try Data(contentsOf: existing) == Data([42]))
+        #expect(try Data(contentsOf: source) == original)
+        await fixture.clean()
+    }
+
+    @Test func originalSaveIsRevokedOnAccountChangeAndClose() async throws {
+        let (fixture, source) = try await previewWithoutMediaServices()
+        let original = try Data(contentsOf: source)
+        let folder = fixture.model.destinationDirectory
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        fixture.model.saveOriginal()
+        NotificationCenter.default.post(name: .authDidLogout, object: nil)
+        await fixture.model.pendingTask?.value
+        #expect(!fixture.model.canSaveOriginal && fixture.model.originalSavedURL == nil)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).isEmpty)
+        #expect(try Data(contentsOf: source) == original)
+
+        fixture.model.cancel(keepRecording: true); await fixture.model.pendingTask?.value
+        fixture.model.recover(source); await fixture.model.pendingTask?.value
+        try await SettingsBehaviorTestSupport.wait { fixture.model.canSaveOriginal }
+        let presenter = ScreenRecordingWindowController(settings: SettingsStore(defaults: UserDefaults(suiteName: fixture.suite)!),
+                                                        preview: ScreenRecordingVisualTests.Devices())
+        presenter.show(fixture.model)
+        let window = try #require(presenter.window)
+        fixture.model.saveOriginal()
+        #expect(!presenter.windowShouldClose(window))
+        await fixture.model.pendingTask?.value
+        presenter.hide()
+        #expect(fixture.model.state == .idle)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).isEmpty)
+        #expect(try Data(contentsOf: source) == original)
+
+        fixture.model.recover(source); await fixture.model.pendingTask?.value
+        try await SettingsBehaviorTestSupport.wait { fixture.model.canSaveOriginal }
+        fixture.model.cancel(); await fixture.model.pendingTask?.value
+        #expect(!FileManager.default.fileExists(atPath: source.path))
+        await fixture.clean()
+    }
+
+    @Test func originalCheckRejectsTruncationAndReplacement() async throws {
+        let (fixture, source) = try await previewWithoutMediaServices()
+        let original = try Data(contentsOf: source)
+        let probe = fixture.root.appendingPathComponent("probe.mov")
+        for bad in [Data(), Data(repeating: 0, count: 128), original.dropLast()] {
+            try bad.write(to: probe)
+            await #expect(throws: (any Error).self) {
+                let candidate = try ClipboardPlaybackSource(probe)
+                try await ScreenRecordingPublication.validateOriginal(candidate)
+            }
+        }
+        try original.write(to: source, options: .atomic)
+        fixture.model.saveOriginal(); await fixture.model.pendingTask?.value
+        #expect(fixture.model.originalSavedURL == nil && fixture.model.error == L("recording.originalSaveFailed"))
+        #expect(try Data(contentsOf: source) == original)
+        await fixture.clean()
     }
 
     @Test func reloadRetriesFailedTimelineAndKeepsTrimSpeedAndTrackChoices() async throws {

@@ -64,7 +64,11 @@ final class ScreenRecordingCoordinator: ObservableObject {
     private static let exportAdmissions = AskToolPixelBudget(limit: 2)
     @Published private(set) var savingOriginal = false
     @Published private(set) var originalSavedURL: URL?
-    private var validatedOriginal: ClipboardPlaybackSource?
+    private var originalSource: ClipboardPlaybackSource?
+    @Published private var originalReady = false
+    private var originalRejected = false
+    private var originalTask: Task<Void, Never>?
+    private var didLoadMetadata = false
     @Published private(set) var isTimelineLoading = false
     private var mediaTask: Task<Void, Never>?
     private var mediaLoadID: UUID?
@@ -161,7 +165,10 @@ final class ScreenRecordingCoordinator: ObservableObject {
             }
         }
     }
-    deinit { accountObservers.forEach(NotificationCenter.default.removeObserver); pendingTask?.cancel(); mediaTask?.cancel() }
+    deinit {
+        accountObservers.forEach(NotificationCenter.default.removeObserver)
+        pendingTask?.cancel(); mediaTask?.cancel(); originalTask?.cancel()
+    }
 }
 
 extension ScreenRecordingCoordinator {
@@ -346,6 +353,9 @@ extension ScreenRecordingCoordinator {
         previewAuthorized = true
         previewScope.setVisible(true)
         let access = previewAccess(for: url)
+        if files.ownsSource(url) {
+            originalSource = try? ClipboardPlaybackSource(url, limit: ScreenRecordingPublication.maximumBytes)
+        }
         duration = 0; trimStart = 0; trimEnd = 0
         originalSavedURL = nil
         edit = ScreenRecordingEdit(); playback.setMix(nil)
@@ -358,6 +368,7 @@ extension ScreenRecordingCoordinator {
         state = .preview
         present(self)
         guard access.allows() else { throw CancellationError() }
+        validateOriginal(access: access)
         loadPreviewTimeline(url, access: access)
         await preparePlayback(url, access: access)
     }
@@ -388,7 +399,7 @@ extension ScreenRecordingCoordinator {
     private func loadPreviewTimeline(_ url: URL, access: AskImagePresentationAccess) {
         guard mediaTask == nil else { return }
         let load = loadTimeline, metadata = loadMetadata
-        let needsMetadata = validatedOriginal == nil
+        let needsMetadata = !didLoadMetadata
         let id = UUID()
         mediaLoadID = id
         isTimelineLoading = true
@@ -404,12 +415,16 @@ extension ScreenRecordingCoordinator {
                 do {
                     let result = try await metadata(url)
                     guard let self, !Task.isCancelled, access.allows() else { return }
-                    validatedOriginal = result.validatedSource
+                    didLoadMetadata = true
                     applyTimeline(result)
                     // Audio availability here describes tracks, not completed waveform extraction.
                     if result.audio != .absent { media.audio = nil }
                 } catch {
                     guard !Task.isCancelled, access.allows() else { return }
+                    if (error as? MediaFailure) == .unreadable {
+                        self?.originalRejected = true
+                        self?.originalReady = false
+                    }
                     Self.logPreviewFailure(error, stage: "metadata")
                 }
             }
@@ -456,7 +471,9 @@ extension ScreenRecordingCoordinator {
         previewAuthorized = false; previewScope.invalidate(); playback.stop()
         mediaTask?.cancel()
         isTimelineLoading = false
-        validatedOriginal = nil
+        originalTask?.cancel(); originalTask = nil
+        originalSource = nil; originalReady = false; originalRejected = false
+        didLoadMetadata = false
         media = ScreenRecordingPreviewMedia()
         if state == .exporting { pendingTask?.cancel() }
     }
@@ -472,7 +489,8 @@ extension ScreenRecordingCoordinator {
         let access = previewAccess(for: sourceURL)
         playback.stop()
         playback.load(sourceURL, access: access)
-        if validatedOriginal == nil || media.thumbnails.isEmpty || media.audio == .unavailable {
+        validateOriginal(access: access)
+        if !didLoadMetadata || media.thumbnails.isEmpty || media.audio == .unavailable {
             loadPreviewTimeline(sourceURL, access: access)
         }
         pendingTask = Task { [weak self] in
@@ -480,12 +498,27 @@ extension ScreenRecordingCoordinator {
         }
     }
 
+    private func validateOriginal(access: AskImagePresentationAccess) {
+        guard originalTask == nil, !originalReady, !originalRejected, let source = originalSource else { return }
+        originalTask = Task { [weak self] in
+            defer { if access.allows() { self?.originalTask = nil } }
+            do {
+                try await ScreenRecordingPublication.validateOriginal(source)
+                guard let self, !Task.isCancelled, access.allows(), !originalRejected else { return }
+                originalReady = true
+            } catch {
+                guard !Task.isCancelled, access.allows() else { return }
+                Self.logPreviewFailure(error, stage: "originalCheck")
+            }
+        }
+    }
+
     var canSaveOriginal: Bool {
-        state == .preview && previewAuthorized && validatedOriginal != nil
+        state == .preview && previewAuthorized && originalReady
     }
 
     func saveOriginal() {
-        guard canSaveOriginal, let original = validatedOriginal, original.url == sourceURL, files.ownsSource(original.url) else { return }
+        guard canSaveOriginal, let original = originalSource, original.url == sourceURL, files.ownsSource(original.url) else { return }
         let access = previewAccess(for: original.url)
         let directory = outputDirectory ?? saveDirectory()
         let name = ScreenRecordingLayout.fileName(fileName)
@@ -504,9 +537,10 @@ extension ScreenRecordingCoordinator {
             }
             do {
                 try original.check()
-                let publication = try await files.prepareOriginalPublication(original.url, in: directory, name: name)
+                let publication = try await files.prepareOriginalPublication(original, in: directory, name: name)
                 let published = try publication.commit { [weak self] in
-                    access.allows() && self?.state == .exporting && (try? original.check()) != nil
+                    access.allows() && self?.state == .exporting && self?.originalReady == true
+                        && (try? original.check()) != nil
                 }
                 self?.originalSavedURL = published
             } catch {
@@ -526,7 +560,7 @@ extension ScreenRecordingCoordinator {
         let admission: AskToolPixelBudget.Lease
         let original: ClipboardPlaybackSource
         do {
-            original = try validatedOriginal ?? ClipboardPlaybackSource(sourceURL, limit: ScreenRecordingPublication.maximumBytes)
+            original = try originalSource ?? ClipboardPlaybackSource(sourceURL, limit: ScreenRecordingPublication.maximumBytes)
             try original.check()
             admission = try Self.exportAdmissions.acquire(bytes: 1)
         }
