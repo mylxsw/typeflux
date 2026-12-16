@@ -103,6 +103,13 @@ struct FeatureProcessConsolidationTests {
         )) }
     }
 
+    @Test func `only an unblocked stalled screenshot worker retires`() {
+        var policy = FeatureIdlePolicy()
+        #expect(!policy.shouldRetire(role: .screenshot, blocked: true, uptime: 1, needsCaptureRecovery: true))
+        #expect(policy.shouldRetire(role: .screenshot, blocked: false, uptime: 2, needsCaptureRecovery: true))
+        #expect(!policy.shouldRetire(role: .screenshot, blocked: false, uptime: 3))
+    }
+
     @Test func `idle policy never retires voice and restarts its clock when work returns`() {
         var policy = FeatureIdlePolicy()
         func retire(role: FeatureRole, blocked: Bool, uptime: TimeInterval) -> Bool {
