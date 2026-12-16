@@ -43,6 +43,23 @@ struct ScreenRecordingFiles {
         ScreenRecordingEncodingOwnership.discard(canonical) { try? manager.removeItem(at: canonical) }
     }
 
+    func ownsSource(_ url: URL) -> Bool {
+        guard url.isFileURL, url.lastPathComponent == "source.mov" else { return false }
+        let session = url.deletingLastPathComponent()
+        guard session.standardizedFileURL.deletingLastPathComponent().path == root.standardizedFileURL.path,
+              let opened = try? AskSecureDirectory.openRoot(session, create: false, privateRoot: false),
+              let actual = try? opened.url,
+              let parent = try? AskSecureDirectory.openRoot(root, create: false, privateRoot: false),
+              let actualRoot = try? parent.url else { return false }
+        return actual.deletingLastPathComponent().path == actualRoot.path
+    }
+
+    func prepareOriginalPublication(_ source: URL, in directory: URL, name: String) async throws -> ScreenRecordingPublication {
+        guard ownsSource(source) else { throw ScreenRecordingPublication.Failure.unavailable }
+        return try await ScreenRecordingPublication.prepareOriginal(source: source, directory: directory,
+            name: name, protectedRoot: root)
+    }
+
     func preparePublication(
         _ source: URL, in directory: URL, format: ScreenRecordingFormat,
         date: Date = Date(), name: String? = nil, destinationURL: URL? = nil

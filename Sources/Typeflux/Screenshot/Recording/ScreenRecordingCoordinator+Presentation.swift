@@ -66,9 +66,10 @@ extension ScreenRecordingCoordinator {
             parts = [L("recording.kind.gif"), L("recording.silent"), L("recording.max30")]
         } else {
             let kept = edit.includedTracks.map(\.title)
-            let audio = edit.tracks.isEmpty ? L("recording.silent")
+            let audio = edit.tracks.isEmpty ? (media.audio == .absent ? L("recording.silent") : nil)
                 : kept.isEmpty ? L("recording.allTracksOff") : kept.joined(separator: " + ")
-            parts = [L("recording.kind.mp4"), audio]
+            parts = [L("recording.kind.mp4")]
+            if let audio { parts.append(audio) }
         }
         if edit.rate != 1 {
             parts.append(ScreenRecordingEdit.rateTitle(edit.rate))

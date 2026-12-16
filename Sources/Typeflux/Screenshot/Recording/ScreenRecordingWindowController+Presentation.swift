@@ -189,7 +189,7 @@ extension ScreenRecordingWindowController {
         }
         guard flags.isDisjoint(with: [.command, .control, .option]) else { return false }
         switch event.keyCode {
-        case 53: requestClose(); return true
+        case 53: model.cancel(keepRecording: true); return true
         case 123, 124:
             let step = flags.contains(.shift) ? 1 : 1 / Double(model.frameRate)
             model.seek(model.currentTime + (event.keyCode == 124 ? step : -step)); return true

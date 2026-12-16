@@ -96,13 +96,13 @@ private final class RecordingPreviewClient: ClipboardPlaybackClient, @unchecked 
         let fixture = ScreenRecordingCoordinatorTests.Fixture(playback: ClipboardAudioPlayback(video: true, open: { _ in throw MediaFailure.unavailable }))
         await preview(fixture)
         let source = try XCTUnwrap(fixture.model.sourceURL)
-        XCTAssertEqual(fixture.model.state, .preview); XCTAssertNotNil(fixture.model.error)
+        XCTAssertEqual(fixture.model.state, .preview); XCTAssertTrue(fixture.model.playback.failed)
         XCTAssertFalse(fixture.model.canExport); XCTAssertTrue(FileManager.default.fileExists(atPath: source.path))
         XCTAssertEqual(fixture.engine.starts, 1); XCTAssertEqual(fixture.engine.stops, 1)
         fixture.model.togglePlayback(); fixture.model.export()
         XCTAssertTrue(FileManager.default.fileExists(atPath: source.path))
         fixture.model.reloadPreviewPlayback(); await fixture.model.pendingTask?.value
-        XCTAssertNotNil(fixture.model.error); XCTAssertEqual(fixture.engine.starts, 1)
+        XCTAssertTrue(fixture.model.playback.failed); XCTAssertEqual(fixture.engine.starts, 1)
         fixture.model.retirePreview(); fixture.model.reloadPreviewPlayback(); fixture.model.revealOriginal() // Denied, no Finder launch.
         await fixture.clean()
     }

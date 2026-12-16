@@ -5521,12 +5521,16 @@
 "clipboard.video.volume" = "音量";
 
 /* Isolated recording preview */
-"recording.previewUnavailable" = "プレビューを利用できません。元の録画は保存されています。";
+"recording.previewUnavailable" = "プレビューを利用できません。";
+"recording.saveOriginal" = "元の MOV を保存";
+"recording.originalSaved" = "元の録画を %@ として保存しました";
+"recording.originalSaveFailed" = "元の MOV を保存できませんでした。";
 "recording.revealOriginal" = "元の録画を Finder で表示";
 "recording.reloadPreview" = "プレビューを再読み込み";
 
 "recording.timelineLoading" = "タイムラインを準備中…";
 "recording.timelineUnavailable" = "タイムラインの音声を利用できません";
+"recording.timelineFramesUnavailable" = "タイムラインの画像を利用できません";
 
 "semantic.details.open" = "処理の詳細";
 "semantic.details.title" = "コンテンツ索引の処理状況";
@@ -5918,7 +5922,7 @@
 "recording.key.second" = "1 秒移動";
 "recording.key.speed" = "遅く／速く";
 "recording.key.save" = "保存";
-"recording.key.close" = "閉じる（未保存なら確認）";
+"recording.key.close" = "録画を残して閉じる";
 "ask.allow" = "許可";
 "ask.approval.preview.file" = "ファイルをプレビュー";
 "ask.approval.allow.run" = "実行を許可";

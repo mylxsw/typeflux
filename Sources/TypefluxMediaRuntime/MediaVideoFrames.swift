@@ -8,6 +8,7 @@ import TypefluxMediaProtocol
     private let output: AVPlayerItemVideoOutput
     private let context = CIContext(options: [.cacheIntermediates: false])
     private let duration: Double
+    private let renderedSize: CGSize
     private var latest: (MediaPlaybackFrame, Data)?
     private var lastRequest: Double?
 
@@ -38,6 +39,7 @@ import TypefluxMediaProtocol
         output.suppressesPlayerRendering = true
         item.add(output)
         self.duration = duration
+        renderedSize = rendered
     }
 
     func snapshot(at time: CMTime, refresh: Bool) async throws -> (MediaPlaybackFrame, Data)? {
@@ -60,17 +62,38 @@ import TypefluxMediaProtocol
                 let frame = MediaPlaybackFrame(width: width, height: height, time: timestamp)
                 try frame.validate(duration: duration)
                 let image = CIImage(cvPixelBuffer: buffer)
-                guard let cg = context.createCGImage(image, from: CGRect(x: 0, y: 0, width: width, height: height)),
-                      let bitmap = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
-                        bytesPerRow: frame.stride, space: CGColorSpaceCreateDeviceRGB(),
-                        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue),
-                      let bytes = bitmap.data else { throw MediaFailure.unavailable }
-                bitmap.draw(cg, in: CGRect(x: 0, y: 0, width: width, height: height))
-                latest = (frame, Data(bytes: bytes, count: frame.bytes))
+                guard let cg = context.createCGImage(image, from: CGRect(x: 0, y: 0, width: width, height: height))
+                else { throw MediaFailure.unavailable }
+                latest = try raster(cg, frame: frame)
                 break
             }
             if refresh, attempt < 99 { try await Task.sleep(for: .milliseconds(10)) }
         }
         return latest
+    }
+
+    /// A paused player may have no decoded pixel at startup, especially across an initial edit gap.
+    /// Obtain a single bounded poster in the same helper and let the player replace it as frames arrive.
+    func initialFrame(asset: AVAsset, at time: CMTime) async throws -> (MediaPlaybackFrame, Data) {
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = renderedSize
+        defer { generator.cancelAllCGImageGeneration() }
+        let (image, actualTime) = try await generator.image(at: time)
+        let frame = MediaPlaybackFrame(width: image.width, height: image.height, time: actualTime.seconds)
+        try frame.validate(duration: duration)
+        let value = try raster(image, frame: frame)
+        latest = value
+        lastRequest = time.seconds
+        return value
+    }
+
+    private func raster(_ image: CGImage, frame: MediaPlaybackFrame) throws -> (MediaPlaybackFrame, Data) {
+        guard let bitmap = CGContext(data: nil, width: frame.width, height: frame.height, bitsPerComponent: 8,
+            bytesPerRow: frame.stride, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue),
+            let bytes = bitmap.data else { throw MediaFailure.unavailable }
+        bitmap.draw(image, in: CGRect(x: 0, y: 0, width: frame.width, height: frame.height))
+        return (frame, Data(bytes: bytes, count: frame.bytes))
     }
 }
