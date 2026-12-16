@@ -83,7 +83,7 @@ struct AskTranslationStackViewTests {
                                phonetics: [.init(label: "UK", text: "/ˌserənˈdɪpəti/")],
                                senses: [.init(pos: "n.", meanings: ["意外的好运"])])
         let settings = SettingsStore(defaults: UserDefaults(suiteName: "TranslationStackView-" + UUID().uuidString)!)
-        var services = AskTranslationSettings().services
+        var services = AskTranslationSettings(modelReference: "cloud:default").services
         services.append(.ai(id: "extra", modelReference: "custom:removed", enabled: false))
         settings.askTranslationSettings = .init(services: services)
         let credentials = AskTestTranslationCredentials([.deepl: .init(key: "fixture")])
@@ -92,7 +92,7 @@ struct AskTranslationStackViewTests {
             AppLocalization.shared.setLanguage(language)
             for (theme, appearance) in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)] {
                 let rows: [AskTranslationResult] = [
-                    .init(service: .ai(), name: "AI · Typeflux Cloud", state: .done("机缘巧合", card)),
+                    .init(service: .ai(modelReference: "cloud:default"), name: "AI · Typeflux Cloud", state: .done("机缘巧合", card)),
                     .init(service: .device, name: L("ask.translation.stack.deviceTitle"), state: .done("意外发现")),
                     .init(
                         service: .provider(.deepl),
@@ -154,7 +154,7 @@ struct AskTranslationStackViewTests {
                 let view = AskTranslationSettingsView(settings: settings, library: library, credentials: credentials)
                     .padding(24).background(StudioTheme.background)
                     .environment(\.colorScheme, theme == "dark" ? .dark : .light)
-                try await render(view, appearance: appearance, size: NSSize(width: 840, height: 760),
+                try await render(view, appearance: appearance, size: NSSize(width: 840, height: 1090),
                                  name: "settings-\(language.rawValue)-\(theme)")
                 var checkedServices = services
                 checkedServices[1].enabled = false
@@ -163,7 +163,7 @@ struct AskTranslationStackViewTests {
                 let checkedView = AskTranslationSettingsView(settings: settings, library: library, credentials: credentials)
                     .padding(24).background(StudioTheme.background)
                     .environment(\.colorScheme, theme == "dark" ? .dark : .light)
-                try await render(checkedView, appearance: appearance, size: NSSize(width: 840, height: 760),
+                try await render(checkedView, appearance: appearance, size: NSSize(width: 840, height: 1090),
                                  name: "settings-unchecked-\(language.rawValue)-\(theme)")
                 settings.askTranslationSettings = .init(services: services)
             }

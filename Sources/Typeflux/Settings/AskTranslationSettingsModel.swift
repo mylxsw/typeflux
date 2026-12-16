@@ -26,8 +26,7 @@ final class AskTranslationSettingsModel: ObservableObject {
         self.store = store
         self.credentials = credentials
         settings = store.askTranslationSettings
-        secondLanguage = store.askTranslationSecondLanguage
-            ?? AskTranslationLanguages.defaultSecond(for: AppLocalization.shared.language)
+        secondLanguage = AskTranslationLanguages.preferred(store.askTranslationSecondLanguage)
         if loadConfiguredImmediately { reloadConfigured() }
     }
 
@@ -143,7 +142,10 @@ final class AskTranslationSettingsModel: ObservableObject {
             }
         }
         if !selected.isEmpty, !options.contains(where: { $0.value == selected }) {
-            options.append((label: L("ask.translation.model.pickAgain"), value: selected))
+            // The built-in Cloud reference stays valid even without a loaded model catalog.
+            let label = selected == "cloud:default" ? LLMRemoteProvider.typefluxCloud.displayName
+                : L("ask.translation.model.pickAgain")
+            options.append((label: label, value: selected))
         }
         return options
     }

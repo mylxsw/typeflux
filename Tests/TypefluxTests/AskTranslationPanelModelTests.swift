@@ -51,6 +51,28 @@ final class TranslationPanelFixture {
 @Suite("Translation panel session", .exclusiveUIState)
 @MainActor
 struct AskTranslationPanelModelTests {
+    @Test func automaticDirectionSurvivesMovingAndEditing() async {
+        let fixture = TranslationPanelFixture()
+        defer { fixture.clean() }
+        let plugin = AskTranslatePlugin(onDevice: fixture.device, ai: fixture.ai, detector: AskLanguageDetector())
+        let model = AskTranslationPanelModel(settings: fixture.settings, plugin: plugin, copy: { _ in })
+        model.importLauncher(.init(body: "你好", original: "Hello", meta: [], source: "Device", actions: [],
+                                   translation: .init(results: [], source: "en", target: "zh-Hans", interface: .english,
+                                                      submitted: true, isLookup: true)))
+        model.text = "你好"
+        #expect(model.stack.source == "zh-Hans" && model.stack.target == "en")
+        model.submit()
+        await model.waitForTranslation()
+        #expect(fixture.device.requests.last?.target == "en")
+        model.text = "Thank you for the invitation."
+        #expect(model.stack.target == "zh-Hans")
+        model.perform(.init(kind: .rerun(["target": "fr"]), title: "", symbol: ""))
+        #expect(model.stack.target == "fr")
+        model.perform(.init(kind: .rerun(["source": "", "target": ""]), title: "", symbol: ""))
+        #expect(model.stack.target == "zh-Hans" && model.targetLanguage == nil)
+        model.dismiss()
+    }
+
     @Test func `input and language changes wait for return and return copies without resubmitting`() async {
         let fixture = TranslationPanelFixture()
         defer { fixture.clean() }

@@ -35,7 +35,7 @@ struct AskTranslatePlugin: AskLauncherPlugin {
     var engines: AskTranslationFanout.Engine?
     var serviceName: AskTranslationFanout.Name?
     var detector: any AskLanguageDetecting = AskLanguageDetector()
-    /// The language translations go into when the text is already in the interface language.
+    /// The preferred language paired with English.
     var secondLanguage: @Sendable (AppLanguage) -> String = { AskTranslationLanguages.defaultSecond(for: $0) }
 
     var id: String { Self.id }
@@ -97,11 +97,9 @@ struct AskTranslatePlugin: AskLauncherPlugin {
 
     /// The language `request` is in and the one it goes into.
     private func direction(_ request: AskPluginRequest) -> (source: String?, target: String) {
-        let primary = AskTranslationLanguages.code(for: request.interfaceLanguage)
-        let second = secondLanguage(request.interfaceLanguage)
-        let source = request.options["source"].flatMap { $0.isEmpty ? nil : $0 } ?? detector.detect(request.text, hints: [primary, second])
-        return (source, AskTranslationLanguages.target(source: source, primary: primary, second: second,
-                                                       preset: request.options[Self.targetOption]))
+        AskTranslationLanguages.direction(text: request.text, source: request.options["source"],
+                                          preset: request.options[Self.targetOption],
+                                          second: secondLanguage(request.interfaceLanguage), detector: detector)
     }
 
     func run(_ request: AskPluginRequest, plan: AskPluginPlan,
@@ -113,7 +111,7 @@ struct AskTranslatePlugin: AskLauncherPlugin {
             return output
         }
         let source = plan.values["source"]
-        let target = plan.values["target"] ?? AskTranslationLanguages.code(for: request.interfaceLanguage)
+        let target = plan.values["target"] ?? direction(request).target
         let submitted = plan.mode == .onSubmit || plan.values["submitted"] == "true"
         let services = selectedServices(request)
         let entry: AskWordBookEntry?
@@ -196,9 +194,9 @@ struct AskTranslatePlugin: AskLauncherPlugin {
         if request.text.isEmpty {
             return [Self.listOption: plan.values[Self.listOption] == "starred" ? "recent" : "starred"]
         }
-        let primary = AskTranslationLanguages.code(for: request.interfaceLanguage)
-        let second = secondLanguage(request.interfaceLanguage)
-        let current = plan.values["target"] ?? primary
+        let primary = AskTranslationLanguages.english
+        let second = AskTranslationLanguages.preferred(secondLanguage(request.interfaceLanguage))
+        let current = plan.values["target"] ?? second
         let next = AskTranslationLanguages.step(from: current, by: step, primary: primary, second: second,
                                                 skipping: plan.values["source"])
         return next == current ? nil : [Self.targetOption: next]

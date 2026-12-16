@@ -48,7 +48,7 @@ struct AskTranslationPanelSettingsView: View {
                           detail: L("ask.settings.plugins.translate.secondSubtitle"), icon: "globe") {
                     TFPopUpButton(
                         title: L("ask.settings.plugins.translate.second"),
-                        options: AskTranslationLanguages.common.map {
+                        options: AskTranslationLanguages.common.filter { $0 != AskTranslationLanguages.english }.map {
                             TFOption($0, AskTranslationLanguages.name($0, in: AppLocalization.shared.language))
                         },
                         selection: Binding(get: { model.secondLanguage }, set: model.setSecondLanguage),

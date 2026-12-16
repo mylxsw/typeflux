@@ -10,18 +10,18 @@ struct AskTranslationLanguagesTests {
         #expect(AskTranslationLanguages.code(for: .traditionalChinese) == "zh-Hant")
         #expect(AskTranslationLanguages.code(for: .japanese) == "ja")
         #expect(AskTranslationLanguages.code(for: .korean) == "ko")
-        #expect(AskTranslationLanguages.defaultSecond(for: .simplifiedChinese) == "en")
+        #expect(AskTranslationLanguages.defaultSecond(for: .simplifiedChinese) == "zh-Hans")
         #expect(AskTranslationLanguages.defaultSecond(for: .english) == "zh-Hans")
         #expect(AskTranslationLanguages.name("ja", in: .english) == "Japanese")
         #expect(AskTranslationLanguages.name("en", in: .simplifiedChinese) == "英语")
     }
 
-    @Test func directionFollowsTheInterfaceLanguage() {
-        #expect(AskTranslationLanguages.target(source: "en", primary: "zh-Hans", second: "en", preset: nil) == "zh-Hans")
-        #expect(AskTranslationLanguages.target(source: "zh-Hans", primary: "zh-Hans", second: "en", preset: nil) == "en")
-        #expect(AskTranslationLanguages.target(source: nil, primary: "zh-Hans", second: "en", preset: nil) == "zh-Hans")
-        #expect(AskTranslationLanguages.target(source: "en", primary: "zh-Hans", second: "en", preset: "ja") == "ja")
-        #expect(AskTranslationLanguages.target(source: "en", primary: "zh-Hans", second: "en", preset: "") == "zh-Hans")
+    @Test func directionUsesTheEnglishPair() {
+        #expect(AskTranslationLanguages.target(source: "en", primary: "en", second: "zh-Hans", preset: nil) == "zh-Hans")
+        #expect(AskTranslationLanguages.target(source: "zh-Hans", primary: "en", second: "zh-Hans", preset: nil) == "en")
+        #expect(AskTranslationLanguages.target(source: nil, primary: "en", second: "zh-Hans", preset: nil) == "zh-Hans")
+        #expect(AskTranslationLanguages.target(source: "en", primary: "en", second: "zh-Hans", preset: "ja") == "ja")
+        #expect(AskTranslationLanguages.target(source: "en", primary: "en", second: "zh-Hans", preset: "") == "zh-Hans")
     }
 
     @Test func languagesCompareByBase() {
@@ -62,6 +62,37 @@ struct AskTranslatePluginTests {
                          options: [String: String] = [:]) -> AskPluginRequest {
         AskPluginRequest(text: text, origin: origin, keyword: AskTranslatePlugin.keywords[0], options: options,
                          interfaceLanguage: .simplifiedChinese)
+    }
+
+    @Test func `detects both directions across interface languages`() async {
+        var translate = AskTranslatePlugin(
+            onDevice: AskTestTranslationEngine(),
+            ai: nil,
+            detector: AskLanguageDetector()
+        )
+        for language in [AppLanguage.english, .simplifiedChinese, .traditionalChinese, .japanese, .korean] {
+            for (text, source, target) in [("The weather is beautiful today.", "en", "zh-Hans"),
+                                           ("明天下午三点开会，记得带上周报。", "zh-Hans", "en"),
+                                           ("你好", "zh-Hans", "en")] {
+                let input = AskPluginRequest(text: text, origin: .argument, keyword: AskTranslatePlugin.keywords[0],
+                                             options: [:], interfaceLanguage: language)
+                let plan = await translate.plan(input)
+                #expect(plan.values["source"] == source)
+                #expect(plan.values["target"] == target)
+            }
+        }
+        translate.secondLanguage = { _ in "ja" }
+        let english = await translate.plan(request("The meeting starts at three."))
+        let japanese = await translate.plan(request("明日の会議は何時に始まりますか？"))
+        #expect(english.values["target"] == "ja")
+        #expect(japanese.values["target"] == "en")
+        let third = await translate.plan(request("明天下午三点开会，记得带上周报。"))
+        #expect(third.values["source"] == "zh-Hans" && third.values["target"] == "ja")
+        let fixed = await translate.plan(request("明日は晴れるでしょう。", options: ["target": "fr"]))
+        #expect(fixed.values["target"] == "fr")
+        translate.secondLanguage = { _ in "en" }
+        let legacy = await translate.plan(request("Hello"))
+        #expect(legacy.values["target"] == "zh-Hans")
     }
 
     @Test func describesItself() {
