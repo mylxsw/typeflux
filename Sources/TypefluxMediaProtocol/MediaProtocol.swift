@@ -15,7 +15,13 @@ public enum MediaFailure: String, Error, Codable, Sendable {
 }
 
 public struct MediaRequest: Codable, Sendable {
-    public enum Operation: String, Codable, Sendable { case recordingPosterGIF, recordingPosterVideo, recordingTimeline, registerFrames, textGeometry, recognizeText, clipboardOCR, copyClipboardImage, clipboardMedia, quickLook, nativeIcon, image, pdf, inspectWorkflowImage, copyWorkflowImage, validateGeneratedImage, normalizeImage, previewImage, previewPDF, previewVideo, previewAudio
+    public enum Operation: String, Codable, Sendable {
+        case recordingPosterGIF, recordingPosterVideo, recordingMetadata, recordingTimeline, registerFrames,
+             textGeometry, recognizeText, clipboardOCR, copyClipboardImage, clipboardMedia, quickLook, nativeIcon,
+             image, pdf, inspectWorkflowImage, copyWorkflowImage, validateGeneratedImage, normalizeImage,
+             previewImage, previewPDF, previewVideo, previewAudio
+
+        public var isRecordingAnalysis: Bool { self == .recordingMetadata || self == .recordingTimeline }
         public var isRecordingPoster: Bool { self == .recordingPosterGIF || self == .recordingPosterVideo }
         public var isWorkflowImage: Bool { self == .inspectWorkflowImage || self == .copyWorkflowImage || self == .copyClipboardImage }
         public var isAV: Bool { self == .previewVideo || self == .previewAudio }
@@ -105,11 +111,11 @@ public struct MediaResponse: Codable, Sendable {
             guard items.isEmpty, preview == nil, normalization == nil, generatedImage == nil, workflowImage == nil, clipboard == nil, ocr == nil, recognition == nil, geometry == nil, registration == nil, timeline == nil else { throw MediaFailure.invalidProtocol }
             throw failure
         }
-        if request.operation == .recordingTimeline {
+        if request.operation.isRecordingAnalysis {
             guard items.isEmpty, preview == nil, normalization == nil, generatedImage == nil,
                   workflowImage == nil, clipboard == nil, ocr == nil, recognition == nil,
                   geometry == nil, registration == nil, let timeline else { throw MediaFailure.invalidProtocol }
-            try timeline.validate()
+            try timeline.validate(metadataOnly: request.operation == .recordingMetadata)
             return
         }
         guard timeline == nil else { throw MediaFailure.invalidProtocol }

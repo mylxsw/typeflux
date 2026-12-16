@@ -62,7 +62,19 @@ final class ScreenRecordingCoordinator: ObservableObject {
     }
 
     private static let exportAdmissions = AskToolPixelBudget(limit: 2)
+    @Published private(set) var savingOriginal = false
+    @Published private(set) var originalSavedURL: URL?
+    private var originalSource: ClipboardPlaybackSource?
+    @Published private var originalReady = false
+    private var originalRejected = false
+    private var originalTask: Task<Void, Never>?
+    private var didLoadMetadata = false
+    @Published private(set) var isTimelineLoading = false
     private var mediaTask: Task<Void, Never>?
+    private var mediaLoadID: UUID?
+    var loadMetadata: @Sendable (URL) async throws -> ScreenRecordingPreviewMedia = {
+        try await ScreenRecordingTimelineLoader.shared.loadMetadata($0)
+    }
     var loadTimeline: @Sendable (URL) async throws -> ScreenRecordingPreviewMedia = { try await ScreenRecordingPreviewMedia.load($0) }
     private var deviceTask: Task<Void, Never>?
     private var countdownWait: Task<Void, Error>?
@@ -153,7 +165,10 @@ final class ScreenRecordingCoordinator: ObservableObject {
             }
         }
     }
-    deinit { accountObservers.forEach(NotificationCenter.default.removeObserver); pendingTask?.cancel(); mediaTask?.cancel() }
+    deinit {
+        accountObservers.forEach(NotificationCenter.default.removeObserver)
+        pendingTask?.cancel(); mediaTask?.cancel(); originalTask?.cancel()
+    }
 }
 
 extension ScreenRecordingCoordinator {
@@ -272,7 +287,7 @@ extension ScreenRecordingCoordinator {
     }
 
     func stop(interruption: Error? = nil, reason: String = "user") {
-        Self.captureLog.notice("Stop requested state=\(String(describing: self.state), privacy: .public) reason=\(interruption.map { String(describing: $0) } ?? reason, privacy: .public) elapsed=\(self.elapsed)")
+        Self.captureLog.notice("Stop requested state=\(String(describing: self.state), privacy: .public) reason=\(interruption == nil ? reason : "interrupted", privacy: .public) elapsed=\(self.elapsed)")
         guard state == .recording || state == .paused else { return }
         state = .stopping
         stopMonitoring()
@@ -286,13 +301,19 @@ extension ScreenRecordingCoordinator {
                 let url = try await engine.stop()
                 try Task.checkCancellation()
                 guard generation == token else { return }
+                showBorder(nil)
                 try await preparePreview(url)
+                guard generation == token, previewAuthorized else { return }
                 if let analyticsPrefix { analytics.count(analyticsPrefix + ".duration_seconds", amount: Int(max(0, duration))) }
                 finishUsage(interruption == nil ? "completed" : "failed")
             } catch {
                 guard generation == token else { return }
                 finishUsage(error is CancellationError ? "cancelled" : "failed")
                 self.error = error.localizedDescription
+                Self.logPreviewFailure(error, stage: "finalize")
+                // A failed finish can leave recoverable bytes. Setup no longer owns this directory.
+                sessionDirectory = nil
+                recovered = files.recoverableSources()
                 state = .setup
             }
             showBorder(nil)
@@ -300,18 +321,16 @@ extension ScreenRecordingCoordinator {
     }
 
     func recover(_ url: URL) {
-        guard state == .setup || state == .idle else { return }
+        guard state == .setup || state == .idle, files.ownsSource(url) else { return }
         pendingTask?.cancel()
-        if let data = try? Data(contentsOf: url.deletingLastPathComponent().appendingPathComponent("options.json")),
-           let recoveredOptions = try? JSONDecoder()
-           .decode(ScreenRecordingOptions.self, from: data) {
+        let parent = try? AskSecureDirectory.openRoot(url.deletingLastPathComponent(), create: false, privateRoot: false)
+        if let data = try? parent?.readFile("options.json", limit: 4096),
+           let recoveredOptions = try? JSONDecoder().decode(ScreenRecordingOptions.self, from: data) {
             options = recoveredOptions
         }
-        if let kind = try? String(
-            contentsOf: url.deletingLastPathComponent().appendingPathComponent("source-kind.txt"),
-            encoding: .utf8
-        ),
-            let value = ScreenRecordingSourceKind(rawValue: kind) {
+        if let data = try? parent?.readFile("source-kind.txt", limit: 32),
+           let kind = String(data: data, encoding: .utf8),
+           let value = ScreenRecordingSourceKind(rawValue: kind) {
             sourceKind = value
         }
         state = .stopping
@@ -333,54 +352,113 @@ extension ScreenRecordingCoordinator {
         sourceURL = url
         previewAuthorized = true
         previewScope.setVisible(true)
-        let token = generation
-        let access = AskImagePresentationAccess(scope: previewScope, epoch: previewScope.epoch, authorize: { [weak self] in
-            self?.previewAuthorized == true && self?.sourceURL == url && self?.generation == token
-        })
-        duration = 0; trimStart = 0; trimEnd = 0
-        // A new recording starts at normal speed with every track, and has its own track list.
-        edit = ScreenRecordingEdit(); playback.setMix(nil)
-        do {
-            let duration = try await playback.prepare(url, access: access)
-            try Task.checkCancellation()
-            guard access.allows() else { throw CancellationError() }
-            self.duration = duration; trimEnd = duration
-        } catch {
-            guard !Task.isCancelled, access.allows() else { throw CancellationError() }
-            // A successful recording remains recoverable even if its preview cannot decode.
-            self.error = L("recording.previewUnavailable")
+        let access = previewAccess(for: url)
+        if files.ownsSource(url) {
+            originalSource = try? ClipboardPlaybackSource(url, limit: ScreenRecordingPublication.maximumBytes)
         }
+        duration = 0; trimStart = 0; trimEnd = 0
+        originalSavedURL = nil
+        edit = ScreenRecordingEdit(); playback.setMix(nil)
         if fileName.isEmpty {
             let formatter = DateFormatter()
             formatter.dateFormat = "yyyy-MM-dd HH.mm.ss"
             fileName = L("recording.title") + " " + formatter.string(from: Date())
         }
-        if playback.isLoaded { loadPreviewTimeline(url, access: access) }
+        playback.load(url, access: access)
         state = .preview
         present(self)
+        guard access.allows() else { throw CancellationError() }
+        validateOriginal(access: access)
+        loadPreviewTimeline(url, access: access)
+        await preparePlayback(url, access: access)
+    }
+
+    private func previewAccess(for url: URL) -> AskImagePresentationAccess {
+        let token = generation
+        return AskImagePresentationAccess(scope: previewScope, epoch: previewScope.epoch, authorize: { [weak self] in
+            self?.previewAuthorized == true && self?.sourceURL == url && self?.generation == token
+        })
+    }
+
+    private func preparePlayback(_ url: URL, access: AskImagePresentationAccess) async {
+        do {
+            let value = try await playback.prepare(url, access: access)
+            guard access.allows(), !Task.isCancelled else { return }
+            initializeTrim(duration: value)
+        } catch {
+            guard access.allows(), !Task.isCancelled else { return }
+            Self.logPreviewFailure(error, stage: "playback")
+        }
+    }
+
+    private func initializeTrim(duration value: Double) {
+        guard duration == 0, value.isFinite, value > 0, value <= 86_400 else { return }
+        duration = value; trimEnd = value
     }
 
     private func loadPreviewTimeline(_ url: URL, access: AskImagePresentationAccess) {
-        mediaTask?.cancel()
-        let load = loadTimeline
+        guard mediaTask == nil else { return }
+        let load = loadTimeline, metadata = loadMetadata
+        let needsMetadata = !didLoadMetadata
+        let id = UUID()
+        mediaLoadID = id
+        isTimelineLoading = true
         mediaTask = Task { [weak self] in
+            defer {
+                if let self, mediaLoadID == id {
+                    mediaTask = nil
+                    mediaLoadID = nil
+                    isTimelineLoading = false
+                }
+            }
+            if needsMetadata {
+                do {
+                    let result = try await metadata(url)
+                    guard let self, !Task.isCancelled, access.allows() else { return }
+                    didLoadMetadata = true
+                    applyTimeline(result)
+                    // Audio availability here describes tracks, not completed waveform extraction.
+                    if result.audio != .absent { media.audio = nil }
+                } catch {
+                    guard !Task.isCancelled, access.allows() else { return }
+                    if (error as? MediaFailure) == .unreadable {
+                        self?.originalRejected = true
+                        self?.originalReady = false
+                    }
+                    Self.logPreviewFailure(error, stage: "metadata")
+                }
+            }
             do {
                 let result = try await load(url)
-                guard let self, !Task.isCancelled, access.allows(), sourceURL == url else { return }
-                media = result
-                let tracks = ScreenRecordingAudioTrack.tracks(waveforms: result.tracks, options: options)
-                edit.tracks = tracks.map { track in
-                    var track = track
-                    if let previous = edit.tracks.first(where: { $0.id == track.id }) {
-                        track.included = previous.included; track.volume = previous.volume
-                    }
-                    return track
-                }
+                guard let self, !Task.isCancelled, access.allows() else { return }
+                applyTimeline(result)
             } catch {
-                guard let self, !Task.isCancelled, access.allows(), sourceURL == url else { return }
-                media.audio = .unavailable
+                guard let self, !Task.isCancelled, access.allows() else { return }
+                Self.logPreviewFailure(error, stage: "timeline")
+                if media.audio != .absent { media.audio = .unavailable }
             }
         }
+    }
+
+    private func applyTimeline(_ result: ScreenRecordingPreviewMedia) {
+        media = result
+        initializeTrim(duration: result.duration)
+        let waveforms = result.tracks.isEmpty
+            ? Array(repeating: [], count: result.audioTrackCount ?? 0) : result.tracks
+        edit.tracks = ScreenRecordingAudioTrack.tracks(waveforms: waveforms, options: options).map { track in
+            var track = track
+            if let previous = edit.tracks.first(where: { $0.id == track.id }) {
+                track.included = previous.included; track.volume = previous.volume
+            }
+            return track
+        }
+    }
+
+    private static func logPreviewFailure(_ error: Error, stage: String) {
+        let reason = (error as? MediaFailure)?.rawValue
+            ?? (error as? ScreenRecordingFailure).map { String(describing: $0) }
+            ?? (error is CancellationError ? "cancelled" : "failed")
+        captureLog.error("Recording stage=\(stage, privacy: .public) reason=\(reason, privacy: .public)")
     }
 
     func seek(_ seconds: Double) {
@@ -391,7 +469,12 @@ extension ScreenRecordingCoordinator {
     /// Visibility/account retirement never deletes the original finished recording.
     func retirePreview() {
         previewAuthorized = false; previewScope.invalidate(); playback.stop()
-        mediaTask?.cancel(); media = ScreenRecordingPreviewMedia()
+        mediaTask?.cancel()
+        isTimelineLoading = false
+        originalTask?.cancel(); originalTask = nil
+        originalSource = nil; originalReady = false; originalRejected = false
+        didLoadMetadata = false
+        media = ScreenRecordingPreviewMedia()
         if state == .exporting { pendingTask?.cancel() }
     }
 
@@ -403,35 +486,88 @@ extension ScreenRecordingCoordinator {
     /// Explicitly reload presentation only; never recapture or repeat export.
     func reloadPreviewPlayback() {
         guard state == .preview, previewAuthorized, !playback.isBusy, let sourceURL else { return }
-        let token = generation
-        let access = AskImagePresentationAccess(scope: previewScope, epoch: previewScope.epoch, authorize: { [weak self] in
-            self?.previewAuthorized == true && self?.generation == token && self?.sourceURL == sourceURL
-        })
+        let access = previewAccess(for: sourceURL)
         playback.stop()
+        playback.load(sourceURL, access: access)
+        validateOriginal(access: access)
+        if !didLoadMetadata || media.thumbnails.isEmpty || media.audio == .unavailable {
+            loadPreviewTimeline(sourceURL, access: access)
+        }
         pendingTask = Task { [weak self] in
-            guard let self else { return }
+            await self?.preparePlayback(sourceURL, access: access)
+        }
+    }
+
+    private func validateOriginal(access: AskImagePresentationAccess) {
+        guard originalTask == nil, !originalReady, !originalRejected, let source = originalSource else { return }
+        originalTask = Task { [weak self] in
+            defer { if access.allows() { self?.originalTask = nil } }
             do {
-                let value = try await playback.prepare(sourceURL, access: access)
-                guard access.allows(), !Task.isCancelled, state == .preview else { return }
-                if duration == 0 { duration = value; trimStart = 0; trimEnd = value }
-                error = nil
-                if media.thumbnails.isEmpty || media.audio == .unavailable {
-                    loadPreviewTimeline(sourceURL, access: access)
-                }
+                try await ScreenRecordingPublication.validateOriginal(source)
+                guard let self, !Task.isCancelled, access.allows(), !originalRejected else { return }
+                originalReady = true
             } catch {
-                if access.allows(), !Task.isCancelled, state == .preview { self.error = L("recording.previewUnavailable") }
+                guard !Task.isCancelled, access.allows() else { return }
+                Self.logPreviewFailure(error, stage: "originalCheck")
             }
         }
     }
 
-    func export(directory: URL? = nil, destinationURL: URL? = nil, copy: Bool = false) {
+    var canSaveOriginal: Bool {
+        state == .preview && previewAuthorized && originalReady
+    }
+
+    func saveOriginal() {
+        guard canSaveOriginal, let original = originalSource, original.url == sourceURL, files.ownsSource(original.url) else { return }
+        let access = previewAccess(for: original.url)
+        let directory = outputDirectory ?? saveDirectory()
+        let name = ScreenRecordingLayout.fileName(fileName)
+        if playback.isPlaying { playback.toggle() }
+        error = nil
+        originalSavedURL = nil
+        savingOriginal = true
+        state = .exporting
+        let token = generation
+        pendingTask = Task { [weak self, files] in
+            defer {
+                if let self, generation == token {
+                    savingOriginal = false
+                    state = .preview
+                }
+            }
+            do {
+                try original.check()
+                let publication = try await files.prepareOriginalPublication(original, in: directory, name: name)
+                let published = try publication.commit { [weak self] in
+                    access.allows() && self?.state == .exporting && self?.originalReady == true
+                        && (try? original.check()) != nil
+                }
+                self?.originalSavedURL = published
+            } catch {
+                guard access.allows() else { return }
+                if !(error is CancellationError) {
+                    self?.error = (error as? ScreenRecordingPublication.Failure) == .unknown
+                        ? error.localizedDescription : L("recording.originalSaveFailed")
+                    Self.logPreviewFailure(error, stage: "saveOriginal")
+                }
+            }
+        }
+    }
+
+    func captureSaveAsDestination(_ url: URL) throws -> ScreenRecordingPublication.ApprovedDestination {
+        guard canExport else { throw ScreenRecordingPublication.Failure.unavailable }
+        return try files.captureDestination(url)
+    }
+
+    func export(directory: URL? = nil, approvedDestination: ScreenRecordingPublication.ApprovedDestination? = nil, copy: Bool = false) {
         guard state == .preview, previewAuthorized, let sourceURL, let sessionDirectory else { return }
         let trim = ScreenRecordingTrim(start: trimStart, end: trimEnd, rate: edit.rate, volumes: edit.volumes)
         guard trimIsValid else { error = ScreenRecordingFailure.invalidRange.localizedDescription; return }
         let admission: AskToolPixelBudget.Lease
         let original: ClipboardPlaybackSource
         do {
-            original = try ClipboardPlaybackSource(sourceURL, limit: ScreenRecordingPublication.maximumBytes)
+            original = try originalSource ?? ClipboardPlaybackSource(sourceURL, limit: ScreenRecordingPublication.maximumBytes)
+            try original.check()
             admission = try Self.exportAdmissions.acquire(bytes: 1)
         }
         catch { self.error = L("recording.publicationUnavailable"); return }
@@ -443,7 +579,7 @@ extension ScreenRecordingCoordinator {
         progress = 0
         let format = options.format
         let output = sessionDirectory.appendingPathComponent(UUID().uuidString + "." + format.rawValue)
-        let destination = directory ?? outputDirectory ?? saveDirectory()
+        let destination = approvedDestination?.url.deletingLastPathComponent() ?? directory ?? outputDirectory ?? saveDirectory()
         let name = ScreenRecordingLayout.fileName(fileName)
         let token = generation, epoch = previewScope.epoch
         pendingTask = Task { [weak self, exporter, files] in
@@ -463,14 +599,14 @@ extension ScreenRecordingCoordinator {
                 try original.check()
                 guard self?.generation == token, self?.previewAuthorized == true, self?.previewScope.epoch == epoch else { throw CancellationError() }
                 let prepared = try await files.preparePublication(output, in: destination, format: format,
-                    name: name, destinationURL: destinationURL)
+                    name: name, approvedDestination: approvedDestination)
                 let published = try prepared.commit { [weak self] in
                     guard let self else { return false }
                     return generation == token && previewAuthorized && previewScope.epoch == epoch && state == .exporting
                         && self.sourceURL == sourceURL && (try? original.check()) != nil
                 }
                 guard let self else { return }
-                await completeExport(published, copy: copy, session: sessionDirectory, token: token, discardSession: prepared.mayDiscardSession)
+                await completeExport(published, copy: copy, token: token)
             } catch {
                 monitor.cancel(); await monitor.value
                 guard let self, generation == token else { return }
@@ -482,7 +618,7 @@ extension ScreenRecordingCoordinator {
         }
     }
 
-    private func completeExport(_ published: URL, copy: Bool, session: URL, token: Int, discardSession: Bool) async {
+    private func completeExport(_ published: URL, copy: Bool, token: Int) async {
         analytics.count("recording." + (published.pathExtension == "gif" ? "gif" : "video") + ".export_completed")
         savedURL = published
         onPublished(published)
@@ -494,8 +630,6 @@ extension ScreenRecordingCoordinator {
         await mediaTask?.value
         guard generation == token, previewAuthorized else { return }
         sourceURL = nil
-        // Earlier failed/unknown attempts remain recoverable, even after a later successful export.
-        if discardSession { files.discard(session) }
         sessionDirectory = nil
         state = .completed
     }
@@ -512,14 +646,14 @@ extension ScreenRecordingCoordinator {
         }
     }
 
-    func cancel() {
+    func cancel(keepRecording: Bool = false) {
         Self.captureLog.notice("Cancel requested state=\(String(describing: self.state), privacy: .public)")
         guard state != .idle else { return }
         finishUsage("cancelled")
         generation += 1
+        let previousMedia = mediaTask
         retirePreview()
         let previous = pendingTask
-        let previousMedia = mediaTask
         let previousDevices = deviceTask
         previous?.cancel()
         countdownWait?.cancel()
@@ -537,10 +671,11 @@ extension ScreenRecordingCoordinator {
             await engine.cancel()
             playback.stop()
             sourceURL = nil
-            if let sessionDirectory {
+            if !keepRecording, let sessionDirectory {
                 files.discard(sessionDirectory)
             }
             sessionDirectory = nil
+            savingOriginal = false
             showBorder(nil)
             state = .idle
             dismiss()
@@ -860,6 +995,7 @@ extension ScreenRecordingCoordinator {
     }
 
     func discardRecovered(_ url: URL) {
+        guard files.ownsSource(url) else { return }
         files.discard(url.deletingLastPathComponent())
         recovered.removeAll { $0 == url }
     }

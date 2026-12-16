@@ -25,7 +25,9 @@ public enum MediaDecoder {
             items = [try image(data)]
         case .pdf:
             items = try pdf(data)
-        case .recordingPosterGIF, .recordingPosterVideo, .recordingTimeline, .registerFrames, .textGeometry, .recognizeText, .clipboardOCR, .copyClipboardImage, .clipboardMedia, .quickLook, .nativeIcon, .previewImage, .previewPDF, .previewVideo, .previewAudio, .inspectWorkflowImage, .copyWorkflowImage:
+        case .recordingPosterGIF, .recordingPosterVideo, .recordingMetadata, .recordingTimeline, .registerFrames,
+             .textGeometry, .recognizeText, .clipboardOCR, .copyClipboardImage, .clipboardMedia, .quickLook,
+             .nativeIcon, .previewImage, .previewPDF, .previewVideo, .previewAudio, .inspectWorkflowImage, .copyWorkflowImage:
             throw MediaFailure.invalidProtocol
         }
         var response = MediaResponse(id: request.id, items: items)

@@ -10,6 +10,7 @@ public struct MediaRecordingTimeline: Codable, Sendable {
     public var width: Double
     public var height: Double
     public var fps: Float
+    public var audioTrackCount: Int?
     public var rasters: [MediaRaster]
     public var audio: Audio
     public var waveform: [Float]
@@ -20,11 +21,13 @@ public struct MediaRecordingTimeline: Codable, Sendable {
         self.duration = duration; self.width = width; self.height = height; self.fps = fps
         self.rasters = rasters; self.audio = audio; self.waveform = waveform; self.tracks = tracks
     }
-    public func validate() throws {
+    public func validate(metadataOnly: Bool = false) throws {
         guard duration.isFinite, duration > 0, duration <= 86_400,
               width.isFinite, height.isFinite, width > 0, height > 0,
               width <= 8192, height <= 8192, width * height <= 16_777_216,
-              fps.isFinite, fps >= 0, fps <= 240, rasters.count == 10,
+              fps.isFinite, fps >= 0, fps <= 240, rasters.count == (metadataOnly ? 0 : 10),
+              audioTrackCount.map({ (0...MediaRecordingExport.maximumTracks).contains($0) }) ?? !metadataOnly,
+              !metadataOnly || (audio == (audioTrackCount == 0 ? .absent : .unavailable)),
               waveform.count == (audio == .available ? 160 : 0),
               waveform.allSatisfy({ $0.isFinite && $0 >= 0 && $0 <= 1 }),
               audio == .available || tracks.isEmpty, tracks.count <= MediaRecordingExport.maximumTracks,

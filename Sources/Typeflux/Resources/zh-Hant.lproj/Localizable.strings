@@ -5555,12 +5555,16 @@
 "clipboard.video.volume" = "音量";
 
 /* Isolated recording preview */
-"recording.previewUnavailable" = "預覽暫不可用，原始錄影已保留。";
+"recording.previewUnavailable" = "預覽暫時無法使用。";
+"recording.saveOriginal" = "另存原始 MOV";
+"recording.originalSaved" = "原始錄影已另存為 %@";
+"recording.originalSaveFailed" = "無法另存原始 MOV。";
 "recording.revealOriginal" = "在 Finder 中顯示原始錄影";
 "recording.reloadPreview" = "重新載入預覽";
 
 "recording.timelineLoading" = "正在準備時間軸…";
 "recording.timelineUnavailable" = "時間軸音訊無法使用";
+"recording.timelineFramesUnavailable" = "時間軸縮圖無法使用";
 
 "semantic.details.open" = "處理明細";
 "semantic.details.title" = "內容索引處理明細";
@@ -5959,7 +5963,7 @@
 "recording.key.second" = "移動 1 秒";
 "recording.key.speed" = "減速 / 加速";
 "recording.key.save" = "儲存";
-"recording.key.close" = "關閉（未儲存時確認）";
+"recording.key.close" = "關閉並保留錄影";
 "ask.allow" = "允許";
 "ask.approval.preview.file" = "預覽檔案";
 "ask.approval.allow.run" = "允許執行";

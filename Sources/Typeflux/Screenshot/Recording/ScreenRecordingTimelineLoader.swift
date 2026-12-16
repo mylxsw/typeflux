@@ -13,34 +13,41 @@ final class ScreenRecordingTimelineLoader: @unchecked Sendable {
          readSource: @escaping SourceReader = { try ClipboardPlaybackSource($0, limit: $1) }) {
         self.worker = worker; self.budget = budget; self.readSource = readSource
     }
-    func load(_ url: URL) async throws -> ScreenRecordingPreviewMedia {
+    func loadMetadata(_ url: URL) async throws -> ScreenRecordingPreviewMedia {
+        try await load(url, metadataOnly: true)
+    }
+
+    func load(_ url: URL, metadataOnly: Bool = false) async throws -> ScreenRecordingPreviewMedia {
         try Task.checkCancellation()
         let authorization = worker.authorization()
         guard worker.permits(authorization) else { throw MediaFailure.unavailable }
         let ownership = try Ownership(slot: Self.slots.acquire(bytes: 1),
-            pixels: budget.acquire(bytes: MediaRecordingTimeline.pixelBytes * 2))
+            pixels: metadataOnly ? nil : budget.acquire(bytes: MediaRecordingTimeline.pixelBytes * 2))
         let cancellation = AskSearchCancellation(), worker = self.worker, readSource = self.readSource
         let cancelled: @Sendable () -> Bool = { cancellation.isCancelled || !worker.permits(authorization) }
         return try await withTaskCancellationHandler {
-            let result = try await Task.detached(priority: .utility) {
+            let result = try await MediaWorker.runBlockingMedia(qos: .utility) {
                 if cancelled() { throw CancellationError() }
                 let source = try readSource(url, MediaRecordingTimeline.inputBytes)
                 if cancelled() { throw CancellationError() }
-                let result = try worker.perform(.recordingTimeline, input: .file(url), retaining: ownership, authorization: authorization,
+                let result = try worker.perform(metadataOnly ? .recordingMetadata : .recordingTimeline,
+                    input: .file(url), retaining: ownership, authorization: authorization,
                     isCancelled: cancelled) { response, directory in
                         guard let value = response.timeline else { throw MediaFailure.invalidProtocol }
                         let images = try value.rasters.enumerated().map { index, raster in
-                            try Self.image(raster, bytes: MediaPreviewDisplay.read(raster, index: index, directory: directory), lease: ownership.pixels)
+                            guard let pixels = ownership.pixels else { throw MediaFailure.invalidProtocol }
+                            return try Self.image(raster, bytes: MediaPreviewDisplay.read(raster, index: index, directory: directory), lease: pixels)
                         }
                         return ScreenRecordingPreviewMedia(thumbnails: images, waveform: value.waveform,
                             tracks: value.tracks,
                             size: .init(width: value.width, height: value.height), fps: value.fps,
-                            fileBytes: Int64(source.bytes), audio: value.audio)
+                            fileBytes: Int64(source.bytes), audio: value.audio, duration: value.duration,
+                            audioTrackCount: value.audioTrackCount)
                     }
                 try source.check()
                 if cancelled() { throw CancellationError() }
                 return result
-            }.value
+            }
             try Task.checkCancellation()
             if cancelled() { throw CancellationError() }
             return result
@@ -78,8 +85,8 @@ final class ScreenRecordingTimelineLoader: @unchecked Sendable {
                 let result = try worker.perform(gif ? .recordingPosterGIF : .recordingPosterVideo, input: .file(url),
                     preview: .init(width: 200, height: 120), retaining: ownership, authorization: authorization,
                     isCancelled: cancelled) { response, directory in
-                        guard let raster = response.preview?.rasters.first else { throw MediaFailure.invalidProtocol }
-                        return try Self.image(raster, bytes: MediaPreviewDisplay.read(raster, index: 0, directory: directory), lease: ownership.pixels)
+                        guard let raster = response.preview?.rasters.first, let pixels = ownership.pixels else { throw MediaFailure.invalidProtocol }
+                        return try Self.image(raster, bytes: MediaPreviewDisplay.read(raster, index: 0, directory: directory), lease: pixels)
                     }
                 try source.check()
                 if cancelled() { throw CancellationError() }
@@ -92,8 +99,8 @@ final class ScreenRecordingTimelineLoader: @unchecked Sendable {
     }
     private final class Ownership: @unchecked Sendable {
         let slot: AskToolPixelBudget.Lease
-        let pixels: AskToolPixelBudget.Lease
-        init(slot: AskToolPixelBudget.Lease, pixels: AskToolPixelBudget.Lease) { self.slot = slot; self.pixels = pixels }
+        let pixels: AskToolPixelBudget.Lease?
+        init(slot: AskToolPixelBudget.Lease, pixels: AskToolPixelBudget.Lease?) { self.slot = slot; self.pixels = pixels }
     }
     private final class Pixels {
         let bytes: NSData

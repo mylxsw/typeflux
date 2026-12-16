@@ -11,6 +11,8 @@ struct ScreenRecordingPreviewMedia: @unchecked Sendable {
     var fps: Float = 0
     var fileBytes: Int64 = 0
     var audio: MediaRecordingTimeline.Audio? = nil
+    var duration: Double = 0
+    var audioTrackCount: Int? = nil
 
     var audioNoticeKey: String {
         switch audio {
