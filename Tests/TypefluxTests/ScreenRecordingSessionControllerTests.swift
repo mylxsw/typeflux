@@ -9,18 +9,20 @@ struct ScreenRecordingSessionControllerTests {
     final class Fixture {
         let suite = UUID().uuidString
         let settings: SettingsStore
+        let recordingsRoot: URL?
         lazy var toast = ScreenRecordingToastController(settings: settings)
         var recordings: [ScreenRecordingCoordinatorTests.Fixture] = []
         lazy var controller = ScreenRecordingSessionController(settings: settings, toast: toast, makeWindow: { [settings] in
             ScreenRecordingWindowController(settings: settings, preview: ScreenRecordingVisualTests.Devices())
         }) { [unowned self] in
-            let recording = ScreenRecordingCoordinatorTests.Fixture()
+            let recording = ScreenRecordingCoordinatorTests.Fixture(recordingsRoot: recordingsRoot)
             recordings.append(recording)
             return recording.model
         }
 
-        init() {
+        init(recordingsRoot: URL? = nil) {
             _ = NSApplication.shared
+            self.recordingsRoot = recordingsRoot
             settings = SettingsStore(defaults: UserDefaults(suiteName: suite)!)
         }
 
@@ -198,8 +200,8 @@ struct ScreenRecordingSessionControllerTests {
     }
 
     @Test func `recovering a result opens it independently without duplicating an open editor`() async throws {
-        let fixture = Fixture()
         let original = ScreenRecordingCoordinatorTests.Fixture()
+        let fixture = Fixture(recordingsRoot: original.root.appendingPathComponent("sessions"))
         await original.recording()
         original.model.stop()
         await original.model.pendingTask?.value
@@ -242,7 +244,7 @@ struct ScreenRecordingSessionControllerTests {
         await original.model.pendingTask?.value
         let source = try #require(original.model.sourceURL)
 
-        let fixture = Fixture()
+        let fixture = Fixture(recordingsRoot: original.root.appendingPathComponent("sessions"))
         fixture.controller.show()
         let setup = try #require(fixture.controller.sessions.last)
         setup.model.onRecoverRequested?(source)

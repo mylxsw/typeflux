@@ -5632,12 +5632,16 @@
 "clipboard.video.volume" = "Volume";
 
 /* Isolated recording preview */
-"recording.previewUnavailable" = "Preview unavailable. The original recording is retained.";
+"recording.previewUnavailable" = "Preview unavailable.";
+"recording.saveOriginal" = "Save Original MOV";
+"recording.originalSaved" = "Saved original as %@";
+"recording.originalSaveFailed" = "Could not save the original MOV.";
 "recording.revealOriginal" = "Show original recording in Finder";
 "recording.reloadPreview" = "Reload preview";
 
 "recording.timelineLoading" = "Preparing timeline…";
 "recording.timelineUnavailable" = "Timeline audio unavailable";
+"recording.timelineFramesUnavailable" = "Timeline images unavailable";
 
 "semantic.details.open" = "Processing details";
 "semantic.details.title" = "Content indexing details";
@@ -6036,7 +6040,7 @@
 "recording.key.second" = "Move one second";
 "recording.key.speed" = "Slower / faster";
 "recording.key.save" = "Save";
-"recording.key.close" = "Close (asks if unsaved)";
+"recording.key.close" = "Close and keep the recording";
 "ask.allow" = "Allow";
 "ask.approval.preview.file" = "Preview file";
 "ask.approval.allow.run" = "Allow run";

@@ -96,14 +96,17 @@ struct ScreenRecordingCoordinatorTests {
         init(exportFails: Bool = false, authorize: @escaping (ScreenRecordingOptions) async throws -> Void = { _ in },
              wait: @escaping () async throws -> Void = {}, playback: ClipboardAudioPlayback? = nil,
              exporter: (any ScreenRecordingExporting)? = nil,
-             analytics: FeatureUsageAnalytics = FeatureUsageAnalytics()) {
+             analytics: FeatureUsageAnalytics = FeatureUsageAnalytics(), recordingsRoot: URL? = nil,
+             renameOriginal: ScreenRecordingPublication.Rename? = nil) {
+            var files = ScreenRecordingFiles(root: recordingsRoot ?? root.appendingPathComponent("sessions"))
+            if let renameOriginal { files.renameOriginal = renameOriginal }
             model = ScreenRecordingCoordinator(
                 permission: permission,
                 capture: capture,
                 overlay: overlay,
                 engine: engine,
                 exporter: exporter ?? Exporter(fails: exportFails),
-                files: ScreenRecordingFiles(root: root.appendingPathComponent("sessions")),
+                files: files,
                 defaults: UserDefaults(suiteName: suite)!,
                 saveDirectory: { [root] in root.appendingPathComponent("saved") },
                 authorizeDevices: authorize,

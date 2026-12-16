@@ -5521,12 +5521,16 @@
 "clipboard.video.volume" = "음량";
 
 /* Isolated recording preview */
-"recording.previewUnavailable" = "미리보기를 사용할 수 없습니다. 원본 녹화는 보존됩니다.";
+"recording.previewUnavailable" = "미리보기를 사용할 수 없습니다.";
+"recording.saveOriginal" = "원본 MOV 저장";
+"recording.originalSaved" = "원본 녹화를 %@ 파일로 저장했습니다";
+"recording.originalSaveFailed" = "원본 MOV를 저장할 수 없습니다.";
 "recording.revealOriginal" = "Finder에서 원본 녹화 보기";
 "recording.reloadPreview" = "미리보기 다시 불러오기";
 
 "recording.timelineLoading" = "타임라인 준비 중…";
 "recording.timelineUnavailable" = "타임라인 오디오를 사용할 수 없습니다";
+"recording.timelineFramesUnavailable" = "타임라인 이미지를 사용할 수 없습니다";
 
 "semantic.details.open" = "처리 상세";
 "semantic.details.title" = "콘텐츠 색인 처리 상세";
@@ -5918,7 +5922,7 @@
 "recording.key.second" = "1초 이동";
 "recording.key.speed" = "느리게/빠르게";
 "recording.key.save" = "저장";
-"recording.key.close" = "닫기(저장 안 했으면 확인)";
+"recording.key.close" = "녹화를 보관하고 닫기";
 "ask.allow" = "허용";
 "ask.approval.preview.file" = "파일 미리보기";
 "ask.approval.allow.run" = "실행 허용";
