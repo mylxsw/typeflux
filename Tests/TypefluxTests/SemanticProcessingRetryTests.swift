@@ -119,6 +119,62 @@ struct SemanticProcessingRetryTests {
         await service.clear()
     }
 
+    @Test func automaticEncodingOutcomesKeepProgressWithoutFailureControls() async throws {
+        let (service, root, _, _) = try SemanticFileServiceTests().fixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        #expect(service.setEnabled(true)); await service.prepareModelIfNeeded()
+        try await SemanticFileServiceTests.wait { service.phase == .ready }
+
+        let store = try SemanticFileStore(url: root.appendingPathComponent("semantic-files.sqlite"))
+        let media = root.appendingPathComponent("skipped-fixture.mov")
+        let document = root.appendingPathComponent("retrying-fixture.txt")
+        let metadata = AskFileReadResponse(fileSize: 20, modified: Date())
+        let mediaGeneration = try store.beginMediaJob(path: media.path, metadata: metadata)
+        try store.saveMediaSegment(path: media.path, generation: mediaGeneration, ordinal: 0,
+                                   input: .init(kind: .image, path: "fixture", time: 1), vector: semanticVector())
+        #expect(try store.recordEncodingFailure(media.path, retryable: false, cancelled: { false }) == .skipped)
+        try store.completeWork(media.path, more: false)
+
+        try await assertSilentDetails(service, section: .completed, file: media,
+                                      reason: "media-encoding-failed", name: "silent-encoding-skipped")
+
+        service.pause(true)
+        let job = try store.prepareDocument(path: document.path, metadata: metadata)
+        #expect(try store.publish([.init(text: "synthetic", page: nil)], next: nil, job: job))
+        try store.enqueue([(document.path, .document)])
+        #expect(try store.recordEncodingFailure(document.path, retryable: true, cancelled: { false }) == .partial)
+
+        try await assertSilentDetails(service, section: .pending, file: document,
+                                      reason: "encoding-failed", name: "silent-encoding-retrying")
+        await service.shutdown()
+    }
+
+    private func assertSilentDetails(_ service: SemanticFileSearchService, section: SemanticFileStore.ProcessingSection,
+                                     file: URL, reason: String, name: String) async throws {
+        let page = try #require(await service.processingPage(section, offset: 0))
+        let item = try #require(page.items.first { $0.path == file.path })
+        #expect(item.reason == reason && item.visibleReason == nil && !item.canRetry)
+        #expect(await !service.retryProcessingItem(item))
+        #expect(!SemanticProcessingPresentation.progress(item).isEmpty)
+        #expect(item.savedChunks + item.savedMediaSegments == 1)
+
+        typealias DetailUI = SettingsBehaviorTestSupport
+        _ = NSApplication.shared
+        let attribute = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
+        let previous = NSApp.accessibilityAttributeValue(attribute)
+        NSApp.accessibilitySetValue(true, forAttribute: attribute)
+        defer { NSApp.accessibilitySetValue(previous ?? false, forAttribute: attribute) }
+        try await DetailUI.withWindow(SemanticIndexDetailsView(service: service), width: 780, height: 680) { _, host in
+            try await DetailUI.wait("the synthetic file row and progress") {
+                DetailUI.contains(file.lastPathComponent, in: host)
+                    && DetailUI.contains(SemanticProcessingPresentation.progress(item), in: host)
+            }
+            #expect(!DetailUI.contains(L(SemanticProcessingPresentation.reasonKey(reason)), in: host))
+            #expect(!DetailUI.contains(L("semantic.details.retry"), in: host))
+            try DetailUI.snapshot(host, name: name)
+        }
+    }
+
     @Test func `partial queue survives restart and reuses saved vectors`() throws {
         let root = try semanticFixture(); defer { try? FileManager.default.removeItem(at: root) }
         let path = root.appendingPathComponent("partial.txt")
