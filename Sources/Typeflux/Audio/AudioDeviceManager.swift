@@ -372,18 +372,21 @@ final class RecordingInputSelection: @unchecked Sendable {
 
     func start<Input>(
         isCancelled: () -> Bool,
-        resetIfPending: (() -> Bool) -> Bool,
+        checkCancellation: () throws -> Void,
         open: (AudioDeviceID, String) throws -> Input
     ) throws -> Input {
+        try checkCancellation()
         let preference = settings.microphonePreference
         if !recovered, !preference.id.isEmpty {
             let explicit = devices.resolveInputDeviceID(for: preference.id)
             do {
                 let id = try AVFoundationAudioRecorder.requireInputDeviceID(explicit)
+                try checkCancellation()
                 return try open(id, preference.id)
             } catch {
-                guard !isCancelled(), mayResetPreference(), Self.isDeviceFailure(error) else { throw error }
-                guard resetIfPending({ settings.resetPreferredMicrophone(ifCurrent: preference) }) else {
+                try checkCancellation()
+                guard mayResetPreference(), Self.isDeviceFailure(error) else { throw error }
+                guard settings.resetPreferredMicrophone(ifCurrent: preference, mayReset: { !isCancelled() }) else {
                     throw CancellationError()
                 }
                 excludedDevice = explicit
@@ -391,12 +394,13 @@ final class RecordingInputSelection: @unchecked Sendable {
             }
         }
 
+        try checkCancellation()
         let automatic: AudioDeviceID? = if recovered {
             devices.automaticRecordingInputDeviceID(excluding: excludedDevice)
         } else {
             devices.automaticRecordingInputDeviceID()
         }
-        guard !isCancelled() else { throw AVFoundationAudioRecorder.RecorderError.inputStartupTimedOut }
+        try checkCancellation()
         let id = try AVFoundationAudioRecorder.requireInputDeviceID(automatic)
         return try open(id, AudioDeviceManager.automaticDeviceID)
     }

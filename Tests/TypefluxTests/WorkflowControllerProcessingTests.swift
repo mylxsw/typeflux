@@ -1869,6 +1869,63 @@ final class WorkflowControllerProcessingTests: XCTestCase {
         XCTAssertEqual(controller.appState.status, .idle)
     }
 
+    func testCancelledDeviceFailureDoesNotChangePreferenceOrStartFallback() async throws {
+        let fixture = CoreAudioRecorderTests.Fixture()
+        defer { fixture.cleanup() }
+        fixture.settings.preferredMicrophoneID = "wired"
+        fixture.devices.explicit = ["wired": 42]
+        fixture.devices.automatic = 7
+        let events = ThreadSafeEventRecorder()
+        let entered = expectation(description: "HAL reached the driver")
+        let release = DispatchSemaphore(value: 0)
+        let healthy = try CoreAudioRecorderTests.FakeInput()
+        let core = fixture.recorder { id in
+            events.append("HAL \(id)")
+            if events.snapshot() == ["HAL 42"] {
+                entered.fulfill()
+                _ = release.wait(timeout: .now() + 10)
+                throw CoreAudioInput.startupError(kAudioUnitErr_FailedInitialization, deviceBindingAttempted: true)
+            }
+            healthy.packetsOnStart = try [healthy.packet(amplitude: 0.3)]
+            return healthy
+        }
+        let recorder = SwitchableAudioRecorder(
+            useCoreAudio: { true }, makeCoreAudio: { core }, makeLegacy: {
+                events.append("compatible")
+                return MockProcessingAudioRecorder()
+            },
+            makeInputSelection: { fixture.inputSelection() }
+        )
+        let observer = NotificationCenter.default.addObserver(
+            forName: .preferredMicrophoneDidChange, object: fixture.settings, queue: nil
+        ) { _ in events.append("preference changed") }
+        defer { NotificationCenter.default.removeObserver(observer) }
+        let controller = makeWorkflowController(audioRecorder: recorder, settingsStoreOverride: fixture.settings)
+        let startup = Task { await controller.beginRecording(intent: .dictation, startLocked: false) }
+        await fulfillment(of: [entered], timeout: 5)
+        await MainActor.run { controller.cancelRecording() }
+        XCTAssertTrue(controller.isAudioRecorderStarting)
+        release.signal()
+        await startup.value
+        await waitForMainActorWork()
+        XCTAssertEqual(events.snapshot(), ["HAL 42"])
+        XCTAssertEqual(fixture.settings.preferredMicrophoneID, "wired")
+        XCTAssertFalse(controller.isAudioRecorderStarting)
+        XCTAssertFalse(controller.isAudioRecorderStarted)
+        XCTAssertThrowsError(try recorder.stop())
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.directory.path))
+
+        await controller.beginRecording(intent: .dictation, startLocked: false)
+        XCTAssertTrue(controller.isAudioRecorderStarted)
+        await MainActor.run { controller.cancelRecording() }
+        XCTAssertEqual(events.snapshot(), ["HAL 42", "HAL 42"])
+        XCTAssertEqual(healthy.starts, 1)
+        XCTAssertGreaterThanOrEqual(healthy.stops, 1)
+        XCTAssertFalse(controller.isRecording)
+        XCTAssertFalse(controller.isAudioRecorderStarted)
+        XCTAssertThrowsError(try recorder.stop())
+    }
+
     func testCancellationBeforeQueuedStartupReleasesOwnership() async {
         let recorder = MockProcessingAudioRecorder()
         let controller = makeWorkflowController(audioRecorder: recorder)

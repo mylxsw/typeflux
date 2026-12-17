@@ -61,6 +61,7 @@ final class CoreAudioRecorder: AudioRecorder, @unchecked Sendable {
         let outputFormat: AVAudioFormat
         var file: AVAudioFile?
         let converter: AudioRecordingBufferConverter
+        let startupCancellation: AudioStartupCancellation
         let levelHandler: (Float) -> Void
         let bufferHandler: ((AVAudioPCMBuffer) -> Void)?
         var firstCallbackDate: Date?
@@ -70,13 +71,14 @@ final class CoreAudioRecorder: AudioRecorder, @unchecked Sendable {
         var lastMeterHostTime: UInt64 = 0
 
         init(
-            id: UUID, acquired: AcquiredInput, url: URL,
+            id: UUID, acquired: AcquiredInput, url: URL, startupCancellation: AudioStartupCancellation,
             levelHandler: @escaping (Float) -> Void, bufferHandler: ((AVAudioPCMBuffer) -> Void)?
         ) {
             self.id = id
             input = acquired.input
             deviceID = acquired.deviceID
             self.url = url
+            self.startupCancellation = startupCancellation
             startDate = acquired.startDate
             startHostTime = acquired.startHostTime
             lastCallbackHostTime = startHostTime
@@ -142,14 +144,14 @@ final class CoreAudioRecorder: AudioRecorder, @unchecked Sendable {
     func start(
         levelHandler: @escaping (Float) -> Void,
         audioBufferHandler: ((AVAudioPCMBuffer) -> Void)?,
-        inputSelection: RecordingInputSelection?
+        inputSelection: RecordingInputSelection?,
+        cancellation: AudioStartupCancellation = AudioStartupCancellation()
     ) throws {
         let selection = inputSelection ?? RecordingInputSelection(
             settings: settings, devices: devices, mayResetPreference: mayResetMicrophonePreference
         )
-        let attempt = AudioStartupAttempt<Void>()
+        let attempt = AudioStartupAttempt<Void>(cancellation: cancellation)
         queue.async { [self] in
-            guard !attempt.isCancelled else { return }
             let result = Result {
                 try startSession(
                     attempt: attempt, selection: selection,
@@ -157,7 +159,7 @@ final class CoreAudioRecorder: AudioRecorder, @unchecked Sendable {
                 )
             }
             if attempt.complete(result.map { _ in () }) {
-                if let current = session, let preRoll = try? result.get() {
+                if !cancellation.isCancelled, let current = session, let preRoll = try? result.get() {
                     for (index, packet) in preRoll.enumerated() {
                         writePacket(packet, to: current, isPreRoll: true, emitPreRollLevel: index == preRoll.count - 1)
                     }
@@ -190,7 +192,7 @@ final class CoreAudioRecorder: AudioRecorder, @unchecked Sendable {
         do {
             acquired = try selection.start(
                 isCancelled: { attempt.isCancelled },
-                resetIfPending: attempt.resetPreferenceIfPending,
+                checkCancellation: attempt.check,
                 open: { id, _ in try takeInputForStart(id: id, attempt: attempt) }
             )
         } catch {
@@ -199,16 +201,18 @@ final class CoreAudioRecorder: AudioRecorder, @unchecked Sendable {
             invalidateDeviceObservation()
             throw error
         }
-        guard !attempt.isCancelled else {
+        do {
+            try attempt.check()
+        } catch {
             acquired.input.stop()
             invalidateDeviceObservation()
-            throw AVFoundationAudioRecorder.RecorderError.inputStartupTimedOut
+            throw error
         }
         let components = Calendar.current.dateComponents([.year, .month, .day], from: Date())
         let day = String(format: "%04d/%02d/%02d", components.year!, components.month!, components.day!)
         let url = outputDirectory.appendingPathComponent(day).appendingPathComponent(UUID().uuidString + ".wav")
         let current = Session(
-            id: attempt.id, acquired: acquired, url: url,
+            id: attempt.id, acquired: acquired, url: url, startupCancellation: attempt.cancellation,
             levelHandler: levelHandler, bufferHandler: audioBufferHandler
         )
         // The HAL ring keeps early frames until this queue starts consuming them.
@@ -235,7 +239,8 @@ final class CoreAudioRecorder: AudioRecorder, @unchecked Sendable {
             guard let current = session else { throw NSError(domain: "AudioRecorder", code: 1) }
             timer?.cancel()
             timer = nil
-            let wantsWarmInput = !suspended
+            let wasCancelledDuringStartup = current.startupCancellation.isCancelled
+            let wantsWarmInput = !wasCancelledDuringStartup && !suspended
                 && InstantVoiceInputPolicy.isEffective(settings: settings, devices: devices)
                 && (try? resolvedDeviceID()) == current.deviceID
             if !wantsWarmInput {
@@ -247,6 +252,10 @@ final class CoreAudioRecorder: AudioRecorder, @unchecked Sendable {
             setActiveInput(nil)
             outputMuter.endMutedSession()
 
+            if wasCancelledDuringStartup {
+                cleanupFailedStop(for: current)
+                throw CancellationError()
+            }
             if let error = current.error ?? current.input.captureError {
                 cleanupFailedStop(for: current)
                 throw error
@@ -312,11 +321,10 @@ extension CoreAudioRecorder {
                 startDate: Date(), startHostTime: mach_absolute_time()
             )
         }
+        try attempt.check()
         let input = try takeColdInput(resolvedID: id)
         do {
-            guard !attempt.isCancelled else {
-                throw AVFoundationAudioRecorder.RecorderError.inputStartupTimedOut
-            }
+            try attempt.check()
             let acquired = AcquiredInput(
                 deviceID: id, input: input, preRoll: [], startDate: Date(), startHostTime: mach_absolute_time()
             )
