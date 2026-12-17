@@ -112,7 +112,8 @@ extension CoreAudioRecorder {
             currentWarm.lastCallbackHostTime = packet.callbackHostTime
             currentWarm.preRoll.append(packet)
         }
-        guard currentWarm.input.captureError == nil else {
+        guard currentWarm.input.captureError == nil,
+              Self.seconds(from: currentWarm.lastCallbackHostTime, to: mach_absolute_time()) <= 2 else {
             currentWarm.input.stop()
             invalidateDeviceObservation()
             return nil
@@ -280,7 +281,7 @@ extension CoreAudioRecorder {
         current.input.stop()
         consumeInput(checkHealth: false)
         do {
-            (current.deviceID, current.input) = try takeInput()
+            current.input = try takeColdInput(resolvedID: current.deviceID)
             current.lastCallbackHostTime = mach_absolute_time()
             try current.input.start()
             setActiveInput(current.deviceID)
@@ -293,11 +294,8 @@ extension CoreAudioRecorder {
 
     func defaultInputChanged() {
         guard settings.preferredMicrophoneID.isEmpty else { return }
-        // Connecting a headset changes the system default, yet Automatic may keep
-        // recording from the same wired input. Never interrupt that recording.
-        if let current = session, (try? resolvedDeviceID()) == current.deviceID {
-            return
-        }
+        // The current recording keeps its input. The next startup resolves Automatic again.
+        guard session == nil else { return }
         if let currentWarm = warm, (try? resolvedDeviceID()) == currentWarm.id,
            InstantVoiceInputPolicy.isEffective(settings: settings, devices: devices) {
             return
@@ -324,7 +322,12 @@ extension CoreAudioRecorder {
         observers.append(
             NotificationCenter.default.addObserver(
                 forName: .preferredMicrophoneDidChange, object: settings, queue: nil
-            ) { [weak self] _ in self?.queue.async { [weak self] in self?.inputChanged() } }
+            ) { [weak self] _ in
+                self?.queue.async { [weak self] in
+                    guard let self, self.session == nil else { return }
+                    self.inputChanged()
+                }
+            }
         )
         observers.append(
             NotificationCenter.default.addObserver(

@@ -18,6 +18,7 @@ final class CoreAudioRecorder: AudioRecorder, @unchecked Sendable {
     private let outputDirectory: URL
     let automaticallyPrepare: Bool
     let observeChanges: Bool
+    private let mayResetMicrophonePreference: () -> Bool
     private let startupTimeout: TimeInterval
     let preRollDuration: TimeInterval
     let instantVoiceInputIdleTimeout: TimeInterval
@@ -46,13 +47,14 @@ final class CoreAudioRecorder: AudioRecorder, @unchecked Sendable {
         let deviceID: AudioDeviceID
         let input: CoreAudioInputCapturing
         let preRoll: [CoreAudioInputPacket]
-        let alreadyRunning: Bool
+        let startDate: Date
+        let startHostTime: UInt64
     }
 
     final class Session {
         let id: UUID
         var input: CoreAudioInputCapturing
-        var deviceID: AudioDeviceID
+        let deviceID: AudioDeviceID
         let startDate: Date
         let startHostTime: UInt64
         let url: URL
@@ -68,15 +70,15 @@ final class CoreAudioRecorder: AudioRecorder, @unchecked Sendable {
         var lastMeterHostTime: UInt64 = 0
 
         init(
-            id: UUID, input: CoreAudioInputCapturing, deviceID: AudioDeviceID, url: URL,
+            id: UUID, acquired: AcquiredInput, url: URL,
             levelHandler: @escaping (Float) -> Void, bufferHandler: ((AVAudioPCMBuffer) -> Void)?
         ) {
             self.id = id
-            self.input = input
-            self.deviceID = deviceID
+            input = acquired.input
+            deviceID = acquired.deviceID
             self.url = url
-            startDate = Date()
-            startHostTime = mach_absolute_time()
+            startDate = acquired.startDate
+            startHostTime = acquired.startHostTime
             lastCallbackHostTime = startHostTime
             outputFormat = AVAudioFormat(standardFormatWithSampleRate: input.format.sampleRate, channels: 1)!
             converter = AudioRecordingBufferConverter(targetFormat: outputFormat)
@@ -92,12 +94,16 @@ final class CoreAudioRecorder: AudioRecorder, @unchecked Sendable {
         startupTimeout: TimeInterval = 5,
         preRollDuration: TimeInterval = CoreAudioRecorder.instantVoiceInputPreRollDuration,
         instantVoiceInputIdleTimeout: TimeInterval = CoreAudioRecorder.instantVoiceInputIdleTimeout,
+        mayResetMicrophonePreference: @escaping () -> Bool = {
+            AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
+        },
         makeInput: @escaping (AudioDeviceID) throws -> CoreAudioInputCapturing = { try CoreAudioInput(deviceID: $0) }
     ) {
         settings = settingsStore
         devices = audioDeviceManager
         self.outputMuter = outputMuter
         self.makeInput = makeInput
+        self.mayResetMicrophonePreference = mayResetMicrophonePreference
         automaticallyPrepare = prepareImmediately
         self.observeChanges = observeChanges
         self.startupTimeout = startupTimeout
@@ -130,13 +136,33 @@ final class CoreAudioRecorder: AudioRecorder, @unchecked Sendable {
         levelHandler: @escaping (Float) -> Void,
         audioBufferHandler: ((AVAudioPCMBuffer) -> Void)?
     ) throws {
-        let attempt = CoreAudioStartupAttempt()
+        try start(levelHandler: levelHandler, audioBufferHandler: audioBufferHandler, inputSelection: nil)
+    }
+
+    func start(
+        levelHandler: @escaping (Float) -> Void,
+        audioBufferHandler: ((AVAudioPCMBuffer) -> Void)?,
+        inputSelection: RecordingInputSelection?
+    ) throws {
+        let selection = inputSelection ?? RecordingInputSelection(
+            settings: settings, devices: devices, mayResetPreference: mayResetMicrophonePreference
+        )
+        let attempt = AudioStartupAttempt<Void>()
         queue.async { [self] in
             guard !attempt.isCancelled else { return }
             let result = Result {
-                try startSession(attempt: attempt, levelHandler: levelHandler, audioBufferHandler: audioBufferHandler)
+                try startSession(
+                    attempt: attempt, selection: selection,
+                    levelHandler: levelHandler, audioBufferHandler: audioBufferHandler
+                )
             }
-            if !attempt.complete(result), session?.id == attempt.id {
+            if attempt.complete(result.map { _ in () }) {
+                if let current = session, let preRoll = try? result.get() {
+                    for (index, packet) in preRoll.enumerated() {
+                        writePacket(packet, to: current, isPreRoll: true, emitPreRollLevel: index == preRoll.count - 1)
+                    }
+                }
+            } else if session?.id == attempt.id {
                 // A driver may finish after the caller timed out. Never leave that stale
                 // attempt recording, and never publish its buffers to the next session.
                 session?.input.stop()
@@ -153,17 +179,28 @@ final class CoreAudioRecorder: AudioRecorder, @unchecked Sendable {
     }
 
     private func startSession(
-        attempt: CoreAudioStartupAttempt, levelHandler: @escaping (Float) -> Void,
+        attempt: AudioStartupAttempt<Void>, selection: RecordingInputSelection,
+        levelHandler: @escaping (Float) -> Void,
         audioBufferHandler: ((AVAudioPCMBuffer) -> Void)?
-    ) throws {
+    ) throws -> [CoreAudioInputPacket] {
         guard session == nil, !suspended else {
             throw AVFoundationAudioRecorder.RecorderError.inputDeviceUnavailable
         }
-        let acquired = try takeInputForStart()
+        let acquired: AcquiredInput
+        do {
+            acquired = try selection.start(
+                isCancelled: { attempt.isCancelled },
+                resetIfPending: attempt.resetPreferenceIfPending,
+                open: { id, _ in try takeInputForStart(id: id, attempt: attempt) }
+            )
+        } catch {
+            cancelWarmWindow()
+            prepared = nil
+            invalidateDeviceObservation()
+            throw error
+        }
         guard !attempt.isCancelled else {
-            if acquired.alreadyRunning {
-                acquired.input.stop()
-            }
+            acquired.input.stop()
             invalidateDeviceObservation()
             throw AVFoundationAudioRecorder.RecorderError.inputStartupTimedOut
         }
@@ -171,27 +208,13 @@ final class CoreAudioRecorder: AudioRecorder, @unchecked Sendable {
         let day = String(format: "%04d/%02d/%02d", components.year!, components.month!, components.day!)
         let url = outputDirectory.appendingPathComponent(day).appendingPathComponent(UUID().uuidString + ".wav")
         let current = Session(
-            id: attempt.id, input: acquired.input, deviceID: acquired.deviceID, url: url,
+            id: attempt.id, acquired: acquired, url: url,
             levelHandler: levelHandler, bufferHandler: audioBufferHandler
         )
-        // Publish the session before starting hardware. Early input stays in the C ring
-        // until this queue returns, even if file creation or UI work is delayed.
+        // The HAL ring keeps early frames until this queue starts consuming them.
         session = current
-        if !acquired.alreadyRunning {
-            do {
-                try acquired.input.start()
-            } catch {
-                acquired.input.stop()
-                session = nil
-                invalidateDeviceObservation()
-                throw error
-            }
-        }
         setActiveInput(acquired.deviceID)
         RecordingStartupLatencyTrace.shared.mark("audio.hal_start_return")
-        for (index, packet) in acquired.preRoll.enumerated() {
-            writePacket(packet, to: current, isPreRoll: true, emitPreRollLevel: index == acquired.preRoll.count - 1)
-        }
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(deadline: .now(), repeating: .milliseconds(4), leeway: .milliseconds(1))
         timer.setEventHandler { [weak self] in self?.consumeInput() }
@@ -204,6 +227,7 @@ final class CoreAudioRecorder: AudioRecorder, @unchecked Sendable {
                 self.outputMuter.beginMutedSession()
             }
         }
+        return acquired.preRoll
     }
 
     func stop() throws -> AudioFile {
@@ -279,42 +303,51 @@ extension CoreAudioRecorder {
         }
     }
 
-    fileprivate func takeInputForStart() throws -> AcquiredInput {
-        let id = try resolvedDeviceID()
+    private func takeInputForStart(id: AudioDeviceID, attempt: AudioStartupAttempt<Void>) throws -> AcquiredInput {
         if let warmMatch = takeWarmSessionForRecording(matching: id) {
             prepared = nil
             observeDevice(id)
             return AcquiredInput(
-                deviceID: id, input: warmMatch.input, preRoll: warmMatch.preRoll, alreadyRunning: true
+                deviceID: id, input: warmMatch.input, preRoll: warmMatch.preRoll,
+                startDate: Date(), startHostTime: mach_absolute_time()
             )
         }
-        let (coldID, coldInput) = try takeColdInput(resolvedID: id)
-        return AcquiredInput(deviceID: coldID, input: coldInput, preRoll: [], alreadyRunning: false)
+        let input = try takeColdInput(resolvedID: id)
+        do {
+            guard !attempt.isCancelled else {
+                throw AVFoundationAudioRecorder.RecorderError.inputStartupTimedOut
+            }
+            let acquired = AcquiredInput(
+                deviceID: id, input: input, preRoll: [], startDate: Date(), startHostTime: mach_absolute_time()
+            )
+            try input.start()
+            return acquired
+        } catch {
+            input.stop()
+            invalidateDeviceObservation()
+            throw error
+        }
     }
 
-    func takeInput() throws -> (AudioDeviceID, CoreAudioInputCapturing) {
-        stopWarmSession()
-        return try takeColdInput(resolvedID: resolvedDeviceID())
-    }
-
-    private func takeColdInput(resolvedID id: AudioDeviceID) throws -> (AudioDeviceID, CoreAudioInputCapturing) {
-        let input: CoreAudioInputCapturing = if let prepared, prepared.id == id {
-            prepared.input
+    func takeColdInput(resolvedID id: AudioDeviceID) throws -> CoreAudioInputCapturing {
+        let cached = prepared
+        prepared = nil
+        let input: CoreAudioInputCapturing = if let cached, cached.id == id, cached.input.captureError == nil {
+            cached.input
         } else {
             try makeInput(id)
         }
-        prepared = nil
         observeDevice(id)
-        return (id, input)
+        return input
     }
 
     func resolvedDeviceID() throws -> AudioDeviceID {
         // An explicitly selected microphone always wins, Bluetooth included.
         let preferred = settings.preferredMicrophoneID
-        if !preferred.isEmpty, let id = devices.resolveInputDeviceID(for: preferred) {
-            return id
-        }
-        return try AVFoundationAudioRecorder.requireInputDeviceID(devices.automaticRecordingInputDeviceID())
+        let candidate = preferred.isEmpty
+            ? devices.automaticRecordingInputDeviceID()
+            : devices.resolveInputDeviceID(for: preferred)
+        return try AVFoundationAudioRecorder.requireInputDeviceID(candidate)
     }
 
     func setActiveInput(_ deviceID: AudioDeviceID?) {
@@ -378,39 +411,4 @@ extension CoreAudioRecorder {
             }
         }
     #endif
-}
-
-private final class CoreAudioStartupAttempt: @unchecked Sendable {
-    let id = UUID()
-    private let condition = NSCondition()
-    private var result: Result<Void, Error>?
-    private var cancelled = false
-
-    var isCancelled: Bool {
-        condition.lock()
-        defer { condition.unlock() }
-        return cancelled
-    }
-
-    func complete(_ result: Result<Void, Error>) -> Bool {
-        condition.lock()
-        defer { condition.unlock() }
-        guard !cancelled else { return false }
-        self.result = result
-        condition.signal()
-        return true
-    }
-
-    func wait(timeout: TimeInterval) throws {
-        let deadline = Date().addingTimeInterval(timeout)
-        condition.lock()
-        defer { condition.unlock() }
-        while result == nil {
-            if !condition.wait(until: deadline), result == nil {
-                cancelled = true
-                throw AVFoundationAudioRecorder.RecorderError.inputStartupTimedOut
-            }
-        }
-        try result!.get()
-    }
 }

@@ -12,7 +12,7 @@ final class AVFoundationAudioRecorder: AudioRecorder {
     private static let outputMuteDelayWithoutStartCue: Duration = .milliseconds(180)
     private static let silentInputRecoveryDelay: DispatchTimeInterval = .seconds(1)
     private static let silentInputRecoveryPeakPowerThreshold: Float = -58
-    private static let audioStartupTimeout: DispatchTimeInterval = .seconds(5)
+    private static let audioStartupTimeout: TimeInterval = 5
     private static let instantCaptureArmingTimeout: DispatchTimeInterval = .seconds(2)
     private static let preparedInputBuildWaitTimeout: DispatchTimeInterval = .seconds(4)
     private static let configurationRecoveryDelay: DispatchTimeInterval = .milliseconds(200)
@@ -34,6 +34,8 @@ final class AVFoundationAudioRecorder: AudioRecorder {
         }
     }
 
+    private let configureInput: (AVAudioEngine, AudioDeviceID) throws -> (AVAudioInputNode, AVAudioFormat)
+    private let preparesInputAutomatically: Bool
     private let makeAudioEngine: () -> AVAudioEngine
     private var engine: AVAudioEngine
     private let settingsStore: SettingsStore
@@ -43,6 +45,7 @@ final class AVFoundationAudioRecorder: AudioRecorder {
     private let configuredInstantVoiceInputIdleTimeout: TimeInterval
     private let writeCoordinator = AudioBufferWriteCoordinator()
     private let configurationRecoveryQueue = DispatchQueue(label: "typeflux.audio.configuration-recovery")
+    private let startupQueue = DispatchQueue(label: "typeflux.audio.legacy-startup", qos: .userInitiated)
     private let inputPreparationQueue = DispatchQueue(label: "typeflux.audio.input-preparation", qos: .userInitiated)
     private let instantVoiceInputIdleQueue = DispatchQueue(label: "typeflux.audio.instant-input-idle")
     private let lifecycleLock = NSLock()
@@ -67,8 +70,7 @@ final class AVFoundationAudioRecorder: AudioRecorder {
     private var inputBufferCallbackCount = 0
     private var peakInputPowerSinceStart: Float = -.infinity
     private var engineConfigurationObserver: NSObjectProtocol?
-    private var preferredMicrophoneObserver: NSObjectProtocol?
-    private var defaultInputDeviceChangeObservation: AudioInputDeviceChangeObservation?
+    private var activeHardwareInputID: AudioDeviceID?
     private var activeInputGenerationID: UUID?
     private var preparedInputEngine: PreparedInputEngine?
     private var preparedInputGeneration: UInt64 = 0
@@ -89,6 +91,9 @@ final class AVFoundationAudioRecorder: AudioRecorder {
         audioDeviceManager: AudioDeviceManaging = AudioDeviceManager(),
         outputMuter: SystemAudioOutputMuting = SystemAudioOutputMuter(),
         makeAudioEngine: @escaping () -> AVAudioEngine = { AVAudioEngine() },
+        configureInput: @escaping (AVAudioEngine, AudioDeviceID) throws -> (AVAudioInputNode, AVAudioFormat)
+            = AVFoundationAudioRecorder.configureInputDevice,
+        preparesInputAutomatically: Bool = true,
         instantVoiceInputIdleTimeout: TimeInterval = AVFoundationAudioRecorder.instantVoiceInputIdleTimeout,
         sleep: @escaping @Sendable (Duration) async -> Void = { duration in
             try? await Task.sleep(for: duration)
@@ -98,6 +103,8 @@ final class AVFoundationAudioRecorder: AudioRecorder {
         self.audioDeviceManager = audioDeviceManager
         self.outputMuter = outputMuter
         self.makeAudioEngine = makeAudioEngine
+        self.configureInput = configureInput
+        self.preparesInputAutomatically = preparesInputAutomatically
         engine = makeAudioEngine()
         configuredInstantVoiceInputIdleTimeout = instantVoiceInputIdleTimeout
         self.sleep = sleep
@@ -123,47 +130,57 @@ final class AVFoundationAudioRecorder: AudioRecorder {
         levelHandler: @escaping (Float) -> Void,
         audioBufferHandler: ((AVAudioPCMBuffer) -> Void)?
     ) throws {
-        let startupAttempt = RecordingStartupAttempt()
-        let startupResult = RecordingStartupResultBox()
-        let startupSemaphore = DispatchSemaphore(value: 0)
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            guard let self else {
-                startupResult.store(.failure(RecorderError.inputDeviceUnavailable))
-                startupSemaphore.signal()
-                return
-            }
-            do {
-                let preparedSession = try prepareRecordingSession(
-                    id: startupAttempt.id,
-                    startupAttempt: startupAttempt
-                )
-                startupResult.store(.success(preparedSession))
-            } catch {
-                startupResult.store(.failure(error))
-            }
-            startupSemaphore.signal()
+        try start(levelHandler: levelHandler, audioBufferHandler: audioBufferHandler, inputSelection: nil)
+    }
+
+    func start(
+        levelHandler: @escaping (Float) -> Void,
+        audioBufferHandler: ((AVAudioPCMBuffer) -> Void)?,
+        inputSelection: RecordingInputSelection?
+    ) throws {
+        let selection = inputSelection ?? RecordingInputSelection(
+            settings: settingsStore, devices: audioDeviceManager
+        ) {
+            AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
         }
-
-        guard startupSemaphore.wait(timeout: .now() + Self.audioStartupTimeout) == .success else {
-            startupAttempt.cancel()
-            NetworkDebugLogger.logMessage(
-                "[Audio Recorder] Microphone input startup timed out; abandoning stale AVAudioEngine startup."
-            )
-            throw RecorderError.inputStartupTimedOut
+        let startupAttempt = AudioStartupAttempt<PreparedRecordingSession>()
+        startupQueue.async { [self] in
+            guard !startupAttempt.isCancelled else { return }
+            let result = Result { try prepareRecordingSession(startupAttempt: startupAttempt, selection: selection) }
+            if !startupAttempt.complete(result), let abandoned = try? result.get() {
+                discardUnpublishedRecording(abandoned)
+            }
         }
+        let preparedSession = try startupAttempt.wait(timeout: Self.audioStartupTimeout)
+        try activate(preparedSession, levelHandler: levelHandler, audioBufferHandler: audioBufferHandler)
+    }
 
-        let preparedSession = try startupResult.value().get()
+    private func discardUnpublishedRecording(_ recording: PreparedRecordingSession) {
+        recording.startupBufferRelay.cancel()
+        recording.engine.inputNode.removeTap(onBus: 0)
+        recording.engine.stop()
+        try? FileManager.default.removeItem(at: recording.audioFile.url)
+    }
 
+    private func activate(
+        _ preparedSession: PreparedRecordingSession,
+        levelHandler: @escaping (Float) -> Void,
+        audioBufferHandler: ((AVAudioPCMBuffer) -> Void)?
+    ) throws {
         lifecycleLock.lock()
         defer { lifecycleLock.unlock() }
+        guard preparedSession.engine.isRunning else {
+            discardUnpublishedRecording(preparedSession)
+            throw RecorderError.inputDeviceUnavailable
+        }
 
         stopInternal()
-
         engine = preparedSession.engine
+        activeHardwareInputID = preparedSession.deviceID
         isTapInstalled = true
         observeInputChanges(for: engine)
         // Query Core Audio before taking the state lock that tap callbacks also use.
-        let inputIsBluetooth = audioDeviceManager.isBluetoothInputDevice(engine.inputNode.auAudioUnit.deviceID)
+        let inputIsBluetooth = audioDeviceManager.isBluetoothInputDevice(preparedSession.deviceID)
         let startedAt = Date()
         stateCondition.lock()
         writeAttempt = writeCoordinator.beginAttempt()
@@ -179,14 +196,8 @@ final class AVFoundationAudioRecorder: AudioRecorder {
         activeInputBluetooth = inputIsBluetooth
         isRecording = true
         inputBufferCallbackCount = 0
-        let callbackCountAtStart = 0
         peakInputPowerSinceStart = -.infinity
         stateCondition.unlock()
-
-        guard engine.isRunning else {
-            stopInternal()
-            throw RecorderError.inputDeviceUnavailable
-        }
 
         // AVAudioEngine may deliver tap callbacks before the new recording state
         // is published. Replay that startup prefix now instead of dropping the
@@ -207,7 +218,7 @@ final class AVFoundationAudioRecorder: AudioRecorder {
             for: engine,
             recordingID: preparedSession.id,
             inputGenerationID: preparedSession.inputGenerationID,
-            callbackCountAtStart: callbackCountAtStart,
+            callbackCountAtStart: 0,
             requiresAudibleInput: true
         )
         if settingsStore.muteSystemOutputDuringRecording {
@@ -342,47 +353,35 @@ final class AVFoundationAudioRecorder: AudioRecorder {
     }
 
     private func prepareRecordingSession(
-        id: UUID,
-        startupAttempt: RecordingStartupAttempt
+        startupAttempt: AudioStartupAttempt<PreparedRecordingSession>, selection: RecordingInputSelection
     ) throws -> PreparedRecordingSession {
-        let preparedInput = try takePreparedInputEngineOrBuild()
+        var hasStarted = false
+        defer {
+            if !hasStarted {
+                cancelInstantVoiceInputIdleRelease()
+                discardPreparedInputEngine()
+            }
+        }
+        guard waitForPendingPreparedInputBuild(), !startupAttempt.isCancelled else {
+            throw RecorderError.inputStartupTimedOut
+        }
+        let started = try selection.start(
+            isCancelled: { startupAttempt.isCancelled },
+            resetIfPending: startupAttempt.resetPreferenceIfPending,
+            open: { deviceID, preferenceID in
+                try startPreparedInput(deviceID: deviceID, preferenceID: preferenceID, attempt: startupAttempt)
+            }
+        )
+        let preparedInput = started.input
         let sessionEngine = preparedInput.engine
         let inputFormat = preparedInput.inputFormat
         let startupBufferRelay = preparedInput.startupBufferRelay
-        let usesInstantPreRoll = preparedInput.includesInstantPreRoll && sessionEngine.isRunning
-
-        if preparedInput.includesInstantPreRoll, !usesInstantPreRoll {
-            startupBufferRelay.discardBufferedAudio()
-        }
-
-        guard !startupAttempt.isCancelled else {
-            disposePreparedInputEngine(preparedInput)
-            throw RecorderError.inputStartupTimedOut
-        }
-
-        let audioEngineStartedAt = Date()
-        if !sessionEngine.isRunning {
-            do {
-                try sessionEngine.start()
-            } catch {
-                disposePreparedInputEngine(preparedInput)
-                throw error
-            }
-        }
         RecordingStartupLatencyTrace.shared.mark("audio.engine_start_return")
-
-        guard isPreparedInputEngineCurrent(preparedInput.signature) else {
-            NetworkDebugLogger.logMessage(
-                "[Audio Recorder] Microphone changed while the prepared input was starting; retrying with a fresh engine."
-            )
-            disposePreparedInputEngine(preparedInput)
-            throw RecorderError.inputDeviceUnavailable
+        var keepInput = false
+        defer {
+            if !keepInput { disposePreparedInputEngine(preparedInput) }
         }
-
-        guard !startupAttempt.isCancelled else {
-            disposePreparedInputEngine(preparedInput)
-            throw RecorderError.inputStartupTimedOut
-        }
+        guard !startupAttempt.isCancelled else { throw RecorderError.inputStartupTimedOut }
 
         let dataDirectory = TypefluxDataDirectories.data
         let now = Date()
@@ -404,39 +403,57 @@ final class AVFoundationAudioRecorder: AudioRecorder {
             AVLinearPCMIsNonInterleaved: false
         ]
 
-        let outputFile: AVAudioFile
-        do {
-            outputFile = try AVAudioFile(forWriting: url, settings: outputSettings)
-        } catch {
-            disposePreparedInputEngine(preparedInput)
-            throw error
-        }
+        let outputFile = try AVAudioFile(forWriting: url, settings: outputSettings)
         let recordingBufferConverter = AudioRecordingBufferConverter(targetFormat: outputFile.processingFormat)
-        let inputGenerationID = UUID()
-
-        guard !startupAttempt.isCancelled else {
-            disposePreparedInputEngine(preparedInput)
-            throw RecorderError.inputStartupTimedOut
-        }
+        keepInput = true
+        hasStarted = true
 
         return PreparedRecordingSession(
-            id: id,
+            id: startupAttempt.id,
+            deviceID: preparedInput.signature.deviceID,
             engine: sessionEngine,
             audioFile: outputFile,
             recordingBufferConverter: recordingBufferConverter,
-            inputGenerationID: inputGenerationID,
+            inputGenerationID: UUID(),
             startupBufferRelay: startupBufferRelay,
-            audioEngineStartedAt: audioEngineStartedAt,
-            firstAudioBufferAt: usesInstantPreRoll
-                ? audioEngineStartedAt
+            audioEngineStartedAt: started.startedAt,
+            firstAudioBufferAt: started.hasPreRoll
+                ? started.startedAt
                 : startupBufferRelay.firstBufferReceivedAt
         )
     }
 
-    private func takePreparedInputEngineOrBuild() throws -> PreparedInputEngine {
-        guard waitForPendingPreparedInputBuild() else {
-            throw RecorderError.inputStartupTimedOut
+    private func startPreparedInput(
+        deviceID: AudioDeviceID,
+        preferenceID: String,
+        attempt: AudioStartupAttempt<PreparedRecordingSession>
+    ) throws -> StartedInput {
+        let signature = preparedInputSignature(deviceID: deviceID, preferredID: preferenceID)
+        var prepared = try takePreparedInputEngineOrBuild(signature: signature)
+        let wasWarm = prepared.includesInstantPreRoll
+            && prepared.engine.isRunning
+            && prepared.startupBufferRelay.hasRecentAudio()
+        if prepared.includesInstantPreRoll, !wasWarm {
+            disposePreparedInputEngine(prepared)
+            prepared = try buildPreparedInputEngine(signature: signature)
         }
+        do {
+            guard !attempt.isCancelled else { throw RecorderError.inputStartupTimedOut }
+            let startedAt = Date()
+            if !prepared.engine.isRunning { try prepared.engine.start() }
+            guard prepared.engine.isRunning, prepared.engine.inputNode.auAudioUnit.deviceID == deviceID else {
+                throw RecorderError.inputDeviceUnavailable
+            }
+            return StartedInput(input: prepared, startedAt: startedAt, hasPreRoll: wasWarm)
+        } catch {
+            disposePreparedInputEngine(prepared)
+            throw error
+        }
+    }
+
+    private func takePreparedInputEngineOrBuild(
+        signature currentSignature: PreparedInputEngineSignature
+    ) throws -> PreparedInputEngine {
         preparedInputLock.lock()
         // A recording consumes the current warm window. Cancelling its idle
         // release here prevents the timeout from invalidating the device
@@ -448,7 +465,6 @@ final class AVFoundationAudioRecorder: AudioRecorder {
         instantVoiceInputIdleReleaseWorkItem = nil
         preparedInputLock.unlock()
 
-        let currentSignature = try currentPreparedInputSignature()
         var cachedInput: PreparedInputEngine?
         var staleInput: PreparedInputEngine?
 
@@ -480,21 +496,8 @@ final class AVFoundationAudioRecorder: AudioRecorder {
         signature: PreparedInputEngineSignature,
         includesInstantPreRoll: Bool = false
     ) throws -> PreparedInputEngine {
-        var preparedEngine = makeAudioEngine()
-        let inputNodeAndFormat: (AVAudioInputNode, AVAudioFormat)
-        do {
-            inputNodeAndFormat = try prepareInputNodeAndFormat(for: preparedEngine)
-        } catch RecorderError.inputDeviceUnavailable {
-            NetworkDebugLogger.logMessage(
-                "[Audio Recorder] Rebuilding audio engine after microphone input format became unavailable."
-            )
-            preparedEngine.stop()
-            preparedEngine.reset()
-            preparedEngine = makeAudioEngine()
-            inputNodeAndFormat = try prepareInputNodeAndFormat(for: preparedEngine)
-        }
-
-        let inputNode = inputNodeAndFormat.0
+        let preparedEngine = makeAudioEngine()
+        let (inputNode, inputFormat) = try configureInput(preparedEngine, signature.deviceID)
         let startupBufferRelay = RecordingStartupAudioBufferRelay(
             maximumBufferedDuration: includesInstantPreRoll ? Self.instantVoiceInputPreRollDuration : nil
         )
@@ -512,7 +515,7 @@ final class AVFoundationAudioRecorder: AudioRecorder {
         }
         return PreparedInputEngine(
             engine: preparedEngine,
-            inputFormat: inputNodeAndFormat.1,
+            inputFormat: inputFormat,
             startupBufferRelay: startupBufferRelay,
             signature: signature,
             includesInstantPreRoll: includesInstantPreRoll
@@ -520,6 +523,7 @@ final class AVFoundationAudioRecorder: AudioRecorder {
     }
 
     private func schedulePreparedInputEngineBuild() {
+        guard preparesInputAutomatically else { return }
         preparedInputLock.lock()
         guard preparedInputEngine == nil,
               !preparedInputBuildIsPending,
@@ -609,20 +613,19 @@ final class AVFoundationAudioRecorder: AudioRecorder {
     }
 
     private func currentPreparedInputSignature() throws -> PreparedInputEngineSignature {
-        let deviceID = try Self.requireInputDeviceID(resolveInputDeviceIDForRecording())
-        preparedInputLock.lock()
-        let generation = preparedInputGeneration
-        preparedInputLock.unlock()
-        return PreparedInputEngineSignature(
-            deviceID: deviceID,
-            preferredMicrophoneID: settingsStore.preferredMicrophoneID,
-            generation: generation
-        )
+        let preferred = settingsStore.preferredMicrophoneID
+        let candidate = preferred.isEmpty
+            ? audioDeviceManager.automaticRecordingInputDeviceID()
+            : audioDeviceManager.resolveInputDeviceID(for: preferred)
+        let deviceID = try Self.requireInputDeviceID(candidate)
+        return preparedInputSignature(deviceID: deviceID, preferredID: preferred)
     }
 
-    private func isPreparedInputEngineCurrent(_ signature: PreparedInputEngineSignature) -> Bool {
-        guard let currentSignature = try? currentPreparedInputSignature() else { return false }
-        return Self.canReusePreparedInputEngine(prepared: signature, current: currentSignature)
+    private func preparedInputSignature(deviceID: AudioDeviceID, preferredID: String) -> PreparedInputEngineSignature {
+        let generation = preparedInputLock.withLock { preparedInputGeneration }
+        return PreparedInputEngineSignature(
+            deviceID: deviceID, preferredMicrophoneID: preferredID, generation: generation
+        )
     }
 
     private func observePreparedInputLifecycle() {
@@ -858,10 +861,15 @@ final class AVFoundationAudioRecorder: AudioRecorder {
         preparedInput.engine.reset()
     }
 
-    private func prepareInputNodeAndFormat(for engine: AVAudioEngine) throws -> (AVAudioInputNode, AVAudioFormat) {
+    private static func configureInputDevice(
+        _ engine: AVAudioEngine, _ deviceID: AudioDeviceID
+    ) throws -> (AVAudioInputNode, AVAudioFormat) {
         let inputNode = engine.inputNode
-        let inputFormat = try configureInputDeviceAndResolveFormat(for: inputNode)
-        return (inputNode, inputFormat)
+        try inputNode.auAudioUnit.setDeviceID(deviceID)
+        guard inputNode.auAudioUnit.deviceID == deviceID else { throw RecorderError.inputDeviceUnavailable }
+        let format = inputNode.outputFormat(forBus: 0)
+        try Self.validateInputFormat(format)
+        return (inputNode, format)
     }
 
     private func observeInputChanges(for observedEngine: AVAudioEngine) {
@@ -872,30 +880,6 @@ final class AVFoundationAudioRecorder: AudioRecorder {
             queue: nil
         ) { [weak self, weak observedEngine] _ in
             guard let self, let observedEngine else { return }
-            scheduleConfigurationRecovery(
-                for: observedEngine,
-                after: Self.configurationRecoveryDelay
-            )
-        }
-        preferredMicrophoneObserver = NotificationCenter.default.addObserver(
-            forName: .preferredMicrophoneDidChange,
-            object: settingsStore,
-            queue: nil
-        ) { [weak self, weak observedEngine] _ in
-            guard let self, let observedEngine else { return }
-            scheduleConfigurationRecovery(
-                for: observedEngine,
-                after: Self.configurationRecoveryDelay
-            )
-        }
-        defaultInputDeviceChangeObservation = audioDeviceManager.observeDefaultInputDeviceChanges {
-            [weak self, weak observedEngine] in
-            guard let self, let observedEngine else { return }
-            guard Self.shouldFollowSystemDefaultInputDevice(
-                preferredMicrophoneID: settingsStore.preferredMicrophoneID
-            ) else {
-                return
-            }
             scheduleConfigurationRecovery(
                 for: observedEngine,
                 after: Self.configurationRecoveryDelay
@@ -924,12 +908,6 @@ final class AVFoundationAudioRecorder: AudioRecorder {
             NotificationCenter.default.removeObserver(engineConfigurationObserver)
             self.engineConfigurationObserver = nil
         }
-        if let preferredMicrophoneObserver {
-            NotificationCenter.default.removeObserver(preferredMicrophoneObserver)
-            self.preferredMicrophoneObserver = nil
-        }
-        defaultInputDeviceChangeObservation?.cancel()
-        defaultInputDeviceChangeObservation = nil
     }
 
     private func recoverFromConfigurationChange(
@@ -997,11 +975,12 @@ final class AVFoundationAudioRecorder: AudioRecorder {
         engine.stop()
         engine.reset()
 
+        let deviceID = try Self.requireInputDeviceID(activeHardwareInputID)
         let replacementEngine = makeAudioEngine()
         let inputGenerationID = UUID()
         var replacementTapInstalled = false
         do {
-            let inputNodeAndFormat = try prepareInputNodeAndFormat(for: replacementEngine)
+            let inputNodeAndFormat = try configureInput(replacementEngine, deviceID)
             let inputNode = inputNodeAndFormat.0
             inputNode.removeTap(onBus: 0)
             try installInputTap(on: inputNode) { [weak self] buffer, _ in
@@ -1015,7 +994,7 @@ final class AVFoundationAudioRecorder: AudioRecorder {
             replacementEngine.prepare()
             observeInputChanges(for: replacementEngine)
             try replacementEngine.start()
-            guard replacementEngine.isRunning else {
+            guard replacementEngine.isRunning, inputNode.auAudioUnit.deviceID == deviceID else {
                 throw RecorderError.inputDeviceUnavailable
             }
         } catch {
@@ -1197,11 +1176,11 @@ final class AVFoundationAudioRecorder: AudioRecorder {
         }
 
         func resolvedInputDeviceIDForTesting() -> AudioDeviceID? {
-            resolveInputDeviceID()
+            try? currentPreparedInputSignature().deviceID
         }
 
         func explicitInputDeviceIDForRecordingForTesting() -> AudioDeviceID? {
-            resolveExplicitInputDeviceIDForRecording()
+            audioDeviceManager.resolveInputDeviceID(for: settingsStore.preferredMicrophoneID)
         }
 
         var preparedInputGenerationForTesting: UInt64 {
@@ -1234,67 +1213,6 @@ final class AVFoundationAudioRecorder: AudioRecorder {
             resumePreparedInputEngine(reason: "test")
         }
     #endif
-
-    private func resolveInputDeviceID() -> AudioDeviceID? {
-        resolveInputDeviceIDForRecording()
-    }
-
-    private func configureInputDeviceAndResolveFormat(for inputNode: AVAudioInputNode) throws -> AVAudioFormat {
-        let preferredID = settingsStore.preferredMicrophoneID
-        let deviceID = try Self.requireInputDeviceID(resolveInputDeviceIDForRecording())
-        inputNode.auAudioUnit.setValue(Int(deviceID), forKey: "deviceID")
-
-        if !preferredID.isEmpty, settingsStore.preferredMicrophoneID == preferredID {
-            let preferredFormat = inputNode.outputFormat(forBus: 0)
-            if Self.isUsableInputFormat(preferredFormat) {
-                return preferredFormat
-            }
-
-            NetworkDebugLogger.logMessage(
-                """
-                [Audio Recorder] Falling back to automatic microphone selection.
-                preferredMicrophoneID: \(preferredID)
-                sampleRate: \(preferredFormat.sampleRate)
-                channelCount: \(preferredFormat.channelCount)
-                """
-            )
-            resetUnavailablePreferredMicrophone(preferredID: preferredID)
-            throw RecorderError.inputDeviceUnavailable
-        }
-
-        let automaticFormat = inputNode.outputFormat(forBus: 0)
-        try Self.validateInputFormat(automaticFormat)
-        return automaticFormat
-    }
-
-    private func resolveExplicitInputDeviceIDForRecording() -> AudioDeviceID? {
-        let preferredID = settingsStore.preferredMicrophoneID
-        guard !preferredID.isEmpty else {
-            return nil
-        }
-
-        if let deviceID = audioDeviceManager.resolveInputDeviceID(for: preferredID) {
-            return deviceID
-        }
-
-        resetUnavailablePreferredMicrophone(preferredID: preferredID)
-        return nil
-    }
-
-    private func resolveInputDeviceIDForRecording() -> AudioDeviceID? {
-        // An explicitly selected microphone always wins, Bluetooth included.
-        resolveExplicitInputDeviceIDForRecording() ?? audioDeviceManager.automaticRecordingInputDeviceID()
-    }
-
-    private func resetUnavailablePreferredMicrophone(preferredID: String) {
-        NetworkDebugLogger.logMessage(
-            """
-            [Audio Recorder] Preferred microphone is unavailable; falling back to automatic selection.
-            preferredMicrophoneID: \(preferredID)
-            """
-        )
-        settingsStore.preferredMicrophoneID = AudioDeviceManager.automaticDeviceID
-    }
 
     private func currentRecordingState() -> Bool {
         stateCondition.lock()
@@ -1482,6 +1400,7 @@ final class AVFoundationAudioRecorder: AudioRecorder {
 
 private struct PreparedRecordingSession {
     let id: UUID
+    let deviceID: AudioDeviceID
     let engine: AVAudioEngine
     let audioFile: AVAudioFile
     let recordingBufferConverter: AudioRecordingBufferConverter
@@ -1495,6 +1414,12 @@ struct PreparedInputEngineSignature: Equatable {
     let deviceID: AudioDeviceID
     let preferredMicrophoneID: String
     let generation: UInt64
+}
+
+private struct StartedInput {
+    let input: PreparedInputEngine
+    let startedAt: Date
+    let hasPreRoll: Bool
 }
 
 private struct PreparedInputEngine {
@@ -1522,6 +1447,7 @@ final class RecordingStartupAudioBufferRelay: @unchecked Sendable {
     private var handler: ((AVAudioPCMBuffer) -> Void)?
     private var isCancelled = false
     private var firstReceivedAt: Date?
+    private var lastReceivedAt: Date?
 
     init(maximumBufferedDuration: TimeInterval? = nil, maximumBuffers: Int = 4096,
          maximumBytes: Int = 32 * 1024 * 1024) {
@@ -1568,6 +1494,7 @@ final class RecordingStartupAudioBufferRelay: @unchecked Sendable {
             fail(RecordingAudioQueueError.invalidBuffer); return
         }
         pendingBuffers.append(copiedBuffer)
+        lastReceivedAt = receivedAt
         pendingBytes += AudioPCMBufferSnapshot.byteCount(copiedBuffer, maximumBytes: Self.maximumBufferBytes) ?? bytes
         pendingDuration += Self.duration(of: copiedBuffer)
     }
@@ -1593,6 +1520,14 @@ final class RecordingStartupAudioBufferRelay: @unchecked Sendable {
         pendingBytes = 0
     }
 
+    func hasRecentAudio(at now: Date = Date()) -> Bool {
+        lock.withLock {
+            guard !isCancelled, failure == nil, let lastReceivedAt else { return false }
+            let age = now.timeIntervalSince(lastReceivedAt)
+            return age >= 0 && age <= 2
+        }
+    }
+
     func waitForFirstBuffer(timeout: DispatchTimeInterval) -> Bool {
         lock.lock()
         let hasReceivedBuffer = firstReceivedAt != nil
@@ -1616,6 +1551,7 @@ final class RecordingStartupAudioBufferRelay: @unchecked Sendable {
         pendingDuration = 0
         pendingBytes = 0
         firstReceivedAt = nil
+        lastReceivedAt = nil
         failure = nil
         lock.unlock()
     }
@@ -1631,40 +1567,5 @@ final class RecordingStartupAudioBufferRelay: @unchecked Sendable {
     private static func duration(of buffer: AVAudioPCMBuffer) -> TimeInterval {
         guard buffer.format.sampleRate > 0 else { return 0 }
         return TimeInterval(buffer.frameLength) / buffer.format.sampleRate
-    }
-}
-
-private final class RecordingStartupAttempt {
-    let id = UUID()
-    private let lock = NSLock()
-    private var cancelled = false
-
-    var isCancelled: Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return cancelled
-    }
-
-    func cancel() {
-        lock.lock()
-        cancelled = true
-        lock.unlock()
-    }
-}
-
-private final class RecordingStartupResultBox {
-    private let lock = NSLock()
-    private var result: Result<PreparedRecordingSession, Error>?
-
-    func store(_ result: Result<PreparedRecordingSession, Error>) {
-        lock.lock()
-        self.result = result
-        lock.unlock()
-    }
-
-    func value() -> Result<PreparedRecordingSession, Error> {
-        lock.lock()
-        defer { lock.unlock() }
-        return result ?? .failure(AVFoundationAudioRecorder.RecorderError.inputStartupTimedOut)
     }
 }

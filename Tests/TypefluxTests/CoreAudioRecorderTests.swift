@@ -1,4 +1,5 @@
 import AVFoundation
+import AudioToolbox
 import CoreAudio
 import Foundation
 import Testing
@@ -174,21 +175,159 @@ struct CoreAudioRecorderTests {
         #expect((enumerator?.allObjects as? [URL] ?? []).allSatisfy { $0.pathExtension != "wav" })
     }
 
-    @Test func preferredDeviceFallsBackWhenDisconnectedAndIdleDoesNotStartInput() throws {
+    @Test func disconnectedWarmMicrophoneResetsPreferenceAndUsesAutomaticOnTheSameStart() throws {
         let fixture = Fixture()
         defer { fixture.cleanup() }
-        fixture.settings.preferredMicrophoneID = "disconnected"
-        let input = try FakeInput()
-        input.packetsOnStart = try [input.packet(amplitude: 0.2)]
-        var resolved: AudioDeviceID?
-        let recorder = fixture.recorder { id in
-            resolved = id
-            return input
+        fixture.settings.preferredMicrophoneID = "airpods"
+        fixture.settings.instantVoiceInputEnabled = true
+        fixture.devices.explicit = ["airpods": 10]
+        fixture.devices.bluetooth = [10]
+        let selected = try FakeInput()
+        selected.packetsOnStart = try [selected.packet(amplitude: 0.1)]
+        let automatic = try FakeInput()
+        automatic.packetsOnStart = try [automatic.packet(amplitude: 0.6)]
+        var resolved: [AudioDeviceID] = []
+        let core = fixture.recorder { id in
+            resolved.append(id)
+            return id == 10 ? selected : automatic
         }
-        #expect(input.starts == 0)
+        let recorder = SwitchableAudioRecorder(
+            useCoreAudio: { true }, makeCoreAudio: { core }, makeLegacy: { core },
+            makeInputSelection: { fixture.inputSelection() }
+        )
+
+        #expect(selected.starts == 0)
         try recorder.start(levelHandler: { _ in })
         _ = try recorder.stop()
-        #expect(resolved == 42)
+        #expect(core.isWarmWindowActiveForTesting)
+        selected.enqueue(try [selected.packet(amplitude: 0.1)])
+        fixture.devices.explicit = [:]
+
+        try recorder.start(levelHandler: { _ in })
+        let result = try recorder.stop()
+        let file = try AVAudioFile(forReading: result.fileURL)
+        let buffer = try #require(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 160))
+        try file.read(into: buffer)
+        #expect(file.length == 160)
+        #expect(abs((buffer.floatChannelData?[0][0] ?? 0) - 0.6) < 0.001)
+        #expect(resolved == [10, 42])
+        #expect(selected.stops == 1)
+        let persisted = SettingsStore(defaults: try #require(UserDefaults(suiteName: fixture.suite)))
+        #expect(persisted.preferredMicrophoneID == "")
+
+        fixture.devices.explicit = ["airpods": 10]
+        automatic.enqueue(try [automatic.packet(amplitude: 0.7)])
+        try recorder.start(levelHandler: { _ in })
+        _ = try recorder.stop()
+        #expect(selected.starts == 1)
+        #expect(fixture.settings.preferredMicrophoneID == "")
+    }
+
+    @Test(arguments: [true, false])
+    func selectedDeviceInitializationOrStartFailureUsesAnAlternative(failsAtInitialization: Bool) throws {
+        let fixture = Fixture()
+        defer { fixture.cleanup() }
+        fixture.settings.preferredMicrophoneID = "wired"
+        fixture.devices.explicit = ["wired": 42]
+        fixture.devices.alternate = 7
+        let failed = try FakeInput()
+        let error = NSError(domain: NSOSStatusErrorDomain, code: Int(kAudioUnitErr_FailedInitialization))
+        failed.startError = error
+        let healthy = try FakeInput()
+        healthy.packetsOnStart = try [healthy.packet(amplitude: 0.3)]
+        var resolved: [AudioDeviceID] = []
+        let recorder = fixture.recorder { id in
+            resolved.append(id)
+            if id == 42, failsAtInitialization { throw error }
+            return id == 42 ? failed : healthy
+        }
+        try recorder.start(levelHandler: { _ in })
+        #expect(try recorder.stop().duration == 0.01)
+        #expect(resolved == [42, 7])
+        #expect(failed.stops == (failsAtInitialization ? 0 : 1))
+        #expect(fixture.settings.preferredMicrophoneID == "")
+    }
+
+    @Test func compatibilityBackendDoesNotTryAnExcludedDeviceAndNextStartCanRecover() throws {
+        let fixture = Fixture()
+        defer { fixture.cleanup() }
+        fixture.settings.preferredMicrophoneID = "wired"
+        fixture.devices.explicit = ["wired": 42]
+        let healthy = try FakeInput()
+        healthy.packetsOnStart = try [healthy.packet(amplitude: 0.3)]
+        var coreIDs: [AudioDeviceID] = []
+        var legacyIDs: [AudioDeviceID] = []
+        let core = fixture.recorder { id in
+            coreIDs.append(id)
+            if id == 42 { throw NSError(domain: NSOSStatusErrorDomain, code: Int(kAudioHardwareBadDeviceError)) }
+            return healthy
+        }
+        let simulatedLegacy = AVFoundationAudioRecorder(
+            settingsStore: fixture.settings, audioDeviceManager: fixture.devices,
+            configureInput: { _, id in
+                legacyIDs.append(id)
+                throw Failure.expected
+            },
+            preparesInputAutomatically: false
+        )
+        let recorder = SwitchableAudioRecorder(
+            useCoreAudio: { true }, makeCoreAudio: { core }, makeLegacy: { simulatedLegacy },
+            makeInputSelection: { fixture.inputSelection() }
+        )
+        #expect(throws: AVFoundationAudioRecorder.RecorderError.inputDeviceUnavailable) {
+            try recorder.start(levelHandler: { _ in })
+        }
+        #expect(coreIDs == [42])
+        #expect(legacyIDs.isEmpty)
+        #expect(fixture.settings.preferredMicrophoneID == "")
+
+        fixture.devices.automatic = 7
+        try recorder.start(levelHandler: { _ in })
+        #expect(try recorder.stop().duration == 0.01)
+        #expect(coreIDs == [42, 7])
+    }
+
+    @Test func unrelatedStartupFailureDoesNotClearPreferredMicrophone() throws {
+        let fixture = Fixture()
+        defer { fixture.cleanup() }
+        fixture.settings.preferredMicrophoneID = "wired"
+        fixture.devices.explicit = ["wired": 7]
+        let recorder = fixture.recorder { _ in
+            throw NSError(domain: NSOSStatusErrorDomain, code: Int(kAudioDevicePermissionsError))
+        }
+        #expect(throws: NSError.self) { try recorder.start(levelHandler: { _ in }) }
+        #expect(fixture.settings.preferredMicrophoneID == "wired")
+    }
+
+    @Test func deniedAuthorizationDoesNotClearMissingPreference() throws {
+        let fixture = Fixture()
+        defer { fixture.cleanup() }
+        fixture.settings.preferredMicrophoneID = "unplugged"
+        let recorder = fixture.recorder { _ in
+            Issue.record("Automatic capture should not start after denied authorization")
+            throw Failure.expected
+        }
+        #expect(throws: AVFoundationAudioRecorder.RecorderError.inputDeviceUnavailable) {
+            try recorder.start(
+                levelHandler: { _ in }, audioBufferHandler: nil,
+                inputSelection: fixture.inputSelection(mayReset: false)
+            )
+        }
+        #expect(fixture.settings.preferredMicrophoneID == "unplugged")
+    }
+
+    @Test func startupFailurePreservesConcurrentReselectionOfTheSameDevice() throws {
+        let fixture = Fixture()
+        defer { fixture.cleanup() }
+        fixture.settings.preferredMicrophoneID = "wired"
+        fixture.devices.explicit = ["wired": 7]
+        let recorder = fixture.recorder { _ in
+            fixture.settings.preferredMicrophoneID = "other"
+            fixture.settings.preferredMicrophoneID = "wired"
+            throw AVFoundationAudioRecorder.RecorderError.inputDeviceUnavailable
+        }
+        #expect(throws: CancellationError.self) { try recorder.start(levelHandler: { _ in }) }
+        #expect(fixture.settings.preferredMicrophoneID == "wired")
     }
 
     @Test func automaticSelectionRecordsFromTheAutomaticInputInsteadOfABluetoothDefault() throws {
@@ -250,7 +389,7 @@ struct CoreAudioRecorderTests {
         _ = try recorder.stop()
     }
 
-    @Test func defaultInputChangeSwitchesToTheNewAutomaticInput() throws {
+    @Test func defaultInputChangeUsesTheNewAutomaticInputOnTheNextRecording() throws {
         let fixture = Fixture()
         defer { fixture.cleanup() }
         fixture.devices.automatic = 7
@@ -267,12 +406,16 @@ struct CoreAudioRecorderTests {
         fixture.devices.automatic = 8
         fixture.devices.bluetooth = [8]
         recorder.defaultInputChangedForTesting()
-        #expect(recorder.activeInputIsBluetooth)
-        let result = try recorder.stop()
-        #expect(resolved == [7, 8])
+        #expect(!recorder.activeInputIsBluetooth)
+        let first = try recorder.stop()
+        #expect(resolved == [7])
         #expect(oldInput.stops == 1)
+        #expect(try AVAudioFile(forReading: first.fileURL).length == 160)
+        try recorder.start(levelHandler: { _ in })
+        #expect(recorder.activeInputIsBluetooth)
+        #expect(try recorder.stop().duration == 0.01)
+        #expect(resolved == [7, 8])
         #expect(replacement.starts == 1)
-        #expect(try AVAudioFile(forReading: result.fileURL).length == 320)
     }
 
     @Test func systemDefaultChangeNotificationReachesTheRecorder() throws {
@@ -298,8 +441,8 @@ struct CoreAudioRecorderTests {
         notify()
         recorder.drainForTesting()
         _ = try recorder.stop()
-        #expect(resolved == [7, 8])
-        #expect(replacement.starts == 1)
+        #expect(resolved == [7])
+        #expect(replacement.starts == 0)
     }
 
     @Test func explicitMicrophoneIgnoresSystemDefaultChanges() throws {
@@ -322,22 +465,29 @@ struct CoreAudioRecorderTests {
         _ = try recorder.stop()
     }
 
-    @Test func timedOutPreparationCannotStartTheMicrophoneLater() throws {
+    @Test(arguments: [true, false])
+    func timedOutPreparationCannotStartTheMicrophoneOrClearPreferenceLater(lateFailure: Bool) throws {
         let fixture = Fixture()
         defer { fixture.cleanup() }
+        fixture.settings.preferredMicrophoneID = "slow-mic"
+        fixture.devices.explicit = ["slow-mic": 42]
         let input = try FakeInput()
         let recorder = CoreAudioRecorder(
-            settingsStore: fixture.settings, audioDeviceManager: Devices(),
+            settingsStore: fixture.settings, audioDeviceManager: fixture.devices,
             outputDirectory: fixture.directory, prepareImmediately: false, observeChanges: false,
-            startupTimeout: 0.01,
+            startupTimeout: 0.01, mayResetMicrophonePreference: { true },
             makeInput: { _ in
                 Thread.sleep(forTimeInterval: 0.5)
+                if lateFailure { throw AVFoundationAudioRecorder.RecorderError.inputDeviceUnavailable }
                 return input
             }
         )
-        #expect(throws: AVFoundationAudioRecorder.RecorderError.self) { try recorder.start(levelHandler: { _ in }) }
+        #expect(throws: AVFoundationAudioRecorder.RecorderError.inputStartupTimedOut) {
+            try recorder.start(levelHandler: { _ in })
+        }
         recorder.drainForTesting()
         #expect(input.starts == 0)
+        #expect(fixture.settings.preferredMicrophoneID == "slow-mic")
     }
 
     @Test func inputChangeDrainsOldAudioAndContinuesInTheSameFile() throws {
@@ -759,6 +909,7 @@ struct CoreAudioRecorderTests {
     private final class Devices: AudioDeviceManaging {
         var explicit: [String: AudioDeviceID] = [:]
         var automatic: AudioDeviceID = 42
+        var alternate: AudioDeviceID?
         var bluetooth: Set<AudioDeviceID> = []
         var builtIn: Set<AudioDeviceID> = []
         func availableInputDevices() -> [AudioInputDevice] {
@@ -775,6 +926,10 @@ struct CoreAudioRecorderTests {
 
         func automaticRecordingInputDeviceID() -> AudioDeviceID? {
             automatic
+        }
+
+        func automaticRecordingInputDeviceID(excluding excluded: AudioDeviceID?) -> AudioDeviceID? {
+            automatic == excluded ? alternate : automatic
         }
 
         func isBluetoothInputDevice(_ deviceID: AudioDeviceID) -> Bool {
@@ -798,10 +953,15 @@ struct CoreAudioRecorderTests {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         lazy var settings = SettingsStore(defaults: UserDefaults(suiteName: suite)!)
         let devices = Devices()
+        func inputSelection(mayReset: Bool = true) -> RecordingInputSelection {
+            RecordingInputSelection(settings: settings, devices: devices) { mayReset }
+        }
+
         func recorder(makeInput: @escaping (AudioDeviceID) throws -> CoreAudioInputCapturing) -> CoreAudioRecorder {
             CoreAudioRecorder(
                 settingsStore: settings, audioDeviceManager: devices, outputDirectory: directory,
-                prepareImmediately: false, observeChanges: false, makeInput: makeInput
+                prepareImmediately: false, observeChanges: false, mayResetMicrophonePreference: { true },
+                makeInput: makeInput
             )
         }
 

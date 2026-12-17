@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 // swiftlint:disable type_body_length file_length
@@ -239,17 +240,76 @@ final class SettingsStore {
         }
     }
 
+    struct MicrophonePreference: Equatable {
+        let id: String
+        fileprivate let revision: String?
+    }
+
+    private static let microphonePreferenceLock = NSLock()
+    private static let microphonePreferenceKey = "audio.input.preferredMicrophoneID"
+    private static let microphonePreferenceRevisionKey = "audio.input.preferredMicrophoneRevision"
+
+    private var storedMicrophonePreference: MicrophonePreference {
+        MicrophonePreference(
+            id: preferredMicrophoneID,
+            revision: defaults.string(forKey: Self.microphonePreferenceRevisionKey)
+        )
+    }
+
+    var microphonePreference: MicrophonePreference {
+        withMicrophonePreferenceLock { storedMicrophonePreference } ?? storedMicrophonePreference
+    }
+
     var preferredMicrophoneID: String {
-        get {
-            defaults.string(forKey: "audio.input.preferredMicrophoneID")
-                ?? AudioDeviceManager.automaticDeviceID
-        }
+        get { defaults.string(forKey: Self.microphonePreferenceKey) ?? AudioDeviceManager.automaticDeviceID }
         set {
-            let currentValue = preferredMicrophoneID
-            guard currentValue != newValue else { return }
-            defaults.set(newValue, forKey: "audio.input.preferredMicrophoneID")
-            NotificationCenter.default.post(name: .preferredMicrophoneDidChange, object: self)
+            let changed = withMicrophonePreferenceLock {
+                guard preferredMicrophoneID != newValue else { return false }
+                writeMicrophonePreference(newValue)
+                return true
+            }
+            if changed == true { publishMicrophonePreferenceChange() }
         }
+    }
+
+    func resetPreferredMicrophone(ifCurrent preference: MicrophonePreference) -> Bool {
+        let changed = withMicrophonePreferenceLock {
+            guard !preference.id.isEmpty, preference == storedMicrophonePreference else { return false }
+            writeMicrophonePreference(AudioDeviceManager.automaticDeviceID)
+            return true
+        }
+        if changed == true {
+            // Startup runs off-main and may be blocking a synchronous recorder caller.
+            DispatchQueue.main.async { [weak self] in self?.publishMicrophonePreferenceChange() }
+        }
+        return changed == true
+    }
+
+    private func withMicrophonePreferenceLock<Value>(_ operation: () -> Value) -> Value? {
+        Self.microphonePreferenceLock.withLock {
+            guard defaults === UserDefaults.standard, FeatureProcess.enabled else { return operation() }
+            // The voice process resets the same preference the host's Settings UI writes.
+            let lockURL = FileManager.default.temporaryDirectory
+                .appendingPathComponent("typeflux-microphone-preference.lock")
+            let descriptor = open(lockURL.path, O_CREAT | O_RDWR | O_NOFOLLOW | O_CLOEXEC, S_IRUSR | S_IWUSR)
+            guard descriptor >= 0 else { return nil }
+            defer { close(descriptor) }
+            while flock(descriptor, LOCK_EX) != 0 {
+                guard errno == EINTR else { return nil }
+            }
+            _ = defaults.synchronize()
+            return operation()
+        }
+    }
+
+    private func writeMicrophonePreference(_ id: String) {
+        defaults.set(UUID().uuidString, forKey: Self.microphonePreferenceRevisionKey)
+        defaults.set(id, forKey: Self.microphonePreferenceKey)
+        if defaults === UserDefaults.standard, FeatureProcess.enabled { _ = defaults.synchronize() }
+    }
+
+    private func publishMicrophonePreferenceChange() {
+        NotificationCenter.default.post(name: .preferredMicrophoneDidChange, object: self)
     }
 
     var muteSystemOutputDuringRecording: Bool {

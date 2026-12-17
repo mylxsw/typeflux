@@ -25,6 +25,14 @@ enum AutomaticInputDeviceSelector {
             return systemDefault
         }
 
+        // Without a usable wired input, the headset is the only microphone left.
+        return preferredWiredInput(candidates: candidates, builtInMicrophoneIsUsable: builtInMicrophoneIsUsable)
+            ?? systemDefault
+    }
+
+    static func preferredWiredInput(
+        candidates: [Candidate], builtInMicrophoneIsUsable: Bool
+    ) -> AudioDeviceID? {
         var best: (rank: Int, id: AudioDeviceID)?
         for candidate in candidates {
             guard let rank = rank(
@@ -36,8 +44,7 @@ enum AutomaticInputDeviceSelector {
             }
             best = (rank, candidate.id)
         }
-        // Without a usable wired input, the headset is the only microphone left.
-        return best?.id ?? systemDefault
+        return best?.id
     }
 
     /// Resolves against live devices. Only a Bluetooth default needs the device scan,
