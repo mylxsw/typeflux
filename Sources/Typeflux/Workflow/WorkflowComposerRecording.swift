@@ -97,7 +97,12 @@ final class WorkflowComposerRecording: AskVoiceRecording {
         ownsRecorder = true
         workflow.isRecording = true
         workflow.isAudioRecorderStarting = true
-        defer { workflow.isAudioRecorderStarting = false }
+        let cancellation = AudioStartupCancellation()
+        workflow.audioStartupCancellation = cancellation
+        defer {
+            workflow.audioStartupCancellation = nil
+            workflow.isAudioRecorderStarting = false
+        }
         // Audio waits here until the realtime recogniser is ready, then streams to it.
         let relay = RecordingStartupAudioBufferRelay(maximumBufferedDuration: Self.maximumRelayedAudio)
         audioRelay = relay
@@ -110,7 +115,13 @@ final class WorkflowComposerRecording: AskVoiceRecording {
             }, audioBufferHandler: { buffer in
                 guard buffer.frameLength > 0 else { return }
                 relay.append(buffer)
-            })
+            }, cancellation: cancellation)
+            if cancellation.isCancelled {
+                if let file = try? workflow.audioRecorder.stop() {
+                    try? FileManager.default.removeItem(at: file.fileURL)
+                }
+                throw CancellationError()
+            }
             started = true
             workflow.isAudioRecorderStarted = true
             let startedAt = workflow.monotonicNow()
@@ -274,6 +285,7 @@ final class WorkflowComposerRecording: AskVoiceRecording {
     }
 
     func cancel() async {
+        if ownsRecorder { workflow?.audioStartupCancellation?.cancel() }
         let pending = releaseRealtime(cancelling: true)
         if let pump = pending.pump { await pump.cancelAndWait() }
         else { await pending.session?.cancel() }

@@ -18,7 +18,7 @@ typedef struct {
     UInt64 callbackHostTime;
 } TFHALInputPacket;
 
-TFHALInput * _Nullable TFHALInputCreate(AudioDeviceID device, OSStatus * _Nonnull error);
+TFHALInput * _Nullable TFHALInputCreate(AudioDeviceID device, OSStatus * _Nonnull error, bool * _Nonnull deviceBindingAttempted);
 TFHALInputFormat TFHALInputGetFormat(TFHALInput * _Nonnull input);
 OSStatus TFHALInputStart(TFHALInput * _Nonnull input);
 void TFHALInputStop(TFHALInput * _Nonnull input);

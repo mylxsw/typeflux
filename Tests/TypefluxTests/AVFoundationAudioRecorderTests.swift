@@ -129,6 +129,21 @@ final class AVFoundationAudioRecorderTests: XCTestCase {
         XCTAssertEqual(amplitudes[0], 0.4, accuracy: 0.001)
     }
 
+    func testWarmPreRollRequiresRecentCallbacksAndAcceptsSilence() throws {
+        let relay = RecordingStartupAudioBufferRelay(maximumBufferedDuration: 0.5)
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 16_000, channels: 1))
+        let silence = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 160))
+        silence.frameLength = 160
+        silence.floatChannelData?[0].update(repeating: 0, count: Int(silence.frameLength))
+        let receivedAt = Date()
+        XCTAssertFalse(relay.hasRecentAudio(at: receivedAt))
+        relay.append(silence, receivedAt: receivedAt)
+        XCTAssertTrue(relay.hasRecentAudio(at: receivedAt.addingTimeInterval(1)))
+        XCTAssertFalse(relay.hasRecentAudio(at: receivedAt.addingTimeInterval(3)))
+        relay.discardBufferedAudio()
+        XCTAssertFalse(relay.hasRecentAudio(at: receivedAt.addingTimeInterval(1)))
+    }
+
     func testInputTapUsesLowLatencyBufferSize() {
         XCTAssertEqual(AVFoundationAudioRecorder.inputTapBufferSize, 512)
     }
@@ -207,7 +222,8 @@ final class AVFoundationAudioRecorderTests: XCTestCase {
         let audioDeviceManager = MockAudioDeviceManager(defaultInputDeviceID: 7)
         let recorder = AVFoundationAudioRecorder(
             settingsStore: SettingsStore(defaults: defaults),
-            audioDeviceManager: audioDeviceManager
+            audioDeviceManager: audioDeviceManager,
+            preparesInputAutomatically: false
         )
         let initialGeneration = recorder.preparedInputGenerationForTesting
 
@@ -226,7 +242,8 @@ final class AVFoundationAudioRecorderTests: XCTestCase {
             audioDeviceManager: MockAudioDeviceManager(
                 resolvedInputDeviceIDs: ["bluetooth-headset": 42],
                 defaultInputDeviceID: 7
-            )
+            ),
+            preparesInputAutomatically: false
         )
         let initialGeneration = recorder.preparedInputGenerationForTesting
 
@@ -242,7 +259,8 @@ final class AVFoundationAudioRecorderTests: XCTestCase {
         let settingsStore = SettingsStore(defaults: defaults)
         let recorder = AVFoundationAudioRecorder(
             settingsStore: settingsStore,
-            audioDeviceManager: MockAudioDeviceManager(defaultInputDeviceID: nil)
+            audioDeviceManager: MockAudioDeviceManager(defaultInputDeviceID: nil),
+            preparesInputAutomatically: false
         )
         let initialGeneration = recorder.preparedInputGenerationForTesting
 
@@ -268,6 +286,7 @@ final class AVFoundationAudioRecorderTests: XCTestCase {
         let recorder = AVFoundationAudioRecorder(
             settingsStore: settingsStore,
             audioDeviceManager: MockAudioDeviceManager(defaultInputDeviceID: 7),
+            preparesInputAutomatically: false,
             instantVoiceInputIdleTimeout: 0.05
         )
 
@@ -290,7 +309,8 @@ final class AVFoundationAudioRecorderTests: XCTestCase {
         settingsStore.instantVoiceInputEnabled = true
         let recorder = AVFoundationAudioRecorder(
             settingsStore: settingsStore,
-            audioDeviceManager: MockAudioDeviceManager(defaultInputDeviceID: nil)
+            audioDeviceManager: MockAudioDeviceManager(defaultInputDeviceID: nil),
+            preparesInputAutomatically: false
         )
 
         XCTAssertFalse(recorder.instantVoiceInputWarmWindowIsActiveForTesting)
@@ -304,7 +324,8 @@ final class AVFoundationAudioRecorderTests: XCTestCase {
         settingsStore.instantVoiceInputEnabled = true
         let recorder = AVFoundationAudioRecorder(
             settingsStore: settingsStore,
-            audioDeviceManager: MockAudioDeviceManager(defaultInputDeviceID: 7)
+            audioDeviceManager: MockAudioDeviceManager(defaultInputDeviceID: 7),
+            preparesInputAutomatically: false
         )
         recorder.beginInstantVoiceInputWarmWindowForTesting()
 
@@ -325,7 +346,8 @@ final class AVFoundationAudioRecorderTests: XCTestCase {
                 resolvedInputDeviceIDs: ["built-in": 8],
                 defaultInputDeviceID: 7,
                 builtInDeviceIDs: [8]
-            )
+            ),
+            preparesInputAutomatically: false
         )
         recorder.beginInstantVoiceInputWarmWindowForTesting()
         XCTAssertTrue(recorder.instantVoiceInputWarmWindowIsActiveForTesting)
@@ -341,7 +363,8 @@ final class AVFoundationAudioRecorderTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suiteName) }
         let recorder = AVFoundationAudioRecorder(
             settingsStore: SettingsStore(defaults: defaults),
-            audioDeviceManager: MockAudioDeviceManager(defaultInputDeviceID: nil)
+            audioDeviceManager: MockAudioDeviceManager(defaultInputDeviceID: nil),
+            preparesInputAutomatically: false
         )
         let initialGeneration = recorder.preparedInputGenerationForTesting
 
@@ -419,7 +442,8 @@ final class AVFoundationAudioRecorderTests: XCTestCase {
 
         let recorder = AVFoundationAudioRecorder(
             settingsStore: SettingsStore(defaults: defaults),
-            audioDeviceManager: MockAudioDeviceManager(defaultInputDeviceID: nil)
+            audioDeviceManager: MockAudioDeviceManager(defaultInputDeviceID: nil),
+            preparesInputAutomatically: false
         )
 
         XCTAssertThrowsError(try recorder.start(levelHandler: { _ in }, audioBufferHandler: nil)) { error in
@@ -478,7 +502,11 @@ final class AVFoundationAudioRecorderTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
-        let recorder = AVFoundationAudioRecorder(settingsStore: SettingsStore(defaults: defaults))
+        let recorder = AVFoundationAudioRecorder(
+            settingsStore: SettingsStore(defaults: defaults),
+            audioDeviceManager: MockAudioDeviceManager(defaultInputDeviceID: nil),
+            preparesInputAutomatically: false
+        )
         let originalIdentifier = recorder.audioEngineIdentifierForTesting
 
         recorder.rebuildAudioEngineForTesting()
@@ -491,7 +519,11 @@ final class AVFoundationAudioRecorderTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
-        let recorder = AVFoundationAudioRecorder(settingsStore: SettingsStore(defaults: defaults))
+        let recorder = AVFoundationAudioRecorder(
+            settingsStore: SettingsStore(defaults: defaults),
+            audioDeviceManager: MockAudioDeviceManager(defaultInputDeviceID: nil),
+            preparesInputAutomatically: false
+        )
         let originalIdentifier = recorder.audioEngineIdentifierForTesting
 
         recorder.prepareEngineForRecordingSessionForTesting()
@@ -511,7 +543,8 @@ final class AVFoundationAudioRecorderTests: XCTestCase {
             audioDeviceManager: MockAudioDeviceManager(
                 resolvedInputDeviceIDs: ["external-mic": 42],
                 defaultInputDeviceID: 7
-            )
+            ),
+            preparesInputAutomatically: false
         )
 
         XCTAssertEqual(recorder.resolvedInputDeviceIDForTesting(), 42)
@@ -530,7 +563,8 @@ final class AVFoundationAudioRecorderTests: XCTestCase {
                 resolvedInputDeviceIDs: ["airpods": 9],
                 defaultInputDeviceID: 9,
                 automaticInputDeviceID: 3
-            )
+            ),
+            preparesInputAutomatically: false
         )
 
         XCTAssertEqual(recorder.resolvedInputDeviceIDForTesting(), 3)
@@ -547,7 +581,8 @@ final class AVFoundationAudioRecorderTests: XCTestCase {
         let settingsStore = SettingsStore(defaults: defaults)
         let recorder = AVFoundationAudioRecorder(
             settingsStore: settingsStore,
-            audioDeviceManager: MockAudioDeviceManager(defaultInputDeviceID: 9)
+            audioDeviceManager: MockAudioDeviceManager(defaultInputDeviceID: 9),
+            preparesInputAutomatically: false
         )
 
         XCTAssertNil(recorder.explicitInputDeviceIDForRecordingForTesting())
@@ -566,43 +601,131 @@ final class AVFoundationAudioRecorderTests: XCTestCase {
             audioDeviceManager: MockAudioDeviceManager(
                 resolvedInputDeviceIDs: ["external-mic": 42],
                 defaultInputDeviceID: 7
-            )
+            ),
+            preparesInputAutomatically: false
         )
 
         XCTAssertEqual(recorder.explicitInputDeviceIDForRecordingForTesting(), 42)
         XCTAssertEqual(settingsStore.preferredMicrophoneID, "external-mic")
     }
 
-    func testResolvedInputDeviceFallsBackToDefaultWhenPreferredMicrophoneIsUnavailable() throws {
+    func testIdlePreparationKeepsUnavailablePreferenceUntilLegacyStartup() throws {
         let suiteName = "AVFoundationAudioRecorderTests-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         defer { defaults.removePersistentDomain(forName: suiteName) }
-
-        let settingsStore = SettingsStore(defaults: defaults)
-        settingsStore.preferredMicrophoneID = "disconnected-mic"
+        let settings = SettingsStore(defaults: defaults)
+        settings.preferredMicrophoneID = "disconnected-mic"
+        let devices = MockAudioDeviceManager(defaultInputDeviceID: 7)
+        let selection = RecordingInputSelection(settings: settings, devices: devices) { true }
         let recorder = AVFoundationAudioRecorder(
-            settingsStore: settingsStore,
-            audioDeviceManager: MockAudioDeviceManager(defaultInputDeviceID: 7)
+            settingsStore: settings,
+            audioDeviceManager: devices,
+            configureInput: { _, id in
+                XCTAssertEqual(id, 7)
+                XCTAssertEqual(settings.preferredMicrophoneID, "")
+                throw AVFoundationAudioRecorder.RecorderError.inputDeviceUnavailable
+            },
+            preparesInputAutomatically: false
         )
 
-        XCTAssertEqual(recorder.resolvedInputDeviceIDForTesting(), 7)
-        XCTAssertEqual(settingsStore.preferredMicrophoneID, AudioDeviceManager.automaticDeviceID)
+        XCTAssertNil(recorder.resolvedInputDeviceIDForTesting())
+        XCTAssertEqual(settings.preferredMicrophoneID, "disconnected-mic")
+        XCTAssertThrowsError(try recorder.start(
+            levelHandler: { _ in }, audioBufferHandler: nil, inputSelection: selection
+        )) { error in
+            XCTAssertEqual(error as? AVFoundationAudioRecorder.RecorderError, .inputDeviceUnavailable)
+        }
+        XCTAssertEqual(settings.preferredMicrophoneID, "")
     }
 
-    func testExplicitInputDeviceForRecordingFallsBackToAutomaticWhenPreferredMicrophoneIsUnavailable() throws {
+    func testLegacyRecoveryNotificationCannotScheduleAnotherWarmBuild() throws {
         let suiteName = "AVFoundationAudioRecorderTests-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         defer { defaults.removePersistentDomain(forName: suiteName) }
-
-        let settingsStore = SettingsStore(defaults: defaults)
-        settingsStore.preferredMicrophoneID = "disconnected-mic"
+        let settings = SettingsStore(defaults: defaults)
+        settings.preferredMicrophoneID = "disconnected-mic"
+        settings.instantVoiceInputEnabled = true
+        let devices = MockAudioDeviceManager(defaultInputDeviceID: 7)
         let recorder = AVFoundationAudioRecorder(
-            settingsStore: settingsStore,
-            audioDeviceManager: MockAudioDeviceManager(defaultInputDeviceID: 7)
+            settingsStore: settings, audioDeviceManager: devices,
+            configureInput: { _, id in
+                XCTAssertEqual(id, 7)
+                throw AVFoundationAudioRecorder.RecorderError.inputDeviceUnavailable
+            }
+        )
+        recorder.beginInstantVoiceInputWarmWindowForTesting()
+        recorder.drainPreparedInputForTesting()
+        XCTAssertTrue(recorder.instantVoiceInputWarmWindowIsActiveForTesting)
+
+        // Deliver the reset notification during routing, before the foreground engine is taken.
+        let interruptedRouting = expectation(description: "Automatic route resolved")
+        devices.onAutomaticSelection = {
+            XCTAssertEqual(settings.preferredMicrophoneID, "")
+            XCTAssertFalse(recorder.instantVoiceInputWarmWindowIsActiveForTesting)
+            NotificationCenter.default.post(name: .preferredMicrophoneDidChange, object: settings)
+            XCTAssertFalse(recorder.preparedInputBuildIsPendingForTesting)
+            interruptedRouting.fulfill()
+        }
+        let selection = RecordingInputSelection(settings: settings, devices: devices) { true }
+        XCTAssertThrowsError(try recorder.start(
+            levelHandler: { _ in }, audioBufferHandler: nil, inputSelection: selection
+        ))
+        wait(for: [interruptedRouting], timeout: 1)
+    }
+
+    func testLegacyDeviceInitializationFailureRetriesWithAutomaticInput() throws {
+        let suiteName = "AVFoundationAudioRecorderTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let settings = SettingsStore(defaults: defaults)
+        settings.preferredMicrophoneID = "wired"
+        let devices = MockAudioDeviceManager(resolvedInputDeviceIDs: ["wired": 10], defaultInputDeviceID: 7)
+        let selection = RecordingInputSelection(settings: settings, devices: devices) { true }
+        var resolved: [AudioDeviceID] = []
+        let recorder = AVFoundationAudioRecorder(
+            settingsStore: settings, audioDeviceManager: devices,
+            configureInput: { _, id in
+                resolved.append(id)
+                throw NSError(domain: NSOSStatusErrorDomain, code: Int(kAudioUnitErr_FailedInitialization))
+            },
+            preparesInputAutomatically: false
         )
 
-        XCTAssertNil(recorder.explicitInputDeviceIDForRecordingForTesting())
-        XCTAssertEqual(settingsStore.preferredMicrophoneID, AudioDeviceManager.automaticDeviceID)
+        XCTAssertThrowsError(try recorder.start(
+            levelHandler: { _ in }, audioBufferHandler: nil, inputSelection: selection
+        ))
+        XCTAssertEqual(resolved, [10, 7])
+        XCTAssertEqual(settings.preferredMicrophoneID, "")
+    }
+
+    func testCancelledLegacyBindingFailureKeepsPreferredMicrophone() throws {
+        let suiteName = "AVFoundationAudioRecorderTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let settings = SettingsStore(defaults: defaults)
+        settings.preferredMicrophoneID = "wired"
+        let devices = MockAudioDeviceManager(resolvedInputDeviceIDs: ["wired": 10], defaultInputDeviceID: 7)
+        let selection = RecordingInputSelection(settings: settings, devices: devices) { true }
+        let cancellation = AudioStartupCancellation()
+        var resolved: [AudioDeviceID] = []
+        let recorder = AVFoundationAudioRecorder(
+            settingsStore: settings, audioDeviceManager: devices,
+            configureInput: { _, id in
+                resolved.append(id)
+                cancellation.cancel()
+                throw AVFoundationAudioRecorder.RecorderError.inputDeviceUnavailable
+            },
+            preparesInputAutomatically: false
+        )
+
+        XCTAssertThrowsError(try recorder.start(
+            levelHandler: { _ in }, audioBufferHandler: nil, inputSelection: selection, cancellation: cancellation
+        )) { error in
+            XCTAssertTrue(error is CancellationError)
+        }
+        XCTAssertEqual(resolved, [10])
+        XCTAssertEqual(settings.preferredMicrophoneID, "wired")
+        XCTAssertThrowsError(try recorder.stop())
     }
 
     func testResolvedInputDeviceUsesDefaultMicrophoneInAutomaticMode() throws {
@@ -613,7 +736,8 @@ final class AVFoundationAudioRecorderTests: XCTestCase {
         let settingsStore = SettingsStore(defaults: defaults)
         let recorder = AVFoundationAudioRecorder(
             settingsStore: settingsStore,
-            audioDeviceManager: MockAudioDeviceManager(defaultInputDeviceID: 9)
+            audioDeviceManager: MockAudioDeviceManager(defaultInputDeviceID: 9),
+            preparesInputAutomatically: false
         )
 
         XCTAssertEqual(recorder.resolvedInputDeviceIDForTesting(), 9)
@@ -634,6 +758,7 @@ final class AVFoundationAudioRecorderTests: XCTestCase {
         let recorder = AVFoundationAudioRecorder(
             settingsStore: settingsStore,
             outputMuter: muter,
+            preparesInputAutomatically: false,
             sleep: { duration in
                 await sleepController.sleep(for: duration)
             }
@@ -661,6 +786,7 @@ final class AVFoundationAudioRecorderTests: XCTestCase {
         let recorder = AVFoundationAudioRecorder(
             settingsStore: settingsStore,
             outputMuter: MockSystemAudioOutputMuter(),
+            preparesInputAutomatically: false,
             sleep: { duration in
                 await sleepController.sleep(for: duration)
             }
@@ -688,6 +814,7 @@ final class AVFoundationAudioRecorderTests: XCTestCase {
         let recorder = AVFoundationAudioRecorder(
             settingsStore: settingsStore,
             outputMuter: MockSystemAudioOutputMuter(),
+            preparesInputAutomatically: false,
             sleep: { duration in
                 await sleepController.sleep(for: duration)
             }
@@ -715,6 +842,7 @@ final class AVFoundationAudioRecorderTests: XCTestCase {
         let recorder = AVFoundationAudioRecorder(
             settingsStore: settingsStore,
             outputMuter: muter,
+            preparesInputAutomatically: false,
             sleep: { duration in
                 await sleepController.sleep(for: duration)
             }
@@ -750,8 +878,11 @@ final class AVFoundationAudioRecorderTests: XCTestCase {
             if events.values.isEmpty { prematureRestore.fulfill() }
             events.append(2)
         })
-        let recorder = AVFoundationAudioRecorder(settingsStore: SettingsStore(defaults: defaults),
-                                                 outputMuter: muter, sleep: { _ in })
+        let recorder = AVFoundationAudioRecorder(
+            settingsStore: SettingsStore(defaults: defaults),
+            audioDeviceManager: MockAudioDeviceManager(defaultInputDeviceID: nil),
+            outputMuter: muter, preparesInputAutomatically: false, sleep: { _ in }
+        )
 
         recorder.beginMutedSessionAfterDelayForTesting()
         await fulfillment(of: [muteStarted], timeout: 1)
@@ -891,6 +1022,8 @@ final class AVFoundationAudioRecorderTests: XCTestCase {
 }
 
 private final class MockAudioDeviceManager: AudioDeviceManaging {
+    var onAutomaticSelection: (() -> Void)?
+    private let automaticSelectionLock = NSLock()
     private let devices: [AudioInputDevice]
     private let resolvedInputDeviceIDs: [String: AudioDeviceID]
     private let defaultInputDevice: AudioDeviceID?
@@ -913,7 +1046,12 @@ private final class MockAudioDeviceManager: AudioDeviceManaging {
     }
 
     func automaticRecordingInputDeviceID() -> AudioDeviceID? {
-        automaticInputDevice
+        let observer = automaticSelectionLock.withLock {
+            defer { onAutomaticSelection = nil }
+            return onAutomaticSelection
+        }
+        observer?()
+        return automaticInputDevice
     }
 
     func availableInputDevices() -> [AudioInputDevice] {
