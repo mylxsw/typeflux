@@ -67,6 +67,11 @@ struct AskTranslationStackView: View {
                 ScrollView(.vertical) {
                     VStack(spacing: 0) {
                         if stack.results.isEmpty {
+                            if stack.submitted {
+                                Button(L("ask.translation.stack.configure")) {
+                                    onAction(.init(kind: .openSettings, title: "", symbol: "gearshape"))
+                                }.translationRecoveryStyle()
+                            }
                             Text(L(stack.submitted ? "ask.translation.stack.empty" : "ask.translation.stack.ready"))
                                 .font(.system(size: 12))
                                 .foregroundStyle(StudioTheme.textTertiary)
@@ -126,7 +131,7 @@ struct AskTranslationLanguagePair: View {
     var body: some View {
         HStack(spacing: 2) {
             Menu {
-                Button(L("ask.translation.stack.detect")) { rerun(["source": ""]) }
+                Button(L("ask.translation.stack.detect")) { rerun(["source": "", AskTranslatePlugin.targetOption: ""]) }
                 ForEach(AskTranslationLanguages.common, id: \.self) { code in
                     Button(AskTranslationLanguages.name(code, in: stack.interface)) { rerun(["source": code]) }
                 }
@@ -182,39 +187,6 @@ struct AskTranslationLanguagePair: View {
     }
 }
 
-struct AskTranslationServiceIcon: View {
-    var service: AskTranslationService
-    private var color: Color {
-        switch service.kind {
-        case .device: .gray
-        case .ai: AskTheme.accent
-        case let .provider(provider):
-            switch provider {
-            case .deepl: Color(red: 0.05, green: 0.18, blue: 0.29)
-            case .youdao: .red
-            case .google, .baidu: .blue
-            case .microsoft, .tencent: .cyan
-            case .volcengine: .orange
-            }
-        }
-    }
-
-    var body: some View {
-        Group {
-            if let provider = service.provider {
-                Text(String(provider.title.prefix(1))).font(.system(
-                    size: 10,
-                    weight: .bold
-                ))
-            } else {
-                Image(systemName: service.symbol).aiSymbolTint(service.symbol).font(.system(size: 10, weight: .semibold))
-            }
-        }
-        .foregroundStyle(.white).frame(width: 19, height: 19)
-        .background(color, in: RoundedRectangle(cornerRadius: 5))
-    }
-}
-
 private struct AskTranslationResultView: View {
     var result: AskTranslationResult
     var stack: AskTranslationStack
@@ -227,6 +199,7 @@ private struct AskTranslationResultView: View {
     var onAction: (AskPluginAction) -> Void
     var onSelect: () -> Void
     @State private var hovering = false
+    private let defaults: UserDefaults
     @AppStorage private var collapsePreference: Int
     private var compact: Bool {
         result.isCollapsed(preference: collapsePreference, lookup: stack.isLookup)
@@ -235,6 +208,7 @@ private struct AskTranslationResultView: View {
     init(result: AskTranslationResult, stack: AskTranslationStack, original: String, number: Int,
          selected: Bool, actions: [AskPluginAction], starred: Bool, running: Bool,
          defaults: UserDefaults?, onAction: @escaping (AskPluginAction) -> Void, onSelect: @escaping () -> Void) {
+        self.defaults = defaults ?? .standard
         self.result = result
         self.stack = stack
         self.original = original
@@ -283,12 +257,11 @@ private struct AskTranslationResultView: View {
             .buttonStyle(.plain).foregroundStyle(StudioTheme.textTertiary)
             .accessibilityLabel(L(compact ? "ask.translation.stack.expand" : "ask.translation.stack.collapse"))
             .accessibilityIdentifier("ask.translation.result." + result.id + ".collapse")
-            AskTranslationServiceIcon(service: result.service)
+            AskTranslationServiceIcon(service: result.service, defaults: defaults)
             Text(result.name).font(.system(size: 12, weight: .semibold)).foregroundStyle(StudioTheme.textSecondary)
                 .lineLimit(1).layoutPriority(1)
-            if result.card != nil || (!compact && result.service.kind == .device) {
-                Text(L(result.fromWordBook ? "ask.plugin.source.wordBook" : result
-                        .card != nil ? "ask.translation.stack.card" : "ask.translation.stack.private"))
+            if result.card != nil {
+                Text(L(result.fromWordBook ? "ask.plugin.source.wordBook" : "ask.translation.stack.card"))
                     .font(.system(size: 10.5, weight: .medium))
                     .foregroundStyle(result.fromWordBook ? AskTheme.accent : StudioTheme.textTertiary)
                     .padding(.horizontal, 6).padding(.vertical, 1.5)
@@ -304,7 +277,7 @@ private struct AskTranslationResultView: View {
             if result.completedText != nil {
                 tools.opacity(hovering || selected ? 1 : 0).allowsHitTesting(hovering || selected)
             }
-            if number <= 9 {
+            if number <= 9, result.completedText != nil {
                 Text("⌘\(number)").font(.system(size: 10.5, weight: .medium)).foregroundStyle(StudioTheme.textTertiary)
                     .frame(minWidth: 24, alignment: .trailing)
             }
@@ -334,17 +307,13 @@ private struct AskTranslationResultView: View {
             HStack(spacing: 8) { ProgressView().controlSize(.small); Text(L("ask.translation.stack.loading")) }
                 .font(.system(size: 12)).foregroundStyle(StudioTheme.textTertiary)
         case let .failed(failure):
-            HStack(alignment: .center, spacing: 8) {
-                Image(systemName: "exclamationmark.triangle").font(.system(size: 11.5))
-                    .foregroundStyle(StudioTheme.warning)
-                Text(failure.message).foregroundStyle(StudioTheme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 8)
-                if let action = failure.action(for: result.service) {
-                    recoveryButton(action)
-                }
+            if result.service.isAI, failure.recovery != .retry, failure.recovery != .none {
+                AskTranslationRecoveryView(failure: failure, service: result.service, onAction: onAction)
+                    .font(.system(size: 12.5)).foregroundStyle(StudioTheme.textSecondary)
+                    .disabled(running)
+            } else {
+                standardFailure(failure)
             }
-            .font(.system(size: 12.5))
         case let .streaming(text):
             Text(text + AskPluginResultsView.caret).font(.system(size: 14.5)).lineSpacing(3)
                 .foregroundStyle(StudioTheme.textPrimary)
@@ -360,12 +329,26 @@ private struct AskTranslationResultView: View {
         }
     }
 
-    private func recoveryButton(_ action: AskPluginAction) -> some View {
-        Button(action.title) { onAction(action) }
-            .buttonStyle(.plain).font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(StudioTheme.textPrimary)
-            .padding(.horizontal, 10).frame(height: 24)
-            .background(AskTheme.hoverFill, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+    private func standardFailure(_ failure: AskTranslationFailure) -> some View {
+        HStack(spacing: 8) {
+            if case .download = failure.recovery, let action = failure.action(for: result.service) {
+                recoveryButton(action, title: L("ask.translation.downloadPack"))
+                Spacer(minLength: 0)
+            } else {
+                Text(failure.message).foregroundStyle(StudioTheme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                if let action = failure.action(for: result.service) {
+                    recoveryButton(action)
+                }
+            }
+        }
+        .font(.system(size: 12.5))
+    }
+
+    private func recoveryButton(_ action: AskPluginAction, title: String? = nil) -> some View {
+        Button(title ?? action.title) { onAction(action) }
+            .translationRecoveryStyle()
             .disabled(running)
             .accessibilityIdentifier("ask.translation.result." + result.id + ".recovery")
     }

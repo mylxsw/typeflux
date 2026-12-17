@@ -156,8 +156,7 @@ extension SettingsStore {
         }
     }
 
-    /// The language translations go into when the text is already in the
-    /// interface language. Nil follows the interface: English, or Simplified Chinese.
+    /// The language paired with English. Nil defaults to Simplified Chinese.
     var askTranslationSecondLanguage: String? {
         get { defaults.string(forKey: "ask.translation.secondLanguage") }
         set { defaults.set(newValue, forKey: "ask.translation.secondLanguage") }

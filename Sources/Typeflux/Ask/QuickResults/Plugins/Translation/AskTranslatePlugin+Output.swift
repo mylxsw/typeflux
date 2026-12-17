@@ -3,7 +3,7 @@ import Foundation
 extension AskTranslatePlugin {
     func stackOutput(_ results: [AskTranslationResult], request: AskPluginRequest, plan: AskPluginPlan,
                      target: String, submitted: Bool, entry: AskWordBookEntry? = nil) -> AskPluginOutput {
-        let first = results.first
+        let first = results.first { $0.completedText != nil } ?? results.first
         let card = results.compactMap(\.card).first
         var output = card.map { wordCardOutput(
             $0,

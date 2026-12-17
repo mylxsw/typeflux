@@ -36,7 +36,7 @@ final class AskTranslationLLMService: LLMService, @unchecked Sendable {
     private func service() throws -> LLMService {
         let reference = reference()
         if reference.isEmpty { return textProcessing }
-        guard exists(reference) else {
+        guard reference == "cloud:default" || exists(reference) else {
             throw AskPluginFailure(message: L("ask.translation.error.modelMissing"), retry: false)
         }
         return chosen

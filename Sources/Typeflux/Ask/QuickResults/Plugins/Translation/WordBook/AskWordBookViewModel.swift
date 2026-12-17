@@ -324,12 +324,8 @@ final class AskWordBookViewModel: ObservableObject {
 
     /// The language `text` is in and the one it goes into.
     func direction(for text: String) -> (source: String?, target: String) {
-        let language = interfaceLanguage()
-        let primary = AskTranslationLanguages.code(for: language)
-        let second = settings.askTranslationSecondLanguage ?? AskTranslationLanguages.defaultSecond(for: language)
-        let source = text.isEmpty ? nil : detector.detect(text, hints: [primary, second])
-        let target = AskTranslationLanguages.target(source: source, primary: primary, second: second, preset: targetPreset)
-        return (source, target)
+        AskTranslationLanguages.direction(text: text, source: nil, preset: targetPreset,
+                                          second: settings.askTranslationSecondLanguage, detector: detector)
     }
 
     /// "English → Simplified Chinese" for what is typed, or "→ Simplified Chinese".
@@ -341,9 +337,8 @@ final class AskWordBookViewModel: ObservableObject {
 
     /// ⇥: the next target language.
     func cycleTarget() {
-        let language = interfaceLanguage()
-        let primary = AskTranslationLanguages.code(for: language)
-        let second = settings.askTranslationSecondLanguage ?? AskTranslationLanguages.defaultSecond(for: language)
+        let primary = AskTranslationLanguages.english
+        let second = AskTranslationLanguages.preferred(settings.askTranslationSecondLanguage)
         let (source, target) = direction(for: lookupText.trimmingCharacters(in: .whitespacesAndNewlines))
         targetPreset = AskTranslationLanguages.step(from: target, by: 1, primary: primary, second: second, skipping: source)
     }

@@ -383,6 +383,9 @@ extension AskConversationModel {
             finishPluginResult()
             openConversationFromLauncher(id)
             return .close
+        case .configureTranslationModel:
+            onOpenSettings?(.models)
+            return .stay
         case let .configureTranslation(provider):
             translationSettingsModel.edit(provider)
             return .stay

@@ -2858,8 +2858,8 @@
 "ask.settings.plugins.title" = "关键词";
 "ask.settings.plugins.footnote" = "在超级搜索框开头输入关键词和空格，例如「fy hello」。关键词后面没有内容时，按 ↩ 处理选中的文字。";
 "ask.settings.plugins.translate.subtitle" = "优先本机翻译；需要时用「设置 → 模型」里的文本处理模型";
-"ask.settings.plugins.translate.second" = "第二语言";
-"ask.settings.plugins.translate.secondSubtitle" = "内容已经是界面语言时，译成这种语言";
+"ask.settings.plugins.translate.second" = "与英语互译";
+"ask.settings.plugins.translate.secondSubtitle" = "英文译为所选语言，所选语言译为英文。";
 "ask.settings.plugins.translate.auto" = "自动判断方向";
 "ask.settings.plugins.translate.into" = "译成%@";
 "ask.settings.plugins.translate.target" = "目标语言";
@@ -3181,7 +3181,7 @@
 "ask.settings.keywords.search" = "搜索关键词或功能";
 "ask.settings.keywords.sheet.add" = "添加";
 "ask.settings.keywords.sheet.addTitle" = "添加%@关键词";
-"ask.settings.keywords.sheet.autoHint" = "「自动判断方向」：外文译成界面语言，界面语言译成第二语言。";
+"ask.settings.keywords.sheet.autoHint" = "英文译为所选语言，所选语言译为英文。";
 "ask.settings.keywords.sheet.delete" = "删除";
 "ask.settings.keywords.sheet.editTitle" = "编辑关键词";
 "ask.settings.keywords.sheet.insertInput" = "插入要处理的内容";
@@ -8076,3 +8076,13 @@
 "screenshot.toast.imageUnreadable" = "无法打开这张图片";
 "screenshot.toast.imageTooLarge" = "图片太大（超过 1 亿像素），无法编辑";
 "screenshot.toast.stitchFull" = "最多拼接 %d 张";
+
+"ask.translation.offline" = "连接失败";
+"ask.translation.system" = "需要 macOS 26 或更高版本";
+"ask.translation.source" = "请选择原文语言";
+"ask.translation.low" = "本次翻译积分不足";
+"ask.translation.reset" = "%@ 恢复";
+"ask.translation.useCloud" = "使用 Typeflux Cloud";
+"ask.translation.configureModel" = "配置模型";
+"ask.translation.buy" = "购买积分";
+"ask.translation.downloadPack" = "下载语言包";

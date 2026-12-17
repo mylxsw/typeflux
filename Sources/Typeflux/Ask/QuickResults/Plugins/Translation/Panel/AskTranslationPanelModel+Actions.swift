@@ -17,16 +17,11 @@ extension AskTranslationPanelModel {
         if let stack = output?.translation {
             return stack
         }
-        let primary = AskTranslationLanguages.code(for: interface)
-        let second = settings.askTranslationSecondLanguage ?? AskTranslationLanguages.defaultSecond(for: interface)
-        let detected = sourceLanguage ?? plugin.detector.detect(text, hints: [primary, second])
-        return .init(results: [], source: detected,
-                     target: targetLanguage ?? AskTranslationLanguages.target(
-                         source: detected,
-                         primary: primary,
-                         second: second,
-                         preset: nil
-                     ),
+        let (detected, target) = AskTranslationLanguages.direction(
+            text: trimmedText, source: sourceLanguage, preset: targetLanguage,
+            second: settings.askTranslationSecondLanguage, detector: plugin.detector
+        )
+        return .init(results: [], source: detected, target: target,
                      interface: interface, submitted: false, isLookup: AskWordCard.isLookup(trimmedText),
                      replacesSelection: source == .selection, sourceIsAutomatic: sourceLanguage == nil)
     }
@@ -103,8 +98,8 @@ extension AskTranslationPanelModel {
     }
 
     func cycleLanguage(_ step: Int) {
-        let primary = AskTranslationLanguages.code(for: interface)
-        let second = settings.askTranslationSecondLanguage ?? AskTranslationLanguages.defaultSecond(for: interface)
+        let primary = AskTranslationLanguages.english
+        let second = AskTranslationLanguages.preferred(settings.askTranslationSecondLanguage)
         let next = AskTranslationLanguages.step(from: stack.target, by: step, primary: primary, second: second,
                                                 skipping: stack.source)
         guard next != stack.target else { return }
@@ -154,6 +149,12 @@ extension AskTranslationPanelModel {
             translate()
         case let .rerun(options):
             rerun(options)
+        case .configureTranslationModel:
+            pinned = true
+            onModels()
+        case .signIn:
+            pinned = true
+            LoginWindowController.shared.show()
         case .swapTranslation: swapLanguages()
         case .configureTranslation, .manageTranslationLanguages, .downloadTranslationLanguages,
              .openSettings, .openWordBook: openDestination(action.kind)
@@ -170,7 +171,9 @@ extension AskTranslationPanelModel {
         case .manageTranslationLanguages: onOpenURL(AskTranslationSettingsModel.languagePackagesURL)
         case let .downloadTranslationLanguages(source, target):
             configuration.downloadLanguages(source: source, target: target)
-        default: onSettings()
+        default:
+            pinned = true
+            onSettings()
         }
     }
 
@@ -180,7 +183,7 @@ extension AskTranslationPanelModel {
             sourceLanguage = language.isEmpty ? nil : language
         }
         if let language = options[AskTranslatePlugin.targetOption] {
-            targetLanguage = language
+            targetLanguage = language.isEmpty ? nil : language
         }
         if submitted || options["retryService"] != nil || options["regenerateService"] != nil {
             translate(options: options)
