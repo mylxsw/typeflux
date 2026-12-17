@@ -61,10 +61,23 @@ final class SwitchableAudioRecorder: AudioRecorder {
         levelHandler: @escaping (Float) -> Void,
         audioBufferHandler: ((AVAudioPCMBuffer) -> Void)?
     ) throws {
+        try start(
+            levelHandler: levelHandler, audioBufferHandler: audioBufferHandler,
+            inputSelection: nil, cancellation: AudioStartupCancellation()
+        )
+    }
+
+    func start(
+        levelHandler: @escaping (Float) -> Void,
+        audioBufferHandler: ((AVAudioPCMBuffer) -> Void)?,
+        inputSelection: RecordingInputSelection?,
+        cancellation: AudioStartupCancellation
+    ) throws {
         lock.lock()
         defer { lock.unlock() }
+        try cancellation.check()
         guard active == nil else { throw NSError(domain: "AudioRecorder", code: 1) }
-        let inputSelection = makeInputSelection()
+        let inputSelection = inputSelection ?? makeInputSelection()
         if useCoreAudio(), !retryLegacyAfterTimeout {
             // Releasing legacy also releases its optional warm microphone.
             legacy = nil
@@ -72,7 +85,8 @@ final class SwitchableAudioRecorder: AudioRecorder {
             coreAudio = recorder
             do {
                 try recorder.start(
-                    levelHandler: levelHandler, audioBufferHandler: audioBufferHandler, inputSelection: inputSelection
+                    levelHandler: levelHandler, audioBufferHandler: audioBufferHandler,
+                    inputSelection: inputSelection, cancellation: cancellation
                 )
                 active = recorder
                 return
@@ -83,17 +97,20 @@ final class SwitchableAudioRecorder: AudioRecorder {
                 // owns cleanup and serializes a later attempt on the same queue.
                 throw AVFoundationAudioRecorder.RecorderError.inputStartupTimedOut
             } catch {
+                try cancellation.check()
                 coreAudio = nil
                 NetworkDebugLogger.logMessage("[Audio Recorder] Core Audio startup failed; trying compatible capture.")
             }
         } else {
             coreAudio = nil
         }
+        try cancellation.check()
         let recorder = legacy ?? makeLegacy()
         legacy = recorder
         do {
             try recorder.start(
-                levelHandler: levelHandler, audioBufferHandler: audioBufferHandler, inputSelection: inputSelection
+                levelHandler: levelHandler, audioBufferHandler: audioBufferHandler,
+                inputSelection: inputSelection, cancellation: cancellation
             )
             retryLegacyAfterTimeout = false
             active = recorder

@@ -272,9 +272,11 @@ final class SettingsStore {
         }
     }
 
-    func resetPreferredMicrophone(ifCurrent preference: MicrophonePreference) -> Bool {
+    func resetPreferredMicrophone(
+        ifCurrent preference: MicrophonePreference, mayReset: () -> Bool = { true }
+    ) -> Bool {
         let changed = withMicrophonePreferenceLock {
-            guard !preference.id.isEmpty, preference == storedMicrophonePreference else { return false }
+            guard !preference.id.isEmpty, preference == storedMicrophonePreference, mayReset() else { return false }
             writeMicrophonePreference(AudioDeviceManager.automaticDeviceID)
             return true
         }

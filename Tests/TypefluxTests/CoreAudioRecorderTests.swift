@@ -231,7 +231,7 @@ struct CoreAudioRecorderTests {
         fixture.devices.explicit = ["wired": 42]
         fixture.devices.alternate = 7
         let failed = try FakeInput()
-        let error = NSError(domain: NSOSStatusErrorDomain, code: Int(kAudioUnitErr_FailedInitialization))
+        let error = CoreAudioInput.startupError(kAudioUnitErr_FailedInitialization, deviceBindingAttempted: true)
         failed.startError = error
         let healthy = try FakeInput()
         healthy.packetsOnStart = try [healthy.packet(amplitude: 0.3)]
@@ -246,6 +246,33 @@ struct CoreAudioRecorderTests {
         #expect(resolved == [42, 7])
         #expect(failed.stops == (failsAtInitialization ? 0 : 1))
         #expect(fixture.settings.preferredMicrophoneID == "")
+    }
+
+    @Test func HALFailureBeforeBindingKeepsSelectionForCompatibilityBackend() throws {
+        let fixture = Fixture()
+        defer { fixture.cleanup() }
+        fixture.settings.preferredMicrophoneID = "wired"
+        fixture.devices.explicit = ["wired": 42]
+        fixture.devices.automatic = 7
+        let core = fixture.recorder { _ in
+            throw CoreAudioInput.startupError(kAudioUnitErr_FailedInitialization, deviceBindingAttempted: false)
+        }
+        var legacyIDs: [AudioDeviceID] = []
+        let legacy = AVFoundationAudioRecorder(
+            settingsStore: fixture.settings, audioDeviceManager: fixture.devices,
+            configureInput: { _, id in
+                legacyIDs.append(id)
+                throw Failure.expected
+            },
+            preparesInputAutomatically: false
+        )
+        let recorder = SwitchableAudioRecorder(
+            useCoreAudio: { true }, makeCoreAudio: { core }, makeLegacy: { legacy },
+            makeInputSelection: { fixture.inputSelection() }
+        )
+        #expect(throws: Failure.self) { try recorder.start(levelHandler: { _ in }) }
+        #expect(legacyIDs == [42])
+        #expect(fixture.settings.preferredMicrophoneID == "wired")
     }
 
     @Test func compatibilityBackendDoesNotTryAnExcludedDeviceAndNextStartCanRecover() throws {
@@ -848,7 +875,7 @@ struct CoreAudioRecorderTests {
         }
     }
 
-    private final class FakeInput: CoreAudioInputCapturing {
+    final class FakeInput: CoreAudioInputCapturing {
         let format: AVAudioFormat
         let deviceBufferFrames: UInt32 = 160
         private let lock = NSLock()
@@ -906,7 +933,7 @@ struct CoreAudioRecorderTests {
         }
     }
 
-    private final class Devices: AudioDeviceManaging {
+    final class Devices: AudioDeviceManaging {
         var explicit: [String: AudioDeviceID] = [:]
         var automatic: AudioDeviceID = 42
         var alternate: AudioDeviceID?
@@ -948,7 +975,7 @@ struct CoreAudioRecorderTests {
         }
     }
 
-    private final class Fixture {
+    final class Fixture {
         let suite = "CoreAudioRecorderTests." + UUID().uuidString
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         lazy var settings = SettingsStore(defaults: UserDefaults(suiteName: suite)!)

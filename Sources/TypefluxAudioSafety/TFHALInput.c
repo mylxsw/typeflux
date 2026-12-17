@@ -78,7 +78,8 @@ static OSStatus receiveInput(void *context, AudioUnitRenderActionFlags *flags,
     return noErr;
 }
 
-TFHALInput *TFHALInputCreate(AudioDeviceID device, OSStatus *error) {
+TFHALInput *TFHALInputCreate(AudioDeviceID device, OSStatus *error, bool *deviceBindingAttempted) {
+    *deviceBindingAttempted = false;
     TFHALInput *input = calloc(1, sizeof(TFHALInput));
     if (!input) { *error = memFullErr; return NULL; }
     AudioComponentDescription description = {kAudioUnitType_Output, kAudioUnitSubType_HALOutput,
@@ -91,6 +92,7 @@ TFHALInput *TFHALInputCreate(AudioDeviceID device, OSStatus *error) {
     if (status != noErr) goto failure;
     status = AudioUnitSetProperty(input->unit, kAudioOutputUnitProperty_EnableIO, kAudioUnitScope_Output, 0, &disabled, sizeof(disabled));
     if (status != noErr) goto failure;
+    *deviceBindingAttempted = true;
     status = AudioUnitSetProperty(input->unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &device, sizeof(device));
     if (status != noErr) goto failure;
     AudioStreamBasicDescription format = {0};

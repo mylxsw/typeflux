@@ -43,6 +43,7 @@ extension WorkflowController {
     }
 
     func startAudioRecorderWithStartupRetry(
+        cancellation: AudioStartupCancellation,
         levelHandler: @escaping (Float) -> Void,
         audioBufferHandler: ((AVAudioPCMBuffer) -> Void)?
     ) async throws {
@@ -50,10 +51,14 @@ extension WorkflowController {
         let microphonePreference = settingsStore.microphonePreference
         var attempt = 1
         while true {
+            try cancellation.check()
             do {
-                try await audioRecorder.startInBackground(levelHandler: levelHandler, audioBufferHandler: audioBufferHandler)
+                try await audioRecorder.startInBackground(
+                    levelHandler: levelHandler, audioBufferHandler: audioBufferHandler, cancellation: cancellation
+                )
                 return
             } catch {
+                try cancellation.check()
                 let maxAttemptCount = Self.audioStartupMaxAttemptCount(for: error)
                 guard
                     AVFoundationAudioRecorder.isRecoverableInputReconfigurationError(error),

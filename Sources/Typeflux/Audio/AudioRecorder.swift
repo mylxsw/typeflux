@@ -32,7 +32,8 @@ protocol AudioRecorder {
     func start(
         levelHandler: @escaping (Float) -> Void,
         audioBufferHandler: ((AVAudioPCMBuffer) -> Void)?,
-        inputSelection: RecordingInputSelection?
+        inputSelection: RecordingInputSelection?,
+        cancellation: AudioStartupCancellation
     ) throws
     func stop() throws -> AudioFile
     /// Whether the current recording captures from a Bluetooth headset. Such inputs
@@ -48,25 +49,36 @@ extension AudioRecorder {
     func start(
         levelHandler: @escaping (Float) -> Void,
         audioBufferHandler: ((AVAudioPCMBuffer) -> Void)?,
-        inputSelection _: RecordingInputSelection?
+        inputSelection _: RecordingInputSelection?,
+        cancellation: AudioStartupCancellation
     ) throws {
+        try cancellation.check()
         try start(levelHandler: levelHandler, audioBufferHandler: audioBufferHandler)
     }
 
     /// Hardware start may block inside a driver. Keep it off the workflow/UI executor.
     func startInBackground(
         levelHandler: @escaping (Float) -> Void,
-        audioBufferHandler: ((AVAudioPCMBuffer) -> Void)?
+        audioBufferHandler: ((AVAudioPCMBuffer) -> Void)?,
+        cancellation: AudioStartupCancellation = AudioStartupCancellation()
     ) async throws {
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            AudioRecorderStartupQueue.queue.async {
-                do {
-                    try self.start(levelHandler: levelHandler, audioBufferHandler: audioBufferHandler)
-                    continuation.resume()
-                } catch {
-                    continuation.resume(throwing: error)
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                AudioRecorderStartupQueue.queue.async {
+                    do {
+                        try cancellation.check()
+                        try self.start(
+                            levelHandler: levelHandler, audioBufferHandler: audioBufferHandler,
+                            inputSelection: nil, cancellation: cancellation
+                        )
+                        continuation.resume()
+                    } catch {
+                        continuation.resume(throwing: error)
+                    }
                 }
             }
+        } onCancel: {
+            cancellation.cancel()
         }
     }
 
@@ -79,28 +91,49 @@ private enum AudioRecorderStartupQueue {
     static let queue = DispatchQueue(label: "typeflux.audio.startup", qos: .userInitiated)
 }
 
+/// Cancellation must never wait for a driver call or a preference write.
+final class AudioStartupCancellation: @unchecked Sendable {
+    private let lock = NSLock()
+    private var cancelled = false
+
+    var isCancelled: Bool { lock.withLock { cancelled } }
+
+    func cancel() { lock.withLock { cancelled = true } }
+
+    func check() throws {
+        if isCancelled { throw CancellationError() }
+    }
+}
+
 final class AudioStartupAttempt<Output>: @unchecked Sendable {
     let id = UUID()
     private let condition = NSCondition()
     private var result: Result<Output, Error>?
-    private var cancelled = false
+    private var timedOut = false
+    let cancellation: AudioStartupCancellation
 
-    var isCancelled: Bool {
-        condition.lock()
-        defer { condition.unlock() }
-        return cancelled
+    init(cancellation: AudioStartupCancellation) {
+        self.cancellation = cancellation
     }
 
-    func resetPreferenceIfPending(_ reset: () -> Bool) -> Bool {
+    var isCancelled: Bool {
+        if cancellation.isCancelled { return true }
         condition.lock()
         defer { condition.unlock() }
-        return !cancelled && reset()
+        return timedOut
+    }
+
+    func check() throws {
+        try cancellation.check()
+        if condition.withLock({ timedOut }) {
+            throw AVFoundationAudioRecorder.RecorderError.inputStartupTimedOut
+        }
     }
 
     func complete(_ result: Result<Output, Error>) -> Bool {
         condition.lock()
         defer { condition.unlock() }
-        guard !cancelled else { return false }
+        guard !timedOut else { return false }
         self.result = result
         condition.signal()
         return true
@@ -112,7 +145,7 @@ final class AudioStartupAttempt<Output>: @unchecked Sendable {
         defer { condition.unlock() }
         while result == nil {
             if !condition.wait(until: deadline), result == nil {
-                cancelled = true
+                timedOut = true
                 throw AVFoundationAudioRecorder.RecorderError.inputStartupTimedOut
             }
         }
