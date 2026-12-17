@@ -1237,13 +1237,13 @@ final class StudioViewModel: ObservableObject {
     }
 
     func refreshAvailableMicrophones() {
+        let preference = settingsStore.microphonePreference
         let devices = audioDeviceManager.availableInputDevices()
         availableMicrophones = devices
 
-        if !preferredMicrophoneID.isEmpty,
-           devices.contains(where: { $0.id == preferredMicrophoneID }) == false {
-            preferredMicrophoneID = AudioDeviceManager.automaticDeviceID
-            settingsStore.preferredMicrophoneID = AudioDeviceManager.automaticDeviceID
+        if !preference.id.isEmpty, devices.contains(where: { $0.id == preference.id }) == false,
+           settingsStore.resetPreferredMicrophone(ifCurrent: preference) {
+            preferredMicrophoneID = settingsStore.preferredMicrophoneID
             showToast(L("settings.audio.microphone.unavailable"))
         }
     }

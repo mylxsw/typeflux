@@ -169,6 +169,18 @@ final class WorkflowController {
     } }
     var isAudioRecorderStarted = false
     var isAudioRecorderStarting = false
+    private let audioStartupLock = NSLock()
+    private var startupCancellation: AudioStartupCancellation?
+    var audioStartupCancellation: AudioStartupCancellation? {
+        get { audioStartupLock.withLock { startupCancellation } }
+        set { audioStartupLock.withLock { startupCancellation = newValue } }
+    }
+
+    private func clearAudioStartup(_ cancellation: AudioStartupCancellation) {
+        audioStartupLock.withLock {
+            if startupCancellation === cancellation { startupCancellation = nil }
+        }
+    }
     var recordingAudioReadiness: RecordingAudioReadiness?
     var shouldFinishRecordingAfterAudioStart = false
     var pendingRecordingStartID: UUID?
@@ -549,20 +561,25 @@ final class WorkflowController {
     /// Force cancel any ongoing recording
     func cancelRecording() {
         if routeComposerVoice(.cancel) { return }
-        guard isRecording else { return }
+        let shouldStopAudioRecorder = audioStartupLock.withLock { () -> Bool? in
+            guard isRecording else { return nil }
+            startupCancellation?.cancel()
+            isRecording = false
+            pendingRecordingStartID = nil
+            let started = isAudioRecorderStarted
+            isAudioRecorderStarted = false
+            return started
+        }
+        guard let shouldStopAudioRecorder else { return }
         recordingAudioReadiness?.cancel()
         discardPendingDictationAnalytics()
         recordingGestureDecision?.resolve()
         recordingGestureDecision = nil
-        isRecording = false
-        let shouldStopAudioRecorder = isAudioRecorderStarted
-        isAudioRecorderStarted = false
         // An in-flight driver start still owns the recorder until it returns.
         // Keep new presses out while its eventual success is being stopped.
         shouldFinishRecordingAfterAudioStart = false
         audioRecorderStartedAt = nil
         recordingStartupContext = nil
-        pendingRecordingStartID = nil
         suppressActivationTapUntil = nil
         recordingMode = .holdToTalk
         recordingIntent = .dictation
@@ -1070,22 +1087,31 @@ final class WorkflowController {
     }
 
     func beginRecording(intent: RecordingIntent, startLocked: Bool, startID: UUID? = nil) async {
-        if let startID, pendingRecordingStartID != startID {
-            if !isRecording, pendingRecordingStartID == nil {
-                isAudioRecorderStarting = false
+        let cancellation = AudioStartupCancellation()
+        let ownsStartup = audioStartupLock.withLock {
+            if let startID, pendingRecordingStartID != startID {
+                if !isRecording, pendingRecordingStartID == nil {
+                    isAudioRecorderStarting = false
+                }
+                return false
             }
+            startupCancellation = cancellation
+            isRecording = true
+            isAudioRecorderStarted = false
+            isAudioRecorderStarting = true
+            return true
+        }
+        guard ownsStartup else {
             RecordingStartupLatencyTrace.shared.mark("workflow.begin_recording_cancelled")
             return
         }
+        defer { clearAudioStartup(cancellation) }
         RecordingStartupLatencyTrace.shared.mark("workflow.begin_recording")
         let gestureDecision = recordingGestureDecision
         var effectiveIntent = recordingIntent == .askSelection && intent == .dictation
             ? RecordingIntent.askSelection
             : intent
         let effectiveStartLocked = recordingMode == .locked || startLocked
-        isRecording = true
-        isAudioRecorderStarted = false
-        isAudioRecorderStarting = true
         shouldFinishRecordingAfterAudioStart = false
         audioRecorderStartedAt = nil
         recordingMode = effectiveStartLocked ? .locked : .holdToTalk
@@ -1102,6 +1128,7 @@ final class WorkflowController {
                 ? RecordingStartupAudioBufferRelay()
                 : nil
             try await startAudioRecorderWithStartupRetry(
+                cancellation: cancellation,
                 levelHandler: { [weak self] level in
                     self?.overlayController.updateLevel(level)
                 },
@@ -1112,16 +1139,28 @@ final class WorkflowController {
                 }
             )
             RecordingStartupLatencyTrace.shared.mark("workflow.audio_start_return")
-            isAudioRecorderStarted = true
-            isAudioRecorderStarting = false
-            audioRecorderStartedAt = monotonicNow()
-            pendingRecordingStartID = nil
+            let recordingStartedAt = monotonicNow()
+            let shouldPublish = audioStartupLock.withLock {
+                guard isRecording, !cancellation.isCancelled else { return false }
+                audioRecorderStartedAt = recordingStartedAt
+                pendingRecordingStartID = nil
+                startupCancellation = nil
+                isAudioRecorderStarted = true
+                isAudioRecorderStarting = false
+                return true
+            }
 
-            guard isRecording else {
+            guard shouldPublish else {
                 recordingAudioBufferRelay?.cancel()
-                audioRecorderStartedAt = nil
+                readiness.cancel()
                 _ = try? audioRecorder.stop()
-                isAudioRecorderStarted = false
+                audioStartupLock.withLock {
+                    isRecording = false
+                    pendingRecordingStartID = nil
+                    isAudioRecorderStarted = false
+                    isAudioRecorderStarting = false
+                    audioRecorderStartedAt = nil
+                }
                 Task { await livePreviewer?.cancel() }
                 return
             }

@@ -28,8 +28,9 @@ final class CoreAudioInput: CoreAudioInputCapturing {
 
     init(deviceID: AudioDeviceID) throws {
         var status: OSStatus = noErr
-        guard let input = TFHALInputCreate(deviceID, &status) else {
-            throw Self.error(status)
+        var deviceBindingAttempted = false
+        guard let input = TFHALInputCreate(deviceID, &status, &deviceBindingAttempted) else {
+            throw Self.startupError(status, deviceBindingAttempted: deviceBindingAttempted)
         }
         let configuration = TFHALInputGetFormat(input)
         guard
@@ -81,6 +82,14 @@ final class CoreAudioInput: CoreAudioInputCapturing {
         return CoreAudioInputPacket(
             buffer: buffer, sampleHostTime: packet.sampleHostTime,
             callbackHostTime: packet.callbackHostTime)
+    }
+
+    static func startupError(_ status: OSStatus, deviceBindingAttempted: Bool) -> Error {
+        if deviceBindingAttempted { return error(status) }
+        return NSError(
+            domain: "Typeflux.HALBackendInitialization", code: Int(status),
+            userInfo: [NSLocalizedDescriptionKey: "HAL initialization failed before selecting an input (status \(status))."]
+        )
     }
 
     private static func error(_ status: OSStatus) -> Error {

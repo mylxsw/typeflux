@@ -1,3 +1,5 @@
+import AVFoundation
+import AudioToolbox
 import CoreAudio
 import Foundation
 import IOKit
@@ -18,6 +20,8 @@ protocol AudioDeviceManaging {
     /// default except when that default is a Bluetooth headset (see
     /// `AutomaticInputDeviceSelector`).
     func automaticRecordingInputDeviceID() -> AudioDeviceID?
+    /// Recovery also considers wired inputs while the system has no default input.
+    func automaticRecordingInputDeviceID(excluding excluded: AudioDeviceID?) -> AudioDeviceID?
     func isBluetoothInputDevice(_ deviceID: AudioDeviceID) -> Bool
     func isBuiltInInputDevice(_ deviceID: AudioDeviceID) -> Bool
 }
@@ -25,6 +29,10 @@ protocol AudioDeviceManaging {
 extension AudioDeviceManaging {
     func automaticRecordingInputDeviceID() -> AudioDeviceID? {
         defaultInputDeviceID()
+    }
+
+    func automaticRecordingInputDeviceID(excluding excluded: AudioDeviceID?) -> AudioDeviceID? {
+        automaticRecordingInputDeviceID().flatMap { $0 == excluded ? nil : $0 }
     }
 
     func isBluetoothInputDevice(_: AudioDeviceID) -> Bool {
@@ -146,6 +154,21 @@ final class AudioDeviceManager: AudioDeviceManaging {
         return selected
     }
 
+    func automaticRecordingInputDeviceID(excluding excluded: AudioDeviceID?) -> AudioDeviceID? {
+        if let selected = automaticRecordingInputDeviceID(), selected != excluded {
+            return selected
+        }
+        let wired = allAudioDeviceIDs().compactMap { id -> AutomaticInputDeviceSelector.Candidate? in
+            guard id != excluded, deviceSupportsInput(id), let transport = transportType(for: id) else {
+                return nil
+            }
+            return .init(id: id, transportType: transport)
+        }
+        return AutomaticInputDeviceSelector.preferredWiredInput(
+            candidates: wired, builtInMicrophoneIsUsable: !Self.isClamshellClosed()
+        ) ?? defaultInputDeviceID().flatMap { $0 == excluded ? nil : $0 }
+    }
+
     func isBluetoothInputDevice(_ deviceID: AudioDeviceID) -> Bool {
         transportType(for: deviceID).map(AutomaticInputDeviceSelector.isBluetooth) ?? false
     }
@@ -216,6 +239,17 @@ final class AudioDeviceManager: AudioDeviceManaging {
     }
 
     private func deviceSupportsInput(_ deviceID: AudioDeviceID) -> Bool {
+        var aliveAddress = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyDeviceIsAlive,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var alive: UInt32 = 0
+        var aliveSize = UInt32(MemoryLayout<UInt32>.size)
+        if AudioObjectGetPropertyData(deviceID, &aliveAddress, 0, nil, &aliveSize, &alive) == noErr, alive == 0 {
+            return false
+        }
+
         var address = AudioObjectPropertyAddress(
             mSelector: kAudioDevicePropertyStreams,
             mScope: kAudioDevicePropertyScopeInput,
@@ -315,5 +349,79 @@ private final class DefaultInputDeviceChangeObservation: AudioInputDeviceChangeO
             queue,
             listener
         )
+    }
+}
+
+/// One startup's routing state, handed from HAL to the compatibility backend only
+/// after HAL has finished. Idle preparation never changes the saved preference.
+final class RecordingInputSelection: @unchecked Sendable {
+    private let settings: SettingsStore
+    private let devices: AudioDeviceManaging
+    private let mayResetPreference: () -> Bool
+    private var excludedDevice: AudioDeviceID?
+    private var recovered = false
+
+    init(
+        settings: SettingsStore, devices: AudioDeviceManaging,
+        mayResetPreference: @escaping () -> Bool
+    ) {
+        self.settings = settings
+        self.devices = devices
+        self.mayResetPreference = mayResetPreference
+    }
+
+    func start<Input>(
+        isCancelled: () -> Bool,
+        checkCancellation: () throws -> Void,
+        open: (AudioDeviceID, String) throws -> Input
+    ) throws -> Input {
+        try checkCancellation()
+        let preference = settings.microphonePreference
+        if !recovered, !preference.id.isEmpty {
+            let explicit = devices.resolveInputDeviceID(for: preference.id)
+            do {
+                let id = try AVFoundationAudioRecorder.requireInputDeviceID(explicit)
+                try checkCancellation()
+                return try open(id, preference.id)
+            } catch {
+                try checkCancellation()
+                guard mayResetPreference(), Self.isDeviceFailure(error) else { throw error }
+                guard settings.resetPreferredMicrophone(ifCurrent: preference, mayReset: { !isCancelled() }) else {
+                    throw CancellationError()
+                }
+                excludedDevice = explicit
+                recovered = true
+            }
+        }
+
+        try checkCancellation()
+        let automatic: AudioDeviceID? = if recovered {
+            devices.automaticRecordingInputDeviceID(excluding: excludedDevice)
+        } else {
+            devices.automaticRecordingInputDeviceID()
+        }
+        try checkCancellation()
+        let id = try AVFoundationAudioRecorder.requireInputDeviceID(automatic)
+        return try open(id, AudioDeviceManager.automaticDeviceID)
+    }
+
+    private static func isDeviceFailure(_ error: Error) -> Bool {
+        if let recorderError = error as? AVFoundationAudioRecorder.RecorderError {
+            return recorderError == .inputDeviceUnavailable
+        }
+        let status = error as NSError
+        if [NSOSStatusErrorDomain, "com.apple.coreaudio.avfaudio"].contains(status.domain),
+           [
+               Int(kAudioHardwareBadDeviceError), Int(kAudioHardwareBadObjectError),
+               Int(kAudioUnitErr_NoConnection),
+               Int(kAudioUnitErr_FormatNotSupported), Int(kAudioUnitErr_FailedInitialization)
+           ].contains(status.code) {
+            return true
+        }
+        if status.domain == AVFoundationErrorDomain,
+           [AVError.deviceNotConnected.rawValue, AVError.deviceWasDisconnected.rawValue].contains(status.code) {
+            return true
+        }
+        return (status.userInfo[NSUnderlyingErrorKey] as? Error).map(isDeviceFailure) ?? false
     }
 }

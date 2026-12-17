@@ -5,6 +5,33 @@ import XCTest
 
 @MainActor
 final class SettingsStoreAudioTests: XCTestCase {
+    func testMicrophoneRecoveryPersistsAndPublishesAutomaticSelection() throws {
+        let suiteName = "SettingsStoreAudioTests-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let settings = SettingsStore(defaults: defaults)
+        settings.preferredMicrophoneID = "wired"
+        let change = expectation(forNotification: .preferredMicrophoneDidChange, object: settings)
+        XCTAssertTrue(settings.resetPreferredMicrophone(ifCurrent: settings.microphonePreference))
+        XCTAssertEqual(defaults.string(forKey: "audio.input.preferredMicrophoneID"), "")
+        wait(for: [change], timeout: 1)
+    }
+
+    func testMicrophoneRecoveryDoesNotOverwriteSelectionFromAnotherStore() throws {
+        let suiteName = "SettingsStoreAudioTests-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let recorderSettings = SettingsStore(defaults: defaults)
+        let uiSettings = SettingsStore(defaults: try XCTUnwrap(UserDefaults(suiteName: suiteName)))
+        uiSettings.preferredMicrophoneID = "wired"
+        let original = recorderSettings.microphonePreference
+        uiSettings.preferredMicrophoneID = "other"
+        uiSettings.preferredMicrophoneID = "wired"
+
+        XCTAssertFalse(recorderSettings.resetPreferredMicrophone(ifCurrent: original))
+        XCTAssertEqual(uiSettings.preferredMicrophoneID, "wired")
+    }
+
     func testRetiredMouseVoicePreferencesAreRemovedOnLoad() throws {
         let suiteName = "SettingsStoreAudioTests-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
@@ -58,7 +85,8 @@ final class SettingsStoreAudioTests: XCTestCase {
         let viewModel = StudioViewModel(
             settingsStore: store,
             historyStore: AudioSettingsHistoryStore(),
-            initialSection: .settings
+            initialSection: .settings,
+            audioDeviceManager: AudioSettingsDeviceManager()
         )
 
         viewModel.setInstantVoiceInputEnabled(true)
@@ -75,7 +103,8 @@ final class SettingsStoreAudioTests: XCTestCase {
         let viewModel = StudioViewModel(
             settingsStore: store,
             historyStore: AudioSettingsHistoryStore(),
-            initialSection: .settings
+            initialSection: .settings,
+            audioDeviceManager: AudioSettingsDeviceManager()
         )
 
         store.preferredMicrophoneID = "external-microphone"
@@ -84,6 +113,13 @@ final class SettingsStoreAudioTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(10))
         }
         XCTAssertEqual(viewModel.preferredMicrophoneID, "external-microphone")
+
+        XCTAssertTrue(store.resetPreferredMicrophone(ifCurrent: store.microphonePreference))
+        let resetDeadline = Date().addingTimeInterval(1)
+        while viewModel.preferredMicrophoneID != AudioDeviceManager.automaticDeviceID, Date() < resetDeadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(viewModel.preferredMicrophoneID, AudioDeviceManager.automaticDeviceID)
     }
 
     func testSettingsViewModelReflectsInstantInputEnabledOutsideSettings() async throws {
@@ -94,7 +130,8 @@ final class SettingsStoreAudioTests: XCTestCase {
         let viewModel = StudioViewModel(
             settingsStore: store,
             historyStore: AudioSettingsHistoryStore(),
-            initialSection: .settings
+            initialSection: .settings,
+            audioDeviceManager: AudioSettingsDeviceManager()
         )
 
         store.instantVoiceInputEnabled = true
