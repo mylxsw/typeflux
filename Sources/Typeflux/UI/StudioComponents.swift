@@ -13,6 +13,7 @@ struct StudioInteractiveButtonStyle: ButtonStyle {
 struct TypefluxLogoBadge: View {
     enum BackgroundShape {
         case roundedSquare
+        case roundedMark
         case circle
     }
 
@@ -49,9 +50,9 @@ struct TypefluxLogoBadge: View {
     @ViewBuilder
     private var badgeBackground: some View {
         switch backgroundShape {
-        case .roundedSquare:
+        case .roundedSquare, .roundedMark:
             RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
-                .fill(badgeFill)
+                .fill(backgroundShape == .roundedMark ? markFill : badgeFill)
                 .overlay(
                     RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
                         .stroke(borderColor, lineWidth: showsBorder ? 1 : 0)
@@ -76,7 +77,7 @@ struct TypefluxLogoBadge: View {
     }
 
     private var symbolColor: Color {
-        if backgroundShape == .circle {
+        if backgroundShape != .roundedSquare {
             return markSymbolColor
         }
 
