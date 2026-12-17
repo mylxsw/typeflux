@@ -258,6 +258,9 @@ extension SettingsStore {
     func translationLLMConfiguration(reference: String? = nil) -> TextLLMConfiguration {
         let reference = reference ?? askTranslationSettings.modelReference
         guard !reference.isEmpty else { return textLLMConfiguration() }
+        if reference == "cloud:default" {
+            return .init(provider: .typefluxCloud, baseURL: "", model: "default", apiKey: "")
+        }
         if let (provider, model) = ModelRegistry.read(defaults)?.resolve(reference) {
             let configuration = provider.connection(settings: self, model: model)
             guard provider.isOllama else { return configuration }

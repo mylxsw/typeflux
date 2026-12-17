@@ -215,6 +215,11 @@ final class AppCoordinator {
         DispatchQueue.main.async { [weak translationPanelController] in
             if FeatureProcess.owns(.launcher) { translationPanelController?.prewarm() }
         }
+        di.translationPanelModel.onModels = { [weak self] in
+            guard let self else { return }
+            SettingsWindowController.shared.show(settingsStore: di.settingsStore, historyStore: di.historyStore,
+                initialSection: .models, initialModelDomain: .llm, modelManager: di.ollamaModelManager, localModelManager: di.localModelManager)
+        }
         di.translationPanelModel.onSettings = { [weak self] in
             guard let self else { return }
             SettingsWindowController.shared.show(settingsStore: di.settingsStore, historyStore: di.historyStore,

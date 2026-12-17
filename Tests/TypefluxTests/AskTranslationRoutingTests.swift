@@ -71,7 +71,9 @@ struct AskTranslationRoutingTests {
         if case .failed = rows[0].state {} else { Issue.record("Device failure missing") }
         if case let .failed(failure) = rows[1].state { #expect(failure.recovery == .configure) } else { Issue.record("Provider failure missing") }
         #expect(rows[2].completedText != nil && ai.requests.count == 1)
-        #expect(output.action(for: .enter) == nil, "a failed first item cannot copy another service implicitly")
+        let translation = try #require(rows[2].completedText)
+        #expect(output.action(for: .enter)?.kind == .copy(translation))
+        #expect(output.action(for: .commandC) == nil, "Explicit selection still targets the failed row")
     }
 
     @Test func checkedAIOwnsTheKeywordOverrideAndRegenerationTarget() async throws {
@@ -281,6 +283,8 @@ struct AskTranslationSettingsModelTests {
         let options = AskTranslationSettingsModel.modelOptions(providers: providers, selected: "")
         #expect(options.map(\.value) == ["", "custom:fast"])
         #expect(options[0].label == L("ask.translation.model.follow") && options[1].label == "Mine · Fast")
+        let cloud = AskTranslationSettingsModel.modelOptions(providers: [], selected: "cloud:default")
+        #expect(cloud.last?.label == LLMRemoteProvider.typefluxCloud.displayName)
         let gone = AskTranslationSettingsModel.modelOptions(providers: providers, selected: "custom:gone")
         #expect(gone.last?.value == "custom:gone" && gone.last?.label == L("ask.translation.model.pickAgain"))
     }

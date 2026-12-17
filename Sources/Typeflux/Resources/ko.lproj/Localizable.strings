@@ -2848,8 +2848,8 @@
 "ask.settings.plugins.title" = "키워드";
 "ask.settings.plugins.footnote" = "런처 맨 앞에 키워드와 스페이스를 입력하세요(예: “fy hello”). 뒤에 내용이 없으면 ↩로 선택한 텍스트를 처리합니다.";
 "ask.settings.plugins.translate.subtitle" = "기기 내 번역 우선, 필요하면 설정 → 모델의 텍스트 모델 사용";
-"ask.settings.plugins.translate.second" = "제2 언어";
-"ask.settings.plugins.translate.secondSubtitle" = "이미 인터페이스 언어인 텍스트는 이 언어로 번역합니다";
+"ask.settings.plugins.translate.second" = "영어와 양방향 번역";
+"ask.settings.plugins.translate.secondSubtitle" = "영어는 선택한 언어로, 선택한 언어는 영어로 번역합니다.";
 "ask.settings.plugins.translate.auto" = "방향 자동 판단";
 "ask.settings.plugins.translate.into" = "%@(으)로 번역";
 "ask.settings.plugins.translate.target" = "번역할 언어";
@@ -3171,7 +3171,7 @@
 "ask.settings.keywords.search" = "키워드 검색";
 "ask.settings.keywords.sheet.add" = "추가";
 "ask.settings.keywords.sheet.addTitle" = "%@ 키워드 추가";
-"ask.settings.keywords.sheet.autoHint" = "‘방향 자동 판단’: 외국어는 인터페이스 언어로, 인터페이스 언어는 두 번째 언어로 번역합니다.";
+"ask.settings.keywords.sheet.autoHint" = "영어는 선택한 언어로, 선택한 언어는 영어로 번역합니다.";
 "ask.settings.keywords.sheet.delete" = "삭제";
 "ask.settings.keywords.sheet.editTitle" = "키워드 편집";
 "ask.settings.keywords.sheet.insertInput" = "처리할 텍스트 삽입";
@@ -8071,3 +8071,13 @@
 "screenshot.toast.imageUnreadable" = "이 이미지를 열 수 없습니다";
 "screenshot.toast.imageTooLarge" = "이미지가 너무 커서 편집할 수 없습니다(1억 화소 초과)";
 "screenshot.toast.stitchFull" = "최대 %d개까지 이어 붙일 수 있습니다";
+
+"ask.translation.offline" = "연결 실패";
+"ask.translation.system" = "macOS 26 이상 필요";
+"ask.translation.source" = "원문 언어를 선택하세요";
+"ask.translation.low" = "크레딧 부족";
+"ask.translation.reset" = "%@ 초기화";
+"ask.translation.useCloud" = "Typeflux Cloud 사용";
+"ask.translation.configureModel" = "모델 설정";
+"ask.translation.buy" = "크레딧 구매";
+"ask.translation.downloadPack" = "언어 팩 다운로드";

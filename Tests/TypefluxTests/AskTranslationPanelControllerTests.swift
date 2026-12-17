@@ -99,20 +99,21 @@ struct AskTranslationPanelControllerTests {
                                synonyms: ["chance", "luck"])
         for (appearance, mode) in [("dark", AppearanceMode.dark), ("light", .light)] {
             fixture.settings.appearanceMode = mode
-            for name in ["panel", "word", "error", "shot"] {
+            for name in ["panel", "reverse", "word", "error", "shot", "credits", "setup", "key"] {
                 let isWord = name == "word"
-                let text = isWord ? "serendipity" : name == "shot"
+                let text = name == "reverse" ? "临时修复昨天已经上线了，但问题的根本原因还没有查明。" :
+                    isWord ? "serendipity" : name == "shot"
                     ? "Deploy the patch behind the feature flag first. Roll back if error rates rise above 1%." :
                     original
                 var rows: [AskTranslationResult] = [
-                    .init(service: isWord ? .ai() : .device,
+                    .init(service: isWord ? .ai(modelReference: "cloud:default") : .device,
                           name: isWord ? "AI · Typeflux Cloud" : L("ask.translation.stack.deviceTitle"),
                           state: .done(
                               isWord ? "机缘巧合" : name == "shot" ? "先在功能开关后面部署补丁。如果错误率升到 1% 以上就回滚。" :
                                   "快速修复昨天已发布，但根本原因仍不清楚。",
                               isWord ? card : nil
                           )),
-                    .init(service: isWord ? .device : .ai(),
+                    .init(service: isWord ? .device : .ai(modelReference: "cloud:default"),
                           name: isWord ? L("ask.translation.stack.deviceTitle") : "AI · Typeflux Cloud",
                           state: .done(isWord ? "意外发现" : name == "shot" ? "先把补丁部署在功能开关后面；错误率超过 1% 就回滚。" :
                               "临时修复昨天已经上线了，但问题的根本原因还没有查明。")),
@@ -126,11 +127,37 @@ struct AskTranslationPanelControllerTests {
                                   state: .done(isWord ? "机缘巧合；意外的好运" : name == "shot"
                                       ? "首先在特性标志后部署补丁。如果错误率超过1%，就回滚。"
                                       : "快速修复昨天发布了，但根本原因仍然未知。")))
+                if ["credits", "setup", "key"].contains(name) {
+                    rows = Array(rows.prefix(2))
+                    if name == "setup" {
+                        rows[0].state = .failed(.presenting(AskOnDeviceTranslationError.downloadRequired, service: .device,
+                                                           source: "en", target: "zh-Hans", interface: .simplifiedChinese))
+                    }
+                    let error: Error = switch name {
+                    case "credits": CloudCreditsExhaustedError(details: .init(periodEnd: "2027-01-01T00:00:00Z", purchasable: true))
+                    case "key": NSError(domain: "SSE", code: 401)
+                    default: AskTranslationAccess.missingKey
+                    }
+                    if name != "credits" {
+                        rows[1].service = .ai()
+                        rows[1].name = "AI · OpenAI"
+                    }
+                    rows[1].state = .failed(.presenting(error, service: .ai(), source: "en", target: "zh-Hans",
+                                                       interface: .simplifiedChinese))
+                }
                 if name == "error" {
                     rows.append(.init(service: .provider(.google), name: "Google", state: .failed(.init(
                         message: L("ask.translation.error.notConfigured"), recovery: .configure
                     ))))
                 }
+                if name == "reverse" {
+                    rows = Array(rows.prefix(2))
+                    rows[0].state = .done("The hotfix went live yesterday, but the root cause is still unknown.")
+                    rows[1].state = .done("We shipped a temporary fix yesterday, but we still haven’t identified the root cause.")
+                }
+                let plugin = AskTranslatePlugin(onDevice: fixture.device, ai: fixture.ai, detector: AskLanguageDetector())
+                let plan = await plugin.plan(.init(text: text, origin: .argument, keyword: AskTranslatePlugin.keywords[0],
+                                                   options: [:], interfaceLanguage: .simplifiedChinese))
                 let lookup = AskWordBookLookup(headword: "serendipity", source: "en", target: "zh-Hans", card: card)
                 let output = AskPluginOutput(body: rows[0].text ?? "", original: text, meta: [], source: rows[0].name,
                                              actions: [AskTranslatePlugin.copyAction(
@@ -147,8 +174,8 @@ struct AskTranslationPanelControllerTests {
                                              wordCard: isWord ? card : nil,
                                              translation: .init(
                                                  results: rows,
-                                                 source: "en",
-                                                 target: "zh-Hans",
+                                                 source: plan.values["source"],
+                                                 target: try #require(plan.values["target"]),
                                                  interface: .simplifiedChinese,
                                                  submitted: true,
                                                  isLookup: isWord

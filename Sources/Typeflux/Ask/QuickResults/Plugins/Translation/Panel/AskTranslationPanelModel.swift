@@ -43,6 +43,7 @@ final class AskTranslationPanelModel: ObservableObject {
     var onInsert: (String) -> Void = { _ in }
     var onSpeak: (String, String) -> Void = { _, _ in }
     var onSettings: () -> Void = {}
+    var onModels: () -> Void = {}
     var onWordBook: (String?) -> Void = { _ in }
     var onOpenURL: (URL) -> Void = { NSWorkspace.shared.open($0) }
     private(set) var dismissedAt: Date?
@@ -148,7 +149,13 @@ final class AskTranslationPanelModel: ObservableObject {
         output = result
         submittedText = result.translation?.submitted == true ? trimmedText : nil
         sourceLanguage = result.translation?.sourceIsAutomatic == false ? result.translation?.source : nil
-        targetLanguage = result.translation?.target
+        // An inferred launcher direction must not pin the target for subsequent edits.
+        targetLanguage = result.translation.flatMap { stack in
+            let automatic = AskTranslationLanguages.target(source: stack.source, primary: AskTranslationLanguages.english,
+                                                            second: AskTranslationLanguages.preferred(settings.askTranslationSecondLanguage),
+                                                            preset: nil)
+            return stack.sourceIsAutomatic && stack.target == automatic ? nil : stack.target
+        }
         pinned = true
     }
 
@@ -162,6 +169,8 @@ final class AskTranslationPanelModel: ObservableObject {
         if let translation = handoff.plugin as? AskTranslatePlugin {
             plugin = translation
         }
+        sourceLanguage = handoff.request.options["source"].flatMap { $0.isEmpty ? nil : $0 }
+        targetLanguage = handoff.request.options[AskTranslatePlugin.targetOption].flatMap { $0.isEmpty ? nil : $0 }
         engineOverride = handoff.request.options[AskTranslatePlugin.engineOption]
         generation = id
         if handoff.plan
@@ -260,7 +269,9 @@ final class AskTranslationPanelModel: ObservableObject {
                 translate()
             }
         } else {
-            copy(number: 1, closes: true)
+            if let index = stack.results.firstIndex(where: { $0.completedText != nil }) {
+                copy(number: index + 1, closes: true)
+            }
         }
     }
 
