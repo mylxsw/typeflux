@@ -1950,6 +1950,26 @@ final class WorkflowControllerProcessingTests: XCTestCase {
         )
     }
 
+    func testBeginRecordingDoesNotRetryAfterMicrophoneRecoveryFails() async {
+        let settings = makeTestSettingsStore()
+        settings.preferredMicrophoneID = "wired"
+        let audioRecorder = TransientAudioStartupFailureRecorder(
+            failureCount: 1, error: AVFoundationAudioRecorder.RecorderError.inputDeviceUnavailable
+        ) {
+            _ = settings.resetPreferredMicrophone(ifCurrent: settings.microphonePreference)
+        }
+        let controller = makeWorkflowController(audioRecorder: audioRecorder, settingsStoreOverride: settings)
+
+        await controller.beginRecording(intent: .dictation, startLocked: false)
+        await waitForMainActorWork()
+
+        XCTAssertFalse(controller.isRecording)
+        XCTAssertFalse(controller.isAudioRecorderStarted)
+        XCTAssertEqual(audioRecorder.startCallCount, 1)
+        XCTAssertEqual(settings.preferredMicrophoneID, "")
+        await MainActor.run { controller.overlayController.dismissImmediately() }
+    }
+
     func testBeginRecordingRetriesUntilAudioStartupSucceeds() async {
         let audioRecorder = TransientAudioStartupFailureRecorder(
             failureCount: 2,
@@ -3888,13 +3908,15 @@ private final class ThrowingStartAudioRecorder: AudioRecorder {
 private final class TransientAudioStartupFailureRecorder: AudioRecorder {
     private let failureCount: Int
     private let error: Error
+    private let onFailure: () -> Void
     private let lock = NSLock()
     private var starts = 0
     private var stops = 0
 
-    init(failureCount: Int, error: Error) {
+    init(failureCount: Int, error: Error, onFailure: @escaping () -> Void = {}) {
         self.failureCount = failureCount
         self.error = error
+        self.onFailure = onFailure
     }
 
     var startCallCount: Int {
@@ -3913,6 +3935,7 @@ private final class TransientAudioStartupFailureRecorder: AudioRecorder {
         lock.unlock()
 
         if shouldFail {
+            onFailure()
             throw error
         }
     }

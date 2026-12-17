@@ -29,6 +29,11 @@ protocol AudioRecorder {
         levelHandler: @escaping (Float) -> Void,
         audioBufferHandler: ((AVAudioPCMBuffer) -> Void)?
     ) throws
+    func start(
+        levelHandler: @escaping (Float) -> Void,
+        audioBufferHandler: ((AVAudioPCMBuffer) -> Void)?,
+        inputSelection: RecordingInputSelection?
+    ) throws
     func stop() throws -> AudioFile
     /// Whether the current recording captures from a Bluetooth headset. Such inputs
     /// deliver digital silence while the headset switches profiles.
@@ -38,6 +43,14 @@ protocol AudioRecorder {
 extension AudioRecorder {
     var activeInputIsBluetooth: Bool {
         false
+    }
+
+    func start(
+        levelHandler: @escaping (Float) -> Void,
+        audioBufferHandler: ((AVAudioPCMBuffer) -> Void)?,
+        inputSelection _: RecordingInputSelection?
+    ) throws {
+        try start(levelHandler: levelHandler, audioBufferHandler: audioBufferHandler)
     }
 
     /// Hardware start may block inside a driver. Keep it off the workflow/UI executor.
@@ -64,4 +77,45 @@ extension AudioRecorder {
 
 private enum AudioRecorderStartupQueue {
     static let queue = DispatchQueue(label: "typeflux.audio.startup", qos: .userInitiated)
+}
+
+final class AudioStartupAttempt<Output>: @unchecked Sendable {
+    let id = UUID()
+    private let condition = NSCondition()
+    private var result: Result<Output, Error>?
+    private var cancelled = false
+
+    var isCancelled: Bool {
+        condition.lock()
+        defer { condition.unlock() }
+        return cancelled
+    }
+
+    func resetPreferenceIfPending(_ reset: () -> Bool) -> Bool {
+        condition.lock()
+        defer { condition.unlock() }
+        return !cancelled && reset()
+    }
+
+    func complete(_ result: Result<Output, Error>) -> Bool {
+        condition.lock()
+        defer { condition.unlock() }
+        guard !cancelled else { return false }
+        self.result = result
+        condition.signal()
+        return true
+    }
+
+    func wait(timeout: TimeInterval) throws -> Output {
+        let deadline = Date().addingTimeInterval(timeout)
+        condition.lock()
+        defer { condition.unlock() }
+        while result == nil {
+            if !condition.wait(until: deadline), result == nil {
+                cancelled = true
+                throw AVFoundationAudioRecorder.RecorderError.inputStartupTimedOut
+            }
+        }
+        return try result!.get()
+    }
 }

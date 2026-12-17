@@ -47,6 +47,7 @@ extension WorkflowController {
         audioBufferHandler: ((AVAudioPCMBuffer) -> Void)?
     ) async throws {
         try await claimFeatureMicrophone()
+        let microphonePreference = settingsStore.microphonePreference
         var attempt = 1
         while true {
             do {
@@ -57,6 +58,9 @@ extension WorkflowController {
                 guard
                     AVFoundationAudioRecorder.isRecoverableInputReconfigurationError(error),
                     isRecording,
+                    // The recorder already tried Automatic after clearing a failed selection.
+                    // A new attempt would lose its exclusion of the failed device.
+                    settingsStore.microphonePreference == microphonePreference,
                     attempt < maxAttemptCount
                 else {
                     throw error
@@ -71,7 +75,7 @@ extension WorkflowController {
                     """
                 )
                 await sleep(Self.audioStartupRetryDelay)
-                guard isRecording else {
+                guard isRecording, settingsStore.microphonePreference == microphonePreference else {
                     throw error
                 }
                 attempt += 1
