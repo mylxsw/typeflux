@@ -127,6 +127,7 @@ final class LLMRemoteProviderTests: XCTestCase {
                 .freeModel,
                 .gemini,
                 .groq,
+                .hopscotch,
                 .kimi,
                 .minimax,
                 .openAI,
@@ -317,6 +318,34 @@ extension LLMRemoteProviderTests {
         XCTAssertEqual(LLMRemoteProvider.settingsDisplayOrder.dropFirst().first, .aimlAPI)
         XCTAssertEqual(OnboardingLLMProvider.moreProviders.first, .remote(.aimlAPI))
         XCTAssertFalse(OnboardingLLMProvider.primaryOrder.contains(.remote(.aimlAPI)))
+    }
+
+    func testHopscotchUsesOpenAICompatibleEndpoint() {
+        XCTAssertEqual(LLMRemoteProvider.hopscotch.defaultBaseURL, "https://api.hopscotchlabs.ai/v1")
+        XCTAssertEqual(LLMRemoteProvider.hopscotch.apiStyle, .openAICompatible)
+        XCTAssertEqual(LLMRemoteProvider.hopscotch.displayName, "Hopscotch")
+        XCTAssertFalse(LLMRemoteProvider.hopscotch.supportsNativeStructuredOutput)
+        XCTAssertEqual(LLMRemoteProvider(rawValue: "hopscotch"), .hopscotch)
+    }
+
+    func testHopscotchSuggestedModelsArePinnedProviderModelIDs() {
+        let models = LLMRemoteProvider.hopscotch.suggestedModels
+        XCTAssertEqual(LLMRemoteProvider.hopscotch.defaultModel, "z-ai/glm-5.3")
+        XCTAssertEqual(Set(models).count, models.count)
+        XCTAssertTrue(models.allSatisfy { $0.split(separator: "/", maxSplits: 1).count == 2 })
+        XCTAssertTrue(LLMRemoteProvider.custom.suggestedModels.contains("z-ai/glm-5.3"))
+    }
+
+    func testHopscotchMapsToItsOwnStudioProvider() {
+        XCTAssertEqual(LLMRemoteProvider.hopscotch.studioProviderID, .hopscotch)
+        XCTAssertEqual(LLMRemoteProvider.from(providerID: .hopscotch), .hopscotch)
+        XCTAssertEqual(StudioModelProviderID.hopscotch.domain, .llm)
+    }
+
+    func testAddingHopscotchKeepsDefaultsAndPrimaryOnboardingOrder() {
+        XCTAssertEqual(LLMRemoteProvider.defaultProvider, .openAI)
+        XCTAssertFalse(OnboardingLLMProvider.primaryOrder.contains(.remote(.hopscotch)))
+        XCTAssertTrue(OnboardingLLMProvider.moreProviders.contains(.remote(.hopscotch)))
     }
 
     func testOpenAISuggestedModelsNotEmpty() {
