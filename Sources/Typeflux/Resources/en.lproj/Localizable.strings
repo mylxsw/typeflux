@@ -8000,7 +8000,7 @@
 /* Screenshot editing and stitching */
 "clipboard.action.editImage" = "Edit Image";
 "clipboard.action.stitchImages" = "Stitch";
-"clipboard.stitch.selected" = "%d images picked · ⌘-click to add more";
+"clipboard.stitch.selected" = "%d images picked · ⌘-click to add · ⇧-click or drag to select a range";
 "clipboard.stitch.order" = "Stitch order %d";
 "imageEdit.title" = "Edit Image";
 "imageEdit.edit" = "Edit the Latest Copied Image";

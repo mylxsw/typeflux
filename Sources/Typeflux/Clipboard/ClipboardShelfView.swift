@@ -120,6 +120,18 @@ struct ClipboardShelfView: View {
                 }
                 .coordinateSpace(name: Self.railSpace)
                 .overlay { if model.visibleEntries.isEmpty { emptyState } }
+                .overlay {
+                    ClipboardMarqueeSelectArea(
+                        onShiftClick: { point in
+                            let frames = cardFrames.frames
+                            guard let index = frames.first(where: { $0.value.contains(point.x) })?.key else { return }
+                            model.extendStitch(to: index)
+                        },
+                        onMarquee: { rect in
+                            model.selectStitch(overlapping: cardFrames.frames, span: rect.minX ... rect.maxX)
+                        }
+                    )
+                }
                 .onPreferenceChange(ClipboardRowFramesKey.self) { frames in
                     cardFrames.frames = frames
                     cardFrames.viewportHeight = geometry.size.width

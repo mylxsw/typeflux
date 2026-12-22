@@ -8000,7 +8000,7 @@
 /* Screenshot editing and stitching */
 "clipboard.action.editImage" = "编辑图片";
 "clipboard.action.stitchImages" = "拼接";
-"clipboard.stitch.selected" = "已选 %d 张 · ⌘ 单击继续选";
+"clipboard.stitch.selected" = "已选 %d 张 · ⌘ 单击加选 · ⇧ 单击或拖拽连选";
 "clipboard.stitch.order" = "拼接顺序 %d";
 "imageEdit.title" = "编辑图片";
 "imageEdit.edit" = "编辑最新复制的图片";
