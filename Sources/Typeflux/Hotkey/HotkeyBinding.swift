@@ -111,6 +111,14 @@ struct HotkeyBinding: Codable, Equatable, Identifiable {
         modifierKeyCodes ?? (Self.modifierFlag(for: keyCode) != 0 ? [keyCode] : [])
     }
 
+    /// Whether the trigger itself holds Command, including physical modifier chords.
+    var containsCommand: Bool {
+        NSEvent.ModifierFlags(rawValue: modifierFlags).contains(.command)
+            || physicalModifierKeys.contains {
+                Self.modifierFlag(for: $0) == UInt(NSEvent.ModifierFlags.command.rawValue)
+            }
+    }
+
     func conflicts(with other: HotkeyBinding) -> Bool {
         guard (pressCount ?? 1) == (other.pressCount ?? 1), modifierFlags == other.modifierFlags else {
             return false

@@ -37,6 +37,37 @@ struct AskLauncherNumberShortcutTests {
         #expect(Shortcuts.number(keyCode: 92, modifiers: [.command, .numericPad], characters: "9") == 9)
     }
 
+    @Test func `trigger contains Command only when its modifiers do`() {
+        let optionSpace = HotkeyBinding(keyCode: 49, modifierFlags: UInt(NSEvent.ModifierFlags.option.rawValue))
+        let commandOptionSpace = HotkeyBinding(
+            keyCode: 49, modifierFlags: UInt(NSEvent.ModifierFlags.command.union(.option).rawValue)
+        )
+        #expect(HotkeyBinding.defaultAsk.containsCommand)
+        #expect(commandOptionSpace.containsCommand)
+        #expect(HotkeyBinding.rightCommandAsk.containsCommand)
+        #expect(!optionSpace.containsCommand)
+        #expect(!HotkeyBinding.rightOptionAsk.containsCommand)
+        #expect(!HotkeyBinding.defaultActivation.containsCommand)
+        #expect(HotkeyBinding(keyCode: 49, modifierFlags: 0, modifierKeyCodes: [55]).containsCommand)
+    }
+
+    @Test func `disabled monitor clears hints and ignores Command`() {
+        let monitor = AskLauncherCommandMonitor.MonitorView()
+        monitor.readModifiers = { _ in [] }
+        var changes: [Bool] = []
+        monitor.onChange = { changes.append($0) }
+        defer { monitor.stop() }
+        monitor.setEnabled(false)
+        #expect(!monitor.isEnabled)
+        monitor.update(modifiers: .command, isKeyWindow: true)
+        #expect(!monitor.showing && changes.isEmpty)
+        monitor.setEnabled(true)
+        monitor.update(modifiers: .command, isKeyWindow: true)
+        #expect(monitor.showing && changes == [true])
+        monitor.setEnabled(false)
+        #expect(!monitor.showing && changes == [true, false])
+    }
+
     @Test func hintsFollowReleaseExtraModifiersAndWindowFocus() {
         let monitor = AskLauncherCommandMonitor.MonitorView()
         var changes: [Bool] = []
