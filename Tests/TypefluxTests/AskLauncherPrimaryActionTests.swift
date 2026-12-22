@@ -298,6 +298,44 @@ struct AskLauncherPrimaryActionTests {
 }
 
 extension AskLauncherPrimaryActionTests {
+    @Test func `command based trigger disables Command held hints`() async throws {
+        let optionSpace = HotkeyBinding(keyCode: 49, modifierFlags: UInt(NSEvent.ModifierFlags.option.rawValue))
+        let commandSpace = HotkeyBinding(keyCode: 49, modifierFlags: UInt(NSEvent.ModifierFlags.command.rawValue))
+        let apps = AskTestAppIndex(AskTestAppIndex.sample.entries)
+        let launcher = try await launch("", apps: apps) {
+            $0.launcherWindowMode = .complete
+            $0.modelLibrary.settings.askQuickAppSearchEnabled = true
+            $0.modelLibrary.settings.askHotkey = commandSpace
+        }
+        defer { launcher.close() }
+        let settings = launcher.fixture.model.modelLibrary.settings
+        let monitor = try #require(commandMonitor(in: launcher.window.contentView))
+        #expect(!monitor.isEnabled)
+        var button = try element("ask.launcher.openChat", in: launcher.window)
+        #expect(button.value("accessibilityValue") as? String == "return")
+
+        monitor.update(modifiers: .command, isKeyWindow: true)
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(!monitor.showing)
+        button = try element("ask.launcher.openChat", in: launcher.window)
+        #expect(button.value("accessibilityValue") as? String == "return")
+
+        settings.askHotkey = optionSpace
+        try await launcher.fixture.wait { monitor.isEnabled }
+        monitor.update(modifiers: .command, isKeyWindow: true)
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(monitor.showing)
+        button = try element("ask.launcher.openChat", in: launcher.window)
+        #expect(button.value("accessibilityValue") as? String == "bubble.left")
+
+        settings.askHotkey = commandSpace
+        try await launcher.fixture.wait { !monitor.isEnabled }
+        #expect(!monitor.showing)
+        try await Task.sleep(for: .milliseconds(50))
+        button = try element("ask.launcher.openChat", in: launcher.window)
+        #expect(button.value("accessibilityValue") as? String == "return")
+    }
+
     @Test func historyReturnUsesTheSameReadinessAsItsButton() async throws {
         let launcher = try await launch("")
         defer { launcher.close() }
@@ -337,29 +375,34 @@ extension AskLauncherPrimaryActionTests {
 
     @Test func holdingCommandOnEmptyHomeTurnsTheButtonIntoOpenChat() async throws {
         let apps = AskTestAppIndex(AskTestAppIndex.sample.entries)
+        let optionSpace = HotkeyBinding(keyCode: 49, modifierFlags: UInt(NSEvent.ModifierFlags.option.rawValue))
         let launcher = try await launch("", apps: apps) {
             $0.launcherWindowMode = .complete
             $0.modelLibrary.settings.askQuickAppSearchEnabled = true
+            $0.modelLibrary.settings.askHotkey = optionSpace
         }
         defer { launcher.close() }
         var opens = 0
         launcher.fixture.model.onShowConversation = { opens += 1 }
         let monitor = try #require(commandMonitor(in: launcher.window.contentView))
-        #expect(try element("ask.launcher.openChat", in: launcher.window).value("accessibilityValue") as? String == "return")
+        let initialButton = try element("ask.launcher.openChat", in: launcher.window)
+        #expect(initialButton.value("accessibilityValue") as? String == "return")
 
         monitor.update(modifiers: .command, isKeyWindow: true)
         try await Task.sleep(for: .milliseconds(50))
         let button = try element("ask.launcher.openChat", in: launcher.window)
         #expect(button.value("accessibilityLabel") as? String == L("ask.openChat"))
         #expect(button.value("accessibilityValue") as? String == "bubble.left")
-        #expect(AskComposer(model: launcher.fixture.model, launcher: true).launcherPrimaryAction.mode.symbol == "return")
+        let action = AskComposer(model: launcher.fixture.model, launcher: true).launcherPrimaryAction
+        #expect(action.mode.symbol == "return")
         try await pressButton(in: launcher)
         #expect(opens == 1 && launcher.opened.isEmpty)
         #expect(await launcher.fixture.api.sends.isEmpty)
 
         monitor.update(modifiers: [], isKeyWindow: true)
         try await Task.sleep(for: .milliseconds(50))
-        #expect(try element("ask.launcher.openChat", in: launcher.window).value("accessibilityValue") as? String == "return")
+        let resetButton = try element("ask.launcher.openChat", in: launcher.window)
+        #expect(resetButton.value("accessibilityValue") as? String == "return")
     }
 
     @Test func duplicateActivationsStillAllowAChangedTargetOrExplicitConfirmation() {

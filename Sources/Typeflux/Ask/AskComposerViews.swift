@@ -12,7 +12,18 @@ struct AskLauncherView: View {
     var onFilePreview: (AskFileHit?, [AskFileHit], Bool) -> Void = { _, _, _ in }
     @State private var hovering = false
     @State private var showingNumberHints = false
+    @State private var shortcutHintsOverride: Bool?
     @Environment(\.colorScheme) private var colorScheme
+
+    private var shortcutHintsEnabled: Bool {
+        shortcutHintsOverride ?? !(model.modelLibrary.settings.askHotkey?.containsCommand ?? false)
+    }
+
+    private func refreshShortcutHintsAvailability() {
+        let enabled = !(model.modelLibrary.settings.askHotkey?.containsCommand ?? false)
+        shortcutHintsOverride = enabled
+        if !enabled { showingNumberHints = false }
+    }
 
     var body: some View {
         // The panel resizes at most twice per height motion, so this reader no longer
@@ -33,11 +44,14 @@ struct AskLauncherView: View {
                 withAnimation(.easeOut(duration: 0.18)) { hovering = inside }
             }
             .environment(\.askWindowDrag, drag)
-            .environment(\.askLauncherNumberHints, showingNumberHints)
-            .background(AskLauncherCommandMonitor { showingNumberHints = $0 })
+            .environment(\.askLauncherNumberHints, showingNumberHints && shortcutHintsEnabled)
+            .background(AskLauncherCommandMonitor(enabled: shortcutHintsEnabled) { showingNumberHints = $0 })
             .background(AskLauncherEscapeMonitor())
             .tint(AskTheme.accent)
             .onChange(of: model.launcherDraft) { _ in model.persistDrafts() }
+            .onReceive(NotificationCenter.default.publisher(for: .hotkeySettingsDidChange)) { _ in
+                refreshShortcutHintsAvailability()
+            }
             .popover(item: $model.launcherClipboardPreview) { entry in
                 ClipboardPreviewPane(entry: entry, isMissing: entry.contentURLs.contains {
                     !FileManager.default.fileExists(atPath: $0.path)

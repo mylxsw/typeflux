@@ -65,6 +65,7 @@ struct AskLauncherNumberBadge: ViewModifier {
 
 /// Observe modifiers only in the hosting window and clear hints when it loses focus.
 struct AskLauncherCommandMonitor: NSViewRepresentable {
+    var enabled: Bool = true
     var onChange: (Bool) -> Void
 
     final class MonitorView: NSView {
@@ -75,10 +76,27 @@ struct AskLauncherCommandMonitor: NSViewRepresentable {
         var readModifiers: (CGEventSourceStateID) -> NSEvent.ModifierFlags = { source in
             NSEvent.ModifierFlags(rawValue: UInt(CGEventSource.flagsState(source).rawValue))
         }
+        private(set) var isEnabled = true
         private(set) var showing = false
 
+        func setEnabled(_ enabled: Bool) {
+            guard isEnabled != enabled else { return }
+            isEnabled = enabled
+            if !enabled {
+                releaseTimer?.invalidate()
+                releaseTimer = nil
+                if showing {
+                    showing = false
+                    onChange(false)
+                }
+            } else {
+                refresh()
+            }
+        }
+
         func update(modifiers: NSEvent.ModifierFlags, isKeyWindow: Bool) {
-            let next = isKeyWindow && modifiers.intersection([.command, .option, .control, .shift]) == .command
+            let next = isEnabled && isKeyWindow
+                && modifiers.intersection([.command, .option, .control, .shift]) == .command
             guard next != showing else { return }
             showing = next
             releaseTimer?.invalidate()
@@ -98,7 +116,8 @@ struct AskLauncherCommandMonitor: NSViewRepresentable {
         /// The combined session table includes it and is refreshed even when Ring
         /// consumes an event before AppKit can update its cached modifier flags.
         func refresh(isKeyWindow: Bool? = nil) {
-            update(modifiers: readModifiers(.combinedSessionState), isKeyWindow: isKeyWindow ?? (window?.isKeyWindow == true))
+            let modifiers = readModifiers(.combinedSessionState)
+            update(modifiers: modifiers, isKeyWindow: isKeyWindow ?? (window?.isKeyWindow == true))
         }
 
         override func viewDidMoveToWindow() {
@@ -145,10 +164,14 @@ struct AskLauncherCommandMonitor: NSViewRepresentable {
     func makeNSView(context _: Context) -> MonitorView {
         let view = MonitorView()
         view.onChange = onChange
+        view.setEnabled(enabled)
         return view
     }
 
-    func updateNSView(_ view: MonitorView, context _: Context) { view.onChange = onChange }
+    func updateNSView(_ view: MonitorView, context _: Context) {
+        view.onChange = onChange
+        view.setEnabled(enabled)
+    }
 
     static func dismantleNSView(_ view: MonitorView, coordinator _: ()) { view.stop() }
 }
