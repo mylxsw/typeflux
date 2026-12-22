@@ -7995,7 +7995,7 @@
 /* Screenshot editing and stitching */
 "clipboard.action.editImage" = "이미지 편집";
 "clipboard.action.stitchImages" = "이어 붙이기";
-"clipboard.stitch.selected" = "%d개 선택됨 · ⌘ 클릭으로 추가";
+"clipboard.stitch.selected" = "%d개 선택됨 · ⌘ 클릭으로 추가 · ⇧ 클릭 또는 드래그로 범위 선택";
 "clipboard.stitch.order" = "이어 붙일 순서 %d";
 "imageEdit.title" = "이미지 편집";
 "imageEdit.edit" = "최근 복사한 이미지 편집";

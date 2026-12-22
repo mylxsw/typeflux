@@ -64,8 +64,12 @@ final class ClipboardPanelModel: ObservableObject {
     /// Bumped when the list should scroll back to its first row, e.g. after a new search.
     @Published private(set) var scrollToTopRequest = 0
 
-    /// Images ⌘-clicked for stitching, by entry ID, in the order they were picked.
+    /// Images picked for stitching, by entry ID, in the order they were picked.
     @Published var stitchSelection: [String] = []
+    /// Entry that starts a ⇧-click range in the stitch pick.
+    var stitchAnchorID: String?
+    /// The pick before the current ⇧ range or ⇧-drag began; another range replaces it.
+    var stitchRangeBase: [String]?
     var onAction: ((ClipboardEntryAction, ClipboardEntry) -> Void)?
     /// Opens these images in the stitch panel, in order.
     var onStitch: (([URL]) -> Void)?
@@ -105,6 +109,8 @@ final class ClipboardPanelModel: ObservableObject {
         snippetError = nil
         pendingConfirmation = nil
         stitchSelection = []
+        stitchAnchorID = nil
+        stitchRangeBase = nil
         appFilter = nil
         query = ""
         category = ClipboardFeed.initialCategory(for: entries)
@@ -152,6 +158,8 @@ final class ClipboardPanelModel: ObservableObject {
     func select(index: Int) {
         guard visibleEntries.indices.contains(index) else { return }
         selectedIndex = index
+        stitchRangeBase = nil
+        stitchAnchorID = canStitch(at: index) ? visibleEntries[index].id : nil
     }
 
     func cycleCategory(forward: Bool) {
@@ -319,6 +327,10 @@ final class ClipboardPanelModel: ObservableObject {
             searchIndex?[entry.id] ?? ClipboardFeed.searchableText(of: entry)
         }
         rows = Self.rows(for: visibleEntries, now: now())
+        stitchRangeBase = nil
+        if let anchor = stitchAnchorID, !visibleEntries.contains(where: { $0.id == anchor }) {
+            stitchAnchorID = nil
+        }
         if resetSelection {
             firstVisibleIndex = 0
             scrollToTopRequest += 1

@@ -171,6 +171,18 @@ struct ClipboardPanelView: View {
                 }
                 .coordinateSpace(name: Self.listSpace)
                 .overlay { if model.visibleEntries.isEmpty { emptyState } }
+                .overlay {
+                    ClipboardMarqueeSelectArea(
+                        onShiftClick: { point in
+                            let frames = rowFrames.frames
+                            guard let index = frames.first(where: { $0.value.contains(point.y) })?.key else { return }
+                            model.extendStitch(to: index)
+                        },
+                        onMarquee: { rect in
+                            model.selectStitch(overlapping: rowFrames.frames, span: rect.minY ... rect.maxY)
+                        }
+                    )
+                }
                 .onPreferenceChange(ClipboardRowFramesKey.self) { frames in
                     rowFrames.frames = frames
                     rowFrames.viewportHeight = geometry.size.height
