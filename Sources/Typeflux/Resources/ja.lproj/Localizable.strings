@@ -7995,7 +7995,7 @@
 /* Screenshot editing and stitching */
 "clipboard.action.editImage" = "画像を編集";
 "clipboard.action.stitchImages" = "つなげる";
-"clipboard.stitch.selected" = "%d 枚を選択 · ⌘クリックで追加";
+"clipboard.stitch.selected" = "%d 枚を選択 · ⌘クリックで追加 · ⇧クリックまたはドラッグで範囲選択";
 "clipboard.stitch.order" = "つなげる順番 %d";
 "imageEdit.title" = "画像を編集";
 "imageEdit.edit" = "最新のコピー画像を編集";
