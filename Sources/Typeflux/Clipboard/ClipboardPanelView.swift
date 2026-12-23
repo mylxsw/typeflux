@@ -4,12 +4,30 @@ import SwiftUI
 /// The clipboard panel: search, type tabs, the grouped list with an optional preview pane, and
 /// an action footer.
 struct ClipboardPanelView: View {
-    /// Width of the list; the preview pane adds `ClipboardPreviewPane.width` to its right.
+    /// Width of the compact panel when no preview is shown.
     static let width: CGFloat = 512
     static let height: CGFloat = 560
 
-    static func size(showsPreview: Bool) -> NSSize {
-        NSSize(width: width + (showsPreview ? ClipboardPreviewPane.width : 0), height: height)
+    /// How the expanded panel divides its width between the list and the preview pane.
+    struct Split: Equatable {
+        let list: CGFloat
+        let preview: CGFloat
+    }
+
+    /// Tabs share the same expanded width, but give their space to what they show: images get a
+    /// smaller list and a larger preview, while snippets and transcriptions favor readable text.
+    static func split(for category: ClipboardCategory) -> Split {
+        switch category {
+        case .all: Split(list: width, preview: ClipboardPreviewPane.width)
+        case .snippet: Split(list: 440, preview: 352)
+        case .voice: Split(list: 440, preview: 352)
+        case .screenshot: Split(list: 340, preview: 452)
+        }
+    }
+
+    static func size(showsPreview: Bool, category: ClipboardCategory = .all) -> NSSize {
+        let split = split(for: category)
+        return NSSize(width: showsPreview ? split.list + split.preview : width, height: height)
     }
 
     private static let listSpace = "ClipboardPanelView.list"
@@ -37,8 +55,8 @@ struct ClipboardPanelView: View {
             searchBar
             Divider().opacity(0.6)
             HStack(spacing: 0) {
-                list.frame(width: Self.width)
-                if model.showsPreview || previewWidth > 0 {
+                list.frame(width: split.list)
+                if model.showsPreview || split.preview > 0 {
                     preview
                 }
             }
@@ -87,10 +105,21 @@ struct ClipboardPanelView: View {
     }
 
     private var viewportWidth: CGFloat {
-        layout.width ?? Self.size(showsPreview: model.showsPreview).width
+        layout.width ?? Self.size(showsPreview: model.showsPreview, category: model.category).width
     }
 
-    private var previewWidth: CGFloat { max(0, viewportWidth - Self.width) }
+    /// The live list and preview widths during the show/hide resize. The list narrows toward the
+    /// tab's target while the preview takes the remaining space, so the split animates together.
+    private var split: Split {
+        let target = Self.split(for: model.category)
+        let expanded = target.list + target.preview
+        let compact = Self.width
+        let progress = expanded > compact
+            ? min(max((viewportWidth - compact) / (expanded - compact), 0), 1)
+            : (model.showsPreview ? 1 : 0)
+        let listWidth = compact + (target.list - compact) * progress
+        return Split(list: listWidth, preview: max(0, viewportWidth - listWidth))
+    }
 
     /// Keep the content mounted during collapse and reveal it from the list's right edge.
     private var preview: some View {
@@ -102,8 +131,8 @@ struct ClipboardPanelView: View {
             .overlay(alignment: .leading) {
                 Rectangle().fill(Color.primary.opacity(0.12)).frame(width: 0.5)
             }
-            .opacity(min(1, previewWidth / ClipboardPreviewPane.width))
-            .frame(width: previewWidth, alignment: .leading)
+            .opacity(min(1, split.preview / ClipboardPreviewPane.width))
+            .frame(width: split.preview, alignment: .leading)
             .clipped()
             .allowsHitTesting(model.showsPreview)
             .accessibilityHidden(!model.showsPreview)

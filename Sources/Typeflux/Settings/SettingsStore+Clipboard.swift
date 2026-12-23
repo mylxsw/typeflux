@@ -10,7 +10,7 @@ extension SettingsStore {
 
     /// Whether the clipboard panel shows its preview pane; `⌘\` in the panel toggles it.
     var clipboardShowsPreview: Bool {
-        get { defaults.bool(forKey: "clipboard.showsPreview") }
+        get { defaults.object(forKey: "clipboard.showsPreview") as? Bool ?? true }
         set { defaults.set(newValue, forKey: "clipboard.showsPreview") }
     }
 
