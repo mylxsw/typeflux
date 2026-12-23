@@ -5770,6 +5770,7 @@
 "screenshot.beautify.reset" = "Reset";
 "screenshot.beautify.cancel" = "Cancel";
 "screenshot.beautify.apply" = "Apply";
+"screenshot.beautify.background.custom" = "Custom Color";
 "screenshot.beautify.background.transparent" = "Transparent";
 "screenshot.beautify.background.white" = "White";
 "screenshot.beautify.background.charcoal" = "Charcoal";
@@ -8065,9 +8066,10 @@
 "screenshot.stitch.preview" = "Stitch preview";
 "screenshot.stitch.reduced" = "Scaled down to %d px on the longest side";
 "screenshot.stitch.remove" = "Remove";
-"screenshot.stitch.trimHint" = "Drag the outlined image's top or bottom edge to cut it";
+"screenshot.stitch.trimHint" = "Drag the outlined image to move it; drag its corner to resize, or its top or bottom edge to cut it";
 "screenshot.stitch.trimTop" = "Cut from the top";
 "screenshot.stitch.trimBottom" = "Cut from the bottom";
+"screenshot.stitch.resize" = "Resize";
 "screenshot.stitch.trimmed" = "Cut %d px";
 "screenshot.stitch.result" = "Stitched";
 "screenshot.stitch.resultDetail" = "%d images · %@";

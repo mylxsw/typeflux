@@ -5659,6 +5659,7 @@
 "screenshot.beautify.reset" = "초기화";
 "screenshot.beautify.cancel" = "취소";
 "screenshot.beautify.apply" = "적용";
+"screenshot.beautify.background.custom" = "사용자 지정 색상";
 "screenshot.beautify.background.transparent" = "투명";
 "screenshot.beautify.background.white" = "흰색";
 "screenshot.beautify.background.charcoal" = "차콜";
@@ -8060,9 +8061,10 @@
 "screenshot.stitch.preview" = "이어 붙이기 미리보기";
 "screenshot.stitch.reduced" = "긴 변을 %d px로 줄였습니다";
 "screenshot.stitch.remove" = "빼기";
-"screenshot.stitch.trimHint" = "선택한 이미지의 위아래 가장자리를 드래그해 자르기";
+"screenshot.stitch.trimHint" = "선택한 이미지를 드래그해 이동하고, 오른쪽 아래 모서리로 크기를 조절하거나 위아래 가장자리로 자를 수 있습니다";
 "screenshot.stitch.trimTop" = "위쪽 자르기";
 "screenshot.stitch.trimBottom" = "아래쪽 자르기";
+"screenshot.stitch.resize" = "크기 조절";
 "screenshot.stitch.trimmed" = "%d px 잘라냄";
 "screenshot.stitch.result" = "이어 붙인 결과";
 "screenshot.stitch.resultDetail" = "%d개 · %@";
