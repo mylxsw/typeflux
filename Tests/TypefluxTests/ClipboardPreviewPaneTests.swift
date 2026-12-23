@@ -72,6 +72,25 @@ final class ClipboardPreviewPaneTests: XCTestCase {
         }
     }
 
+    func testTabsSplitTheExpandedPaneDifferently() {
+        let all = ClipboardPanelView.split(for: .all)
+        let snippet = ClipboardPanelView.split(for: .snippet)
+        let voice = ClipboardPanelView.split(for: .voice)
+        let screenshot = ClipboardPanelView.split(for: .screenshot)
+        let expanded = ClipboardPanelView.size(showsPreview: true).width
+        for split in [all, snippet, voice, screenshot] {
+            XCTAssertEqual(split.list + split.preview, expanded)
+        }
+        XCTAssertEqual(all, .init(list: ClipboardPanelView.width, preview: ClipboardPreviewPane.width))
+        XCTAssertGreaterThan(snippet.preview, all.preview)
+        XCTAssertGreaterThan(voice.preview, all.preview)
+        XCTAssertLessThan(screenshot.list, all.list)
+        XCTAssertGreaterThan(screenshot.preview, snippet.preview)
+        XCTAssertEqual(ClipboardPanelView.size(showsPreview: false, category: .screenshot).width,
+                       ClipboardPanelView.width)
+        XCTAssertEqual(ClipboardPanelView.size(showsPreview: true, category: .screenshot).width, expanded)
+    }
+
     @MainActor
     func testPanelRendersWithThePreviewPane() throws {
         let model = ClipboardPanelModel()
