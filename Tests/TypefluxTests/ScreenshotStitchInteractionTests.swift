@@ -126,6 +126,36 @@ struct ScreenshotStitchInteractionTests {
         try snapshot(try #require(panel.contentView), name: "stitch-window-trimmed")
     }
 
+    @Test func draggingAnImageMovesItAndItsCornerResizesIt() async throws {
+        let (controller, panel) = try await openStitch()
+        defer { controller.close() }
+        let model = try #require(controller.model)
+        let id = model.items[0].id
+        model.selection = id
+        await model.settle()
+        panel.contentView?.layoutSubtreeIfNeeded()
+        let before = try #require(model.unreducedFrame(for: id))
+        let origin = panel.frame.origin
+
+        let resize = try await element("screenshot.stitch.resize", in: panel)
+        // Up and left shrinks from the bottom-right corner, keeping the top-left anchored.
+        try await drag(in: panel, from: center(of: resize, in: panel), by: CGVector(dx: -30, dy: 30))
+        await model.settle()
+        let resized = try #require(model.manualFrame(for: id))
+        #expect(resized.width < before.width)
+        #expect(resized.height < before.height)
+        #expect(resized.origin == before.origin)
+        #expect(model.items[0].trimTop == 0 && model.items[0].trimBottom == 0)
+
+        let placement = try await element("screenshot.stitch.placement.0", in: panel)
+        try await drag(in: panel, from: center(of: placement, in: panel), by: CGVector(dx: 20, dy: -10))
+        await model.settle()
+        let moved = try #require(model.manualFrame(for: id))
+        #expect(moved.minX > resized.minX)
+        #expect(moved.width == resized.width && moved.height == resized.height)
+        #expect(panel.frame.origin == origin, "Dragging inside the preview never moves the panel")
+    }
+
     @Test func draggingAThumbnailReordersTheImages() async throws {
         let (controller, panel) = try await openStitch()
         defer { controller.close() }

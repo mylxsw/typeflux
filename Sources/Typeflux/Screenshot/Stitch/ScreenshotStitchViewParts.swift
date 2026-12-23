@@ -26,7 +26,37 @@ struct ScreenshotStitchPreview: View {
         var top: Bool
     }
 
+    /// A move or corner resize of one image. Frames are in unreduced output pixels from the canvas
+    /// origin; the drag converts pointer points with the zoom captured when it began.
+    struct PlacementDrag: Equatable {
+        enum Kind: Equatable {
+            case move, resize
+        }
+
+        var id: UUID
+        var kind: Kind
+        var startFrame: CGRect
+        var currentFrame: CGRect
+        var pointsPerPixel: CGFloat
+
+        func frame(after translation: CGSize) -> CGRect {
+            let dx = translation.width / max(pointsPerPixel, 0.0001)
+            let dy = translation.height / max(pointsPerPixel, 0.0001)
+            switch kind {
+            case .move:
+                return startFrame.offsetBy(dx: dx, dy: dy)
+            case .resize:
+                let widthScale = (startFrame.width + dx) / max(startFrame.width, 0.0001)
+                let heightScale = (startFrame.height + dy) / max(startFrame.height, 0.0001)
+                let scale = max(0.05, abs(widthScale - 1) >= abs(heightScale - 1) ? widthScale : heightScale)
+                return CGRect(x: startFrame.minX, y: startFrame.minY,
+                              width: max(1, startFrame.width * scale), height: max(1, startFrame.height * scale))
+            }
+        }
+    }
+
     @State private var trimDrag: TrimDrag?
+    @State private var placementDrag: PlacementDrag?
     @State private var draggedTop = true
     @State private var hoveredEdge: Edge?
 
@@ -41,7 +71,13 @@ struct ScreenshotStitchPreview: View {
                         image(preview, in: fitted)
                         ForEach(Array(preview.ids.enumerated()), id: \.element) { index, id in
                             if index < preview.frames.count {
-                                itemArea(id: id, frame: Self.map(preview.frames[index], factor: factor, in: fitted))
+                                let base = Self.map(preview.frames[index], factor: factor, in: fitted)
+                                let frame = placementDrag?.id == id
+                                    ? Self.mapPlacement(placementDrag!.currentFrame, in: fitted,
+                                                        outputSize: preview.unreducedOutputSize)
+                                    : base
+                                itemArea(id: id, index: index, frame: frame, fitted: fitted,
+                                         outputSize: preview.unreducedOutputSize)
                             }
                         }
                     } else if model.isEmpty, model.pendingCount == 0 {
@@ -65,7 +101,7 @@ struct ScreenshotStitchPreview: View {
             .interpolation(.high)
             .frame(width: fitted.width, height: fitted.height)
             .background {
-                if model.settings.mode == .gap, model.settings.frame.background == .transparent {
+                if model.settings.backgroundIsTransparent {
                     ScreenshotTransparencyGrid()
                 }
             }
@@ -76,7 +112,7 @@ struct ScreenshotStitchPreview: View {
     }
 
     @ViewBuilder
-    private func itemArea(id: UUID, frame: CGRect) -> some View {
+    private func itemArea(id: UUID, index: Int, frame: CGRect, fitted: CGRect, outputSize: CGSize) -> some View {
         let isSelected = model.selection == id
         Rectangle()
             .fill(Color.white.opacity(0.001))
@@ -84,11 +120,55 @@ struct ScreenshotStitchPreview: View {
             .frame(width: max(frame.width, 1), height: max(frame.height, 1))
             .position(x: frame.midX, y: frame.midY)
             .onTapGesture { model.selection = isSelected ? nil : id }
+            .gesture(placementGesture(id: id, kind: .move, fitted: fitted, outputSize: outputSize))
             .accessibilityAddTraits(isSelected ? .isSelected : [])
+            .accessibilityIdentifier("screenshot.stitch.placement.\(index)")
         if isSelected {
             edgeHandle(id: id, frame: frame, top: true)
             edgeHandle(id: id, frame: frame, top: false)
+            resizeHandle(id: id, frame: frame, fitted: fitted, outputSize: outputSize)
         }
+    }
+
+    private func placementGesture(id: UUID, kind: PlacementDrag.Kind, fitted: CGRect,
+                                  outputSize: CGSize) -> some Gesture {
+        DragGesture(minimumDistance: kind == .move ? 3 : 1, coordinateSpace: .global)
+            .onChanged { value in
+                let drag = placementDrag ?? beginPlacementDrag(
+                    id: id, kind: kind, fitted: fitted, outputSize: outputSize
+                )
+                model.selection = id
+                let requested = drag.frame(after: value.translation)
+                let applied = model.setManualFrame(id, frame: requested) ?? requested
+                var updated = drag
+                updated.currentFrame = applied
+                placementDrag = updated
+            }
+            .onEnded { _ in placementDrag = nil }
+    }
+
+    private func beginPlacementDrag(id: UUID, kind: PlacementDrag.Kind, fitted: CGRect,
+                                    outputSize: CGSize) -> PlacementDrag {
+        let start = model.unreducedFrame(for: id) ?? CGRect(x: 0, y: 0, width: 1, height: 1)
+        let scale = fitted.width / max(outputSize.width, 1)
+        return PlacementDrag(id: id, kind: kind, startFrame: start, currentFrame: start,
+                             pointsPerPixel: max(scale, 0.0001))
+    }
+
+    /// The selected image's bottom-right corner; dragging scales it from its top-left corner.
+    private func resizeHandle(id: UUID, frame: CGRect, fitted: CGRect, outputSize: CGSize) -> some View {
+        let isActive = placementDrag?.id == id && placementDrag?.kind == .resize
+        return Circle()
+            .fill(isActive ? AskTheme.accent : Color.white)
+            .overlay(Circle().strokeBorder(isActive ? Color.white : AskTheme.accent, lineWidth: 1.5))
+            .frame(width: 12, height: 12)
+            .shadow(color: .black.opacity(0.3), radius: 2, y: 1)
+            .frame(width: 24, height: 24)
+            .contentShape(Rectangle())
+            .position(x: frame.maxX, y: frame.maxY)
+            .gesture(placementGesture(id: id, kind: .resize, fitted: fitted, outputSize: outputSize))
+            .accessibilityLabel(L("screenshot.stitch.resize"))
+            .accessibilityIdentifier("screenshot.stitch.resize")
     }
 
     /// A bar on the selected image's edge; dragging it cuts rows off that side. Hovering names it, and while it
@@ -111,6 +191,7 @@ struct ScreenshotStitchPreview: View {
                         .fixedSize()
                         .offset(x: 60)
                         .allowsHitTesting(false)
+                        .accessibilityHidden(true)
                 }
             }
             .position(x: frame.midX, y: top ? frame.minY : frame.maxY)
@@ -212,6 +293,14 @@ struct ScreenshotStitchPreview: View {
     static func map(_ frame: CGRect, factor: CGFloat, in fitted: CGRect) -> CGRect {
         CGRect(x: fitted.minX + frame.minX * factor, y: fitted.minY + frame.minY * factor,
                width: frame.width * factor, height: frame.height * factor)
+    }
+
+    /// A manual frame in unreduced output pixels, in view points.
+    static func mapPlacement(_ frame: CGRect, in fitted: CGRect, outputSize: CGSize) -> CGRect {
+        guard fitted.width > 0, outputSize.width > 0 else { return .zero }
+        let scale = fitted.width / outputSize.width
+        return CGRect(x: fitted.minX + frame.minX * scale, y: fitted.minY + frame.minY * scale,
+                      width: frame.width * scale, height: frame.height * scale)
     }
 }
 

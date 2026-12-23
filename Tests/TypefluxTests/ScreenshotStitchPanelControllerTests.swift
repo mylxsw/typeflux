@@ -140,6 +140,28 @@ final class ScreenshotStitchPanelControllerTests: XCTestCase {
         XCTAssertEqual(controller.model?.items.compactMap(\.url?.lastPathComponent), ["b.png", "a.png"])
     }
 
+    func testPanelIsResizableAndItsContentFillsTheNewSize() async throws {
+        open([image()])
+        let panel = try XCTUnwrap(controller.panel)
+        XCTAssertTrue(panel.styleMask.contains(.resizable))
+        XCTAssertEqual(panel.minSize, ScreenshotStitchView.minimumSize)
+        let original = panel.frame
+        let width = original.width + 100 <= screen.width - 40
+            ? original.width + 100 : max(ScreenshotStitchView.minimumSize.width, original.width - 100)
+        let height = original.height + 60 <= screen.height - 40
+            ? original.height + 60 : max(ScreenshotStitchView.minimumSize.height, original.height - 60)
+        XCTAssertNotEqual(CGSize(width: width, height: height), original.size)
+        let target = CGRect(x: original.midX - width / 2, y: original.midY - height / 2,
+                            width: width, height: height)
+        panel.setFrame(target, display: true)
+        panel.contentView?.layoutSubtreeIfNeeded()
+        XCTAssertEqual(panel.frame.size.width, width, accuracy: 0.5)
+        XCTAssertEqual(panel.frame.size.height, height, accuracy: 0.5)
+        XCTAssertEqual(panel.contentView?.frame.size.width ?? 0, width, accuracy: 0.5)
+        XCTAssertEqual(panel.contentView?.frame.size.height ?? 0, height, accuracy: 0.5)
+        await controller.model?.settle()
+    }
+
     func testCancelAndTheCloseButtonEndTheStitch() throws {
         open([image()])
         controller.perform(.cancel)

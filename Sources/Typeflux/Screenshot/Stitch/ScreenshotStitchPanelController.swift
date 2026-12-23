@@ -174,7 +174,7 @@ final class ScreenshotStitchPanelController: NSObject, ScreenshotStitchPresentin
         panel.title = L("screenshot.stitch.title")
         panel.delegate = self
         let host = ScreenshotStitchHostingView(rootView: AnyView(ScreenshotStitchView(
-            model: model, panelSize: size,
+            model: model, panelSize: nil,
             clipboardImages: { [weak self] in self?.recentClipboardImages() ?? [] },
             perform: { [weak self] in self?.perform($0) }
         ).screenshotAppearance()))
@@ -206,8 +206,9 @@ final class ScreenshotStitchHostingView: NSHostingView<AnyView> {
 final class ScreenshotStitchPanel: NSPanel {
     init(contentRect: CGRect) {
         super.init(contentRect: contentRect,
-                   styleMask: [.titled, .closable, .fullSizeContentView, .nonactivatingPanel],
+                   styleMask: [.titled, .closable, .resizable, .fullSizeContentView, .nonactivatingPanel],
                    backing: .buffered, defer: false)
+        minSize = ScreenshotStitchView.minimumSize
         titleVisibility = .hidden
         titlebarAppearsTransparent = true
         // Only the header moves the panel: a movable background would take the drags that reorder thumbnails
