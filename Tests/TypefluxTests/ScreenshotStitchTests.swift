@@ -70,6 +70,45 @@ final class ScreenshotStitchTests: XCTestCase {
         XCTAssertEqual(store.load().arrangement, .vertical)
     }
 
+    func testCustomBackgroundColorsNormalizeAndPersistPerMode() throws {
+        XCTAssertNil(ScreenshotStitchSettings.CustomColor(components: [1, 2, 3]))
+        let raw = try XCTUnwrap(ScreenshotStitchSettings.CustomColor(components: [2, -1, 0.5, Double.nan]))
+        let clamped = raw.normalized
+        XCTAssertEqual(clamped, ScreenshotStitchSettings.CustomColor(red: 1, green: 0, blue: 0.5, alpha: 0))
+
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "stitch-\(UUID().uuidString)"))
+        let store = ScreenshotStitchSettingsStore(defaults: defaults)
+        var value = ScreenshotStitchSettings()
+        value.frame.background = .mint
+        value.setCustomBackground(.init(red: 0.8, green: 0.2, blue: 0.4))
+        XCTAssertEqual(value.backgroundPreset, .mint)
+        XCTAssertEqual(value.backgroundCustomColor, ScreenshotStitchSettings.CustomColor(red: 0.8, green: 0.2, blue: 0.4))
+        XCTAssertFalse(value.backgroundIsTransparent)
+        value.setBackgroundPreset(.ocean)
+        XCTAssertNil(value.backgroundCustomColor)
+        XCTAssertEqual(value.frame.background, .ocean)
+
+        value.mode = .seamless
+        value.setBackgroundPreset(.transparent)
+        XCTAssertTrue(value.backgroundIsTransparent)
+        value.setCustomBackground(.init(red: 0.1, green: 0.3, blue: 0.7))
+        XCTAssertFalse(value.backgroundIsTransparent)
+        // Choosing a preset clears only that mode's custom color.
+        value.mode = .gap
+        value.setCustomBackground(.init(red: 0.2, green: 0.4, blue: 0.6))
+        value.mode = .seamless
+        XCTAssertEqual(value.backgroundCustomColor, ScreenshotStitchSettings.CustomColor(red: 0.1, green: 0.3, blue: 0.7))
+
+        store.save(value)
+        XCTAssertEqual(store.load(), value.normalized)
+        // Older saved settings keep their gap background and default the seamless one to white.
+        defaults.set(["mode": "seamless", "background": "charcoal"], forKey: "screenshot.stitch.settings")
+        let legacy = store.load()
+        XCTAssertEqual(legacy.frame.background, .charcoal)
+        XCTAssertEqual(legacy.seamlessBackground, .white)
+        XCTAssertNil(legacy.seamlessCustomColor)
+    }
+
     // MARK: Layout
 
     func testVerticalUniformScalesDownToTheNarrowestAndAddsSpacingAndPadding() {
@@ -130,6 +169,40 @@ final class ScreenshotStitchTests: XCTestCase {
         XCTAssertEqual(layout.canvas, CGSize(width: 50, height: 2000))
         XCTAssertEqual(layout.unreducedCanvas, CGSize(width: 100, height: 4000))
         XCTAssertEqual(layout.frames[3], CGRect(x: 0, y: 1500, width: 50, height: 500))
+    }
+
+    func testManualFramesOverridePositionsAndGrowTheCanvas() {
+        let sizes = [CGSize(width: 100, height: 100), CGSize(width: 50, height: 50)]
+        let base = settings(.seamless, uniform: false, padding: 0)
+        let moved = ScreenshotStitchLayout.make(
+            sizes: sizes, settings: base, scale: 1,
+            manualFrames: [CGRect(x: 140, y: 20, width: 80, height: 40), nil])
+        XCTAssertEqual(moved.frames[0], CGRect(x: 140, y: 20, width: 80, height: 40))
+        XCTAssertEqual(moved.frames[1], CGRect(x: 25, y: 100, width: 50, height: 50), "Others keep the auto layout")
+        XCTAssertEqual(moved.canvas, CGSize(width: 220, height: 150))
+        XCTAssertEqual(moved.unreducedCanvas, moved.canvas)
+
+        let clamped = ScreenshotStitchLayout.make(
+            sizes: [sizes[0]], settings: base, scale: 1,
+            manualFrames: [CGRect(x: -20, y: -10, width: 0, height: -5)])
+        XCTAssertEqual(clamped.frames, [CGRect(x: 0, y: 0, width: 1, height: 1)])
+        // Non-finite manual frames are ignored, leaving the automatic layout alone.
+        let ignored = ScreenshotStitchLayout.make(
+            sizes: [sizes[0]], settings: base, scale: 1,
+            manualFrames: [CGRect(x: CGFloat.nan, y: 0, width: 10, height: 10)])
+        XCTAssertEqual(ignored.frames, [CGRect(x: 0, y: 0, width: 100, height: 100)])
+        XCTAssertEqual(ignored.canvas, CGSize(width: 100, height: 100))
+    }
+
+    func testManualFramesAreReducedWithTheCanvas() {
+        let layout = ScreenshotStitchLayout.make(
+            sizes: [CGSize(width: 100, height: 100)],
+            settings: settings(.seamless, uniform: false, padding: 0), scale: 1, maxDimension: 200,
+            manualFrames: [CGRect(x: 300, y: 100, width: 100, height: 100)])
+        XCTAssertEqual(layout.unreducedCanvas, CGSize(width: 400, height: 200))
+        XCTAssertEqual(layout.canvas, CGSize(width: 200, height: 100))
+        XCTAssertEqual(layout.frames, [CGRect(x: 150, y: 50, width: 50, height: 50)])
+        XCTAssertEqual(layout.reduction, 0.5, accuracy: 0.0001)
     }
 
     func testEmptyAndDegenerateInputs() {
@@ -252,6 +325,60 @@ final class ScreenshotStitchTests: XCTestCase {
         let pixels = try XCTUnwrap(Pixels(image, space: ScrollCaptureFixtures.space))
         XCTAssertEqual(pixels.bytes[(15 * 40 + 2) * 4], 255)
         XCTAssertEqual(pixels.bytes[(15 * 40 + 20) * 4], 0)
+    }
+
+    func testBackgroundPresetsAndCustomColorsApplyInBothModes() throws {
+        let black = ScreenCaptureTestSupport.image(width: 20, height: 20, gray: 0)
+        func rgb(_ image: CGImage, _ x: Int, _ y: Int) throws -> [Int] {
+            let pixels = try XCTUnwrap(Pixels(image, space: ScrollCaptureFixtures.space))
+            let offset = (y * pixels.width + x) * 4
+            return [0, 1, 2].map { Int(pixels.bytes[offset + $0]) }
+        }
+        func assertColor(_ actual: [Int], _ expected: [Int], file: StaticString = #filePath,
+                         line: UInt = #line) {
+            for (a, e) in zip(actual, expected) {
+                XCTAssertLessThanOrEqual(abs(a - e), 1, "\(actual) != \(expected)", file: file, line: line)
+            }
+        }
+        var gap = settings(.gap, spacing: 10, padding: 10)
+        gap.frame.shadow = 0
+        gap.frame.cornerRadius = 0
+        gap.setCustomBackground(.init(red: 0.8, green: 0.2, blue: 0.4))
+        let gapped = try ScreenshotStitchRenderer.render([.init(image: black), .init(image: black)],
+                                                         settings: gap, scale: 1)
+        assertColor(try rgb(gapped, 2, 2), [204, 51, 102])
+        assertColor(try rgb(gapped, 20, 20), [0, 0, 0])
+        assertColor(try rgb(gapped, 20, 35), [204, 51, 102])
+
+        var seamless = settings(.seamless, uniform: false)
+        seamless.setBackgroundPreset(.charcoal)
+        let wide = ScreenCaptureTestSupport.image(width: 40, height: 10, gray: 0)
+        let narrow = ScreenCaptureTestSupport.image(width: 20, height: 10, gray: 0)
+        let preset = try ScreenshotStitchRenderer.render(
+            [.init(image: wide), .init(image: narrow)], settings: seamless, scale: 1)
+        XCTAssertLessThan(try rgb(preset, 2, 15)[0], 80)
+        seamless.setCustomBackground(.init(red: 0.2, green: 0.4, blue: 0.6))
+        let custom = try ScreenshotStitchRenderer.render(
+            [.init(image: wide), .init(image: narrow)], settings: seamless, scale: 1)
+        assertColor(try rgb(custom, 2, 15), [51, 102, 153])
+        assertColor(try rgb(custom, 20, 15), [0, 0, 0])
+    }
+
+    func testManualFramesAreUsedWhenRendering() throws {
+        let black = ScreenCaptureTestSupport.image(width: 20, height: 20, gray: 0)
+        let gray = ScreenCaptureTestSupport.image(width: 20, height: 20, gray: 0.5)
+        let options = settings(.seamless, uniform: false, padding: 0)
+        let image = try ScreenshotStitchRenderer.render(
+            [.init(image: black), .init(image: gray)], settings: options, scale: 1,
+            manualFrames: [CGRect(x: 30, y: 0, width: 20, height: 20), nil])
+        XCTAssertEqual(image.width, 50)
+        XCTAssertEqual(image.height, 40)
+        let pixels = try XCTUnwrap(Pixels(image, space: ScrollCaptureFixtures.space))
+        func value(_ x: Int, _ y: Int) -> UInt8 { pixels.bytes[(y * pixels.width + x) * 4] }
+        XCTAssertEqual(value(32, 2), 0, "The moved image draws at its manual frame")
+        XCTAssertEqual(value(2, 2), 255, "White background fills where it used to be")
+        XCTAssertGreaterThan(value(2, 22), 50)
+        XCTAssertLessThan(value(2, 22), 200, "The second image keeps the automatic layout")
     }
 
     func testRenderRejectsMismatchedInput() {

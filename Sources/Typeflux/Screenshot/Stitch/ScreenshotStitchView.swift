@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -11,9 +12,10 @@ struct ScreenshotStitchView: View { // swiftlint:disable:this type_body_length
     }
 
     static let size = CGSize(width: 1200, height: 800)
+    static let minimumSize = CGSize(width: 860, height: 600)
     static func size(for availableSize: CGSize) -> CGSize {
-        CGSize(width: min(size.width, max(860, availableSize.width - 48)),
-               height: min(size.height, max(600, availableSize.height - 72)))
+        CGSize(width: min(size.width, max(minimumSize.width, availableSize.width - 48)),
+               height: min(size.height, max(minimumSize.height, availableSize.height - 72)))
     }
 
     /// The sidebar's width: four thumbnails a row, and the arrangement segment in every language.
@@ -25,7 +27,8 @@ struct ScreenshotStitchView: View { // swiftlint:disable:this type_body_length
 
     @Environment(\.interfaceStyle) private var interfaceStyle
     @ObservedObject var model: ScreenshotStitchModel
-    var panelSize = Self.size
+    /// Fixed size for snapshots; `nil` fills the resizable panel.
+    var panelSize: CGSize? = Self.size
     var clipboardImages: () -> [URL] = { [] }
     let perform: (Action) -> Void
 
@@ -55,9 +58,11 @@ struct ScreenshotStitchView: View { // swiftlint:disable:this type_body_length
                         .padding(.horizontal, 24)
                         .padding(.bottom, 16)
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             }
         }
-        .frame(width: panelSize.width, height: panelSize.height)
+        .frame(width: panelSize?.width, height: panelSize?.height)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background {
             if interfaceStyle.usesGlass { AskWindowBackdrop() } else { Color(white: 0.075) }
         }
@@ -198,12 +203,16 @@ struct ScreenshotStitchView: View { // swiftlint:disable:this type_body_length
 
     @ViewBuilder
     private var modeOptions: some View {
-        switch settings.mode {
-        case .gap:
-            VStack(alignment: .leading, spacing: 16) {
-                ScreenshotBackgroundPalette(selected: settings.frame.background) { background in
-                    model.update { $0.frame.background = background }
-                }
+        VStack(alignment: .leading, spacing: 16) {
+            ScreenshotBackgroundPalette(
+                selected: settings.backgroundPreset,
+                customColor: customBackgroundColor,
+                selectCustomColor: selectCustomBackground
+            ) { background in
+                model.update { $0.setBackgroundPreset(background) }
+            }
+            switch settings.mode {
+            case .gap:
                 VStack(spacing: 10) {
                     slider("screenshot.stitch.spacing", symbol: "arrow.up.and.down", key: "spacing",
                            value: \.spacing, range: ScreenshotStitchSettings.spacingRange, suffix: "pt")
@@ -214,10 +223,24 @@ struct ScreenshotStitchView: View { // swiftlint:disable:this type_body_length
                     slider("screenshot.beautify.shadow", symbol: "square.3.layers.3d", key: "shadow",
                            value: \.frame.shadow, range: 0 ... 1, suffix: "%")
                 }
+            case .seamless:
+                overlapOptions
             }
-        case .seamless:
-            overlapOptions
         }
+    }
+
+    private var customBackgroundColor: Color? {
+        settings.backgroundCustomColor.map {
+            Color(.sRGB, red: $0.red, green: $0.green, blue: $0.blue, opacity: $0.alpha)
+        }
+    }
+
+    private func selectCustomBackground(_ color: Color) {
+        guard let converted = NSColor(color).usingColorSpace(.sRGB) else { return }
+        let custom = ScreenshotStitchSettings.CustomColor(
+            red: Double(converted.redComponent), green: Double(converted.greenComponent),
+            blue: Double(converted.blueComponent), alpha: Double(converted.alphaComponent))
+        model.update(key: "customBackground") { $0.setCustomBackground(custom) }
     }
 
     private func labelled(_ title: String, @ViewBuilder _ content: () -> some View) -> some View {

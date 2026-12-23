@@ -127,7 +127,18 @@ enum ScreenshotControls {
 struct ScreenshotBackgroundPalette: View {
     @Environment(\.interfaceStyle) private var interfaceStyle
     let selected: ScreenshotBeautification.Background
+    let customColor: Color?
+    let selectCustomColor: ((Color) -> Void)?
     let select: (ScreenshotBeautification.Background) -> Void
+
+    init(selected: ScreenshotBeautification.Background, customColor: Color? = nil,
+         selectCustomColor: ((Color) -> Void)? = nil,
+         select: @escaping (ScreenshotBeautification.Background) -> Void) {
+        self.selected = selected
+        self.customColor = customColor
+        self.selectCustomColor = selectCustomColor
+        self.select = select
+    }
 
     private var textColor: Color { interfaceStyle == .classic ? .white : StudioTheme.textPrimary }
 
@@ -137,7 +148,8 @@ struct ScreenshotBackgroundPalette: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(L("screenshot.beautify.background")).foregroundStyle(textColor.opacity(0.6))
                         .font(.system(size: 11, weight: .medium))
-                    Text(L("screenshot.beautify.background.\(selected.rawValue)"))
+                    Text(customColor != nil ? L("screenshot.beautify.background.custom")
+                                            : L("screenshot.beautify.background.\(selected.rawValue)"))
                         .foregroundStyle(textColor.opacity(0.9)).font(.system(size: 10))
                 }
                 .lineLimit(1)
@@ -154,14 +166,31 @@ struct ScreenshotBackgroundPalette: View {
             ] + wallpapers
             LazyVGrid(columns: Array(repeating: GridItem(.fixed(38), spacing: 7), count: 5),
                       alignment: .leading, spacing: 7) {
+                if let selectCustomColor { customSwatchButton(selectCustomColor) }
                 ForEach(colors, id: \.self) { swatchButton($0, size: 32, radius: 7) }
             }
         }
     }
 
+    private func customSwatchButton(_ selectCustom: @escaping (Color) -> Void) -> some View {
+        let isSelected = customColor != nil
+        let fallback = selected.colors.first.map { Color(cgColor: $0) } ?? Color.white
+        return ColorPicker("", selection: Binding(get: { customColor ?? fallback }, set: { selectCustom($0) }),
+                           supportsOpacity: false)
+            .labelsHidden()
+            .frame(width: 32, height: 32)
+            .padding(3)
+            .overlay(RoundedRectangle(cornerRadius: 10)
+                .strokeBorder(isSelected ? Color.white.opacity(0.9) : Color.clear, lineWidth: 1.5))
+            .help(L("screenshot.beautify.background.custom"))
+            .accessibilityLabel(L("screenshot.beautify.background.custom"))
+            .accessibilityValue(isSelected ? "1" : "0")
+            .accessibilityIdentifier("screenshot.background.custom")
+    }
+
     private func swatchButton(_ background: ScreenshotBeautification.Background,
                               size: CGFloat, radius: CGFloat) -> some View {
-        let isSelected = selected == background
+        let isSelected = customColor == nil && selected == background
         return Button { select(background) } label: {
             swatch(background)
                 .frame(width: size, height: size)
