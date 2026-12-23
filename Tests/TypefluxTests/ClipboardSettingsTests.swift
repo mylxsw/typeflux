@@ -29,7 +29,7 @@ final class ClipboardSettingsTests: XCTestCase {
 
     func testDefaults() {
         XCTAssertTrue(settings.clipboardHistoryEnabled)
-        XCTAssertFalse(settings.clipboardShowsPreview)
+        XCTAssertTrue(settings.clipboardShowsPreview)
         XCTAssertEqual(settings.clipboardMaxItems, ClipboardMonitor.maximumItemCount)
         XCTAssertEqual(settings.clipboardStorageLimit, .gigabyte1)
         XCTAssertFalse(settings.clipboardPlainTextOnly)
