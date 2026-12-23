@@ -135,6 +135,73 @@ final class ScreenshotStitchModelTests: XCTestCase {
         await model.settle()
     }
 
+    func testManualPlacementsResizeTheResultAndFollowUndoRedo() async throws {
+        let model = makeModel()
+        model.update { $0.mode = .seamless }
+        model.insert([loaded(100, 100), loaded(100, 100)].map { ScreenshotStitchModel.Item.make($0) })
+        await model.settle()
+        let ids = model.items.map(\.id)
+        XCTAssertEqual(model.unreducedFrame(for: ids[0]), CGRect(x: 0, y: 0, width: 100, height: 100))
+        XCTAssertEqual(model.unreducedFrame(for: ids[1]), CGRect(x: 0, y: 100, width: 100, height: 100))
+        XCTAssertEqual(model.preview?.unreducedOutputSize, CGSize(width: 100, height: 200))
+
+        let first = try XCTUnwrap(model.setManualFrame(ids[0], frame: CGRect(x: 120, y: 30, width: 150, height: 90)))
+        XCTAssertEqual(first, CGRect(x: 120, y: 30, width: 150, height: 90))
+        XCTAssertEqual(model.manualFrame(for: ids[0]), first)
+        XCTAssertEqual(model.unreducedFrame(for: ids[0]), first)
+        XCTAssertEqual(model.setManualFrame(ids[0], frame: CGRect(x: 130, y: 30, width: 150, height: 90))?.minX, 130)
+        await model.settle()
+        let preview = try XCTUnwrap(model.preview)
+        XCTAssertEqual(preview.unreducedOutputSize, CGSize(width: 280, height: 200))
+        XCTAssertEqual(preview.outputSize, CGSize(width: 280, height: 200))
+        XCTAssertEqual(preview.frames[0], CGRect(x: 130, y: 30, width: 150, height: 90))
+        XCTAssertEqual(CGFloat(preview.image.width), preview.outputSize.width)
+        let result = await model.export()
+        let exported = try XCTUnwrap(result)
+        XCTAssertEqual(exported.image.width, 280)
+        XCTAssertEqual(exported.image.height, 200)
+
+        // One drag of one image is one undo step; moving another image starts a new one.
+        model.setManualFrame(ids[1], frame: CGRect(x: 20, y: 250, width: 100, height: 100))
+        model.undo()
+        XCTAssertNil(model.manualFrame(for: ids[1]))
+        XCTAssertEqual(model.manualFrame(for: ids[0])?.minX, 130)
+        model.undo()
+        XCTAssertTrue(model.placements.isEmpty)
+        model.redo()
+        XCTAssertEqual(model.manualFrame(for: ids[0]), CGRect(x: 130, y: 30, width: 150, height: 90))
+        await model.settle()
+    }
+
+    func testPlacementsSurviveBackgroundChangesAndClearWhenTheLayoutChanges() async {
+        let model = makeModel()
+        model.insert([loaded(100, 100), loaded(100, 100)].map { ScreenshotStitchModel.Item.make($0) })
+        await model.settle()
+        let ids = model.items.map(\.id)
+        model.setManualFrame(ids[0], frame: CGRect(x: 40, y: 50, width: 100, height: 100))
+        model.update { $0.setBackgroundPreset(.ocean) }
+        model.update { $0.setCustomBackground(.init(red: 0.2, green: 0.3, blue: 0.4)) }
+        XCTAssertEqual(model.manualFrame(for: ids[0])?.minX, 40)
+        model.update { $0.frame.shadow = 0 }
+        XCTAssertNotNil(model.manualFrame(for: ids[0]))
+        model.update { $0.spacing = 24 }
+        XCTAssertTrue(model.placements.isEmpty)
+        model.setManualFrame(ids[0], frame: CGRect(x: 40, y: 50, width: 100, height: 100))
+        model.update { $0.mode = .seamless }
+        XCTAssertTrue(model.placements.isEmpty)
+        model.setManualFrame(ids[0], frame: CGRect(x: 40, y: 50, width: 100, height: 100))
+        model.reset()
+        XCTAssertTrue(model.placements.isEmpty)
+        // Clamping and bad input.
+        XCTAssertNil(model.setManualFrame(UUID(), frame: CGRect(x: 0, y: 0, width: 10, height: 10)))
+        XCTAssertNil(model.setManualFrame(ids[0], frame: CGRect(x: CGFloat.nan, y: 0, width: 10, height: 10)))
+        XCTAssertEqual(model.setManualFrame(ids[0], frame: CGRect(x: -5, y: -6, width: 0, height: -1)),
+                       CGRect(x: 0, y: 0, width: 1, height: 1))
+        model.remove(ids[0])
+        XCTAssertNil(model.manualFrame(for: ids[0]))
+        await model.settle()
+    }
+
     func testPreviewMatchesTheExportAtASmallerSize() async throws {
         let model = makeModel()
         model.update { $0.mode = .seamless }
@@ -282,5 +349,30 @@ final class ScreenshotStitchModelTests: XCTestCase {
         XCTAssertEqual(ScreenshotStitchPreview.cutRows(id: id, top: true, in: model), 40)
         XCTAssertEqual(ScreenshotStitchPreview.cutRows(id: id, top: false, in: model), 60)
         XCTAssertEqual(ScreenshotStitchPreview.cutRows(id: UUID(), top: true, in: model), 0)
+    }
+
+    func testPlacementDragMovesAndResizesWithThePreviewZoom() {
+        let start = CGRect(x: 10, y: 20, width: 100, height: 50)
+        let id = UUID()
+        let move = ScreenshotStitchPreview.PlacementDrag(id: id, kind: .move, startFrame: start,
+                                                         currentFrame: start, pointsPerPixel: 0.5)
+        XCTAssertEqual(move.frame(after: CGSize(width: 10, height: 5)),
+                       CGRect(x: 30, y: 30, width: 100, height: 50))
+        let resize = ScreenshotStitchPreview.PlacementDrag(id: id, kind: .resize, startFrame: start,
+                                                           currentFrame: start, pointsPerPixel: 0.5)
+        XCTAssertEqual(resize.frame(after: CGSize(width: 25, height: 0)),
+                       CGRect(x: 10, y: 20, width: 150, height: 75))
+        XCTAssertEqual(resize.frame(after: CGSize(width: -100, height: 0)),
+                       CGRect(x: 10, y: 20, width: 5, height: 2.5))
+        let fitted = CGRect(x: 10, y: 20, width: 135, height: 200)
+        XCTAssertEqual(ScreenshotStitchPreview.mapPlacement(CGRect(x: 120, y: 30, width: 150, height: 90),
+                                                            in: fitted, outputSize: CGSize(width: 270, height: 200)),
+                       CGRect(x: 70, y: 35, width: 75, height: 45))
+        XCTAssertEqual(ScreenshotStitchPreview.mapPlacement(start, in: .zero,
+                                                            outputSize: CGSize(width: 100, height: 100)), .zero)
+        let flat = ScreenshotStitchPreview.PlacementDrag(id: id, kind: .move, startFrame: start,
+                                                         currentFrame: start, pointsPerPixel: 0)
+        XCTAssertGreaterThan(flat.frame(after: CGSize(width: 1, height: 1)).minX, 9000,
+                             "A zero zoom never divides by zero")
     }
 }

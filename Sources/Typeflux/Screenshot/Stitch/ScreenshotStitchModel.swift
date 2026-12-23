@@ -57,6 +57,8 @@ final class ScreenshotStitchModel: ObservableObject { // swiftlint:disable:this 
         var frames: [CGRect]
         /// The result's size in pixels.
         var outputSize: CGSize
+        /// The result's size before the `maxDimension` reduction; manual frames live in these pixels.
+        var unreducedOutputSize: CGSize
         /// The result was scaled down to stay within `ScreenshotStitchLayout.maxDimension`.
         var isReduced: Bool
     }
@@ -73,6 +75,7 @@ final class ScreenshotStitchModel: ObservableObject { // swiftlint:disable:this 
     private struct Snapshot {
         var items: [Item]
         var settings: ScreenshotStitchSettings
+        var placements: [UUID: CGRect] = [:]
     }
 
     private struct Pair: Hashable {
@@ -82,6 +85,8 @@ final class ScreenshotStitchModel: ObservableObject { // swiftlint:disable:this 
 
     @Published private(set) var items: [Item] = []
     @Published private(set) var settings: ScreenshotStitchSettings
+    /// Per-image frames set by dragging or resizing in the preview, in unreduced output pixels.
+    @Published private(set) var placements: [UUID: CGRect] = [:]
     @Published var selection: UUID?
     @Published private(set) var preview: Preview?
     /// Images being prepared to join the strip.
@@ -142,7 +147,10 @@ final class ScreenshotStitchModel: ObservableObject { // swiftlint:disable:this 
 
     func remove(_ id: UUID) {
         guard items.contains(where: { $0.id == id }) else { return }
-        change { $0.items.removeAll { $0.id == id } }
+        change {
+            $0.items.removeAll { $0.id == id }
+            $0.placements[id] = nil
+        }
         if selection == id { selection = nil }
     }
 
@@ -155,7 +163,10 @@ final class ScreenshotStitchModel: ObservableObject { // swiftlint:disable:this 
     func remove(url: URL) {
         let ids = items.filter { $0.url?.standardizedFileURL == url.standardizedFileURL }.map(\.id)
         guard !ids.isEmpty else { return }
-        change { $0.items.removeAll { ids.contains($0.id) } }
+        change {
+            $0.items.removeAll { ids.contains($0.id) }
+            for id in ids { $0.placements[id] = nil }
+        }
         if let selection, ids.contains(selection) { self.selection = nil }
     }
 
@@ -187,6 +198,36 @@ final class ScreenshotStitchModel: ObservableObject { // swiftlint:disable:this 
         }
     }
 
+    // MARK: Manual layout
+
+    /// The frame set by hand for `id`, if any; its coordinates are unreduced output pixels.
+    func manualFrame(for id: UUID) -> CGRect? { placements[id] }
+
+    /// Sets an image's manual frame; one drag's changes undo as one step. The frame is clamped to
+    /// the canvas origin and at least one pixel, and the applied frame is returned.
+    @discardableResult
+    func setManualFrame(_ id: UUID, frame: CGRect) -> CGRect? {
+        guard items.contains(where: { $0.id == id }),
+              frame.minX.isFinite, frame.minY.isFinite, frame.width.isFinite, frame.height.isFinite else { return nil }
+        let clamped = CGRect(x: max(0, frame.minX), y: max(0, frame.minY),
+                             width: max(1, frame.size.width), height: max(1, frame.size.height))
+        guard placements[id] != clamped else { return clamped }
+        change(key: "placement.\(id)") { $0.placements[id] = clamped }
+        return clamped
+    }
+
+    /// The image's current frame in unreduced output pixels, including auto layout and manual overrides.
+    func unreducedFrame(for id: UUID) -> CGRect? {
+        guard let index = items.firstIndex(where: { $0.id == id }) else { return nil }
+        let layout = ScreenshotStitchRenderer.layout(fullPieces(), settings: settings, scale: outputScale,
+                                                     maxDimension: .greatestFiniteMagnitude,
+                                                     manualFrames: manualFrames)
+        guard layout.frames.indices.contains(index) else { return nil }
+        return layout.frames[index]
+    }
+
+    private var manualFrames: [CGRect?] { items.map { placements[$0.id] } }
+
     // MARK: Settings
 
     /// Applies a change to the settings; changes under the same `key` (one slider's drag) undo as one step.
@@ -195,13 +236,20 @@ final class ScreenshotStitchModel: ObservableObject { // swiftlint:disable:this 
         body(&next)
         next = next.normalized
         guard next != settings else { return }
-        change(key: key) { $0.settings = next }
+        let resetsLayout = next.mode != settings.mode || next.arrangement != settings.arrangement
+            || next.columns != settings.columns || next.uniformSize != settings.uniformSize
+            || next.spacing != settings.spacing || next.frame.padding != settings.frame.padding
+        change(key: key) {
+            $0.settings = next
+            if resetsLayout { $0.placements.removeAll() }
+        }
     }
 
-    /// Back to the default settings, without hand-made cuts; the images stay.
+    /// Back to the default settings, without hand-made cuts or placements; the images stay.
     func reset() {
         change {
             $0.settings = ScreenshotStitchSettings()
+            $0.placements.removeAll()
             for index in $0.items.indices {
                 $0.items[index].trimTop = 0
                 $0.items[index].trimBottom = 0
@@ -213,13 +261,13 @@ final class ScreenshotStitchModel: ObservableObject { // swiftlint:disable:this 
 
     func undo() {
         guard let last = undoStack.popLast() else { return }
-        redoStack.append(Snapshot(items: items, settings: settings))
+        redoStack.append(Snapshot(items: items, settings: settings, placements: placements))
         apply(last)
     }
 
     func redo() {
         guard let next = redoStack.popLast() else { return }
-        undoStack.append(Snapshot(items: items, settings: settings))
+        undoStack.append(Snapshot(items: items, settings: settings, placements: placements))
         apply(next)
     }
 
@@ -227,12 +275,13 @@ final class ScreenshotStitchModel: ObservableObject { // swiftlint:disable:this 
         lastChangeKey = nil
         items = snapshot.items
         settings = snapshot.settings
+        placements = snapshot.placements
         if let selection, !items.contains(where: { $0.id == selection }) { self.selection = nil }
         didChange()
     }
 
     private func change(key: String? = nil, _ body: (inout Snapshot) -> Void) {
-        let before = Snapshot(items: items, settings: settings)
+        let before = Snapshot(items: items, settings: settings, placements: placements)
         var after = before
         body(&after)
         if key == nil || key != lastChangeKey {
@@ -242,6 +291,7 @@ final class ScreenshotStitchModel: ObservableObject { // swiftlint:disable:this 
         lastChangeKey = key
         items = after.items
         settings = after.settings
+        placements = after.placements
         didChange()
     }
 
@@ -339,7 +389,8 @@ final class ScreenshotStitchModel: ObservableObject { // swiftlint:disable:this 
                             full: ScreenshotStitchLayout)? {
     // swiftlint:enable large_tuple
         guard !items.isEmpty else { return nil }
-        let full = ScreenshotStitchRenderer.layout(fullPieces(), settings: settings, scale: outputScale)
+        let full = ScreenshotStitchRenderer.layout(fullPieces(), settings: settings, scale: outputScale,
+                                                   manualFrames: manualFrames)
         let longest = max(full.canvas.width, full.canvas.height)
         let factor = min(1, Self.previewMaxDimension / max(longest, 1))
         let layout = ScreenshotStitchLayout(
@@ -379,6 +430,7 @@ final class ScreenshotStitchModel: ObservableObject { // swiftlint:disable:this 
             if let image {
                 self.preview = Preview(image: image, ids: ids, frames: input.layout.frames,
                                        outputSize: input.full.canvas,
+                                       unreducedOutputSize: input.full.unreducedCanvas,
                                        isReduced: input.full.isReduced)
             }
             if self.needsRender { self.render() }
@@ -390,9 +442,9 @@ final class ScreenshotStitchModel: ObservableObject { // swiftlint:disable:this 
         guard canExport else { return nil }
         isExporting = true
         defer { isExporting = false }
-        let pieces = fullPieces(), settings = settings, scale = outputScale
+        let pieces = fullPieces(), settings = settings, scale = outputScale, manual = manualFrames
         let image = await Task.detached(priority: .userInitiated) {
-            try? ScreenshotStitchRenderer.render(pieces, settings: settings, scale: scale)
+            try? ScreenshotStitchRenderer.render(pieces, settings: settings, scale: scale, manualFrames: manual)
         }.value
         return image.map { ($0, scale) }
     }

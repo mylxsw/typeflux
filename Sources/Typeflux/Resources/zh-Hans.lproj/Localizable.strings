@@ -5770,6 +5770,7 @@
 "screenshot.beautify.reset" = "重置";
 "screenshot.beautify.cancel" = "取消";
 "screenshot.beautify.apply" = "应用";
+"screenshot.beautify.background.custom" = "自定义颜色";
 "screenshot.beautify.background.transparent" = "透明";
 "screenshot.beautify.background.white" = "白色";
 "screenshot.beautify.background.charcoal" = "深灰";
@@ -8065,9 +8066,10 @@
 "screenshot.stitch.preview" = "拼接预览";
 "screenshot.stitch.reduced" = "最长边超过 %d px，已等比缩小";
 "screenshot.stitch.remove" = "移出";
-"screenshot.stitch.trimHint" = "拖选中图片的上下边缘可裁掉多余部分";
+"screenshot.stitch.trimHint" = "拖动选中的图片可移动，拖动右下角可缩放，拖动上下边缘可裁剪";
 "screenshot.stitch.trimTop" = "裁剪顶部";
 "screenshot.stitch.trimBottom" = "裁剪底部";
+"screenshot.stitch.resize" = "缩放";
 "screenshot.stitch.trimmed" = "裁掉 %d px";
 "screenshot.stitch.result" = "拼接结果";
 "screenshot.stitch.resultDetail" = "%d 张 · %@";

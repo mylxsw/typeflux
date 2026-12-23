@@ -29,14 +29,17 @@ enum ScreenshotStitchRenderer {
 
     /// The layout for `pieces`, with every trim already applied.
     static func layout(_ pieces: [Piece], settings: ScreenshotStitchSettings, scale: CGFloat,
-                       maxDimension: CGFloat = ScreenshotStitchLayout.maxDimension) -> ScreenshotStitchLayout {
+                       maxDimension: CGFloat = ScreenshotStitchLayout.maxDimension,
+                       manualFrames: [CGRect?] = []) -> ScreenshotStitchLayout {
         ScreenshotStitchLayout.make(sizes: pieces.map(\.visibleSize), settings: settings, scale: scale,
-                                    maxDimension: maxDimension)
+                                    maxDimension: maxDimension, manualFrames: manualFrames)
     }
 
     static func render(_ pieces: [Piece], settings: ScreenshotStitchSettings, scale: CGFloat,
-                       maxDimension: CGFloat = ScreenshotStitchLayout.maxDimension) throws -> CGImage {
-        let layout = layout(pieces, settings: settings, scale: scale, maxDimension: maxDimension)
+                       maxDimension: CGFloat = ScreenshotStitchLayout.maxDimension,
+                       manualFrames: [CGRect?] = []) throws -> CGImage {
+        let layout = layout(pieces, settings: settings, scale: scale, maxDimension: maxDimension,
+                            manualFrames: manualFrames)
         return try render(pieces, layout: layout, settings: settings, scale: scale)
     }
 
@@ -56,9 +59,9 @@ enum ScreenshotStitchRenderer {
         context.scaleBy(x: 1, y: -1)
         let canvas = CGRect(x: 0, y: 0, width: width, height: height)
         let pixelScale = max(scale, 1) * layout.reduction
+        drawBackground(settings, in: canvas, context: context)
         switch settings.mode {
         case .gap:
-            ScreenshotBeautificationRenderer.drawBackground(settings.frame.background, in: canvas, context: context)
             let shadow = settings.effectivePadding > 0 || settings.effectiveSpacing > 0 ? settings.frame.shadow : 0
             for (piece, frame) in zip(pieces, layout.frames) {
                 guard let image = piece.visibleImage else { continue }
@@ -68,10 +71,6 @@ enum ScreenshotStitchRenderer {
                                                           context: context)
             }
         case .seamless:
-            // Images of different sizes leave room around the narrower ones; white reads better than
-            // transparency in the apps the image is sent to.
-            context.setFillColor(CGColor(gray: 1, alpha: 1))
-            context.fill(canvas)
             for (piece, frame) in zip(pieces, layout.frames) {
                 guard let image = piece.visibleImage else { continue }
                 ScreenshotRenderer.drawImage(image, in: frame, context: context)
@@ -79,6 +78,18 @@ enum ScreenshotStitchRenderer {
         }
         guard let result = context.makeImage() else { throw ScreenshotExportError.encodingFailed }
         return result
+    }
+
+    /// A custom solid color, a wallpaper scaled to cover, a color or a gradient; the same choice
+    /// applies in both modes, with the mode's own default preset.
+    private static func drawBackground(_ settings: ScreenshotStitchSettings, in canvas: CGRect,
+                                       context: CGContext) {
+        if let custom = settings.backgroundCustomColor {
+            context.setFillColor(custom.cgColor)
+            context.fill(canvas)
+        } else {
+            ScreenshotBeautificationRenderer.drawBackground(settings.backgroundPreset, in: canvas, context: context)
+        }
     }
 
     /// The most common scale among the images, so most of them keep their sharpness.
