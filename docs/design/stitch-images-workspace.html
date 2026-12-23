@@ -326,7 +326,7 @@ body.light .canvas { box-shadow: 0 16px 42px rgba(20,30,50,.18); }
 /* ---------- source sheet ---------- */
 .sheet-overlay { position: absolute; inset: 0; z-index: 30; background: rgba(0,0,0,.46); backdrop-filter: blur(4px); display: flex; align-items: center; justify-content: center; padding: 20px; }
 body.light .sheet-overlay { background: rgba(22,28,40,.24); }
-.sheet { width: min(720px, 100%); height: min(572px, 100%); border-radius: 15px; background: var(--sheet); border: 1px solid var(--border2); box-shadow: 0 30px 90px rgba(0,0,0,.55), 0 0 0 .5px rgba(0,0,0,.4); display: flex; flex-direction: column; overflow: hidden; position: relative; animation: sheetIn .18s ease-out; }
+.sheet { width: min(1040px, 100%); height: min(680px, 100%); border-radius: 15px; background: var(--sheet); border: 1px solid var(--border2); box-shadow: 0 30px 90px rgba(0,0,0,.55), 0 0 0 .5px rgba(0,0,0,.4); display: flex; flex-direction: column; overflow: hidden; position: relative; animation: sheetIn .18s ease-out; }
 body.light .sheet { box-shadow: 0 30px 80px rgba(22,30,46,.25), 0 0 0 .5px rgba(0,0,0,.1); }
 @keyframes sheetIn { from { opacity: 0; transform: translateY(8px) scale(.985); } to { opacity: 1; transform: none; } }
 .sheet-head { display: flex; align-items: flex-start; gap: 11px; padding: 16px 18px 10px; flex: none; }
@@ -350,6 +350,7 @@ body.light .tab.on { color: var(--accent); }
 .tab.on .tab-count { background: rgba(10,132,255,.2); color: var(--accentText); }
 .sheet-tabs .tabs-note { margin-left: auto; font-size: 10.5px; color: var(--text3); }
 .sheet-body { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 18px 12px; scrollbar-width: thin; }
+.sheet-body.split { padding: 0; overflow: hidden; }
 .sheet-body::-webkit-scrollbar { width: 9px; }
 .sheet-body::-webkit-scrollbar-thumb { background: rgba(127,127,127,.28); border-radius: 9px; border: 3px solid transparent; background-clip: content-box; }
 .clip-head { display: flex; align-items: center; justify-content: space-between; min-height: 24px; margin-bottom: 6px; }
@@ -360,29 +361,73 @@ body.light .tab.on { color: var(--accent); }
 .text-btn:disabled { opacity: .35; cursor: default; text-decoration: none; }
 .group-label { font-size: 10.5px; font-weight: 600; color: var(--text3); margin: 8px 0 7px; display: flex; align-items: center; gap: 8px; }
 .group-label::after { content: ""; flex: 1; height: 1px; background: var(--border); }
-.tile-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 11px 10px; }
-.src-tile { position: relative; display: flex; flex-direction: column; text-align: left; padding: 0; border: 0; background: transparent; cursor: pointer; color: var(--text); min-width: 0; }
-.src-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 10px; }
-.tile-art { position: relative; width: 100%; aspect-ratio: 4 / 3; border-radius: 10px; overflow: hidden; background: var(--field); border: 1px solid var(--border); box-shadow: 0 4px 12px rgba(0,0,0,.16); transition: transform .13s ease, box-shadow .13s ease, border-color .13s ease; }
-.tile-art svg, .tile-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.src-tile:hover:not(:disabled) .tile-art { transform: translateY(-2px); border-color: var(--border2); box-shadow: 0 8px 18px rgba(0,0,0,.24); }
-.src-tile.selected .tile-art { box-shadow: 0 0 0 2px var(--accent), 0 8px 20px rgba(10,132,255,.22); border-color: transparent; }
-.src-tile .pick-circle { position: absolute; left: 7px; top: 7px; width: 19px; height: 19px; border-radius: 50%; border: 1.5px solid rgba(255,255,255,.92); background: rgba(0,0,0,.28); box-shadow: 0 1px 3px rgba(0,0,0,.25); }
-.src-tile.selected .pick-circle { background: var(--accent); border-color: var(--accent); display: grid; place-items: center; }
-.src-tile.selected .pick-circle::after { content: ""; width: 8px; height: 4px; border-left: 1.7px solid #fff; border-bottom: 1.7px solid #fff; transform: rotate(-45deg); margin-top: -2px; }
-.src-tile .order.left { right: auto; left: 7px; }
-.src-tile .order { position: absolute; right: 7px; top: 7px; min-width: 19px; height: 19px; padding: 0 5px; border-radius: 10px; background: var(--accent); color: #fff; font-size: 10px; font-weight: 700; display: none; align-items: center; justify-content: center; box-shadow: 0 2px 6px rgba(0,0,0,.28); }
-.src-tile.selected .order { display: inline-flex; }
-.src-tile .added-pill { position: absolute; right: 6px; top: 6px; height: 18px; padding: 0 6px; border-radius: 9px; background: rgba(20,20,22,.75); color: rgba(255,255,255,.9); font-size: 9.5px; font-weight: 550; display: inline-flex; align-items: center; gap: 3px; backdrop-filter: blur(8px); }
-.src-tile .added-pill svg { width: 9px; height: 9px; }
-.src-tile.added { cursor: default; opacity: .48; }
-.src-tile.added:hover .tile-art { transform: none; box-shadow: 0 4px 12px rgba(0,0,0,.16); border-color: var(--border); }
-.src-tile .tile-cap { padding: 6px 2px 0; min-width: 0; }
-.tile-name { font-size: 11.5px; font-weight: 500; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tile-meta { font-size: 10px; color: var(--text3); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
-.src-tile .remove-badge { position: absolute; right: 6px; top: 6px; width: 20px; height: 20px; border-radius: 50%; border: 1px solid rgba(255,255,255,.28); background: rgba(20,20,22,.74); color: #fff; display: grid; place-items: center; cursor: pointer; z-index: 2; padding: 0; backdrop-filter: blur(8px); }
-.src-tile .remove-badge:hover { background: var(--red); border-color: var(--red); }
-.src-tile .remove-badge svg { width: 10px; height: 10px; }
+.source-split { height: 100%; min-height: 0; display: flex; }
+.source-list { width: 360px; flex: none; border-right: 1px solid var(--border); overflow-y: auto; padding: 2px 10px 12px; scrollbar-width: thin; }
+.source-list::-webkit-scrollbar { width: 9px; }
+.source-list::-webkit-scrollbar-thumb { background: rgba(127,127,127,.28); border-radius: 9px; border: 3px solid transparent; background-clip: content-box; }
+.source-list .clip-head { padding: 2px 4px 0; }
+.source-list .file-selected-head { padding: 2px 4px 0; margin-bottom: 5px; }
+.clip-row, .file-row { display: flex; align-items: center; gap: 9px; padding: 6px 6px 6px 7px; margin-bottom: 2px; border-radius: 10px; border: 1px solid transparent; cursor: pointer; position: relative; outline: none; transition: background .12s ease, border-color .12s ease; }
+.clip-row:hover, .file-row:hover { background: var(--hover); }
+.clip-row:focus-visible, .file-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.clip-row.active, .file-row.active { background: var(--accentSoft); border-color: rgba(10,132,255,.34); }
+body.light .clip-row.active, body.light .file-row.active { border-color: rgba(10,124,255,.28); }
+.pick { width: 22px; height: 22px; flex: none; border-radius: 50%; border: 1.5px solid var(--text3); background: transparent; color: transparent; display: grid; place-items: center; cursor: pointer; padding: 0; transition: background .12s, border-color .12s, transform .1s; }
+.pick:hover:not(:disabled) { border-color: var(--accent); background: rgba(10,132,255,.12); }
+.pick.checked { background: var(--accent); border-color: var(--accent); color: #fff; font-size: 10.5px; font-weight: 700; font-variant-numeric: tabular-nums; box-shadow: 0 1px 5px rgba(10,132,255,.35); }
+.pick.checked:hover:not(:disabled) { background: var(--accent); border-color: var(--accent); }
+.pick:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pick.added { border-color: transparent; background: rgba(127,127,127,.16); color: var(--text3); opacity: .65; cursor: default; }
+.pick svg { width: 12px; height: 12px; }
+.row-num { width: 20px; height: 20px; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--accent); color: #fff; font-size: 10.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.row-thumb { width: 64px; height: 48px; flex: none; border-radius: 7px; overflow: hidden; border: 1px solid var(--border); background: var(--field); }
+.row-thumb svg, .row-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
+.clip-info { flex: 1; min-width: 0; }
+.clip-name { font-size: 12px; font-weight: 550; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.clip-meta { font-size: 10px; color: var(--text3); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.row-tail { flex: none; display: flex; align-items: center; gap: 3px; }
+.in-canvas-pill { height: 18px; padding: 0 6px; border-radius: 9px; background: var(--field); border: 1px solid var(--border); color: var(--text3); font-size: 9.5px; font-weight: 550; display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+.in-canvas-pill svg { width: 9px; height: 9px; }
+.row-zoom, .row-remove { width: 24px; height: 24px; flex: none; border: 0; border-radius: 6px; background: transparent; color: var(--text3); display: grid; place-items: center; cursor: pointer; padding: 0; transition: background .12s, color .12s; }
+.row-zoom:hover { background: var(--hover); color: var(--text); }
+.row-remove:hover { background: rgba(255,69,58,.16); color: var(--red); }
+.row-zoom:focus-visible, .row-remove:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.row-zoom svg, .row-remove svg { width: 13px; height: 13px; }
+.source-list .group-label { margin: 10px 4px 6px; }
+.source-list .group-label:first-child { margin-top: 4px; }
+.source-list .file-more-drop { margin-top: 8px; min-height: 48px; font-size: 10.5px; }
+.preview-pane { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: rgba(0,0,0,.16); }
+body.light .preview-pane { background: rgba(24,30,44,.035); }
+.pv-head { flex: none; display: flex; align-items: center; gap: 10px; padding: 12px 14px 8px 16px; }
+.pv-title-wrap { flex: 1; min-width: 0; }
+.pv-name { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pv-meta { font-size: 10.5px; color: var(--text3); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.pv-full-btn { height: 28px; font-size: 11.5px; padding: 0 9px; flex: none; }
+.pv-full-btn svg { width: 12px; height: 12px; }
+.pv-view { flex: 1; min-height: 0; overflow: auto; position: relative; scrollbar-width: thin; }
+.pv-view.can-pan { cursor: grab; }
+.pv-view.panning { cursor: grabbing; user-select: none; }
+.pv-view::-webkit-scrollbar { width: 9px; height: 9px; }
+.pv-view::-webkit-scrollbar-thumb { background: rgba(127,127,127,.34); border-radius: 9px; border: 2px solid transparent; background-clip: content-box; }
+.pv-scroll { display: flex; align-items: center; justify-content: center; min-width: 100%; min-height: 100%; width: max-content; height: max-content; padding: 12px; box-sizing: border-box; }
+.pv-art { flex: none; border-radius: 8px; overflow: hidden; background: #fff; box-shadow: 0 12px 34px rgba(0,0,0,.38); }
+body.light .pv-art { box-shadow: 0 12px 30px rgba(20,30,50,.2); }
+.pv-art svg, .pv-art img { width: 100%; height: 100%; display: block; object-fit: cover; pointer-events: none; }
+.pv-foot { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 12px 9px 12px; border-top: 1px solid var(--border); background: var(--sheet); min-height: 48px; box-sizing: border-box; }
+.pv-zoom { display: flex; align-items: center; gap: 2px; flex: none; }
+.zbtn { width: 26px; height: 26px; border-radius: 6px; border: 0; background: transparent; color: var(--text2); display: grid; place-items: center; cursor: pointer; padding: 0; }
+.zbtn:hover { background: var(--hover); color: var(--text); }
+.zbtn svg { width: 13px; height: 13px; }
+.pv-zoom-val { min-width: 58px; text-align: center; font-size: 10.5px; color: var(--text2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ztext { height: 24px; padding: 0 7px; border-radius: 6px; border: 0; background: transparent; color: var(--text2); font-size: 10.5px; cursor: pointer; white-space: nowrap; }
+.ztext:hover { background: var(--hover); color: var(--text); }
+.ztext.on { background: var(--accentSoft); color: var(--accentText); font-weight: 600; }
+.pv-hint { flex: 1; min-width: 0; font-size: 10px; color: var(--text3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; }
+.pv-toggle { flex: none; min-width: 96px; }
+.btn.pv-toggle.selected { background: var(--accentSoft); border-color: rgba(10,132,255,.38); color: var(--accentText); box-shadow: none; }
+.btn.pv-toggle.selected:hover:not(:disabled) { background: rgba(10,132,255,.22); border-color: rgba(10,132,255,.55); }
+.btn.pv-remove { color: var(--red); }
+.btn.pv-remove:hover:not(:disabled) { background: rgba(255,69,58,.12); border-color: rgba(255,69,58,.36); }
 .empty-source { height: 100%; min-height: 300px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 18px 30px; }
 .empty-art { width: 64px; height: 64px; border-radius: 18px; background: var(--field); border: 1px solid var(--border); display: grid; place-items: center; color: var(--text2); margin-bottom: 14px; }
 .empty-art svg { width: 28px; height: 28px; opacity: .75; }
@@ -458,6 +503,51 @@ body.light .fd-side { background: rgba(0,0,0,.025); }
 .fd-foot .btn.open:hover:not(:disabled) { filter: brightness(1.08); background: var(--accent); }
 .fd-foot .btn:not(.open) { background: rgba(255,255,255,.07); }
 
+/* ---------- full-screen viewer ---------- */
+.viewer-layer { position: absolute; inset: 0; z-index: 50; background: rgba(8,8,10,.91); backdrop-filter: blur(10px); color: #f5f5f7; display: flex; flex-direction: column; outline: none; animation: sheetIn .15s ease-out; }
+body.light .viewer-layer { background: rgba(12,14,20,.91); }
+.viewer-layer[hidden] { display: none; }
+.viewer-top { position: absolute; left: 0; right: 0; top: 0; height: 58px; display: flex; align-items: center; gap: 12px; padding: 0 16px; z-index: 3; background: linear-gradient(rgba(0,0,0,.58), rgba(0,0,0,0)); }
+.viewer-title { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.viewer-sub { font-weight: 400; color: rgba(255,255,255,.58); margin-left: 8px; font-size: 11px; font-variant-numeric: tabular-nums; }
+.viewer-count { margin-left: auto; font-size: 11px; color: rgba(255,255,255,.72); font-variant-numeric: tabular-nums; background: rgba(255,255,255,.1); border-radius: 9px; padding: 3px 8px; white-space: nowrap; flex: none; }
+.viewer-close { height: 28px; padding: 0 9px; border-radius: 7px; border: 1px solid rgba(255,255,255,.18); background: rgba(255,255,255,.08); color: #fff; font-size: 11.5px; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; flex: none; }
+.viewer-close:hover { background: rgba(255,255,255,.17); }
+.viewer-close svg { width: 12px; height: 12px; }
+.viewer-close kbd { font-size: 10px; opacity: .62; font-family: inherit; }
+.viewer-stage { position: absolute; left: 0; right: 0; top: 60px; bottom: 86px; overflow: auto; z-index: 1; scrollbar-width: thin; }
+.viewer-stage.can-pan { cursor: grab; }
+.viewer-stage.panning { cursor: grabbing; user-select: none; }
+.viewer-stage::-webkit-scrollbar { width: 9px; height: 9px; }
+.viewer-stage::-webkit-scrollbar-thumb { background: rgba(255,255,255,.25); border-radius: 9px; border: 2px solid transparent; background-clip: content-box; }
+.viewer-scroll { display: flex; align-items: center; justify-content: center; min-width: 100%; min-height: 100%; width: max-content; height: max-content; padding: 14px 92px; box-sizing: border-box; }
+.viewer-art { flex: none; border-radius: 8px; overflow: hidden; background: #fff; box-shadow: 0 24px 70px rgba(0,0,0,.6); }
+.viewer-art svg, .viewer-art img { width: 100%; height: 100%; display: block; object-fit: cover; pointer-events: none; }
+.viewer-nav { position: absolute; top: 50%; transform: translateY(-50%); width: 40px; height: 56px; border-radius: 12px; border: 1px solid rgba(255,255,255,.14); background: rgba(20,20,24,.68); color: #fff; display: grid; place-items: center; cursor: pointer; z-index: 3; backdrop-filter: blur(10px); padding: 0; }
+.viewer-nav:hover:not(:disabled) { background: rgba(42,42,48,.92); }
+.viewer-nav:disabled { opacity: .22; cursor: default; }
+.viewer-nav svg { width: 18px; height: 18px; }
+.viewer-nav.prev { left: 18px; }
+.viewer-nav.next { right: 18px; }
+.viewer-foot { position: absolute; left: 0; right: 0; bottom: 0; height: 74px; display: flex; align-items: center; gap: 9px; padding: 0 18px; z-index: 3; background: linear-gradient(rgba(0,0,0,0), rgba(0,0,0,.74)); }
+.viewer-hint { font-size: 10.5px; color: rgba(255,255,255,.58); display: flex; align-items: center; gap: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.viewer-hint kbd { background: rgba(255,255,255,.13); border-radius: 4px; padding: 1px 4px; font-size: 9.5px; font-family: inherit; }
+.viewer-zoom { display: flex; align-items: center; gap: 2px; margin-left: auto; flex: none; }
+.viewer-zoom .zbtn { color: rgba(255,255,255,.78); }
+.viewer-zoom .zbtn:hover { background: rgba(255,255,255,.13); color: #fff; }
+.viewer-zoom .ztext { color: rgba(255,255,255,.76); }
+.viewer-zoom .ztext:hover { background: rgba(255,255,255,.13); color: #fff; }
+.viewer-zoom .ztext.on { background: rgba(255,255,255,.18); color: #fff; }
+.viewer-zoom-val { min-width: 48px; text-align: center; font-size: 11px; color: rgba(255,255,255,.84); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.viewer-foot .btn { height: 30px; flex: none; background: rgba(255,255,255,.1); border-color: rgba(255,255,255,.2); color: #fff; }
+.viewer-foot .btn:hover:not(:disabled) { background: rgba(255,255,255,.18); border-color: rgba(255,255,255,.3); }
+.viewer-foot .btn.primary { background: var(--accent); border-color: transparent; color: #fff; font-weight: 600; }
+.viewer-foot .btn.primary:hover:not(:disabled) { background: var(--accent); filter: brightness(1.08); }
+.viewer-foot .btn.viewer-toggle.selected { background: rgba(10,132,255,.3); border-color: rgba(120,180,255,.65); color: #fff; }
+.viewer-foot .btn.viewer-toggle.danger { color: #ff938a; }
+.viewer-foot .btn.viewer-toggle.danger:hover:not(:disabled) { background: rgba(255,69,58,.18); border-color: rgba(255,120,112,.5); }
+.viewer-foot .btn:disabled { opacity: .38; }
+
 /* toast */
 .toast { position: absolute; left: 50%; bottom: 68px; transform: translateX(-50%) translateY(8px); opacity: 0; pointer-events: none; display: flex; align-items: center; gap: 8px; padding: 9px 14px; border-radius: 11px; background: var(--toast); color: var(--text); border: 1px solid var(--border2); box-shadow: 0 10px 34px rgba(0,0,0,.36); font-size: 12.5px; font-weight: 500; z-index: 60; transition: opacity .18s ease, transform .18s ease; white-space: nowrap; }
 .toast.on { opacity: 1; transform: translateX(-50%) translateY(0); }
@@ -484,11 +574,29 @@ body.narrow .start-drop { margin-top: 11px; }
 body.narrow .start-meta { margin-top: 9px; }
 body.narrow .act { padding: 0 7px; font-size: 11.5px; }
 body.narrow .act kbd { display: none; }
-body.narrow .sheet { width: min(700px, 100%); height: min(540px, 100%); }
+body.narrow .sheet { width: min(820px, 100%); height: min(560px, 100%); }
 body.narrow .sheet-head { padding-top: 13px; }
 body.narrow .sheet-foot { height: 52px; }
-body.narrow .tile-meta { display: none; }
-body.narrow .tile-art { aspect-ratio: 16 / 10; }
+body.narrow .source-list { width: 256px; padding-left: 7px; padding-right: 7px; }
+body.narrow .clip-row, body.narrow .file-row { gap: 7px; padding: 5px 5px 5px 6px; }
+body.narrow .row-thumb { width: 52px; height: 40px; }
+body.narrow .clip-name { font-size: 11.5px; }
+body.narrow .clip-meta { font-size: 9.5px; }
+body.narrow .in-canvas-pill { display: none; }
+body.narrow .pv-hint { display: none; }
+body.narrow .pv-head { padding: 9px 10px 6px 12px; }
+body.narrow .pv-full-btn { padding: 0 7px; font-size: 11px; }
+body.narrow .pv-foot { padding: 6px 8px 7px 10px; gap: 6px; }
+body.narrow .pv-zoom-val { min-width: 48px; }
+body.narrow .viewer-hint { display: none; }
+body.narrow .viewer-foot { gap: 6px; padding: 0 10px; height: 66px; }
+body.narrow .viewer-stage { bottom: 78px; top: 56px; }
+body.narrow .viewer-nav { width: 34px; height: 48px; }
+body.narrow .viewer-nav.prev { left: 8px; }
+body.narrow .viewer-nav.next { right: 8px; }
+body.narrow .viewer-scroll { padding: 12px 50px; }
+body.narrow .viewer-top { padding: 0 10px; height: 52px; gap: 7px; }
+body.narrow .viewer-sub { display: none; }
 @media (prefers-reduced-motion: reduce) { * { animation-duration: .001ms !important; transition-duration: .001ms !important; } }
 </style>
 </head>
@@ -521,12 +629,13 @@ body.narrow .tile-art { aspect-ratio: 16 / 10; }
     <symbol id="i-download" viewBox="0 0 20 20"><path d="M10 3.5v9M6.6 9l3.4 3.4L13.4 9M4 15.5h12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-desktop" viewBox="0 0 20 20"><rect x="2.8" y="3.8" width="14.4" height="10" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M7 16.5h6M10 13.8v2.7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
     <symbol id="i-doc" viewBox="0 0 20 20"><path d="M5 2.8h6l4 4v10.4H5V2.8z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M11 2.8v4h4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></symbol>
+    <symbol id="i-expand" viewBox="0 0 20 20"><path d="M4 8.2V4h4.2M16 8.2V4h-4.2M4 11.8V16h4.2M16 11.8V16h-4.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   </defs>
 </svg>
 
 <div class="proto">
   <div class="stagebar">
-    <b>Typeflux · 拼接图片</b><span class="vtag">高保真交互稿 v1</span>
+    <b>Typeflux · 拼接图片</b><span class="vtag">高保真交互稿 v1.1 · 大图预览</span>
     <button class="pill on" data-screen="launcher">① 超级搜索</button>
     <button class="pill" data-screen="start">② 开始拼接</button>
     <button class="pill" data-screen="clipboard">③ 从剪贴板选择</button>
@@ -688,6 +797,7 @@ body.narrow .tile-art { aspect-ratio: 16 / 10; }
       <div class="sheet-overlay" id="sheetOverlay" hidden>
         <div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-label="添加图片"></div>
       </div>
+      <div class="viewer-layer" id="viewerLayer" tabindex="-1" role="dialog" aria-modal="true" aria-label="查看大图" hidden></div>
       <div class="file-dialog-layer" id="fileDialogLayer" hidden></div>
       <div class="toast" id="toast" role="status" aria-live="polite"></div>
     </div>
@@ -916,6 +1026,8 @@ const state = {
   screen: 'launcher', sheet: null, sheetTab: 'clipboard', sheetBusy: false, busyToken: 0,
   clipboardEmpty: false, pendingClip: [], pendingFiles: [], localFiles: {},
   fileDialog: false, fileDialogPicked: [],
+  previewKey: null, previewZoom: null, previewFit: 1,
+  viewer: false, viewerKey: null, viewerZoom: null, viewerFit: 1,
   images: [], selected: null, settings: DEFAULT_SETTINGS(), manual: {},
   history: [], future: [], sliderActive: false, drag: null,
   scale: 1, cw: 0, ch: 0, toastTimer: 0
@@ -941,8 +1053,8 @@ const CUSTOM_COLORS = ['#6d77ff', '#ff7a59', '#2fb89a', '#f2b84b', '#e86aa6', '#
 const CAPTIONS = {
   launcher: '<b>超级搜索入口：</b>输入 <code>拼接</code>、<code>拼图</code> 或 <code>pj</code>，按 <code>↩</code> 打开独立的「拼接图片」窗口。原有 <code>pj</code> / <code>拼图</code> 保留，新增 <code>拼接</code> 作为更顺口的触发词。',
   start: '<b>开始页：</b>把「剪贴板」与「文件」并列为两个主入口。点击任一卡片继续；也可以把本地图片拖到窗口，或按 <code>⌘N</code> 截一张加入。',
-  clipboard: '<b>从剪贴板选择：</b>点击缩略图多选，按选择顺序编号，底部统一「加入拼接」。已加入画布的同张图片显示「已在画布」，自动跳过；<code>esc</code> 关闭，<code>↩</code> 确认。',
-  files: '<b>从文件选择：</b>点「浏览文件…」打开系统文件选择器（原型中用系统面板示意）。选中后先在「已选文件」里预览，再点「加入拼接」确认才进入画布。',
+  clipboard: '<b>从剪贴板选择：</b>左侧列表点任意一行，右侧立即显示大图；点圆形勾选或按 <code>空格</code> 才决定是否加入，按选择顺序编号。可缩放、1:1 查看、拖拽平移，或按「全屏查看」/ <code>F</code> 全屏逐张查看（<code>←</code> <code>→</code> 切换）。已加入画布的同张图片仍可点开看大图，但不会重复勾选；<code>esc</code> 关闭，<code>↩</code> 确认。',
+  files: '<b>从文件选择：</b>点「浏览文件…」打开系统文件选择器（原型中用系统面板示意）。选中的文件先进入左侧待加入列表，右侧直接看大图并可全屏逐张确认；移除或确认后再点「加入拼接」才进入画布。',
   'clip-empty': '<b>空剪贴板：</b>直接说明原因，并把「选择文件」作为明确退路；点击后切到文件页，不让人卡在空列表。',
   workspace: '<b>拼接工作台：</b>加入后进入编辑器；点左上「+ 添加」再次打开同一个选择面板。拖动移动，拖右下角等比缩放，拖上下边缘裁切；<code>⌘Z</code> / <code>⇧⌘Z</code> 覆盖手动调整、布局与背景。'
 };
@@ -1002,6 +1114,15 @@ function fileItemByKey(key) { return FILE_MAP[key] || state.localFiles[key] || n
 function clipToImage(c) { return { key: c.key, kind: c.kind, name: c.name, dims: c.dims, w: c.w, h: c.h, source: 'clipboard' }; }
 function fileToImage(f) { return { key: f.key, kind: f.kind, name: f.name, dims: f.dims, w: f.w, h: f.h, src: f.src || null, source: 'file' }; }
 function itemArt(item) { return item.src ? `<img src="${escapeAttr(item.src)}" alt="${escapeAttr(item.name)}" draggable="false">` : artSVG(item.kind); }
+function itemDims(item) {
+  const m = String(item.dims || '').match(/(\d+)\s*[×x]\s*(\d+)/);
+  if (m) return { w: Number(m[1]), h: Number(m[2]) };
+  return { w: item.w || 640, h: item.h || 480 };
+}
+function itemMetaLine(item, isClip) {
+  const dims = item.dims.includes('×') ? `${item.dims} px` : item.dims;
+  return isClip ? `${dims} · ${item.time} · 剪贴板` : `${dims} · 本地文件`;
+}
 
 /* ============================================================
    Launcher
@@ -1041,6 +1162,8 @@ function go(screen) {
   state.busyToken++;
   state.sheet = null; state.sheetBusy = false; state.fileDialog = false; state.fileDialogPicked = [];
   state.pendingClip = []; state.pendingFiles = []; state.drag = null; closeColorPop();
+  state.previewKey = null; state.previewZoom = null; state.previewFit = 1;
+  state.viewer = false; state.viewerKey = null; state.viewerZoom = null; state.viewerFit = 1;
   state.history = []; state.future = [];
   const desk = $('#desk'), launch = $('#launcherLayer'), bg = $('#bgApp'), win = $('#win');
   if (screen === 'launcher') {
@@ -1084,27 +1207,54 @@ function updateCaption(forceKey) {
    Sheet: open / close / render
    ============================================================ */
 function openSheet(tab) {
-  if ((tab || 'clipboard') === 'clipboard' && state.screen !== 'clip-empty') state.clipboardEmpty = false;
-  state.sheet = tab; state.sheetTab = tab || 'clipboard';
+  const t = tab || 'clipboard';
+  if (t === 'clipboard' && state.screen !== 'clip-empty') state.clipboardEmpty = false;
+  state.busyToken++;
+  state.sheet = t; state.sheetTab = t;
   state.pendingClip = []; state.pendingFiles = []; state.sheetBusy = false; state.fileDialog = false;
+  state.previewKey = null; state.previewZoom = null; state.previewFit = 1;
+  state.viewer = false; state.viewerKey = null; state.viewerZoom = null; state.viewerFit = 1;
   renderSheet(); updateStageActive(); updateCaption();
   closeColorPop();
 }
 function closeSheet() {
   if (state.sheetBusy) return;
+  state.busyToken++;
   state.sheet = null; state.sheetTab = 'clipboard'; state.fileDialog = false; state.fileDialogPicked = [];
   state.pendingClip = []; state.pendingFiles = []; state.drag = null;
+  state.previewKey = null; state.previewZoom = null; state.previewFit = 1;
+  state.viewer = false; state.viewerKey = null; state.viewerZoom = null; state.viewerFit = 1;
   renderSheet(); renderFileDialog(); updateStageActive(); updateCaption();
   if (state.images.length === 0) renderAll();
 }
 function sheetCount() { return state.sheetTab === 'clipboard' ? state.pendingClip.length : state.pendingFiles.length; }
 function sheetCapacity() { return Math.max(0, 20 - state.images.length); }
+function sheetList() {
+  if (state.sheetTab === 'clipboard') return state.clipboardEmpty ? [] : CLIP;
+  return state.pendingFiles.map(fileItemByKey).filter(Boolean);
+}
+function sheetItemByKey(key) { return sheetList().find(it => it.key === key) || null; }
+function ensurePreviewKey() {
+  const list = sheetList();
+  if (!list.length) { state.previewKey = null; state.previewZoom = null; return null; }
+  let item = list.find(it => it.key === state.previewKey);
+  if (!item) { item = list[0]; state.previewKey = item.key; state.previewZoom = null; }
+  return item;
+}
+function currentSheetItem() { return sheetItemByKey(state.previewKey) || ensurePreviewKey(); }
+function previewScaleNow() { return state.previewZoom == null ? (state.previewFit || 1) : state.previewZoom; }
+function nextZoom(cur, dir) {
+  const steps = [0.1, 0.15, 0.25, 0.33, 0.5, 0.67, 0.75, 1, 1.25, 1.5, 2, 3];
+  if (dir > 0) return steps.find(v => v > cur + 0.005) || 3;
+  return [...steps].reverse().find(v => v < cur - 0.005) || 0.1;
+}
 function togglePendingClip(key) {
   const c = CLIP_MAP[key]; if (!c || isClipInCanvas(key) || state.sheetBusy) return;
   const idx = state.pendingClip.indexOf(key);
   if (idx >= 0) { state.pendingClip.splice(idx, 1); }
   else if (state.images.length + state.pendingClip.length >= 20) { showToast('最多添加 20 张图片'); return; }
   else { state.pendingClip.push(key); }
+  if (state.previewKey !== key) { state.previewKey = key; state.previewZoom = null; }
   renderSheet();
 }
 function togglePendingFile(key) {
@@ -1115,6 +1265,20 @@ function togglePendingFile(key) {
   else state.pendingFiles.push(key);
   renderSheet();
 }
+function removePendingFile(key) {
+  if (state.sheetBusy) return;
+  const idx = state.pendingFiles.indexOf(key); if (idx < 0) return;
+  state.pendingFiles = state.pendingFiles.filter(k => k !== key);
+  if (!state.pendingFiles.length) {
+    state.previewKey = null; state.previewZoom = null;
+    state.viewer = false; state.viewerKey = null; state.viewerZoom = null;
+  } else if (state.previewKey === key || state.viewerKey === key) {
+    const nextKey = state.pendingFiles[Math.min(idx, state.pendingFiles.length - 1)];
+    state.previewKey = nextKey; state.viewerKey = nextKey;
+    state.previewZoom = null; state.viewerZoom = null;
+  }
+  renderSheet(); updateStageActive(); updateCaption();
+}
 function selectAllClipboard() {
   const available = CLIP.filter(c => !isClipInCanvas(c.key)).map(c => c.key);
   const cap = sheetCapacity();
@@ -1124,13 +1288,15 @@ function selectAllClipboard() {
 }
 function addPendingToCanvas() {
   if (state.sheetBusy || sheetCount() === 0) return;
-  state.sheetBusy = true; const token = ++state.busyToken; renderSheet();
+  state.sheetBusy = true; const token = ++state.busyToken;
+  state.viewer = false; state.viewerKey = null; state.viewerZoom = null;
+  renderSheet();
   const tab = state.sheetTab;
   const newImages = tab === 'clipboard'
     ? state.pendingClip.map(k => CLIP_MAP[k]).filter(c => c && !isClipInCanvas(c.key)).map(clipToImage)
     : state.pendingFiles.map(k => fileItemByKey(k)).filter(f => f && !f.disabled && !isFileInCanvas(f.name)).map(fileToImage);
   setTimeout(() => {
-    if (token !== state.busyToken || state.sheet !== tab) return;
+    if (token !== state.busyToken || !state.sheet) return;
     state.sheetBusy = false;
     if (!newImages.length) { renderSheet(); return; }
     pushHistory();
@@ -1138,13 +1304,145 @@ function addPendingToCanvas() {
     if (!state.selected || !state.images.some(i => i.key === state.selected)) state.selected = newImages[0].key;
     state.manual = {};
     state.sheet = null; state.pendingClip = []; state.pendingFiles = []; state.sheetTab = 'clipboard';
+    state.previewKey = null; state.previewZoom = null; state.previewFit = 1;
+    state.viewer = false; state.viewerKey = null; state.viewerZoom = null; state.viewerFit = 1;
     renderAll();
     showToast(`已加入 ${newImages.length} 张图片`);
   }, 320);
 }
+function navigatePreview(delta) {
+  if (!state.sheet || state.sheetBusy) return;
+  const list = sheetList(); if (!list.length) return;
+  let idx = list.findIndex(it => it.key === state.previewKey); if (idx < 0) idx = 0;
+  const next = Math.max(0, Math.min(list.length - 1, idx + delta));
+  if (next === idx) return;
+  state.previewKey = list[next].key; state.previewZoom = null;
+  renderSheet();
+}
+function togglePreviewSelection() {
+  if (!state.sheet || state.sheetBusy) return;
+  const item = currentSheetItem(); if (!item) return;
+  if (state.sheetTab === 'clipboard') togglePendingClip(item.key);
+}
+function openViewer(key) {
+  if (!state.sheet || state.sheetBusy) return;
+  const list = sheetList(); if (!list.length) return;
+  const k = key || state.previewKey || list[0].key;
+  if (!list.some(it => it.key === k)) return;
+  state.previewKey = k; state.previewZoom = null;
+  state.viewer = true; state.viewerKey = k; state.viewerZoom = null;
+  renderSheet();
+}
+function closeViewer() {
+  if (!state.viewer) return;
+  state.viewer = false; state.viewerKey = null; state.viewerZoom = null;
+  renderViewer();
+  if (state.sheet) {
+    const row = $('#sheet .clip-row.active, #sheet .file-row.active');
+    if (row) row.focus({ preventScroll: true });
+  }
+}
+function navigateViewer(delta) {
+  if (!state.sheet || state.sheetBusy || !state.viewer) return;
+  const list = sheetList(); if (!list.length) return;
+  let idx = list.findIndex(it => it.key === (state.viewerKey || state.previewKey)); if (idx < 0) idx = 0;
+  const next = Math.max(0, Math.min(list.length - 1, idx + delta));
+  if (next === idx) return;
+  const key = list[next].key;
+  state.viewerKey = key; state.previewKey = key;
+  state.viewerZoom = null; state.previewZoom = null;
+  renderSheet();
+}
+function toggleViewerItem() {
+  if (!state.sheet || state.sheetBusy) return;
+  const key = state.viewerKey; if (!key) return;
+  if (state.sheetTab === 'clipboard') togglePendingClip(key);
+  else removePendingFile(key);
+}
+function zoomPreview(mode, dir) {
+  const item = currentSheetItem(); if (!item) return;
+  if (mode === 'fit') state.previewZoom = null;
+  else if (mode === 'actual') state.previewZoom = 1;
+  else state.previewZoom = nextZoom(previewScaleNow(), dir);
+  renderSheet();
+}
+function zoomViewer(mode, dir) {
+  if (!state.viewer) return;
+  if (mode === 'fit') state.viewerZoom = null;
+  else if (mode === 'actual') state.viewerZoom = 1;
+  else state.viewerZoom = nextZoom(state.viewerZoom == null ? (state.viewerFit || 1) : state.viewerZoom, dir);
+  renderViewer();
+}
+function layoutPreview() {
+  const view = $('#pvView'), art = $('#pvArt'), val = $('#pvZoomVal');
+  if (!view || !art) return;
+  const item = currentSheetItem(); if (!item) return;
+  const d = itemDims(item);
+  const availW = Math.max(40, view.clientWidth - 24), availH = Math.max(40, view.clientHeight - 24);
+  const fit = Math.min(availW / d.w, availH / d.h, 1);
+  state.previewFit = fit;
+  const scale = state.previewZoom == null ? fit : state.previewZoom;
+  view.classList.toggle('can-pan', d.w * scale + 24 > view.clientWidth + 1 || d.h * scale + 24 > view.clientHeight + 1);
+  art.style.width = `${Math.max(1, d.w * scale).toFixed(1)}px`;
+  art.style.height = `${Math.max(1, d.h * scale).toFixed(1)}px`;
+  if (val) val.textContent = state.previewZoom == null ? `适应 ${Math.round(scale * 100)}%` : `${Math.round(scale * 100)}%`;
+  $$('#sheet [data-pzoom]').forEach(b => {
+    const m = b.dataset.pzoom;
+    b.classList.toggle('on', (m === 'actual' && state.previewZoom === 1) || (m === 'fit' && state.previewZoom == null));
+  });
+}
+function layoutViewer() {
+  const stage = $('#viewerStage'), art = $('#viewerArt'), val = $('#viewerZoomVal');
+  if (!stage || !art) return;
+  const item = sheetItemByKey(state.viewerKey); if (!item) return;
+  const d = itemDims(item);
+  const padW = document.body.classList.contains('narrow') ? 100 : 184;
+  const availW = Math.max(40, stage.clientWidth - padW - 24), availH = Math.max(40, stage.clientHeight - 28);
+  const fit = Math.min(availW / d.w, availH / d.h, 1);
+  state.viewerFit = fit;
+  const scale = state.viewerZoom == null ? fit : state.viewerZoom;
+  stage.classList.toggle('can-pan', d.w * scale + padW > stage.clientWidth + 1 || d.h * scale + 28 > stage.clientHeight + 1);
+  art.style.width = `${Math.max(1, d.w * scale).toFixed(1)}px`;
+  art.style.height = `${Math.max(1, d.h * scale).toFixed(1)}px`;
+  if (val) val.textContent = state.viewerZoom == null ? `适应 ${Math.round(scale * 100)}%` : `${Math.round(scale * 100)}%`;
+  $$('#viewerLayer [data-vzoom]').forEach(b => {
+    const m = b.dataset.vzoom;
+    b.classList.toggle('on', (m === 'actual' && state.viewerZoom === 1) || (m === 'fit' && state.viewerZoom == null));
+  });
+}
+function renderPreviewPane(item) {
+  if (!item) return '';
+  const isClip = state.sheetTab === 'clipboard';
+  const added = isClip && isClipInCanvas(item.key);
+  const selected = isClip && state.pendingClip.includes(item.key);
+  const order = isClip ? state.pendingClip.indexOf(item.key) + 1 : state.pendingFiles.indexOf(item.key) + 1;
+  const toggle = isClip
+    ? `<button class="btn pv-toggle ${selected ? 'selected' : added ? '' : 'primary'}" id="pvToggle" ${added ? 'disabled' : ''}>${ic(added || selected ? 'check' : 'plus')}<span>${added ? '已在画布' : selected ? `已选 · 第 ${order} 张` : '加入拼接'}</span></button>`
+    : `<button class="btn pv-remove" id="pvRemove" data-remove-file="${item.key}">${ic('x')}<span>移出列表</span></button>`;
+  return `<div class="preview-pane">
+    <div class="pv-head">
+      <div class="pv-title-wrap"><div class="pv-name">${escapeHTML(item.name)}</div><div class="pv-meta">${escapeHTML(itemMetaLine(item, isClip))}</div></div>
+      <button class="btn pv-full-btn" id="pvFullBtn" data-open-viewer="${item.key}" title="全屏查看大图（F）">${ic('expand')}全屏查看</button>
+    </div>
+    <div class="pv-view" id="pvView" title="双击查看大图">
+      <div class="pv-scroll"><div class="pv-art" id="pvArt">${mediaMarkup(item)}</div></div>
+    </div>
+    <div class="pv-foot">
+      <div class="pv-zoom">
+        <button class="zbtn" data-pzoom="out" aria-label="缩小">${ic('minus')}</button>
+        <span class="pv-zoom-val" id="pvZoomVal">适应</span>
+        <button class="zbtn" data-pzoom="in" aria-label="放大">${ic('plus')}</button>
+        <button class="ztext" data-pzoom="fit">适应</button>
+        <button class="ztext" data-pzoom="actual">1:1</button>
+      </div>
+      <span class="pv-hint">${isClip ? '空格勾选 · 双击看大图' : '大图确认后加入 · 双击全屏'}</span>
+      ${toggle}
+    </div>
+  </div>`;
+}
 function renderSheet() {
   const overlay = $('#sheetOverlay'); const sheet = $('#sheet');
-  if (!state.sheet) { overlay.hidden = true; sheet.innerHTML = ''; return; }
+  if (!state.sheet) { overlay.hidden = true; sheet.innerHTML = ''; renderViewer(); return; }
   overlay.hidden = false;
   const tab = state.sheetTab;
   const existingClip = CLIP.filter(c => isClipInCanvas(c.key)).length;
@@ -1156,7 +1454,7 @@ function renderSheet() {
     </div>
     <span class="tabs-note">最多 ${20 - state.images.length} 张 · 按选择顺序加入</span>
   </div>`;
-  let bodyHtml = '';
+  let bodyHtml = ''; let split = false;
   if (state.sheetBusy) {
     bodyHtml = `<div class="empty-source"><div class="empty-art"><div class="spinner" style="width:20px;height:20px;border-color:rgba(127,127,127,.3);border-top-color:var(--accent)"></div></div><h3>正在加入图片…</h3><p>原图只在本机读取和排版。</p></div>`;
   } else if (tab === 'clipboard') {
@@ -1168,61 +1466,138 @@ function renderSheet() {
         <button class="btn primary" id="emptyPickFiles">${ic('folder')}选择文件…</button>
       </div>`;
     } else {
+      split = true;
+      const active = ensurePreviewKey();
       const available = CLIP.filter(c => !isClipInCanvas(c.key));
       const allSelected = available.length > 0 && state.pendingClip.length >= Math.min(available.length, sheetCapacity());
-      const groups = ['今天', '昨天'];
-      let gridHtml = '';
-      groups.forEach(group => {
+      let rowsHtml = '';
+      ['今天', '昨天'].forEach(group => {
         const list = CLIP.filter(c => c.group === group);
         if (!list.length) return;
-        gridHtml += `<div class="group-label">${group}</div><div class="tile-grid">${list.map(c => {
-          const added = isClipInCanvas(c.key); const selected = state.pendingClip.includes(c.key); const order = state.pendingClip.indexOf(c.key) + 1;
-          return `<button class="src-tile ${selected ? 'selected' : ''} ${added ? 'added' : ''}" data-clip="${c.key}" ${added ? 'disabled' : ''} aria-pressed="${selected}">
-            <div class="tile-art">${mediaMarkup(c)}
-              ${added ? `<span class="added-pill">${ic('check')}已在画布</span>` : `<span class="pick-circle"></span>${selected ? `<span class="order">${order}</span>` : ''}`}
-            </div>
-            <div class="tile-cap"><div class="tile-name">${escapeHTML(c.name)}</div><div class="tile-meta">${escapeHTML(c.dims)} · ${escapeHTML(c.time)}</div></div>
-          </button>`;
-        }).join('')}</div>`;
+        rowsHtml += `<div class="group-label">${group}</div>` + list.map(c => {
+          const added = isClipInCanvas(c.key);
+          const selected = state.pendingClip.includes(c.key);
+          const order = state.pendingClip.indexOf(c.key) + 1;
+          const rowActive = active && active.key === c.key;
+          const pick = added
+            ? `<button class="pick added" disabled aria-label="已在画布" title="已在画布">${ic('check')}</button>`
+            : `<button class="pick ${selected ? 'checked' : ''}" data-toggle-clip="${c.key}" aria-pressed="${selected}" aria-label="${selected ? `取消选择 ${escapeAttr(c.name)}` : `选择 ${escapeAttr(c.name)}`}" title="${selected ? `已选第 ${order} 张，点击取消` : '加入选择'}">${selected ? order : ''}</button>`;
+          return `<div class="clip-row ${rowActive ? 'active' : ''}${added ? ' is-added' : ''}" data-clip="${c.key}" role="button" tabindex="0" aria-label="预览 ${escapeAttr(c.name)}">
+            ${pick}
+            <div class="row-thumb">${mediaMarkup(c)}</div>
+            <div class="clip-info"><div class="clip-name">${escapeHTML(c.name)}</div><div class="clip-meta">${escapeHTML(c.dims)} · ${escapeHTML(c.time)}</div></div>
+            <div class="row-tail">${added ? `<span class="in-canvas-pill">${ic('check')}已在画布</span>` : ''}<button class="row-zoom" data-open-viewer="${c.key}" aria-label="全屏查看 ${escapeAttr(c.name)}" title="全屏查看">${ic('expand')}</button></div>
+          </div>`;
+        }).join('');
       });
-      bodyHtml = `<div class="clip-head"><span class="ch-title">最近复制的图片${existingClip ? ` · 已在画布 ${existingClip} 张` : ''}</span><button class="text-btn" id="selectAllClip" ${sheetCapacity() === 0 ? 'disabled' : ''}>${allSelected ? '清除选择' : '全选'}</button></div>${gridHtml}`;
+      bodyHtml = `<div class="source-split">
+        <div class="source-list">
+          <div class="clip-head"><span class="ch-title">最近复制的图片${existingClip ? ` · 已在画布 ${existingClip} 张` : ''}</span><button class="text-btn" id="selectAllClip" ${sheetCapacity() === 0 ? 'disabled' : ''}>${allSelected ? '清除选择' : '全选'}</button></div>
+          ${rowsHtml}
+        </div>
+        ${renderPreviewPane(active)}
+      </div>`;
     }
   } else {
     if (!state.pendingFiles.length) {
       bodyHtml = `<div class="file-empty"><div class="dropzone" id="fileDropzone">
         <div class="dz-art">${ic('folder')}</div>
         <h3>选择本地图片</h3>
-        <p>支持一次选择多张图片；选好后仍可在这里确认和移除。</p>
+        <p>支持一次选择多张图片；选好后先在右侧看大图确认，再决定是否加入。</p>
         <button class="btn primary" id="browseFilesBtn">${ic('folder')}浏览文件…</button>
         <div class="formats">PNG · JPG · HEIC · WebP · GIF · 也可以直接拖入图片</div>
       </div></div>`;
     } else {
+      split = true;
+      const active = ensurePreviewKey();
       const items = state.pendingFiles.map(fileItemByKey).filter(Boolean);
-      bodyHtml = `<div class="file-selected-head"><span class="fs-title">已选文件（${items.length}）</span><button class="text-btn" id="browseFilesBtn">${ic('plus')} 继续选择文件…</button></div>
-        <div class="tile-grid">${items.map((f, i) => `<div class="src-tile selected" data-file-card="${f.key}" role="button" tabindex="0">
-          <div class="tile-art">${mediaMarkup(f)}<span class="order left">${i + 1}</span><span class="remove-badge" data-remove-file="${f.key}" role="button" aria-label="移除">${ic('x')}</span></div>
-          <div class="tile-cap"><div class="tile-name">${escapeHTML(f.name)}</div><div class="tile-meta">${escapeHTML(f.dims)}</div></div>
-        </div>`).join('')}</div>
-        <div class="file-more-drop" id="fileDropzone">${ic('upload')}把更多图片拖到这里，或继续浏览文件</div>`;
+      const rows = items.map((f, i) => {
+        const rowActive = active && active.key === f.key;
+        return `<div class="file-row ${rowActive ? 'active' : ''}" data-file-row="${f.key}" role="button" tabindex="0" aria-label="预览 ${escapeAttr(f.name)}">
+          <span class="row-num">${i + 1}</span>
+          <div class="row-thumb">${mediaMarkup(f)}</div>
+          <div class="clip-info"><div class="clip-name">${escapeHTML(f.name)}</div><div class="clip-meta">${escapeHTML(f.dims)}</div></div>
+          <div class="row-tail">
+            <button class="row-zoom" data-open-viewer="${f.key}" aria-label="全屏查看 ${escapeAttr(f.name)}" title="全屏查看">${ic('expand')}</button>
+            <button class="row-remove" data-remove-file="${f.key}" aria-label="移除 ${escapeAttr(f.name)}" title="移出列表">${ic('x')}</button>
+          </div>
+        </div>`;
+      }).join('');
+      bodyHtml = `<div class="source-split">
+        <div class="source-list">
+          <div class="file-selected-head"><span class="fs-title">已选文件（${items.length}）</span><button class="text-btn" id="browseFilesBtn">${ic('plus')} 继续选择文件…</button></div>
+          ${rows}
+          <div class="file-more-drop" id="fileDropzone">${ic('upload')}把更多图片拖到这里，或继续浏览文件</div>
+        </div>
+        ${renderPreviewPane(active)}
+      </div>`;
     }
   }
   const count = sheetCount();
-  const footNote = count ? '会按编号顺序加入' : '选好图片后一次加入';
+  const footNote = count ? '会按编号顺序加入' : '点图看大图，勾选后再加入';
   const primaryLabel = state.sheetBusy ? `<span class="spinner"></span>正在加入…` : `加入拼接${count ? ` (${count})` : ''}`;
   sheet.innerHTML = `
     <div class="sheet-head">
       <div class="sheet-ico">${ic('image')}</div>
-      <div class="sheet-title-wrap"><div class="sheet-title">添加图片</div><div class="sheet-sub">从剪贴板选最近复制的内容，或选择本地文件。确认后才改动画布。</div></div>
+      <div class="sheet-title-wrap"><div class="sheet-title">添加图片</div><div class="sheet-sub">从剪贴板或文件选图。点左侧任意图片看大图，确认后勾选再加入。</div></div>
       <button class="sheet-close" id="sheetClose" aria-label="关闭" ${state.sheetBusy ? 'disabled' : ''}>${ic('x')}</button>
     </div>
     ${tabsHtml}
-    <div class="sheet-body">${bodyHtml}</div>
+    <div class="sheet-body${split ? ' split' : ''}">${bodyHtml}</div>
     <div class="sheet-foot">
       <div class="selection"><span>已选 <b>${count}</b> 张</span><span class="sel-dot"></span><span class="sel-note">${footNote}</span></div>
       <span class="sp"></span>
       <button class="btn" id="sheetCancel" ${state.sheetBusy ? 'disabled' : ''}>取消</button>
       <button class="btn primary" id="sheetAdd" ${count === 0 || state.sheetBusy ? 'disabled' : ''}>${primaryLabel}</button>
     </div>`;
+  layoutPreview();
+  renderViewer();
+}
+function renderViewer() {
+  const layer = $('#viewerLayer');
+  if (!layer) return;
+  if (!state.sheet || state.sheetBusy || !state.viewer) { layer.hidden = true; layer.innerHTML = ''; return; }
+  const list = sheetList();
+  if (!list.length) { state.viewer = false; layer.hidden = true; layer.innerHTML = ''; return; }
+  let idx = list.findIndex(it => it.key === state.viewerKey);
+  if (idx < 0) idx = 0;
+  const item = list[idx];
+  state.viewerKey = item.key; state.previewKey = item.key;
+  const isClip = state.sheetTab === 'clipboard';
+  const added = isClip && isClipInCanvas(item.key);
+  const selected = isClip && state.pendingClip.includes(item.key);
+  const order = isClip ? state.pendingClip.indexOf(item.key) + 1 : state.pendingFiles.indexOf(item.key) + 1;
+  const count = sheetCount();
+  const toggleBtn = isClip
+    ? `<button class="btn viewer-toggle ${selected ? 'selected' : ''}" id="viewerToggle" ${added ? 'disabled' : ''}>${ic(added || selected ? 'check' : 'plus')}<span>${added ? '已在画布' : selected ? `已选 · 第 ${order} 张` : '加入拼接'}</span></button>`
+    : `<button class="btn viewer-toggle danger" id="viewerToggle">${ic('x')}<span>移出列表</span></button>`;
+  const addLabel = count === 0 ? '加入拼接' : `加入拼接 (${count})`;
+  layer.hidden = false;
+  layer.innerHTML = `
+    <div class="viewer-top">
+      <div class="viewer-title">${escapeHTML(item.name)}<span class="viewer-sub">${escapeHTML(itemMetaLine(item, isClip))}</span></div>
+      <span class="viewer-count">${idx + 1} / ${list.length}</span>
+      <button class="viewer-close" id="viewerClose" aria-label="返回选择">${ic('x')}<span>返回选择</span><kbd>Esc</kbd></button>
+    </div>
+    <div class="viewer-stage" id="viewerStage">
+      <div class="viewer-scroll"><div class="viewer-art" id="viewerArt">${mediaMarkup(item)}</div></div>
+    </div>
+    <button class="viewer-nav prev" id="viewerPrev" aria-label="上一张" title="上一张（←）" ${idx === 0 ? 'disabled' : ''}>${ic('left')}</button>
+    <button class="viewer-nav next" id="viewerNext" aria-label="下一张" title="下一张（→）" ${idx === list.length - 1 ? 'disabled' : ''}>${ic('right')}</button>
+    <div class="viewer-foot">
+      <div class="viewer-hint"><kbd>←</kbd><kbd>→</kbd> 切换 · ${isClip ? '<kbd>空格</kbd> 勾选 · ' : ''}<kbd>Esc</kbd> 返回 · 双击画面 1:1</div>
+      <div class="viewer-zoom">
+        <button class="zbtn" data-vzoom="out" aria-label="缩小">${ic('minus')}</button>
+        <span class="viewer-zoom-val" id="viewerZoomVal">适应</span>
+        <button class="zbtn" data-vzoom="in" aria-label="放大">${ic('plus')}</button>
+        <button class="ztext" data-vzoom="fit">适应</button>
+        <button class="ztext" data-vzoom="actual">1:1</button>
+      </div>
+      ${toggleBtn}
+      <button class="btn primary" id="viewerAdd" ${count === 0 ? 'disabled' : ''}>${addLabel}</button>
+    </div>`;
+  layoutViewer();
+  layer.focus({ preventScroll: true });
 }
 
 /* fake native file dialog */
@@ -1230,7 +1605,13 @@ function openFileDialog() { state.fileDialog = true; state.fileDialogPicked = st
 function closeFileDialog() { state.fileDialog = false; state.fileDialogPicked = []; renderFileDialog(); }
 function confirmFileDialog() {
   if (!state.fileDialogPicked.length) return;
-  for (const k of state.fileDialogPicked) { if (!state.pendingFiles.includes(k) && !isFileInCanvas(FILE_MAP[k]?.name || '')) state.pendingFiles.push(k); }
+  const picked = state.fileDialogPicked.slice();
+  for (const k of picked) { if (!state.pendingFiles.includes(k) && !isFileInCanvas(FILE_MAP[k]?.name || '')) state.pendingFiles.push(k); }
+  if (!state.pendingFiles.length) state.previewKey = null;
+  else if (!state.pendingFiles.includes(state.previewKey)) {
+    state.previewKey = picked.find(k => state.pendingFiles.includes(k)) || state.pendingFiles[state.pendingFiles.length - 1];
+    state.previewZoom = null;
+  }
   closeFileDialog(); renderSheet();
 }
 function renderFileDialog() {
@@ -1574,7 +1955,10 @@ async function addRealFileList(fileList) {
     const item = { key, kind: 'custom', name: file.name, dims: `${dims.w} × ${dims.h}`, w: dims.w, h: dims.h, src };
     state.localFiles[key] = item; return key;
   }));
+  state.busyToken++;
   state.pendingFiles = items; state.sheet = 'files'; state.sheetTab = 'files'; state.sheetBusy = false;
+  state.previewKey = items[0] || null; state.previewZoom = null; state.previewFit = 1;
+  state.viewer = false; state.viewerKey = null; state.viewerZoom = null; state.viewerFit = 1;
   renderSheet(); updateStageActive(); updateCaption();
 }
 
@@ -1662,17 +2046,69 @@ function wireEvents() {
 
   // sheet delegation
   $('#sheet').addEventListener('click', e => {
-    const tab = e.target.closest('[data-sheet-tab]'); if (tab) { state.sheetTab = tab.dataset.sheetTab; renderSheet(); updateStageActive(); return; }
+    const tab = e.target.closest('[data-sheet-tab]'); if (tab) { state.sheetTab = tab.dataset.sheetTab; state.previewKey = null; state.previewZoom = null; renderSheet(); updateStageActive(); return; }
     if (e.target.closest('#sheetClose') || e.target.closest('#sheetCancel')) { closeSheet(); return; }
     if (e.target.closest('#sheetAdd')) { addPendingToCanvas(); return; }
     if (e.target.closest('#selectAllClip')) { selectAllClipboard(); return; }
-    if (e.target.closest('#emptyPickFiles')) { state.sheetTab = 'files'; renderSheet(); updateStageActive(); return; }
+    if (e.target.closest('#emptyPickFiles')) { state.sheetTab = 'files'; state.previewKey = null; state.previewZoom = null; renderSheet(); updateStageActive(); return; }
     if (e.target.closest('#browseFilesBtn')) { openFileDialog(); return; }
-    const remove = e.target.closest('[data-remove-file]'); if (remove) { e.stopPropagation(); state.pendingFiles = state.pendingFiles.filter(k => k !== remove.dataset.removeFile); renderSheet(); return; }
-    const clip = e.target.closest('[data-clip]'); if (clip) { togglePendingClip(clip.dataset.clip); return; }
+    const remove = e.target.closest('[data-remove-file]'); if (remove) { e.stopPropagation(); removePendingFile(remove.dataset.removeFile); return; }
+    if (e.target.closest('#pvToggle')) { togglePreviewSelection(); return; }
+    const openV = e.target.closest('[data-open-viewer]'); if (openV) { e.stopPropagation(); openViewer(openV.dataset.openViewer); return; }
+    const pzoom = e.target.closest('[data-pzoom]'); if (pzoom) { zoomPreview(pzoom.dataset.pzoom, pzoom.dataset.pzoom === 'in' ? 1 : -1); return; }
+    const toggle = e.target.closest('[data-toggle-clip]'); if (toggle) { e.stopPropagation(); if (!toggle.disabled) togglePendingClip(toggle.dataset.toggleClip); return; }
     if (e.target.closest('#fileDropzone')) { openFileDialog(); return; }
-    const fileCard = e.target.closest('[data-file-card]'); if (fileCard) { /* clicked card does nothing; remove badge handles removal */ }
+    const row = e.target.closest('[data-clip], [data-file-row]');
+    if (row) {
+      const key = row.dataset.clip || row.dataset.fileRow;
+      if (key && key !== state.previewKey) { state.previewKey = key; state.previewZoom = null; renderSheet(); }
+    }
   });
+  $('#sheet').addEventListener('dblclick', e => {
+    if (e.target.closest('#pvView')) { e.preventDefault(); openViewer(state.previewKey); }
+  });
+  // full-screen viewer delegation
+  $('#viewerLayer').addEventListener('click', e => {
+    if (e.target.closest('#viewerClose')) { closeViewer(); return; }
+    if (e.target.closest('#viewerPrev')) { navigateViewer(-1); return; }
+    if (e.target.closest('#viewerNext')) { navigateViewer(1); return; }
+    if (e.target.closest('#viewerAdd')) { addPendingToCanvas(); return; }
+    if (e.target.closest('#viewerToggle')) { toggleViewerItem(); return; }
+    const vz = e.target.closest('[data-vzoom]'); if (vz) { zoomViewer(vz.dataset.vzoom, vz.dataset.vzoom === 'in' ? 1 : -1); return; }
+  });
+  $('#viewerLayer').addEventListener('dblclick', e => {
+    if (e.target.closest('#viewerStage')) { e.preventDefault(); state.viewerZoom = state.viewerZoom === 1 ? null : 1; renderViewer(); }
+  });
+
+  // drag-to-pan inside zoomed preview / viewer
+  let pan = null;
+  function onPanMove(e) {
+    if (!pan) return;
+    pan.el.scrollLeft = pan.sl - (e.clientX - pan.sx);
+    pan.el.scrollTop = pan.st - (e.clientY - pan.sy);
+  }
+  function endPan() {
+    if (!pan) return;
+    pan.el.classList.remove('panning');
+    pan = null;
+    window.removeEventListener('pointermove', onPanMove);
+    window.removeEventListener('pointerup', endPan);
+    window.removeEventListener('pointercancel', endPan);
+  }
+  function startPan(e) {
+    if (e.button !== 0 || e.target.closest('button')) return;
+    const el = e.target.closest('#pvView, #viewerStage');
+    if (!el || !el.classList.contains('can-pan')) return;
+    e.preventDefault();
+    pan = { el, sx: e.clientX, sy: e.clientY, sl: el.scrollLeft, st: el.scrollTop };
+    el.classList.add('panning');
+    window.addEventListener('pointermove', onPanMove);
+    window.addEventListener('pointerup', endPan);
+    window.addEventListener('pointercancel', endPan);
+  }
+  $('#sheet').addEventListener('pointerdown', startPan);
+  $('#viewerLayer').addEventListener('pointerdown', startPan);
+  window.addEventListener('resize', () => { if (state.sheet) { layoutPreview(); if (state.viewer) layoutViewer(); } });
   // file dialog delegation
   $('#fileDialogLayer').addEventListener('click', e => {
     if (e.target.closest('#fdCancel') || e.target === $('#fileDialogLayer')) { closeFileDialog(); return; }
@@ -1701,10 +2137,34 @@ function wireEvents() {
       if (e.key === 'Enter') { e.preventDefault(); confirmFileDialog(); }
       return;
     }
-    if (state.sheet) {
-      if (e.key === 'Escape') { e.preventDefault(); closeSheet(); }
+    if (state.viewer && $('#viewerLayer').hidden === false) {
+      if (e.key === 'Escape') { e.preventDefault(); closeViewer(); return; }
+      if (e.key === 'ArrowLeft') { e.preventDefault(); navigateViewer(-1); return; }
+      if (e.key === 'ArrowRight') { e.preventDefault(); navigateViewer(1); return; }
+      if (e.key === ' ' && !e.target.closest('button')) { if (state.sheetTab === 'clipboard') { e.preventDefault(); toggleViewerItem(); } return; }
+      if ((e.key === 'f' || e.key === 'F') && !e.target.closest('input, textarea')) { e.preventDefault(); closeViewer(); return; }
       if (e.key === 'Enter') {
-        const control = e.target.closest('#sheetClose, #sheetCancel, #sheetAdd, #browseFilesBtn, #emptyPickFiles, [data-sheet-tab], [data-remove-file], .remove-badge');
+        if (e.target.closest('#viewerClose, #viewerToggle, #viewerAdd, #viewerPrev, #viewerNext, [data-vzoom]')) return;
+        e.preventDefault(); closeViewer(); return;
+      }
+      return;
+    }
+    if (state.sheet) {
+      if (e.key === 'Escape') { e.preventDefault(); closeSheet(); return; }
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { e.preventDefault(); navigatePreview(-1); return; }
+      if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { e.preventDefault(); navigatePreview(1); return; }
+      if (e.key === ' ' && !e.target.closest('button, input, textarea')) { if (state.sheetTab === 'clipboard') { e.preventDefault(); togglePreviewSelection(); } return; }
+      if ((e.key === 'f' || e.key === 'F') && !e.target.closest('input, textarea')) { e.preventDefault(); openViewer(); return; }
+      if (e.key === 'Enter') {
+        const row = e.target.closest('[data-clip], [data-file-row]');
+        if (row) {
+          e.preventDefault();
+          const key = row.dataset.clip || row.dataset.fileRow;
+          if (key && key !== state.previewKey) { state.previewKey = key; state.previewZoom = null; renderSheet(); }
+          else if (key) { openViewer(key); }
+          return;
+        }
+        const control = e.target.closest('#sheetClose, #sheetCancel, #sheetAdd, #browseFilesBtn, #emptyPickFiles, [data-sheet-tab], [data-remove-file], .remove-badge, .row-remove, #pvToggle, #pvRemove, #pvFullBtn, [data-open-viewer], [data-toggle-clip], [data-pzoom]');
         if (control) return;
         e.preventDefault(); addPendingToCanvas();
       }
