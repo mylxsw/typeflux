@@ -1,4 +1,5 @@
 import AppKit
+import ImageIO
 @testable import Typeflux
 import SwiftUI
 import XCTest
@@ -84,7 +85,7 @@ final class ClipboardPreviewPaneTests: XCTestCase {
         XCTAssertEqual(all, .init(list: ClipboardPanelView.width, preview: ClipboardPreviewPane.width))
         XCTAssertGreaterThan(snippet.preview, all.preview)
         XCTAssertGreaterThan(voice.preview, all.preview)
-        XCTAssertLessThan(screenshot.list, all.list)
+        XCTAssertLessThanOrEqual(screenshot.list, expanded / 4)
         XCTAssertGreaterThan(screenshot.preview, snippet.preview)
         XCTAssertEqual(ClipboardPanelView.size(showsPreview: false, category: .screenshot).width,
                        ClipboardPanelView.width)
@@ -157,36 +158,72 @@ final class ClipboardPreviewPaneTests: XCTestCase {
             throw XCTSkip("Set TYPEFLUX_CLIPBOARD_SNAPSHOT_DIR to write snapshots")
         }
         var entries = ClipboardTestSupport.allKindsEntries(in: directory)
-        entries.insert(ClipboardTestSupport.entry(
+        let text = ClipboardTestSupport.entry(
             .text, date: Date().addingTimeInterval(-120),
             text: "可以开始开发了。需要注意的是，官方模型只是作为一种方便用户接入和配置的方式。\n\n第二段：预览栏显示完整文本，列表行保持单行。",
             sourceAppName: "Linear"
-        ), at: 0)
-        for name in ["text", "image"] {
-            let model = ClipboardPanelModel()
-            model.previewDelay = 0
-            model.showsPreview = true
-            model.reset(entries: entries)
-            let kind: ClipboardEntryKind = name == "image" ? .image : .text
-            model.select(index: try XCTUnwrap(model.visibleEntries.firstIndex { $0.kind == kind }))
-            let host = NSHostingView(rootView: ClipboardPanelView(model: model, focusRequest: 0))
-            host.appearance = NSAppearance(named: .darkAqua)
-            host.frame = NSRect(origin: .zero, size: ClipboardPanelView.size(showsPreview: true))
-            host.layoutSubtreeIfNeeded()
-            try await Task.sleep(for: .milliseconds(600))
-            host.layoutSubtreeIfNeeded()
-            let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-            host.cacheDisplay(in: host.bounds, to: rep)
-            let canvas = NSImage(size: host.bounds.size)
-            canvas.lockFocus()
-            NSColor(white: 0.13, alpha: 1).setFill()
-            NSBezierPath(roundedRect: host.bounds, xRadius: 16, yRadius: 16).fill()
-            rep.draw(in: host.bounds)
-            canvas.unlockFocus()
-            let png = try XCTUnwrap(NSBitmapImageRep(data: try XCTUnwrap(canvas.tiffRepresentation))?
-                .representation(using: .png, properties: [:]))
+        )
+        var snippet = ClipboardTestSupport.entry(.text, text: text.text, sourceAppName: "Notes")
+        snippet.snippet = ClipboardSnippet(name: "项目交接", alias: "交接")
+        let screenshotURL = directory.appendingPathComponent("screenshot.png")
+        try ClipboardTestSupport.imageData(width: 720, height: 480, text: "Typeflux").write(to: screenshotURL)
+        let screenshot = ClipboardTestSupport.entry(
+            .image, imagePath: screenshotURL.path, imagePixelSize: CGSize(width: 720, height: 480),
+            byteSize: 456_000, sourceBundleID: "com.apple.Preview", sourceAppName: "Preview"
+        )
+        entries.append(contentsOf: [text, snippet, screenshot])
+        let voice = try XCTUnwrap(entries.first { $0.kind == .voice })
+        let image = try XCTUnwrap(entries.first { $0.kind == .image })
+        let samples: [(ClipboardCategory, ClipboardEntry)] = [
+            (.all, text), (.all, image), (.snippet, snippet), (.voice, voice), (.screenshot, screenshot)
+        ]
+        for (category, entry) in samples {
+            let name = category == .all ? entry.kind.rawValue : category.rawValue
+            let png = try await previewSnapshot(entries: entries, category: category, selected: entry)
             try png.write(to: URL(fileURLWithPath: output).appendingPathComponent("clipboard-preview-\(name).png"))
         }
+    }
+
+    @MainActor
+    private func previewSnapshot(
+        entries: [ClipboardEntry], category: ClipboardCategory, selected: ClipboardEntry
+    ) async throws -> Data {
+        let model = ClipboardPanelModel()
+        model.previewDelay = 0
+        model.showsPreview = true
+        model.reset(entries: entries)
+        model.category = category
+        model.select(index: try XCTUnwrap(model.visibleEntries.firstIndex { $0.id == selected.id }))
+        let thumbnails = ClipboardThumbnailSession()
+        thumbnails.begin(model)
+        defer { thumbnails.end() }
+        let host = NSHostingView(rootView: ClipboardPanelView(thumbnails: thumbnails, model: model, focusRequest: 0)
+            .environment(\.clipboardThumbnailDecoder, Self.snapshotThumbnail))
+        host.appearance = NSAppearance(named: .darkAqua)
+        host.frame = NSRect(origin: .zero, size: ClipboardPanelView.size(showsPreview: true, category: category))
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(600))
+        host.layoutSubtreeIfNeeded()
+        let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: rep)
+        let canvas = NSImage(size: host.bounds.size)
+        canvas.lockFocus()
+        NSColor(white: 0.13, alpha: 1).setFill()
+        NSBezierPath(roundedRect: host.bounds, xRadius: 16, yRadius: 16).fill()
+        rep.draw(in: host.bounds)
+        canvas.unlockFocus()
+        return try XCTUnwrap(NSBitmapImageRep(data: try XCTUnwrap(canvas.tiffRepresentation))?
+            .representation(using: .png, properties: [:]))
+    }
+
+    @Sendable private static func snapshotThumbnail(_ url: URL, edge: CGFloat) async throws -> AskFilePreviewPDF.Result {
+        let options = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                       kCGImageSourceThumbnailMaxPixelSize: edge] as CFDictionary
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options) else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        return .init(images: [image], numbers: [], pages: 1)
     }
 
     /// 2000 entries: filtering and rebuilding rows on a keystroke stays far below a frame budget's
