@@ -17,12 +17,11 @@ struct ScreenshotStitchInteractionTests {
 
     private var screen: CGRect { NSScreen.screens.first?.frame ?? CGRect(x: 0, y: 0, width: 1440, height: 900) }
 
-    private func openStitch(count: Int = 3) async throws -> (ScreenshotStitchPanelController, ScreenshotStitchPanel) {
+    private func openStitch(count: Int = 3, entries: [ClipboardEntry] = []) async throws -> (ScreenshotStitchPanelController, ScreenshotStitchPanel) {
         enableAccessibility()
         let defaults = try #require(UserDefaults(suiteName: "StitchInteraction-\(UUID().uuidString)"))
         let controller = ScreenshotStitchPanelController(
-            settingsStore: ScreenshotStitchSettingsStore(defaults: defaults),
-            clipboardImages: { FileManager.default.temporaryDirectory })
+            settingsStore: ScreenshotStitchSettingsStore(defaults: defaults), clipboardEntries: { [entries] in entries })
         let images = (0 ..< count).map { index in
             ScreenshotLoadedImage(image: ScreenCaptureTestSupport.image(width: 780, height: 1400,
                                                                         gray: 0.3 + CGFloat(index) * 0.2),
@@ -30,6 +29,7 @@ struct ScreenshotStitchInteractionTests {
         }
         _ = controller.open(adding: images, on: screen) { _ in }
         await controller.model?.settle()
+        await controller.picker.settle()
         let panel = try #require(controller.panel)
         panel.contentView?.layoutSubtreeIfNeeded()
         return (controller, panel)
@@ -170,6 +170,112 @@ struct ScreenshotStitchInteractionTests {
         try await drag(in: panel, from: center(of: first, in: panel), by: CGVector(dx: pitch * 2, dy: 0))
         #expect(model.items.map(\.id) == [ids[1], ids[2], ids[0]])
         #expect(panel.frame.origin == origin, "The drag reorders; it does not move the panel")
+    }
+
+    private func key(_ characters: String, code: UInt16, modifiers: NSEvent.ModifierFlags = [],
+                     in window: NSWindow) async throws {
+        NSApp.sendEvent(try #require(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber, context: nil, characters: characters,
+            charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)))
+        try await Task.sleep(for: .milliseconds(60))
+    }
+
+    @Test func draggingTheCanvasResizesItAndKeepsTheImagesInPlace() async throws {
+        let (controller, panel) = try await openStitch()
+        defer { controller.close() }
+        let model = try #require(controller.model)
+        #expect(!(panel.firstResponder is NSText), "No size field takes the keys when the window opens")
+        let before = model.canvasRect, frames = model.items.map { model.unreducedFrame(for: $0.id) }
+        let right = try await element("screenshot.stitch.canvas.handle.1.0", in: panel)
+        try await drag(in: panel, from: center(of: right, in: panel), by: CGVector(dx: 60, dy: 0))
+        await model.settle()
+        let wider = model.canvasRect
+        #expect(wider.width > before.width && wider.height == before.height)
+        #expect(wider.minX == before.minX, "The left edge stays")
+        #expect(model.items.map { model.unreducedFrame(for: $0.id) } == frames)
+        #expect(!model.isAdjustingCanvas && model.preview?.isAdjusting == false)
+
+        // The view draws the wider canvas centered again before the next drag starts.
+        try await Task.sleep(for: .milliseconds(200))
+        panel.contentView?.layoutSubtreeIfNeeded()
+        let corner = try await element("screenshot.stitch.canvas.handle.1.1", in: panel)
+        try await drag(in: panel, from: center(of: corner, in: panel), by: CGVector(dx: -100, dy: 120))
+        await model.settle()
+        #expect(model.canvasRect.width < before.width && model.canvasRect.height < before.height)
+        #expect(model.preview?.cutsImages == true)
+        _ = try await element("screenshot.stitch.canvas.cut", in: panel)
+        try snapshot(try #require(panel.contentView), name: "stitch-window-canvas-cut")
+        let auto = try await element("screenshot.stitch.canvas.auto", in: panel)
+        try await click(in: panel, at: center(of: auto, in: panel))
+        #expect(model.canvasRect == before)
+    }
+
+    @Test func aCanvasSizeIsTyped() async throws {
+        let (controller, panel) = try await openStitch(count: 1)
+        defer { controller.close() }
+        let model = try #require(controller.model)
+        let field = try await element("screenshot.stitch.canvas.width", in: panel)
+        try await click(in: panel, at: center(of: field, in: panel))
+        try await Support.wait("the field has the keys") { panel.firstResponder is NSText }
+        (panel.firstResponder as? NSText)?.selectAll(nil)
+        for (character, code) in [("2", 19), ("0", 29), ("0", 29), ("0", 29)] as [(String, UInt16)] {
+            try await key(character, code: code, in: panel)
+        }
+        #expect(model.canvasDraft.width == "2000")
+        try await key("\r", code: 36, in: panel)
+        #expect(model.canvas?.size.width == 2000)
+        #expect(controller.isVisible && controller.isOpen, "Return applies the size; it does not copy")
+        await model.settle()
+    }
+
+    /// The rows read `NSApp.currentEvent`, which synthetic events do not set, so each one is handed its event.
+    private func clickFirstRow(in window: NSWindow, clicks: Int) throws {
+        func controls(_ view: NSView) -> [ClipboardRowClickArea.Control] {
+            (view as? ClipboardRowClickArea.Control).map { [$0] } ?? view.subviews.flatMap(controls)
+        }
+        let rows = controls(try #require(window.contentView))
+        let row = try #require(rows.max { $0.convert($0.bounds, to: nil).midY < $1.convert($1.bounds, to: nil).midY })
+        let frame = row.convert(row.bounds, to: nil)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let event = try #require(NSEvent.mouseEvent(
+                with: type, location: NSPoint(x: frame.midX, y: frame.midY), modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                eventNumber: 0, clickCount: clicks, pressure: 1))
+            for row in rows { row.currentEvent = { event } }
+            window.sendEvent(event)
+        }
+    }
+
+    @Test func imagesArePickedWithTheMouseAndTheKeyboard() async throws {
+        let folder = ScreenshotStitchPickerTests.Folder()
+        let urls = try (0 ..< 3).map { try folder.image("\($0).png", width: 300, height: 200) }
+        let entries = urls.enumerated().map { index, url in
+            ScreenshotStitchPickerTests.entry(url, minutesAgo: 0, size: CGSize(width: 300, height: 200),
+                                              now: Date().addingTimeInterval(-Double(index)))
+        }
+        let (controller, panel) = try await openStitch(count: 0, entries: entries)
+        defer { controller.close() }
+        let picker = controller.picker, ids = picker.candidates.map(\.id)
+        #expect(ids.count == 3)
+        try await key(" ", code: 49, in: panel)
+        #expect(picker.isQuickLooking)
+        _ = try await element("screenshot.stitch.quickLook.close", in: panel)
+        try await key("\u{1b}", code: 53, in: panel)
+        #expect(!picker.isQuickLooking && picker.isActive)
+        try await key("\u{F701}", code: 125, modifiers: [.function, .numericPad], in: panel)
+        #expect(picker.highlighted == ids[1])
+        try await key("\r", code: 36, in: panel)
+        #expect(picker.picked == [ids[1]])
+
+        try clickFirstRow(in: panel, clicks: 1)
+        #expect(picker.highlighted == ids[0] && picker.picked.count == 1, "A click only shows the image")
+        try clickFirstRow(in: panel, clicks: 2)
+        #expect(picker.picked == [ids[1], ids[0]], "A double click picks it")
+        try await key("j", code: 38, modifiers: .command, in: panel)
+        await controller.model?.settle()
+        #expect(!picker.isActive)
+        #expect(controller.model?.items.map(\.url) == [urls[1], urls[0]])
     }
 
     @Test func theMoreMenuOfAnOpenedImageShowsOnTheDisplay() async throws {

@@ -253,20 +253,6 @@ final class ScreenshotStitchModelTests: XCTestCase {
         XCTAssertEqual(model.overlapSummary, .noRepeats)
     }
 
-    func testClipboardImagesAreFoundByFile() async {
-        let model = makeModel()
-        let url = URL(fileURLWithPath: "/tmp/clip.png")
-        model.insert([ScreenshotStitchModel.Item.make(loaded(url: url)), ScreenshotStitchModel.Item.make(loaded())])
-        XCTAssertTrue(model.contains(URL(fileURLWithPath: "/tmp/./clip.png")))
-        model.selection = model.items[0].id
-        model.remove(url: url)
-        XCTAssertFalse(model.contains(url))
-        XCTAssertNil(model.selection)
-        XCTAssertEqual(model.items.count, 1)
-        model.remove(url: url)
-        await model.settle()
-    }
-
     func testCancellingWorkDropsPendingImages() async {
         let model = makeModel()
         model.add([loaded()])

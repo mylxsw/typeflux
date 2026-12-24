@@ -8032,7 +8032,6 @@
 "screenshot.stitch.count" = "%d개";
 "screenshot.stitch.add" = "이미지 추가";
 "screenshot.stitch.add.capture" = "캡처해서 추가";
-"screenshot.stitch.add.clipboard" = "복사한 이미지";
 "screenshot.stitch.add.file" = "파일에서 추가…";
 "screenshot.stitch.add.noClipboard" = "아직 복사한 이미지가 없습니다";
 "screenshot.stitch.annotate" = "표시";
@@ -8058,6 +8057,14 @@
 "screenshot.stitch.overlap.none" = "반복이 없어 그대로 이어 붙입니다.";
 "screenshot.stitch.overlap.verticalOnly" = "세로 배열에서 반복을 제거할 수 있습니다.";
 "screenshot.stitch.empty" = "여기로 이미지를 끌어오거나 + 로 추가";
+"screenshot.stitch.pick.empty" = "여기로 이미지를 끌어오거나 왼쪽에서 추가";
+"screenshot.stitch.spaceKey" = "스페이스";
+"screenshot.stitch.canvas" = "캔버스";
+"screenshot.stitch.canvas.auto" = "자동";
+"screenshot.stitch.canvas.width" = "캔버스 너비";
+"screenshot.stitch.canvas.height" = "캔버스 높이";
+"screenshot.stitch.canvas.cut" = "캔버스를 벗어난 부분은 내보내지지 않습니다";
+"screenshot.stitch.canvas.resize" = "캔버스 크기 조절";
 "screenshot.stitch.preview" = "이어 붙이기 미리보기";
 "screenshot.stitch.reduced" = "긴 변을 %d px로 줄였습니다";
 "screenshot.stitch.remove" = "빼기";

@@ -8037,7 +8037,6 @@
 "screenshot.stitch.count" = "%d 張";
 "screenshot.stitch.add" = "加入圖片";
 "screenshot.stitch.add.capture" = "截一張加入";
-"screenshot.stitch.add.clipboard" = "剪貼簿裡的圖片";
 "screenshot.stitch.add.file" = "從檔案加入…";
 "screenshot.stitch.add.noClipboard" = "還沒有拷貝過圖片";
 "screenshot.stitch.annotate" = "標註";
@@ -8063,6 +8062,14 @@
 "screenshot.stitch.overlap.none" = "沒有找到重複，按原樣拼接。";
 "screenshot.stitch.overlap.verticalOnly" = "直向排列時可去掉重複。";
 "screenshot.stitch.empty" = "把圖片拖到這裡，或按 + 加入";
+"screenshot.stitch.pick.empty" = "把圖片拖到這裡，或從左側加入";
+"screenshot.stitch.spaceKey" = "空白鍵";
+"screenshot.stitch.canvas" = "畫布";
+"screenshot.stitch.canvas.auto" = "自動";
+"screenshot.stitch.canvas.width" = "畫布寬度";
+"screenshot.stitch.canvas.height" = "畫布高度";
+"screenshot.stitch.canvas.cut" = "超出畫布的部分不會匯出";
+"screenshot.stitch.canvas.resize" = "調整畫布大小";
 "screenshot.stitch.preview" = "拼接預覽";
 "screenshot.stitch.reduced" = "最長邊超過 %d px，已等比縮小";
 "screenshot.stitch.remove" = "移出";

@@ -8037,7 +8037,6 @@
 "screenshot.stitch.count" = "%d 张";
 "screenshot.stitch.add" = "添加图片";
 "screenshot.stitch.add.capture" = "截一张加入";
-"screenshot.stitch.add.clipboard" = "剪贴板里的图片";
 "screenshot.stitch.add.file" = "从文件添加…";
 "screenshot.stitch.add.noClipboard" = "还没有复制过图片";
 "screenshot.stitch.annotate" = "标注";
@@ -8063,6 +8062,14 @@
 "screenshot.stitch.overlap.none" = "没有找到重复，按原样拼接。";
 "screenshot.stitch.overlap.verticalOnly" = "竖向排列时可去掉重复。";
 "screenshot.stitch.empty" = "把图片拖到这里，或点 + 添加";
+"screenshot.stitch.pick.empty" = "把图片拖到这里，或从左侧添加";
+"screenshot.stitch.spaceKey" = "空格";
+"screenshot.stitch.canvas" = "画布";
+"screenshot.stitch.canvas.auto" = "自动";
+"screenshot.stitch.canvas.width" = "画布宽度";
+"screenshot.stitch.canvas.height" = "画布高度";
+"screenshot.stitch.canvas.cut" = "超出画布的部分不会导出";
+"screenshot.stitch.canvas.resize" = "调整画布大小";
 "screenshot.stitch.preview" = "拼接预览";
 "screenshot.stitch.reduced" = "最长边超过 %d px，已等比缩小";
 "screenshot.stitch.remove" = "移出";

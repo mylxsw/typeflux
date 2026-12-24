@@ -1,7 +1,7 @@
 import Foundation
 
 /// Opens images from the launcher: `bj` / `编辑图片` edits the newest copied image, `pj` / `拼图` opens the
-/// stitch panel (with the newest copied images to pick from under its "+").
+/// stitch panel to pick images from the clipboard and files.
 struct AskImageEditPlugin: AskLauncherPlugin {
     static let id = "imageEdit"
     static let actionOption = "action"
