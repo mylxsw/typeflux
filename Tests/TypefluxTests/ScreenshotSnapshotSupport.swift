@@ -81,7 +81,8 @@ enum ScreenshotSnapshotSupport {
     }
 
     /// A SwiftUI view drawn in a borderless window in the dark or light appearance.
-    static func bitmap(of view: some View, dark: Bool = true) async throws -> NSBitmapImageRep {
+    static func bitmap(of view: some View, dark: Bool = true,
+                       wait: Duration = .milliseconds(120)) async throws -> NSBitmapImageRep {
         _ = NSApplication.shared
         let hosting = NSHostingView(rootView: AnyView(view))
         let size = hosting.fittingSize
@@ -98,7 +99,7 @@ enum ScreenshotSnapshotSupport {
             window.orderOut(nil)
             window.close()
         }
-        try await Task.sleep(for: .milliseconds(120))
+        try await Task.sleep(for: wait)
         hosting.layoutSubtreeIfNeeded()
         guard let bitmap = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) else {
             throw CocoaError(.fileWriteUnknown)

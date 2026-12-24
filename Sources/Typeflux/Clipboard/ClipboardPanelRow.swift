@@ -51,17 +51,7 @@ struct ClipboardPanelRow: View, Equatable {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(isSelected ? AskTheme.launcherSelection : isHovered ? AskTheme.hoverFill : Color.clear)
-        )
-        .overlay {
-            if isSelected {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(AskTheme.launcherSelectionEdge, lineWidth: 0.5)
-                    .allowsHitTesting(false)
-            }
-        }
+        .clipboardRowBackground(isSelected: isSelected, isHovered: isHovered)
         .contentShape(Rectangle())
         .overlay(ClipboardRowClickArea(
             onClick: onClick,
@@ -142,6 +132,23 @@ struct ClipboardPanelRow: View, Equatable {
         case .copyAsURL: previous == .copy
         case .quickLook, .showOnlyApp: previous == .copy || previous == .openLink
         default: false
+        }
+    }
+}
+
+extension View {
+    /// A list row's selection and hover fill, shared with the stitch window's image list.
+    func clipboardRowBackground(isSelected: Bool, isHovered: Bool) -> some View {
+        background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(isSelected ? AskTheme.launcherSelection : isHovered ? AskTheme.hoverFill : Color.clear)
+        )
+        .overlay {
+            if isSelected {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(AskTheme.launcherSelectionEdge, lineWidth: 0.5)
+                    .allowsHitTesting(false)
+            }
         }
     }
 }

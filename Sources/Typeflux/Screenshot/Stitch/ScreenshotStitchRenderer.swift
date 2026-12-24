@@ -30,21 +30,26 @@ enum ScreenshotStitchRenderer {
     /// The layout for `pieces`, with every trim already applied.
     static func layout(_ pieces: [Piece], settings: ScreenshotStitchSettings, scale: CGFloat,
                        maxDimension: CGFloat = ScreenshotStitchLayout.maxDimension,
-                       manualFrames: [CGRect?] = []) -> ScreenshotStitchLayout {
+                       manualFrames: [CGRect?] = [],
+                       customCanvas: ScreenshotStitchCanvas? = nil) -> ScreenshotStitchLayout {
         ScreenshotStitchLayout.make(sizes: pieces.map(\.visibleSize), settings: settings, scale: scale,
-                                    maxDimension: maxDimension, manualFrames: manualFrames)
+                                    maxDimension: maxDimension, manualFrames: manualFrames,
+                                    customCanvas: customCanvas)
     }
 
     static func render(_ pieces: [Piece], settings: ScreenshotStitchSettings, scale: CGFloat,
                        maxDimension: CGFloat = ScreenshotStitchLayout.maxDimension,
-                       manualFrames: [CGRect?] = []) throws -> CGImage {
+                       manualFrames: [CGRect?] = [],
+                       customCanvas: ScreenshotStitchCanvas? = nil) throws -> CGImage {
         let layout = layout(pieces, settings: settings, scale: scale, maxDimension: maxDimension,
-                            manualFrames: manualFrames)
+                            manualFrames: manualFrames, customCanvas: customCanvas)
         return try render(pieces, layout: layout, settings: settings, scale: scale)
     }
 
+    /// - Parameter exportRect: the part of the layout that is exported while the canvas is being resized: only it
+    ///   has a background, and the images outside it are dimmed. `nil` when all of it is.
     static func render(_ pieces: [Piece], layout: ScreenshotStitchLayout, settings: ScreenshotStitchSettings,
-                       scale: CGFloat) throws -> CGImage {
+                       scale: CGFloat, exportRect: CGRect? = nil) throws -> CGImage {
         let settings = settings.normalized
         let width = Int(layout.canvas.width), height = Int(layout.canvas.height)
         guard !pieces.isEmpty, pieces.count == layout.frames.count, width > 0, height > 0,
@@ -59,7 +64,7 @@ enum ScreenshotStitchRenderer {
         context.scaleBy(x: 1, y: -1)
         let canvas = CGRect(x: 0, y: 0, width: width, height: height)
         let pixelScale = max(scale, 1) * layout.reduction
-        drawBackground(settings, in: canvas, context: context)
+        drawBackground(settings, in: exportRect ?? canvas, context: context)
         switch settings.mode {
         case .gap:
             let shadow = settings.effectivePadding > 0 || settings.effectiveSpacing > 0 ? settings.frame.shadow : 0
@@ -76,8 +81,21 @@ enum ScreenshotStitchRenderer {
                 ScreenshotRenderer.drawImage(image, in: frame, context: context)
             }
         }
+        if let exportRect { dim(outside: exportRect, in: canvas, context: context) }
         guard let result = context.makeImage() else { throw ScreenshotExportError.encodingFailed }
         return result
+    }
+
+    /// Darkens what is drawn outside `rect`; empty pixels stay empty.
+    private static func dim(outside rect: CGRect, in canvas: CGRect, context: CGContext) {
+        context.saveGState()
+        context.addRect(canvas)
+        context.addRect(rect.intersection(canvas))
+        context.clip(using: .evenOdd)
+        context.setBlendMode(.sourceAtop)
+        context.setFillColor(CGColor(gray: 0, alpha: 0.5))
+        context.fill(canvas)
+        context.restoreGState()
     }
 
     /// A custom solid color, a wallpaper scaled to cover, a color or a gradient; the same choice

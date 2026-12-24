@@ -103,12 +103,21 @@ enum ClipboardFeed {
         }
     }
 
+    /// Every copied item, without voice history.
+    static func entries(in store: ClipboardHistoryStore) -> [ClipboardEntry] {
+        store.items(limit: Int(Int32.max)).map(entry(for:))
+    }
+
     static func section(for entry: ClipboardEntry, now: Date, calendar: Calendar = .current) -> Section {
         if entry.snippet != nil { return .snippets }
         if entry.isPinned { return .pinned }
-        if calendar.isDate(entry.date, inSameDayAs: now) { return .today }
+        return section(for: entry.date, now: now, calendar: calendar)
+    }
+
+    static func section(for date: Date, now: Date, calendar: Calendar = .current) -> Section {
+        if calendar.isDate(date, inSameDayAs: now) { return .today }
         if let yesterday = calendar.date(byAdding: .day, value: -1, to: now),
-           calendar.isDate(entry.date, inSameDayAs: yesterday) {
+           calendar.isDate(date, inSameDayAs: yesterday) {
             return .yesterday
         }
         return .earlier

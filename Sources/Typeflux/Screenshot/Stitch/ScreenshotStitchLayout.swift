@@ -15,6 +15,9 @@ struct ScreenshotStitchLayout: Equatable {
     var reduction: CGFloat
     /// The size before that reduction.
     var unreducedCanvas: CGSize
+    /// Where the canvas starts in the automatic canvas's coordinates, unreduced; zero unless its size was chosen
+    /// by hand.
+    var canvasOrigin: CGPoint = .zero
 
     var isReduced: Bool { reduction < 1 }
 
@@ -24,9 +27,11 @@ struct ScreenshotStitchLayout: Equatable {
     ///   - scale: output pixels per point, for spacing and padding.
     ///   - manualFrames: optional absolute frames in unreduced output pixels; an image with one keeps
     ///     that frame, and the canvas grows right or down when needed to keep it in view.
+    ///   - customCanvas: a canvas size chosen by hand; it neither grows nor moves the images.
     static func make(sizes: [CGSize], settings: ScreenshotStitchSettings, scale: CGFloat,
                      maxDimension: CGFloat = Self.maxDimension,
-                     manualFrames: [CGRect?] = []) -> ScreenshotStitchLayout {
+                     manualFrames: [CGRect?] = [],
+                     customCanvas: ScreenshotStitchCanvas? = nil) -> ScreenshotStitchLayout {
     // swiftlint:enable function_body_length
         let sizes = sizes.map { CGSize(width: max($0.width, 1), height: max($0.height, 1)) }
         guard !sizes.isEmpty else {
@@ -86,12 +91,14 @@ struct ScreenshotStitchLayout: Equatable {
         }
         frames = frames.map { $0.offsetBy(dx: pad, dy: pad) }
         var unreduced = CGSize(width: content.width + pad * 2, height: content.height + pad * 2)
+        let chosen = customCanvas?.rect(in: unreduced)
+        let floor: CGFloat = chosen.map { _ in -.greatestFiniteMagnitude } ?? 0
         if !manualFrames.isEmpty {
             for index in frames.indices where index < manualFrames.count {
                 guard let manual = manualFrames[index],
                       manual.minX.isFinite, manual.minY.isFinite,
                       manual.width.isFinite, manual.height.isFinite else { continue }
-                frames[index] = CGRect(x: max(0, manual.minX), y: max(0, manual.minY),
+                frames[index] = CGRect(x: max(floor, manual.minX), y: max(floor, manual.minY),
                                        width: max(1, manual.size.width), height: max(1, manual.size.height))
             }
             let maxX = frames.map(\.maxX).max() ?? 0
@@ -99,9 +106,13 @@ struct ScreenshotStitchLayout: Equatable {
             unreduced = CGSize(width: max(unreduced.width, (maxX + pad).rounded(.up)),
                                height: max(unreduced.height, (maxY + pad).rounded(.up)))
         }
+        let canvasOrigin = chosen?.origin ?? .zero
+        frames = frames.map { $0.offsetBy(dx: -canvasOrigin.x, dy: -canvasOrigin.y) }
+        unreduced = chosen?.size ?? unreduced
         let longest = max(unreduced.width, unreduced.height)
         guard longest > maxDimension else {
-            return ScreenshotStitchLayout(canvas: unreduced, frames: frames, reduction: 1, unreducedCanvas: unreduced)
+            return ScreenshotStitchLayout(canvas: unreduced, frames: frames, reduction: 1, unreducedCanvas: unreduced,
+                                          canvasOrigin: canvasOrigin)
         }
         let reduction = maxDimension / longest
         let reduced = frames.map {
@@ -110,7 +121,14 @@ struct ScreenshotStitchLayout: Equatable {
         }
         let canvas = CGSize(width: min(maxDimension, (unreduced.width * reduction).rounded()),
                             height: min(maxDimension, (unreduced.height * reduction).rounded()))
-        return ScreenshotStitchLayout(canvas: canvas, frames: reduced, reduction: reduction, unreducedCanvas: unreduced)
+        return ScreenshotStitchLayout(canvas: canvas, frames: reduced, reduction: reduction, unreducedCanvas: unreduced,
+                                      canvasOrigin: canvasOrigin)
+    }
+
+    /// Whether part of an image lies outside the canvas and is lost; only a canvas chosen by hand cuts images off.
+    var cutsImages: Bool {
+        let bounds = CGRect(origin: .zero, size: canvas).insetBy(dx: -1, dy: -1)
+        return frames.contains { !bounds.contains($0) }
     }
 
     /// The index of the frame under `point` (in canvas pixels), if any.
