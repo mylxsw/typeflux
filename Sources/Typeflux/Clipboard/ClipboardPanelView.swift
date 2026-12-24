@@ -19,9 +19,8 @@ struct ClipboardPanelView: View {
     static func split(for category: ClipboardCategory) -> Split {
         switch category {
         case .all: Split(list: width, preview: ClipboardPreviewPane.width)
-        case .snippet: Split(list: 440, preview: 352)
-        case .voice: Split(list: 440, preview: 352)
-        case .screenshot: Split(list: 340, preview: 452)
+        case .snippet, .voice: Split(list: 440, preview: 352)
+        case .screenshot: Split(list: 176, preview: 616)
         }
     }
 
@@ -124,10 +123,11 @@ struct ClipboardPanelView: View {
     /// Keep the content mounted during collapse and reveal it from the list's right edge.
     private var preview: some View {
         let entry = model.previewEntry ?? model.selectedEntry
-        return ClipboardPreviewPane(entry: entry, isMissing: entry.map(model.isMarkedMissing) ?? false)
+        return ClipboardPreviewPane(entry: entry, isMissing: entry.map(model.isMarkedMissing) ?? false,
+                                    width: Self.split(for: model.category).preview,
+                                    fillsMediaPreview: model.category == .screenshot)
             .environment(\.askContextImageAccess, model.showsPreview ? thumbnails.access(for: entry) : .init())
             .id(entry?.id)
-
             .overlay(alignment: .leading) {
                 Rectangle().fill(Color.primary.opacity(0.12)).frame(width: 0.5)
             }
