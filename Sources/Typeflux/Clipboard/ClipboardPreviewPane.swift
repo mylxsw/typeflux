@@ -7,8 +7,9 @@ struct ClipboardPreviewPane: View {
 
     let entry: ClipboardEntry?
     let isMissing: Bool
-    /// The shelf shows the pane wider, in its own window.
+    /// The expanded width, including padding. The panel clips to its live width during resize.
     var width: CGFloat = Self.width
+    var fillsMediaPreview = false
 
     var body: some View {
         ClipboardMediaValue(request: isMissing ? nil : entry.flatMap(ClipboardMediaInfoProvider.Request.info)) { value in
@@ -51,7 +52,8 @@ struct ClipboardPreviewPane: View {
             }
             .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         } else if entry.hasInlineMedia {
-            ClipboardInlineMedia(entry: entry, info: info, isExpanded: true, isMissing: false)
+            ClipboardInlineMedia(entry: entry, info: info, isExpanded: true, isMissing: false,
+                                 fillsPreview: fillsMediaPreview)
         } else if entry.kind == .pdf {
             VStack(alignment: .leading, spacing: 10) {
                 ClipboardThumbnailView(

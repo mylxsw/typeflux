@@ -74,7 +74,11 @@ struct ClipboardPanelRow: View, Equatable {
                 .opacity(isMissing ? 0.55 : 1)
                 .padding(.top, 1)
                 .padding(.bottom, 3)
-            subtitle(caption: entry.mediaCaption, info: info)
+            ViewThatFits(in: .horizontal) {
+                subtitle(caption: entry.mediaCaption, info: info)
+                    .frame(minWidth: 150, idealWidth: 150, alignment: .leading)
+                compactMediaSubtitle(info: info)
+            }
         } else if entry.kind == .pdf {
             HStack(alignment: .center, spacing: 10) {
                 ClipboardPDFThumbnail(url: isMissing ? nil : entry.fileURLs.first, isExpanded: false)
@@ -96,6 +100,17 @@ struct ClipboardPanelRow: View, Equatable {
             .lineLimit(1)
             .truncationMode(.tail)
             .opacity(isMissing ? 0.55 : 1)
+    }
+
+    private func compactMediaSubtitle(info: ClipboardMediaInfo?) -> some View {
+        let details = ClipboardEntryFormatter.details(for: entry, info: info)
+        let summary = entry.kind == .image
+            ? details.prefix(entry.imagePixelSize == nil ? 1 : 2).joined(separator: " · ")
+            : entry.mediaCaption ?? details.first ?? entry.title
+        return Text(isMissing ? L("clipboard.entry.missing") : summary)
+            .font(.system(size: 11.5))
+            .foregroundStyle(isMissing ? Color.orange : StudioTheme.textTertiary)
+            .lineLimit(1)
     }
 
     /// Kind, size, source and time; media rows lead with the file name, which truncates first.
