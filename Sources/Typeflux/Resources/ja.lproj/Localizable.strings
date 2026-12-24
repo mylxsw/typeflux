@@ -8032,7 +8032,6 @@
 "screenshot.stitch.count" = "%d 枚";
 "screenshot.stitch.add" = "画像を追加";
 "screenshot.stitch.add.capture" = "撮って追加";
-"screenshot.stitch.add.clipboard" = "コピーした画像";
 "screenshot.stitch.add.file" = "ファイルから追加…";
 "screenshot.stitch.add.noClipboard" = "コピーした画像はまだありません";
 "screenshot.stitch.annotate" = "注釈";
@@ -8058,6 +8057,14 @@
 "screenshot.stitch.overlap.none" = "重複は見つかりませんでした。そのままつなげます。";
 "screenshot.stitch.overlap.verticalOnly" = "縦に並べると重複を除けます。";
 "screenshot.stitch.empty" = "ここに画像をドロップするか、+ で追加";
+"screenshot.stitch.pick.empty" = "ここに画像をドロップするか、左側から追加";
+"screenshot.stitch.spaceKey" = "スペース";
+"screenshot.stitch.canvas" = "サイズ";
+"screenshot.stitch.canvas.auto" = "自動";
+"screenshot.stitch.canvas.width" = "キャンバスの幅";
+"screenshot.stitch.canvas.height" = "キャンバスの高さ";
+"screenshot.stitch.canvas.cut" = "キャンバスの外側は書き出されません";
+"screenshot.stitch.canvas.resize" = "キャンバスのサイズを変更";
 "screenshot.stitch.preview" = "つなげたプレビュー";
 "screenshot.stitch.reduced" = "長辺を %d px に縮小しました";
 "screenshot.stitch.remove" = "外す";

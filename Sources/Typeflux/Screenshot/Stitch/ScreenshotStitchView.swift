@@ -2,12 +2,18 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The stitch panel: a title with undo and redo, a sidebar with the images and the options on the left,
-/// and the preview with the buttons under it on the right. Its controls are the editor toolbar's.
+/// The stitch panel. First the images are picked (`ScreenshotStitchPickView`); then a sidebar with the images and
+/// the options is on the left, and the preview with the buttons under it on the right. Its controls are the editor
+/// toolbar's.
 struct ScreenshotStitchView: View { // swiftlint:disable:this type_body_length
     enum Action: Equatable {
         case copy, save, annotate, capture, addFiles, cancel
-        case toggleClipboardImage(URL)
+        /// "+": pick images again, with those in the strip picked.
+        case pick
+        /// Picks an image of the list, or takes it out.
+        case togglePick(String)
+        /// Joins the picked images.
+        case stitch
         case drop([URL])
     }
 
@@ -27,44 +33,41 @@ struct ScreenshotStitchView: View { // swiftlint:disable:this type_body_length
 
     @Environment(\.interfaceStyle) private var interfaceStyle
     @ObservedObject var model: ScreenshotStitchModel
+    @ObservedObject var picker: ScreenshotStitchPicker
     /// Fixed size for snapshots; `nil` fills the resizable panel.
     var panelSize: CGSize? = Self.size
-    var clipboardImages: () -> [URL] = { [] }
     let perform: (Action) -> Void
 
-    @State private var showsAddMenu = false
     @State private var isDropTargeted = false
+    @FocusState private var canvasField: ScreenshotStitchCanvasFields.Field?
 
-    private var textColor: Color { interfaceStyle == .classic ? .white : StudioTheme.textPrimary }
+    /// The window's own background in classic style.
+    static let classicBackground = StudioTheme.dynamic(light: StudioTheme.rgb(0xF6F7FA),
+                                                       dark: NSColor(white: 0.075, alpha: 1))
+
+    private var textColor: Color { interfaceStyle == .classic ? ScreenshotControls.ink : StudioTheme.textPrimary }
     private var settings: ScreenshotStitchSettings { model.settings }
 
     var body: some View {
         VStack(spacing: 0) {
             header
-            HStack(alignment: .top, spacing: 0) {
-                sidebar
-                    .frame(width: Self.sidebarWidth)
-                    .frame(maxHeight: .infinity)
-                    .screenshotPanelCard()
-                    .padding(.leading, 16)
-                    .padding(.top, 4)
-                    .padding(.bottom, 16)
-                VStack(spacing: 0) {
-                    ScreenshotStitchPreview(model: model, textColor: textColor)
-                        .padding(.horizontal, 24)
-                        .padding(.top, 8)
-                        .padding(.bottom, 10)
-                    actions
-                        .padding(.horizontal, 24)
-                        .padding(.bottom, 16)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            if picker.isActive {
+                ScreenshotStitchPickView(picker: picker, textColor: textColor, perform: perform)
+            } else {
+                workspace
+            }
+        }
+        // Nothing under the quick look takes the mouse.
+        .allowsHitTesting(!picker.isQuickLooking)
+        .overlay {
+            if picker.isQuickLooking, let current = picker.current {
+                ScreenshotStitchQuickLook(picker: picker, candidate: current)
             }
         }
         .frame(width: panelSize?.width, height: panelSize?.height)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background {
-            if interfaceStyle.usesGlass { AskWindowBackdrop() } else { Color(white: 0.075) }
+            if interfaceStyle.usesGlass { AskWindowBackdrop() } else { Self.classicBackground }
         }
         // The content runs under the transparent title bar, so the panel has no see-through strip at the top.
         .ignoresSafeArea()
@@ -78,8 +81,26 @@ struct ScreenshotStitchView: View { // swiftlint:disable:this type_body_length
             return true
         }
         .foregroundStyle(textColor.opacity(0.9))
-        .preferredColorScheme(interfaceStyle == .classic ? .dark : nil)
         .background(shortcuts)
+        // Selecting an image ends typing, so ⌫ takes out the image.
+        .onChange(of: model.selection) { _ in canvasField = nil }
+    }
+
+    private var workspace: some View {
+        HStack(alignment: .top, spacing: 0) {
+            sidebar
+                .screenshotStitchSidebar()
+            VStack(spacing: 0) {
+                ScreenshotStitchPreview(model: model, textColor: textColor)
+                    .padding(.horizontal, 24)
+                    .padding(.top, 8)
+                    .padding(.bottom, 10)
+                actions
+                    .padding(.horizontal, 24)
+                    .padding(.bottom, 16)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        }
     }
 
     // MARK: Header
@@ -90,17 +111,21 @@ struct ScreenshotStitchView: View { // swiftlint:disable:this type_body_length
                 .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(textColor.opacity(0.6))
             Text(L("screenshot.stitch.title")).font(.system(size: 14, weight: .semibold))
-            if !model.items.isEmpty {
-                Text(L("screenshot.stitch.count", model.items.count))
+            let count = picker.isActive ? picker.picked.count : model.items.count
+            if count > 0 {
+                Text(L("screenshot.stitch.count", count))
                     .font(.system(size: 12)).foregroundStyle(textColor.opacity(0.5))
+                    .accessibilityIdentifier("screenshot.stitch.count")
             }
             Spacer()
-            ScreenshotControls.iconButton("arrow.uturn.backward", help: "\(L("screenshot.edit.undo"))  ⌘Z",
-                                          isEnabled: model.canUndo) { model.undo() }
-                .accessibilityIdentifier("screenshot.stitch.undo")
-            ScreenshotControls.iconButton("arrow.uturn.forward", help: "\(L("screenshot.edit.redo"))  ⇧⌘Z",
-                                          isEnabled: model.canRedo) { model.redo() }
-                .accessibilityIdentifier("screenshot.stitch.redo")
+            if !picker.isActive {
+                ScreenshotControls.iconButton("arrow.uturn.backward", help: "\(L("screenshot.edit.undo"))  ⌘Z",
+                                              isEnabled: model.canUndo) { model.undo() }
+                    .accessibilityIdentifier("screenshot.stitch.undo")
+                ScreenshotControls.iconButton("arrow.uturn.forward", help: "\(L("screenshot.edit.redo"))  ⇧⌘Z",
+                                              isEnabled: model.canRedo) { model.redo() }
+                    .accessibilityIdentifier("screenshot.stitch.redo")
+            }
         }
         .padding(.leading, 80) // Clear of the window buttons.
         .padding(.trailing, 20)
@@ -140,7 +165,7 @@ struct ScreenshotStitchView: View { // swiftlint:disable:this type_body_length
     }
 
     private var addButton: some View {
-        Button { showsAddMenu.toggle() } label: {
+        Button { perform(.pick) } label: {
             Image(systemName: "plus")
                 .font(.system(size: 16, weight: .medium))
                 .foregroundStyle(textColor.opacity(0.7))
@@ -155,14 +180,6 @@ struct ScreenshotStitchView: View { // swiftlint:disable:this type_body_length
         .screenshotTooltip(L("screenshot.stitch.add"))
         .accessibilityLabel(L("screenshot.stitch.add"))
         .accessibilityIdentifier("screenshot.stitch.add")
-        .popover(isPresented: $showsAddMenu, arrowEdge: .trailing) {
-            ScreenshotStitchAddMenu(model: model, urls: clipboardImages()) { action in
-                // Clipboard images toggle in place; the other items leave the menu.
-                if case .toggleClipboardImage = action {} else { showsAddMenu = false }
-                perform(action)
-            }
-            .screenshotAppearance()
-        }
     }
 
     // MARK: Options
@@ -194,6 +211,9 @@ struct ScreenshotStitchView: View { // swiftlint:disable:this type_body_length
             if settings.arrangement == .grid {
                 labelled(L("screenshot.stitch.columnsLabel")) { columnsStepper }
             }
+            labelled(L("screenshot.stitch.canvas")) {
+                ScreenshotStitchCanvasFields(model: model, focus: $canvasField)
+            }
             ScreenshotControls.toggle(L(settings.arrangement == .horizontal ? "screenshot.stitch.uniformHeight"
                                             : "screenshot.stitch.uniformWidth"),
                                       isOn: settings.uniformSize) { model.update { $0.uniformSize.toggle() } }
@@ -217,7 +237,9 @@ struct ScreenshotStitchView: View { // swiftlint:disable:this type_body_length
                     slider("screenshot.stitch.spacing", symbol: "arrow.up.and.down", key: "spacing",
                            value: \.spacing, range: ScreenshotStitchSettings.spacingRange, suffix: "pt")
                     slider("screenshot.beautify.padding", symbol: "arrow.up.left.and.arrow.down.right",
-                           key: "padding", value: \.frame.padding, range: 0 ... 160, suffix: "pt")
+                           key: "padding", value: \.frame.padding, range: 0 ... 160, suffix: "pt",
+                           // The margin sets the automatic size; a size chosen by hand replaces it.
+                           isEnabled: model.canvas == nil)
                     slider("screenshot.beautify.radius", symbol: "app", key: "radius", value: \.frame.cornerRadius,
                            range: 0 ... 80, suffix: "pt")
                     slider("screenshot.beautify.shadow", symbol: "square.3.layers.3d", key: "shadow",
@@ -295,11 +317,11 @@ struct ScreenshotStitchView: View { // swiftlint:disable:this type_body_length
     // swiftlint:disable:next function_parameter_count
     private func slider(_ key: String, symbol: String, key changeKey: String,
                         value: WritableKeyPath<ScreenshotStitchSettings, CGFloat>,
-                        range: ClosedRange<CGFloat>, suffix: String) -> some View {
+                        range: ClosedRange<CGFloat>, suffix: String, isEnabled: Bool = true) -> some View {
         ScreenshotPanelSlider(title: L(key), symbol: symbol, value: Binding(
             get: { model.settings[keyPath: value] },
             set: { newValue in model.update(key: changeKey) { $0[keyPath: value] = newValue.rounded(toStep: suffix) } }
-        ), range: range, suffix: suffix)
+        ), range: range, suffix: suffix, isEnabled: isEnabled)
     }
 
     // MARK: Actions
@@ -311,7 +333,7 @@ struct ScreenshotStitchView: View { // swiftlint:disable:this type_body_length
                 .accessibilityIdentifier("screenshot.stitch.reset")
             Spacer()
             ScreenshotPanelButtons.plain(L("screenshot.beautify.cancel")) { perform(.cancel) }
-                .keyboardShortcut(.cancelAction)
+                .keyboardShortcut(canvasField == nil ? .cancelAction : nil)
             ScreenshotPanelButtons.plain("\(L("screenshot.stitch.annotate"))  ⌘E") { perform(.annotate) }
                 .keyboardShortcut("e", modifiers: .command)
                 .disabled(!model.canExport)
@@ -322,26 +344,26 @@ struct ScreenshotStitchView: View { // swiftlint:disable:this type_body_length
                 .accessibilityIdentifier("screenshot.stitch.save")
             ScreenshotPanelButtons.primary(L("screenshot.stitch.copy"), symbol: "checkmark",
                                            isEnabled: model.canExport) { perform(.copy) }
-                .keyboardShortcut(.defaultAction)
+                .keyboardShortcut(canvasField == nil ? .defaultAction : nil)
                 .accessibilityIdentifier("screenshot.stitch.copy")
         }
         .font(.system(size: 12))
     }
 
     /// Keys without a visible button: ⌘C copies, ⌫ takes out the selected image, ⌘N captures, ⌘O adds files.
+    /// While a size is typed, the editing keys belong to its field.
     private var shortcuts: some View {
         ZStack {
-            Button("") { perform(.copy) }.keyboardShortcut("c", modifiers: .command).disabled(!model.canExport)
-            Button("") { model.removeSelected() }.keyboardShortcut(.delete, modifiers: [])
-            Button("") { model.undo() }.keyboardShortcut("z", modifiers: .command)
-            Button("") { model.redo() }.keyboardShortcut("z", modifiers: [.command, .shift])
+            if !picker.isActive, canvasField == nil {
+                Button("") { perform(.copy) }.keyboardShortcut("c", modifiers: .command).disabled(!model.canExport)
+                Button("") { model.removeSelected() }.keyboardShortcut(.delete, modifiers: [])
+                Button("") { model.undo() }.keyboardShortcut("z", modifiers: .command)
+                Button("") { model.redo() }.keyboardShortcut("z", modifiers: [.command, .shift])
+            }
             Button("") { perform(.capture) }.keyboardShortcut("n", modifiers: .command)
             Button("") { perform(.addFiles) }.keyboardShortcut("o", modifiers: .command)
         }
-        .buttonStyle(.plain)
-        .opacity(0)
-        .frame(width: 0, height: 0)
-        .accessibilityHidden(true)
+        .screenshotHiddenShortcuts()
     }
 
     /// Reads dropped file URLs; calls back on the main thread with those found.

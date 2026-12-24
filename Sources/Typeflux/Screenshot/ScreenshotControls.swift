@@ -3,6 +3,9 @@ import SwiftUI
 /// The small controls of the screenshot editor's toolbar, shared with the panels that sit beside it
 /// (beautify, stitch) so every screenshot surface looks and behaves the same.
 enum ScreenshotControls {
+    /// Text and thin lines on the panels in classic style: white in the dark, near black in a light window.
+    static let ink = StudioTheme.dynamic(light: StudioTheme.rgb(0x16171A), dark: .white)
+
     /// A word in a segment, accent-tinted while on.
     static func textOption(_ title: String, isOn: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
@@ -140,7 +143,7 @@ struct ScreenshotBackgroundPalette: View {
         self.select = select
     }
 
-    private var textColor: Color { interfaceStyle == .classic ? .white : StudioTheme.textPrimary }
+    private var textColor: Color { interfaceStyle == .classic ? ScreenshotControls.ink : StudioTheme.textPrimary }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -181,7 +184,7 @@ struct ScreenshotBackgroundPalette: View {
             .frame(width: 32, height: 32)
             .padding(3)
             .overlay(RoundedRectangle(cornerRadius: 10)
-                .strokeBorder(isSelected ? Color.white.opacity(0.9) : Color.clear, lineWidth: 1.5))
+                .strokeBorder(isSelected ? ScreenshotControls.ink.opacity(0.9) : Color.clear, lineWidth: 1.5))
             .help(L("screenshot.beautify.background.custom"))
             .accessibilityLabel(L("screenshot.beautify.background.custom"))
             .accessibilityValue(isSelected ? "1" : "0")
@@ -195,7 +198,7 @@ struct ScreenshotBackgroundPalette: View {
             swatch(background)
                 .frame(width: size, height: size)
                 .clipShape(RoundedRectangle(cornerRadius: radius))
-                .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder(.white.opacity(0.2)))
+                .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder(ScreenshotControls.ink.opacity(0.2)))
                 .overlay {
                     if isSelected {
                         Image(systemName: "checkmark")
@@ -205,7 +208,7 @@ struct ScreenshotBackgroundPalette: View {
                 }
                 .padding(3)
                 .overlay(RoundedRectangle(cornerRadius: radius + 3)
-                    .strokeBorder(isSelected ? .white.opacity(0.9) : .clear, lineWidth: 1.5))
+                    .strokeBorder(isSelected ? ScreenshotControls.ink.opacity(0.9) : .clear, lineWidth: 1.5))
         }
         .buttonStyle(.plain)
         .help(L("screenshot.beautify.background.\(background.rawValue)"))
@@ -236,7 +239,7 @@ struct ScreenshotPanelSlider: View {
     let suffix: String
     var isEnabled = true
 
-    private var textColor: Color { interfaceStyle == .classic ? .white : StudioTheme.textPrimary }
+    private var textColor: Color { interfaceStyle == .classic ? ScreenshotControls.ink : StudioTheme.textPrimary }
 
     var body: some View {
         HStack(spacing: 10) {
@@ -252,7 +255,7 @@ struct ScreenshotPanelSlider: View {
                 .font(.system(size: 10, weight: .medium, design: .monospaced))
                 .foregroundStyle(textColor.opacity(0.6))
                 .frame(width: 48, height: 24)
-                .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 5))
+                .background(ScreenshotControls.ink.opacity(0.05), in: RoundedRectangle(cornerRadius: 5))
                 .accessibilityHidden(true)
         }
         .font(.system(size: 11))
@@ -281,8 +284,9 @@ enum ScreenshotPanelButtons {
             Label(title, systemImage: symbol)
                 .fontWeight(.semibold)
                 .padding(.horizontal, 16).padding(.vertical, 8)
-                .foregroundStyle(Color(white: 0.1))
-                .background(.white.opacity(isEnabled ? 0.95 : 0.3), in: RoundedRectangle(cornerRadius: 8))
+                .foregroundStyle(StudioTheme.dynamic(light: .white, dark: NSColor(white: 0.1, alpha: 1)))
+                .background(ScreenshotControls.ink.opacity(isEnabled ? 0.95 : 0.3),
+                            in: RoundedRectangle(cornerRadius: 8))
         }
         .buttonStyle(.plain).disabled(!isEnabled)
     }
@@ -291,9 +295,12 @@ enum ScreenshotPanelButtons {
 extension View {
     /// The beautify panel's card under the preview.
     func screenshotPanelCard() -> some View {
-        screenshotSurface(corner: 16, elevation: nil, classicFill: Color(white: 0.13))
-            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(.white.opacity(0.09)))
-            .shadow(color: .black.opacity(0.2), radius: 16, y: 6)
+        screenshotSurface(corner: 16, elevation: nil,
+                          classicFill: StudioTheme.dynamic(light: .white, dark: NSColor(white: 0.13, alpha: 1)))
+            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(ScreenshotControls.ink.opacity(0.09)))
+            // The content casts it too, which shows as smudges on a white card unless it is faint.
+            .shadow(color: StudioTheme.dynamic(light: NSColor(white: 0, alpha: 0.04),
+                                               dark: NSColor(white: 0, alpha: 0.2)), radius: 16, y: 6)
     }
 }
 
@@ -303,23 +310,26 @@ struct ScreenshotPanelDivider: View {
 
     var body: some View {
         if vertical {
-            Rectangle().fill(.white.opacity(0.08)).frame(width: 1)
+            Rectangle().fill(ScreenshotControls.ink.opacity(0.08)).frame(width: 1)
         } else {
-            Rectangle().fill(.white.opacity(0.08)).frame(height: 1)
+            Rectangle().fill(ScreenshotControls.ink.opacity(0.08)).frame(height: 1)
         }
     }
 }
 
 /// Transparency is a preview affordance only; the compositor preserves the exported alpha.
 struct ScreenshotTransparencyGrid: View {
+    @Environment(\.colorScheme) private var colorScheme
+
     var body: some View {
         Canvas { context, size in
-            context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Color(white: 0.22)))
+            context.fill(Path(CGRect(origin: .zero, size: size)),
+                         with: .color(Color(white: colorScheme == .dark ? 0.22 : 0.96)))
             let side: CGFloat = 8
             for row in 0 ..< Int(ceil(size.height / side)) {
                 for column in 0 ..< Int(ceil(size.width / side)) where (row + column).isMultiple(of: 2) {
                     let rect = CGRect(x: CGFloat(column) * side, y: CGFloat(row) * side, width: side, height: side)
-                    context.fill(Path(rect), with: .color(Color(white: 0.3)))
+                    context.fill(Path(rect), with: .color(Color(white: colorScheme == .dark ? 0.3 : 0.84)))
                 }
             }
         }

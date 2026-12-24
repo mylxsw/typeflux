@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -10,6 +11,8 @@ enum ScreenshotStitchEvent {
     case annotate(CGImage, scale: CGFloat, count: Int, mode: ScreenshotStitchSettings.Mode)
     /// "Capture one": the panel is hidden until the capture ends.
     case capture
+    /// Something the user should know, such as an image that could not be read.
+    case notice(ScreenshotToast)
 }
 
 /// The stitch panel as `ScreenshotCoordinator` sees it.
@@ -17,7 +20,8 @@ enum ScreenshotStitchEvent {
 protocol ScreenshotStitchPresenting: AnyObject {
     /// The panel exists, shown or hidden while its result is edited or a capture is taken for it.
     var isOpen: Bool { get }
-    /// Adds images, opening the panel on `screen` (global Quartz points) when it is closed, and shows it.
+    /// Adds images, opening the panel on `screen` (global Quartz points) when it is closed, and shows it. With
+    /// nothing to join yet it opens on picking images.
     /// - Returns: how many images fit.
     @discardableResult
     func open(adding images: [ScreenshotLoadedImage], on screen: CGRect,
@@ -32,27 +36,24 @@ protocol ScreenshotStitchPresenting: AnyObject {
 final class ScreenshotStitchPanelController: NSObject, ScreenshotStitchPresenting, NSWindowDelegate {
     private(set) var panel: ScreenshotStitchPanel?
     private(set) var model: ScreenshotStitchModel?
+    let picker: ScreenshotStitchPicker
+    /// Hides the window's buttons under the quick look, which has its own ✕ there.
+    private var quickLook: AnyCancellable?
     private var onEvent: ((ScreenshotStitchEvent) -> Void)?
     /// The latest file load or export, so a second click cannot start another export meanwhile.
     private(set) var work: Task<Void, Never>?
     private var isExporting = false
-    /// Files being read, so a second click on a clipboard image does not add it twice.
-    private var loading: Set<URL> = []
     private let primaryDisplayHeight: () -> CGFloat
     private let settingsStore: ScreenshotStitchSettingsStore
-    /// Where copied images are kept, for the add menu.
-    private let clipboardImages: () -> URL
     /// Picks files to add; the open panel by default.
     var chooseFiles: (@escaping ([URL]) -> Void) -> Void = ScreenshotStitchPanelController.runOpenPanel
 
     init(primaryDisplayHeight: @escaping () -> CGFloat = { NSScreen.screens.first?.frame.height ?? 0 },
          settingsStore: ScreenshotStitchSettingsStore = ScreenshotStitchSettingsStore(),
-         clipboardImages: @escaping () -> URL = {
-             TypefluxDataDirectories.data.appendingPathComponent("clipboard-images", isDirectory: true)
-         }) {
+         clipboardEntries: @escaping @Sendable () -> [ClipboardEntry] = { [] }) {
         self.primaryDisplayHeight = primaryDisplayHeight
         self.settingsStore = settingsStore
-        self.clipboardImages = clipboardImages
+        picker = ScreenshotStitchPicker(clipboardEntries: clipboardEntries)
     }
 
     var isOpen: Bool { model != nil }
@@ -65,13 +66,16 @@ final class ScreenshotStitchPanelController: NSObject, ScreenshotStitchPresentin
         let model = model ?? ScreenshotStitchModel(store: settingsStore)
         self.model = model
         if panel == nil { panel = makePanel(model: model, on: screen) }
-        let added = model.add(images)
+        if images.isEmpty, model.isEmpty, model.pendingCount == 0, !picker.isActive { picker.begin(items: []) }
+        let added = picker.isActive ? picker.add(images) : model.add(images)
         show()
         return added
     }
 
     func show() {
         guard let panel else { return }
+        if panel.isMiniaturized { panel.deminiaturize(nil) }
+        picker.reload()
         panel.makeKeyAndOrderFront(nil)
         panel.orderFrontRegardless()
     }
@@ -83,7 +87,8 @@ final class ScreenshotStitchPanelController: NSObject, ScreenshotStitchPresentin
     func close() {
         model?.cancelWork()
         isExporting = false
-        loading = []
+        picker.end()
+        quickLook = nil
         panel?.delegate = nil
         panel?.orderOut(nil)
         panel?.contentView = nil
@@ -94,6 +99,11 @@ final class ScreenshotStitchPanelController: NSObject, ScreenshotStitchPresentin
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         close()
         return false
+    }
+
+    /// Images copied while the panel was in the background are listed when it is used again.
+    func windowDidBecomeKey(_: Notification) {
+        picker.reload()
     }
 
     // MARK: Actions
@@ -117,37 +127,74 @@ final class ScreenshotStitchPanelController: NSObject, ScreenshotStitchPresentin
                 self?.onEvent?(.annotate(image, scale: scale, count: count, mode: mode))
             }
         case .capture:
-            guard model.remainingCapacity > 0 else { return }
+            guard picker.isActive ? !picker.isFull : model.remainingCapacity > 0 else { return }
             hide()
             onEvent?(.capture)
         case .addFiles:
             chooseFiles { [weak self] urls in self?.add(urls) }
-        case let .toggleClipboardImage(url):
-            if model.contains(url) { model.remove(url: url) } else if !loading.contains(url) { add([url]) }
+        case .pick:
+            model.selection = nil
+            model.commitCanvasDraft()
+            picker.begin(items: model.items)
+        case let .togglePick(id):
+            if !picker.toggle(id) { onEvent?(.notice(.stitchFull)) }
+        case .stitch:
+            stitchPicked()
         case let .drop(urls):
             add(urls)
         case .cancel:
+            cancel()
+        }
+    }
+
+    /// Leaves the quick look, then picking images for a strip that stays as it was, then the stitch.
+    private func cancel() {
+        if picker.isQuickLooking {
+            picker.isQuickLooking = false
+        } else if picker.isActive, picker.hasStrip {
+            picker.end()
+        } else {
             close()
         }
     }
 
-    /// The newest copied images for the add menu.
-    func recentClipboardImages(limit: Int = 12) -> [URL] {
-        ScreenshotImageLoader.recentImages(in: clipboardImages(), limit: limit)
+    /// Joins the picked images; back to picking when none of them could be read.
+    private func stitchPicked() {
+        guard let model, picker.isActive, !picker.picked.isEmpty else { return }
+        model.arrange(picker.slots()) { [weak self, weak model] failures in
+            guard let self, let model, model === self.model, failures > 0 else { return }
+            onEvent?(.notice(.imageUnreadable))
+            if model.isEmpty, model.pendingCount == 0, !picker.isActive { picker.begin(items: []) }
+        }
+        picker.end()
     }
 
-    /// Loads image files off the main thread and adds those that open.
+    /// Adds image files: to the list while images are picked, or else to the strip once they are loaded.
     func add(_ urls: [URL]) {
         guard let model else { return }
         let urls = urls.filter(ScreenshotImageLoader.isImage)
         guard !urls.isEmpty else { return }
-        loading.formUnion(urls)
+        if picker.isActive {
+            picker.add(urls) { [weak self] unreadable, overflow in
+                self?.notify(unreadable: unreadable, overflow: overflow)
+            }
+            return
+        }
         work = Task { [weak self, weak model] in
             let images = await Task.detached(priority: .userInitiated) {
                 urls.compactMap { try? ScreenshotImageLoader.load($0) }
             }.value
-            self?.loading.subtract(urls)
-            model?.add(images)
+            guard let model else { return }
+            let added = model.add(images)
+            self?.notify(unreadable: urls.count - images.count, overflow: images.count - added)
+        }
+    }
+
+    private func notify(unreadable: Int, overflow: Int) {
+        if unreadable > 0 {
+            onEvent?(.notice(.imageUnreadable))
+        } else if overflow > 0 {
+            onEvent?(.notice(.stitchFull))
         }
     }
 
@@ -174,14 +221,18 @@ final class ScreenshotStitchPanelController: NSObject, ScreenshotStitchPresentin
         panel.title = L("screenshot.stitch.title")
         panel.delegate = self
         let host = ScreenshotStitchHostingView(rootView: AnyView(ScreenshotStitchView(
-            model: model, panelSize: nil,
-            clipboardImages: { [weak self] in self?.recentClipboardImages() ?? [] },
+            model: model, picker: picker, panelSize: nil,
             perform: { [weak self] in self?.perform($0) }
         ).screenshotAppearance()))
         // The panel sets the size: left to itself the hosting view would add the title bar's height to it.
         host.sizingOptions = []
         panel.contentView = host
         panel.setFrame(rect, display: false)
+        quickLook = picker.$isQuickLooking.sink { [weak panel] isOpen in
+            for button in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+                panel?.standardWindowButton(button)?.isHidden = isOpen
+            }
+        }
         return panel
     }
 
@@ -206,7 +257,8 @@ final class ScreenshotStitchHostingView: NSHostingView<AnyView> {
 final class ScreenshotStitchPanel: NSPanel {
     init(contentRect: CGRect) {
         super.init(contentRect: contentRect,
-                   styleMask: [.titled, .closable, .resizable, .fullSizeContentView, .nonactivatingPanel],
+                   styleMask: [.titled, .closable, .miniaturizable, .resizable,
+                               .fullSizeContentView, .nonactivatingPanel],
                    backing: .buffered, defer: false)
         minSize = ScreenshotStitchView.minimumSize
         titleVisibility = .hidden

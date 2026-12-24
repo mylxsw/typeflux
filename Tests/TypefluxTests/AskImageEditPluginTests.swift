@@ -40,6 +40,16 @@ struct AskImageEditPluginTests {
         #expect(empty.action(for: .enter) == nil)
     }
 
+    @Test func `one return opens the stitch panel`() async throws {
+        let model = try AskTestFixture().model
+        var opened: [Bool] = []
+        model.onOpenImages = { opened.append($0) }
+        #expect(model.launcherOpensOnSelection(stitch) && !model.launcherOpensOnSelection(edit))
+        #expect(model.enterSelectedLauncherKeyword(stitch, run: false) == .close)
+        for _ in 0 ..< 50 where opened.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(opened == [true])
+    }
+
     @Test func `the stitch keyword always opens the panel`() async throws {
         let plugin = AskImageEditPlugin(latestClipboardImage: { nil })
         let plan = await plugin.plan(request(stitch))

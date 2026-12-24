@@ -651,6 +651,8 @@ final class ScreenshotCoordinator {
             start(mode: .region)
             // A capture that could not start (no permission, recording) leaves the panel to come back.
             if state == .idle { stitch.show() } else { capturesForStitch = true }
+        case let .notice(notice):
+            toast.show(notice)
         }
     }
 

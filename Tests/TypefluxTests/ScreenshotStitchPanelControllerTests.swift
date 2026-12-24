@@ -8,6 +8,7 @@ final class ScreenshotStitchPanelControllerTests: XCTestCase {
     private var events: [ScreenshotStitchEvent] = []
     private var controller: ScreenshotStitchPanelController!
     private var directory: URL!
+    nonisolated(unsafe) private var entries: [ClipboardEntry] = []
 
     override func setUp() async throws {
         try await super.setUp()
@@ -15,7 +16,7 @@ final class ScreenshotStitchPanelControllerTests: XCTestCase {
         directory = ClipboardTestSupport.temporaryDirectory("StitchPanel")
         let defaults = UserDefaults(suiteName: "StitchPanel-\(UUID().uuidString)")!
         controller = ScreenshotStitchPanelController(settingsStore: ScreenshotStitchSettingsStore(defaults: defaults),
-                                                     clipboardImages: { [directory] in directory! })
+                                                     clipboardEntries: { [weak self] in self?.entries ?? [] })
     }
 
     override func tearDown() async throws {
@@ -110,26 +111,17 @@ final class ScreenshotStitchPanelControllerTests: XCTestCase {
         guard case .capture = events.first else { return XCTFail("\(events)") }
     }
 
-    func testClipboardImagesFilesAndDropsAreLoadedAndToggled() async throws {
+    func testFilesAndDropsJoinTheStripWithNotices() async throws {
         let first = try file("a.png"), second = try file("b.png")
-        try Data("notes".utf8).write(to: directory.appendingPathComponent("notes.txt"))
-        XCTAssertEqual(Set(controller.recentClipboardImages().map(\.lastPathComponent)), ["a.png", "b.png"])
-        XCTAssertEqual(controller.recentClipboardImages(limit: 1).count, 1)
-
-        open([])
-        controller.perform(.toggleClipboardImage(first))
-        controller.perform(.toggleClipboardImage(first)) // a second click while it loads
-        await controller.work?.value
+        let notes = directory.appendingPathComponent("notes.txt"), broken = directory.appendingPathComponent("c.png")
+        for url in [notes, broken] { try Data("notes".utf8).write(to: url) }
+        open([image()])
         await controller.model?.settle()
-        XCTAssertTrue(controller.model?.contains(first) ?? false)
-        XCTAssertEqual(controller.model?.items.count, 1)
-        controller.perform(.toggleClipboardImage(first))
-        XCTAssertFalse(controller.model?.contains(first) ?? true)
-
-        controller.perform(.drop([directory.appendingPathComponent("notes.txt"), second]))
+        controller.perform(.drop([notes, second, broken]))
         await controller.work?.value
         await controller.model?.settle()
         XCTAssertEqual(controller.model?.items.compactMap(\.url?.lastPathComponent), ["b.png"])
+        guard case .notice(.imageUnreadable) = events.last else { return XCTFail("\(events)") }
 
         var asked = 0
         controller.chooseFiles = { completion in asked += 1; completion([first]) }
@@ -138,6 +130,77 @@ final class ScreenshotStitchPanelControllerTests: XCTestCase {
         await controller.model?.settle()
         XCTAssertEqual(asked, 1)
         XCTAssertEqual(controller.model?.items.compactMap(\.url?.lastPathComponent), ["b.png", "a.png"])
+    }
+
+    func testOpeningWithoutImagesPicksThemFirst() async throws {
+        let first = try file("a.png"), second = try file("b.png")
+        entries = [ScreenshotStitchPickerTests.entry(first, now: Date()),
+                   ScreenshotStitchPickerTests.entry(second, now: Date().addingTimeInterval(-60))]
+        XCTAssertEqual(open([]), 0)
+        let picker = controller.picker
+        XCTAssertTrue(picker.isActive)
+        await picker.settle()
+        XCTAssertEqual(picker.candidates.map(\.url), [first, second])
+        controller.perform(.stitch)
+        XCTAssertTrue(picker.isActive, "Nothing is picked yet")
+        controller.perform(.togglePick(picker.candidates[1].id))
+        controller.perform(.togglePick(picker.candidates[0].id))
+        XCTAssertEqual(open([image()]), 1, "A capture joins the pick")
+        controller.perform(.stitch)
+        XCTAssertFalse(picker.isActive)
+        await controller.model?.settle()
+        let model = try XCTUnwrap(controller.model)
+        XCTAssertEqual(model.items.map(\.url), [second, first, nil])
+        XCTAssertFalse(model.canUndo)
+
+        // "+" picks again from the strip; Cancel leaves it as it was, then closes.
+        let ids = model.items.map(\.id)
+        controller.perform(.pick)
+        XCTAssertEqual(picker.picked.count, 3)
+        controller.perform(.togglePick(picker.picked[0]))
+        picker.isQuickLooking = true
+        XCTAssertEqual(controller.panel?.standardWindowButton(.closeButton)?.isHidden, true)
+        controller.perform(.cancel)
+        XCTAssertFalse(picker.isQuickLooking)
+        XCTAssertTrue(picker.isActive)
+        XCTAssertEqual(controller.panel?.standardWindowButton(.closeButton)?.isHidden, false)
+        controller.perform(.cancel)
+        XCTAssertFalse(picker.isActive)
+        XCTAssertEqual(model.items.map(\.id), ids)
+        controller.perform(.cancel)
+        XCTAssertFalse(controller.isOpen)
+    }
+
+    func testPickingFilesReportsWhatIsLeftOut() async throws {
+        open([])
+        let broken = directory.appendingPathComponent("c.png"), good = try file("a.png")
+        try Data("notes".utf8).write(to: broken)
+        controller.add([broken])
+        await controller.picker.settle()
+        guard case .notice(.imageUnreadable) = events.last else { return XCTFail("\(events)") }
+        open(Array(repeating: image(), count: ScreenshotStitchModel.maxItems))
+        controller.perform(.capture)
+        XCTAssertTrue(controller.isVisible, "No room for another capture")
+        controller.add([good])
+        await controller.picker.settle()
+        guard case .notice(.stitchFull) = events.last else { return XCTFail("\(events)") }
+        controller.perform(.togglePick(ScreenshotStitchPicker.id(for: good)))
+        XCTAssertEqual(events.count, 3)
+        controller.perform(.cancel)
+        XCTAssertFalse(controller.isOpen, "With nothing to go back to, Cancel closes")
+    }
+
+    func testUnreadablePicksReturnToPicking() async throws {
+        let url = try file("a.png")
+        entries = [ScreenshotStitchPickerTests.entry(url, now: Date())]
+        open([])
+        await controller.picker.settle()
+        controller.perform(.togglePick(ScreenshotStitchPicker.id(for: url)))
+        try FileManager.default.removeItem(at: url)
+        controller.perform(.stitch)
+        await controller.model?.settle()
+        guard case .notice(.imageUnreadable) = events.last else { return XCTFail("\(events)") }
+        XCTAssertTrue(controller.picker.isActive)
     }
 
     func testPanelIsResizableAndItsContentFillsTheNewSize() async throws {

@@ -8037,7 +8037,6 @@
 "screenshot.stitch.count" = "%d images";
 "screenshot.stitch.add" = "Add Images";
 "screenshot.stitch.add.capture" = "Capture One";
-"screenshot.stitch.add.clipboard" = "Copied images";
 "screenshot.stitch.add.file" = "Add from File…";
 "screenshot.stitch.add.noClipboard" = "No copied images yet";
 "screenshot.stitch.annotate" = "Annotate";
@@ -8063,6 +8062,14 @@
 "screenshot.stitch.overlap.none" = "No repeats found; the images are joined as they are.";
 "screenshot.stitch.overlap.verticalOnly" = "Repeats are removed in the vertical layout.";
 "screenshot.stitch.empty" = "Drop images here, or click + to add";
+"screenshot.stitch.pick.empty" = "Drop images here, or add them on the left";
+"screenshot.stitch.spaceKey" = "Space";
+"screenshot.stitch.canvas" = "Canvas";
+"screenshot.stitch.canvas.auto" = "Auto";
+"screenshot.stitch.canvas.width" = "Canvas width";
+"screenshot.stitch.canvas.height" = "Canvas height";
+"screenshot.stitch.canvas.cut" = "Parts outside the canvas are not exported";
+"screenshot.stitch.canvas.resize" = "Resize canvas";
 "screenshot.stitch.preview" = "Stitch preview";
 "screenshot.stitch.reduced" = "Scaled down to %d px on the longest side";
 "screenshot.stitch.remove" = "Remove";

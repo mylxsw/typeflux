@@ -73,19 +73,7 @@ struct ClipboardPreviewPane: View {
     }
 
     private func details(for entry: ClipboardEntry, info: ClipboardMediaInfo?) -> some View {
-        Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 10, verticalSpacing: 4) {
-            ForEach(Self.detailRows(for: entry, info: info), id: \.label) { row in
-                GridRow {
-                    Text(row.label).foregroundStyle(StudioTheme.textSecondary.opacity(0.75))
-                    Text(row.value)
-                        .foregroundStyle(StudioTheme.textSecondary)
-                        .lineLimit(row.label == L("clipboard.preview.location") ? 3 : 1)
-                        .truncationMode(.middle)
-                        .textSelection(.enabled)
-                }
-            }
-        }
-        .font(.system(size: 11.5))
+        ClipboardDetailGrid(rows: Self.detailRows(for: entry, info: info))
     }
 
     struct DetailRow: Equatable {
@@ -133,5 +121,26 @@ struct ClipboardPreviewPane: View {
         // UTF-8 length is O(1) and never below the character count, so short text skips counting.
         guard text.utf8.count > limit, text.count > limit else { return text }
         return String(text.prefix(limit)) + "…"
+    }
+}
+
+/// Label and value pairs under a preview, shared with the stitch window.
+struct ClipboardDetailGrid: View {
+    let rows: [ClipboardPreviewPane.DetailRow]
+
+    var body: some View {
+        Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 10, verticalSpacing: 4) {
+            ForEach(rows, id: \.label) { row in
+                GridRow {
+                    Text(row.label).foregroundStyle(StudioTheme.textSecondary.opacity(0.75))
+                    Text(row.value)
+                        .foregroundStyle(StudioTheme.textSecondary)
+                        .lineLimit(row.label == L("clipboard.preview.location") ? 3 : 1)
+                        .truncationMode(.middle)
+                        .textSelection(.enabled)
+                }
+            }
+        }
+        .font(.system(size: 11.5))
     }
 }

@@ -70,6 +70,7 @@ extension AskConversationModel {
         case AskNotesPlugin.id where AskNotesPlugin.opensWindow(keyword): kind = .openNotes(id: nil)
         case AskTranslatePlugin.id
             where AskTranslatePlugin.opensWordBook(keyword.options): kind = .openWordBook(key: nil)
+        case AskImageEditPlugin.id where AskImageEditPlugin.stitches(keyword.options): kind = .openImages(stitch: true)
         default:
             if AskScreenshotPlugin.startsCapture(keyword) {
                 kind = AskScreenshotPlugin.captureKind(for: keyword)
