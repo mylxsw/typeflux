@@ -98,7 +98,7 @@ struct ScreenshotStitchVisualTests {
         model.update(configure)
         await model.settle()
         let clock = ContinuousClock(), start = clock.now
-        let view = ScreenshotStitchView(model: model) { _ in }
+        let view = ScreenshotStitchView(model: model, picker: ScreenshotStitchPicker(clipboardEntries: { [] })) { _ in }
             .environment(\.interfaceStyle, .classic)
         let bitmap = try await ScreenshotSnapshotSupport.bitmap(of: view)
         print("METRIC visual_\(name)_draw_ms=\(ScreenshotStitchTests.milliseconds(clock.now - start))")
@@ -139,13 +139,12 @@ struct ScreenshotStitchVisualTests {
         let defaults = UserDefaults(suiteName: "ScreenshotStitchVisualTests-\(UUID().uuidString)")!
         let model = ScreenshotStitchModel(store: ScreenshotStitchSettingsStore(defaults: defaults))
         let bitmap = try await ScreenshotSnapshotSupport.bitmap(
-            of: ScreenshotStitchView(model: model) { _ in }.environment(\.interfaceStyle, .classic))
+            of: ScreenshotStitchView(model: model, picker: ScreenshotStitchPicker(clipboardEntries: { [] })) { _ in }.environment(\.interfaceStyle, .classic))
         try ScreenshotSnapshotSupport.write(#require(bitmap.cgImage), name: "stitch-0-empty")
     }
 
-    /// A selected image with its edge handles on a transparent background, and the "+" menu with one copied
-    /// image already added.
-    @Test func `selecting an image and the add menu`() async throws {
+    /// A selected image with its edge handles on a transparent background.
+    @Test func `selecting an image`() async throws {
         let defaults = UserDefaults(suiteName: "ScreenshotStitchVisualTests-\(UUID().uuidString)")!
         let model = ScreenshotStitchModel(store: ScreenshotStitchSettingsStore(defaults: defaults))
         let page = Self.chatPage()
@@ -157,34 +156,66 @@ struct ScreenshotStitchVisualTests {
             of: ScreenshotStitchPreview(model: model, textColor: .white).frame(width: 640, height: 560)
                 .background(Color(white: 0.075)).environment(\.interfaceStyle, .classic))
         try ScreenshotSnapshotSupport.write(#require(preview.cgImage), name: "stitch-6-selected-trim")
+    }
 
-        let directory = ClipboardTestSupport.temporaryDirectory("StitchAddMenu")
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let urls = try [0, 480, 960].map { offset in
-            let url = directory.appendingPathComponent("copied-\(offset).png")
-            try ScreenshotImageExporter.png(Self.chatScreen(page, offset: offset).image, scale: 2).write(to: url)
-            return url
+    /// The window in `stage`, drawn dark and light.
+    private func window(_ model: ScreenshotStitchModel, _ picker: ScreenshotStitchPicker, name: String,
+                        style: InterfaceStyle = .classic) async throws {
+        for dark in [true, false] {
+            let view = ScreenshotStitchView(model: model, picker: picker) { _ in }.environment(\.interfaceStyle, style)
+            let bitmap = try await ScreenshotSnapshotSupport.bitmap(of: view, dark: dark, wait: .milliseconds(700))
+            try ScreenshotSnapshotSupport.write(#require(bitmap.cgImage), name: "\(name)-\(dark ? "dark" : "light")")
         }
-        model.insert([ScreenshotStitchModel.Item.make(ScreenshotLoadedImage(
-            image: Self.chatScreen(page, offset: 960).image, scale: 2, url: urls[2], type: .png))])
-        let menu = ScreenshotStitchAddMenu(model: model, urls: urls) { _ in }
-            .background(Color(white: 0.16)).environment(\.interfaceStyle, .classic)
-        let host = NSHostingView(rootView: menu)
-        host.appearance = NSAppearance(named: .darkAqua)
-        host.frame = NSRect(origin: .zero, size: host.fittingSize)
-        let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = host
-        window.orderFront(nil)
-        defer { window.orderOut(nil); window.close() }
-        // The thumbnails load in the menu's task.
-        try await Task.sleep(for: .milliseconds(600))
-        host.layoutSubtreeIfNeeded()
-        let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-        host.cacheDisplay(in: host.bounds, to: bitmap)
-        try ScreenshotSnapshotSupport.write(#require(bitmap.cgImage), name: "stitch-7-add-menu")
-        let empty = try await ScreenshotSnapshotSupport.bitmap(of: ScreenshotStitchAddMenu(model: model, urls: []) { _ in })
-        #expect(empty.pixelsWide > 0)
+    }
+
+    /// Picking from copied images, looking at one, an empty clipboard, and a canvas larger and smaller than the
+    /// images, in Chinese as in the design.
+    @Test func `picking images and sizing the canvas`() async throws {
+        let previous = AppLocalization.shared.language
+        AppLocalization.shared.setLanguage(.simplifiedChinese)
+        defer { AppLocalization.shared.setLanguage(previous) }
+        let folder = ScreenshotStitchPickerTests.Folder()
+        let page = Self.chatPage()
+        let entries = try [0, 480, 960, 300].enumerated().map { index, offset -> ClipboardEntry in
+            let url = folder.url.appendingPathComponent("\(index).png")
+            var image = Self.chatScreen(page, offset: offset).image
+            if index % 2 == 0 { image = image.cropping(to: CGRect(x: 0, y: 200, width: 780, height: 490))! }
+            try ScreenshotImageExporter.png(image, scale: 2).write(to: url)
+            return ScreenshotStitchPickerTests.entry(url, minutesAgo: index == 3 ? 60 * 24 : 0,
+                                                     app: index == 1 ? "微信" : "Safari",
+                                                     size: CGSize(width: image.width, height: image.height),
+                                                     now: Date().addingTimeInterval(-Double(index)))
+        }
+        let defaults = UserDefaults(suiteName: "ScreenshotStitchVisualTests-\(UUID().uuidString)")!
+        let model = ScreenshotStitchModel(store: ScreenshotStitchSettingsStore(defaults: defaults))
+        let picker = ScreenshotStitchPicker(clipboardEntries: { entries })
+        picker.begin(items: [])
+        await picker.settle()
+        let ids = picker.candidates.map(\.id)
+        picker.toggle(ids[2])
+        picker.toggle(ids[0])
+        picker.highlight(ids[1])
+        try await window(model, picker, name: "stitch-pick")
+        try await window(model, picker, name: "stitch-pick-glass", style: .liquidGlass)
+        picker.isQuickLooking = true
+        try await window(model, picker, name: "stitch-quicklook")
+        let none = ScreenshotStitchPicker(clipboardEntries: { [] })
+        none.begin(items: [])
+        await none.settle()
+        try await window(model, none, name: "stitch-pick-empty")
+
+        picker.isQuickLooking = false
+        model.arrange(picker.slots())
+        picker.end()
+        await model.settle()
+        let size = model.canvasRect.size
+        model.setCanvasSize(width: size.width + 700)
+        await model.settle()
+        try await window(model, picker, name: "stitch-canvas-larger")
+        model.setCanvasSize(width: size.width - 300, height: size.height - 300)
+        await model.settle()
+        #expect(model.preview?.cutsImages == true)
+        try await window(model, picker, name: "stitch-canvas-smaller")
     }
 
     /// A stitch taller than the largest image scaled down, with the notice under the preview.

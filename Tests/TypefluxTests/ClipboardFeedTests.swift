@@ -38,6 +38,12 @@ final class ClipboardFeedTests: XCTestCase {
         XCTAssertEqual(entries.map(\.kind), [.text, .voice, .text, .voice])
     }
 
+    func testEntriesInAStoreAreItsCopiedItems() throws {
+        let store = InMemoryClipboardHistoryStore()
+        let copied = try XCTUnwrap(store.record(.text("copied"), source: nil, at: base))
+        XCTAssertEqual(ClipboardFeed.entries(in: store).map(\.origin), [.clipboard(copied.id)])
+    }
+
     func testCopiedVoiceTextAndRepeatedTranscriptionsRemainInTheirTabs() {
         let record = voice("hello world", offset: 0)
         let repeated = voice("hello world", offset: -10)

@@ -98,6 +98,18 @@ enum ScreenshotImageLoader {
         return thumbnail(url, maxPixelSize: longestSide(filling: side, width: width, height: height))
     }
 
+    /// The upright size in pixels, read from the header; nil when the file is not an image.
+    static func pixelSize(of url: URL) -> CGSize? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue, width > 0,
+              let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue, height > 0
+        else { return nil }
+        // Orientations 5 to 8 lie on their side.
+        let isSideways = ((properties[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1) > 4
+        return isSideways ? CGSize(width: height, height: width) : CGSize(width: width, height: height)
+    }
+
     static func thumbnail(_ url: URL, maxPixelSize: Int) -> CGImage? {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary)
         else { return nil }

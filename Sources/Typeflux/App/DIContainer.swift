@@ -114,6 +114,7 @@ final class DIContainer {
     }
 
     lazy var screenshotCoordinator: ScreenshotCoordinator = { [settingsStore, sensitiveInfoScanner] in
+        let clipboardHistory = clipboardHistoryStore
         // One store, so a style picked in the region editor is there in the long image editor too.
         let toolStyles = ScreenshotToolStyleStore(defaults: settingsStore.defaults)
         let hostSettings = imageHostSettings
@@ -138,6 +139,7 @@ final class DIContainer {
             saveDirectory: { settingsStore.screenshotSaveDirectory },
             relaunch: { ScreenshotAppRelauncher.relaunch() },
             longImageEditor: longImageEditor,
+            stitch: ScreenshotStitchPanelController(clipboardEntries: { ClipboardFeed.entries(in: clipboardHistory) }),
             makeScrollCapture: ScreenshotCoordinator.scrollCapture(for:)
         )
         coordinator.analytics = FeatureUsageAnalytics(reporter: analyticsReporter)
