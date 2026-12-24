@@ -7,6 +7,7 @@ struct ClipboardInlineMedia: View {
     let info: ClipboardMediaInfo?
     let isExpanded: Bool
     let isMissing: Bool
+    var fillsPreview = false
 
     static let height: CGFloat = 64
     static let selectedImageHeight: CGFloat = 168
@@ -39,8 +40,9 @@ struct ClipboardInlineMedia: View {
                 ClipboardMissingThumbnail()
             } else {
                 ClipboardThumbnailView(
-                    url: entry.contentURLs.first, maxPixelSize: expanded ? 900 : CGFloat(ClipboardThumbnailProvider.listEdge), placeholder: "photo",
-                    contentMode: expanded ? .fit : .fill
+                    url: entry.contentURLs.first,
+                    maxPixelSize: expanded ? 900 : CGFloat(ClipboardThumbnailProvider.listEdge),
+                    placeholder: "photo", contentMode: expanded ? .fit : .fill
                 )
             }
             if expanded, let size = entry.imagePixelSize {
@@ -48,9 +50,9 @@ struct ClipboardInlineMedia: View {
                     .padding(6)
             }
         }
-        .frame(width: expanded ? nil : Self.thumbnailWidth(for: entry.imagePixelSize),
-               height: expanded ? Self.selectedImageHeight : Self.height)
-        .frame(maxWidth: expanded ? .infinity : nil, alignment: .leading)
+        .frame(height: expanded ? (fillsPreview ? nil : Self.selectedImageHeight) : Self.height)
+        .frame(minWidth: 0, maxWidth: expanded ? .infinity : Self.thumbnailWidth(for: entry.imagePixelSize),
+               maxHeight: expanded && fillsPreview ? .infinity : nil, alignment: .leading)
         .clipboardMediaFrame()
     }
 
@@ -66,24 +68,40 @@ struct ClipboardInlineMedia: View {
                 }
             }
         } else {
-            HStack(spacing: 4) {
-                ForEach(urls.prefix(Self.stripLimit), id: \.offset) { _, url in
-                    ClipboardThumbnailView(url: url, maxPixelSize: CGFloat(ClipboardThumbnailProvider.listEdge), placeholder: "photo")
-                        .frame(width: Self.stripTileSize, height: Self.stripTileSize)
-                        .clipboardMediaFrame()
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 4) {
+                    ForEach(urls.prefix(Self.stripLimit), id: \.offset) { _, url in
+                        stripThumbnail(url)
+                    }
+                    if urls.count > Self.stripLimit {
+                        Text(verbatim: "+\(urls.count - Self.stripLimit)")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(StudioTheme.textSecondary)
+                            .padding(.horizontal, 8)
+                            .frame(minWidth: 40, minHeight: Self.stripTileSize)
+                            .background(
+                                Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            )
+                    }
                 }
-                if urls.count > Self.stripLimit {
-                    Text(verbatim: "+\(urls.count - Self.stripLimit)")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(StudioTheme.textSecondary)
-                        .padding(.horizontal, 8)
-                        .frame(minWidth: 40, minHeight: Self.stripTileSize)
-                        .background(
-                            Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        )
+                if let first = entry.fileURLs.first {
+                    stripThumbnail(first)
+                        .overlay(alignment: .bottomTrailing) {
+                            if urls.count > 1 {
+                                ClipboardMediaChip(text: "+\(urls.count - 1)").padding(2)
+                            }
+                        }
                 }
             }
         }
+    }
+
+    private func stripThumbnail(_ url: URL) -> some View {
+        ClipboardThumbnailView(
+            url: url, maxPixelSize: CGFloat(ClipboardThumbnailProvider.listEdge), placeholder: "photo"
+        )
+        .frame(width: Self.stripTileSize, height: Self.stripTileSize)
+        .clipboardMediaFrame()
     }
 
     @ViewBuilder
@@ -91,7 +109,7 @@ struct ClipboardInlineMedia: View {
         if isExpanded, !isMissing, let url = entry.fileURLs.first {
             ClipboardMediaPlayer(url: url)
                 .frame(maxWidth: .infinity)
-                .frame(height: Self.selectedVideoHeight)
+                .frame(height: fillsPreview ? nil : Self.selectedVideoHeight)
                 .background(Color.black)
                 .clipboardMediaFrame()
         } else {
@@ -108,7 +126,8 @@ struct ClipboardInlineMedia: View {
                         .overlay(Circle().strokeBorder(Color.white.opacity(0.35), lineWidth: 0.5))
                 }
             }
-            .frame(width: 114, height: Self.height)
+            .frame(minWidth: 0, maxWidth: 114)
+            .frame(height: Self.height)
             .overlay(alignment: .bottomTrailing) {
                 if let duration = info?.duration {
                     ClipboardMediaChip(text: ClipboardEntryFormatter.duration(duration)).padding(4)
