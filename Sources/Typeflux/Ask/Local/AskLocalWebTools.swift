@@ -11,10 +11,12 @@ struct AskLocalWebTools: Sendable {
     var resolve: @Sendable (String) -> [String] = { AskLocalWebTools.addresses(of: $0) }
     var searchEndpoints: [AskSearchSettings.Provider: String] = [
         .tavily: "https://api.tavily.com/search", .brave: "https://api.search.brave.com/res/v1/web/search",
-        .aimlAPI: "https://tools.aimlapi.com/v1/tools/run"
+        .aimlAPI: "https://tools.aimlapi.com/v1/tools/run",
+        .keenable: "https://api.keenable.ai/v1/search"
     ]
     /// The AI/ML API key is only ever sent to this exact host over HTTPS.
     static let aimlAPIToolsHost = "tools.aimlapi.com"
+    static let keenableHost = "api.keenable.ai"
 
     var searchEnabled: Bool {
         searchProvider().isConfigured
@@ -174,6 +176,15 @@ struct AskLocalWebTools: Sendable {
             request.httpBody = try JSONSerialization.data(withJSONObject: [
                 "tool": "web/search", "input": ["query": trimmed, "max_results": limit]
             ] as [String: Any])
+        } else if provider == .keenable {
+            guard endpoint.scheme?.lowercased() == "https", endpoint.host?.lowercased() == Self.keenableHost else {
+                throw AskLocalError.message("Web search is not configured.")
+            }
+            request = URLRequest(url: endpoint, timeoutInterval: 15)
+            request.httpMethod = "POST"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
+            request.httpBody = try JSONSerialization.data(withJSONObject: ["query": trimmed, "max_results": limit])
         } else if provider == .tavily {
             request = URLRequest(url: endpoint, timeoutInterval: 15)
             request.httpMethod = "POST"
@@ -203,6 +214,8 @@ struct AskLocalWebTools: Sendable {
         switch provider {
         case .tavily:
             items = rows(body["results"], snippet: "content")
+        case .keenable:
+            items = rows(body["results"], snippet: "snippet")
         case .aimlAPI:
             guard body["is_error"] as? Bool != true else {
                 throw AskLocalError.message("Search is temporarily unavailable.")
@@ -230,6 +243,10 @@ final class AskPublicRedirectPolicy: NSObject, URLSessionTaskDelegate, @unchecke
         // Requests to the AI/ML API host carry its key; never follow them to another host.
         if task.originalRequest?.url?.host?.lowercased() == AskLocalWebTools.aimlAPIToolsHost,
            url.host?.lowercased() != AskLocalWebTools.aimlAPIToolsHost {
+            return completionHandler(nil)
+        }
+        if task.originalRequest?.url?.host?.lowercased() == AskLocalWebTools.keenableHost,
+           url.host?.lowercased() != AskLocalWebTools.keenableHost {
             return completionHandler(nil)
         }
         completionHandler(request)

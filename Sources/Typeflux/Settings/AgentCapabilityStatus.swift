@@ -141,6 +141,7 @@ struct AgentCapabilityStatus: Equatable, Identifiable {
         case .brave: "Brave Search"
         case .cloudflare: "Cloudflare Web Search"
         case .aimlAPI: "AI/ML API"
+        case .keenable: "Keenable"
         }
     }
 
