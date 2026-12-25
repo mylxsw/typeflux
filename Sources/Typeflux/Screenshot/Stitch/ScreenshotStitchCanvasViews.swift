@@ -19,7 +19,8 @@ struct ScreenshotStitchCanvasFields: View {
             field(.height, value: size.height, draft: \.height, label: L("screenshot.stitch.canvas.height"))
             Text(verbatim: "px").font(.system(size: 12)).foregroundStyle(TFColors.textTertiary)
                 .accessibilityHidden(true)
-            TFButton(title: L("screenshot.stitch.canvas.auto"), size: .small, selected: model.canvas == nil) {
+            TFButton(title: L("screenshot.stitch.canvas.auto"), size: .small, selected: model.canvas == nil,
+                     selectedFill: AskTheme.accentSoft) {
                 model.canvasDraft = .init()
                 focus.wrappedValue = nil
                 model.fitCanvas()

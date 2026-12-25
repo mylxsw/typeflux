@@ -88,10 +88,12 @@ struct TFButtonStyle: ButtonStyle {
     var size: TFControlSize?
     var iconOnly = false
     var selected = false
+    var selectedFill = TFColors.selection
 
     func makeBody(configuration: Configuration) -> some View {
         TFButtonChrome(kind: kind, destructive: destructive, size: size, iconOnly: iconOnly,
-                       selected: selected, isPressed: configuration.isPressed, hoverOverride: nil) {
+                       selected: selected, selectedFill: selectedFill, isPressed: configuration.isPressed,
+                       hoverOverride: nil) {
             configuration.label
         }
     }
@@ -104,6 +106,7 @@ struct TFButtonChrome<Label: View>: View {
     var size: TFControlSize?
     var iconOnly: Bool
     var selected = false
+    var selectedFill = TFColors.selection
     var isPressed: Bool
     /// Set when an overlay (such as a native menu button) receives the pointer instead of the chrome.
     var hoverOverride: Bool?
@@ -146,7 +149,7 @@ struct TFButtonChrome<Label: View>: View {
         switch fill {
         case .none: Color.clear
         case .control: Capsule(style: .circular).fill(TFColors.control)
-        case .selection: Capsule(style: .circular).fill(TFColors.selection)
+        case .selection: Capsule(style: .circular).fill(selectedFill)
         case .accent: Capsule(style: .circular).fill(TFColors.accent)
         case .accentHover: Capsule(style: .circular).fill(TFColors.accentHover)
         case .danger: Capsule(style: .circular).fill(TFColors.danger)
@@ -184,6 +187,8 @@ struct TFButton: View {
     var shortcutHint: String?
     /// A setting that is on.
     var selected = false
+    /// What a selected button is filled with.
+    var selectedFill = TFColors.selection
     /// Takes the width it is offered instead of hugging its title.
     var fillsWidth = false
     let action: () -> Void
@@ -218,7 +223,7 @@ struct TFButton: View {
             .frame(maxWidth: fillsWidth ? .infinity : nil)
         }
         .buttonStyle(TFButtonStyle(kind: kind, destructive: destructive, size: size, iconOnly: iconOnly,
-                                    selected: selected))
+                                    selected: selected, selectedFill: selectedFill))
         .allowsHitTesting(!isLoading)
         .help(iconOnly ? title : "")
         .accessibilityLabel(title)

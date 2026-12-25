@@ -130,7 +130,7 @@ struct ScreenshotStitchThumbnail<Overlay: View>: View {
         }
         .padding(ScreenshotStitchMetrics.rowPadding)
         .background(
-            isSelected ? TFColors.selection : isHovered ? TFColors.hoverOverlay : .clear,
+            isSelected ? AskTheme.accentSoft : isHovered ? TFColors.hoverOverlay : .clear,
             in: RoundedRectangle(cornerRadius: TFMetrics.itemCornerRadius, style: .continuous)
         )
     }
