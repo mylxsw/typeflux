@@ -78,9 +78,40 @@ struct ModelRegistry: Codable, Equatable {
     var providers: [RegisteredProvider] = []
 
     static func read(_ defaults: UserDefaults) -> ModelRegistry? {
+        stored(defaults)?.mergingMissingBuiltInProviders()
+    }
+
+    static func stored(_ defaults: UserDefaults) -> ModelRegistry? {
         guard let data = defaults.data(forKey: storageKey) else { return nil }
         guard let registry = try? JSONDecoder().decode(Self.self, from: data), registry.version == 2 else { return nil }
         return registry
+    }
+
+    /// New built-in providers must reach people upgrading with an older stored registry.
+    func mergingMissingBuiltInProviders() -> ModelRegistry {
+        var result = self
+        let order = LLMRemoteProvider.settingsDisplayOrder
+        let builtInIDs = Set(order.map(\.rawValue))
+        for (offset, remote) in order.enumerated() where !result.providers.contains(where: { $0.id == remote.rawValue }) {
+            let laterIDs = Set(order.dropFirst(offset + 1).map(\.rawValue))
+            let afterBuiltIn = (result.providers.lastIndex { builtInIDs.contains($0.id) } ?? -1) + 1
+            let insertionIndex = result.providers.firstIndex { laterIDs.contains($0.id) } ?? afterBuiltIn
+            result.providers.insert(Self.builtInProvider(for: remote), at: insertionIndex)
+        }
+        return result
+    }
+
+    private static func builtInProvider(for remote: LLMRemoteProvider) -> RegisteredProvider {
+        var provider = RegisteredProvider(id: remote.rawValue, name: remote.displayName, remote: remote)
+        if remote == .typefluxCloud {
+            provider.models = [.init(
+                id: "default",
+                name: "Typeflux Cloud",
+                reference: "cloud:default",
+                vision: true
+            )]
+        }
+        return provider
     }
 
     func write(_ defaults: UserDefaults) throws {
@@ -100,15 +131,8 @@ struct ModelRegistry: Codable, Equatable {
     static func migrate(settings: SettingsStore, profiles: [AskModelProfile]) -> Self {
         var result = Self()
         for remote in LLMRemoteProvider.settingsDisplayOrder {
-            var provider = RegisteredProvider(id: remote.rawValue, name: remote.displayName, remote: remote)
-            if remote == .typefluxCloud {
-                provider.models = [.init(
-                    id: "default",
-                    name: "Typeflux Cloud",
-                    reference: "cloud:default",
-                    vision: true
-                )]
-            } else {
+            var provider = Self.builtInProvider(for: remote)
+            if remote != .typefluxCloud {
                 let model = settings.llmModel(for: remote)
                 let hasStoredModel = settings.defaults.string(forKey: "llm.remote.\(remote.rawValue).model") != nil
                 if !model.isEmpty, hasStoredModel || !settings.llmAPIKey(for: remote).isEmpty ||
