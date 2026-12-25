@@ -198,6 +198,7 @@ struct AgentSearchForm: View {
         case .tavily: URL(string: "https://app.tavily.com/")
         case .brave: URL(string: "https://api-dashboard.search.brave.com/")
         case .aimlAPI: URL(string: "https://aimlapi.com/app/keys")
+        case .keenable: URL(string: "https://app.keenable.ai/console/api-keys")
         case .none, .cloudflare: nil
         }
     }
