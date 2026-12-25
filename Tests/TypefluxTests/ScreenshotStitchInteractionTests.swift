@@ -213,6 +213,74 @@ struct ScreenshotStitchInteractionTests {
         #expect(panel.frame.origin == origin, "Dragging inside the preview never moves the panel")
     }
 
+    @Test func clickingAnImageSelectsItInsteadOfTheLastOneAndTheBackgroundLetsItGo() async throws {
+        let (controller, panel) = try await openStitch()
+        defer { controller.close() }
+        let model = try #require(controller.model)
+        let ids = model.items.map(\.id)
+        let first = try await element("screenshot.stitch.placement.0", in: panel)
+        let second = try await element("screenshot.stitch.placement.1", in: panel)
+        let last = try await element("screenshot.stitch.placement.2", in: panel)
+        #expect(second.frame.maxY < first.frame.minY, "The images are stacked with a gap between them")
+        try await click(in: panel, at: center(of: first, in: panel))
+        #expect(model.selection == ids[0], "A click selects the image under the pointer, not the last drawn one")
+        try await click(in: panel, at: center(of: second, in: panel))
+        #expect(model.selection == ids[1])
+        try await click(in: panel, at: center(of: last, in: panel))
+        #expect(model.selection == ids[2])
+        try await click(in: panel, at: center(of: last, in: panel))
+        #expect(model.selection == nil, "A second click on the selected image lets it go")
+        try await click(in: panel, at: center(of: first, in: panel))
+        #expect(model.selection == ids[0])
+        // Away from the centered trim handle, which reaches below the selected image into the gap.
+        let gap = NSPoint(x: first.frame.minX + 8, y: (first.frame.minY + second.frame.maxY) / 2)
+        try await click(in: panel, at: panel.convertPoint(fromScreen: gap))
+        #expect(model.selection == nil, "A click on the canvas behind the images clears the selection")
+    }
+
+    @Test func anImageClickedMovesResizesAndMovesAgain() async throws {
+        let (controller, panel) = try await openStitch()
+        defer { controller.close() }
+        let model = try #require(controller.model)
+        let id = model.items[0].id
+        try await click(in: panel, at: center(of: try await element("screenshot.stitch.placement.0", in: panel), in: panel))
+        #expect(model.selection == id)
+        await model.settle()
+        panel.contentView?.layoutSubtreeIfNeeded()
+        let before = try #require(model.unreducedFrame(for: id))
+
+        try await drag(in: panel, from: center(of: try await element("screenshot.stitch.placement.0", in: panel), in: panel),
+                       by: CGVector(dx: 15, dy: 10))
+        await model.settle()
+        let once = try #require(model.manualFrame(for: id))
+        #expect(once.minX > before.minX && once.minY < before.minY)
+        #expect(once.width == before.width && once.height == before.height)
+
+        try await Task.sleep(for: .milliseconds(120))
+        try await drag(in: panel, from: center(of: try await element("screenshot.stitch.placement.0", in: panel), in: panel),
+                       by: CGVector(dx: 12, dy: 8))
+        await model.settle()
+        let twice = try #require(model.manualFrame(for: id))
+        #expect(twice.minX > once.minX && twice.minY < once.minY, "The image drags again after its first drag")
+        #expect(twice.width == once.width && twice.height == once.height)
+
+        try await Task.sleep(for: .milliseconds(120))
+        let resize = try await element("screenshot.stitch.resize", in: panel)
+        try await drag(in: panel, from: center(of: resize, in: panel), by: CGVector(dx: -30, dy: 30))
+        await model.settle()
+        let resized = try #require(model.manualFrame(for: id))
+        #expect(resized.width < twice.width && resized.height < twice.height)
+        #expect(resized.origin == twice.origin)
+
+        try await Task.sleep(for: .milliseconds(120))
+        try await drag(in: panel, from: center(of: try await element("screenshot.stitch.placement.0", in: panel), in: panel),
+                       by: CGVector(dx: -12, dy: -10))
+        await model.settle()
+        let again = try #require(model.manualFrame(for: id))
+        #expect(again.minX < resized.minX && again.minY > resized.minY, "The image drags after its corner resizes it")
+        #expect(again.width == resized.width && again.height == resized.height)
+    }
+
     @Test func draggingAThumbnailReordersTheImages() async throws {
         let (controller, panel) = try await openStitch()
         defer { controller.close() }
