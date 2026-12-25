@@ -1827,7 +1827,7 @@ struct StudioView: View {
                 )
                 .toggleStyle(.switch)
 
-            case .freeModel, .customLLM, .openRouter, .aimlAPI, .hopscotch, .openAI, .anthropic, .gemini,
+            case .freeModel, .customLLM, .openRouter, .aimlAPI, .hopscotch, .martllm, .openAI, .anthropic, .gemini,
                  .deepSeek, .kimi, .qwen, .zhipu, .minimax, .grok, .groq, .xiaomi, .openCodeZen, .openCodeGo:
                 llmRemoteProviderForm
 
@@ -2205,8 +2205,8 @@ struct StudioView: View {
         case .freeModel:
             !viewModel.llmModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 && FreeLLMModelRegistry.resolve(modelName: viewModel.llmModel) != nil
-        case .customLLM, .openRouter, .aimlAPI, .hopscotch, .openAI, .anthropic, .gemini, .deepSeek, .kimi, .qwen,
-             .zhipu, .minimax, .grok, .groq, .xiaomi, .openCodeZen, .openCodeGo:
+        case .customLLM, .openRouter, .aimlAPI, .hopscotch, .martllm, .openAI, .anthropic, .gemini, .deepSeek, .kimi,
+             .qwen, .zhipu, .minimax, .grok, .groq, .xiaomi, .openCodeZen, .openCodeGo:
             !viewModel.llmAPIKey.isEmpty && !viewModel.llmBaseURL.isEmpty
                 && !viewModel.llmModel.isEmpty
         case .multimodalLLM:
@@ -2270,6 +2270,8 @@ struct StudioView: View {
             URL(string: "https://aimlapi.com/app/keys")
         case .hopscotch:
             URL(string: "https://platform.hopscotchlabs.ai/keys")
+        case .martllm:
+            URL(string: "https://martllm.com/signup?ref=agent:typeflux&next=/dashboard/keys")
         case .kimi:
             URL(string: "https://platform.moonshot.cn/console/api-keys")
         case .qwen:
@@ -2305,8 +2307,8 @@ struct StudioView: View {
             STTProvider.whisperAPI.displayName
         case .ollama:
             LLMProvider.ollama.displayName
-        case .freeModel, .customLLM, .openRouter, .aimlAPI, .hopscotch, .openAI, .anthropic, .gemini, .deepSeek,
-             .kimi, .qwen, .zhipu, .minimax, .grok, .groq, .xiaomi, .openCodeZen, .openCodeGo:
+        case .freeModel, .customLLM, .openRouter, .aimlAPI, .hopscotch, .martllm, .openAI, .anthropic, .gemini,
+             .deepSeek, .kimi, .qwen, .zhipu, .minimax, .grok, .groq, .xiaomi, .openCodeZen, .openCodeGo:
             focusedLLMRemoteProvider?.displayName ?? LLMProvider.openAICompatible.displayName
         case .multimodalLLM:
             STTProvider.multimodalLLM.displayName

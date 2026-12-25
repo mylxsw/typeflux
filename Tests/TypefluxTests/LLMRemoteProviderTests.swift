@@ -129,6 +129,7 @@ final class LLMRemoteProviderTests: XCTestCase {
                 .groq,
                 .hopscotch,
                 .kimi,
+                .martllm,
                 .minimax,
                 .openAI,
                 .openCodeGo,
@@ -346,6 +347,34 @@ extension LLMRemoteProviderTests {
         XCTAssertEqual(LLMRemoteProvider.defaultProvider, .openAI)
         XCTAssertFalse(OnboardingLLMProvider.primaryOrder.contains(.remote(.hopscotch)))
         XCTAssertTrue(OnboardingLLMProvider.moreProviders.contains(.remote(.hopscotch)))
+    }
+
+    func testMartLLMUsesOpenAICompatibleEndpoint() {
+        XCTAssertEqual(LLMRemoteProvider.martllm.defaultBaseURL, "https://api.martllm.com/v1")
+        XCTAssertEqual(LLMRemoteProvider.martllm.apiStyle, .openAICompatible)
+        XCTAssertEqual(LLMRemoteProvider.martllm.displayName, "MartLLM")
+        XCTAssertFalse(LLMRemoteProvider.martllm.supportsNativeStructuredOutput)
+        XCTAssertEqual(LLMRemoteProvider(rawValue: "martllm"), .martllm)
+    }
+
+    func testMartLLMSuggestedModelsUseMakerModelIDs() {
+        let models = LLMRemoteProvider.martllm.suggestedModels
+        XCTAssertEqual(LLMRemoteProvider.martllm.defaultModel, "deepseek/deepseek-v4.1-flash")
+        XCTAssertEqual(Set(models).count, models.count)
+        XCTAssertTrue(models.allSatisfy { $0.split(separator: "/", maxSplits: 1).count == 2 })
+        XCTAssertTrue(LLMRemoteProvider.custom.suggestedModels.contains("deepseek/deepseek-v4.1-flash"))
+    }
+
+    func testMartLLMMapsToItsOwnStudioProvider() {
+        XCTAssertEqual(LLMRemoteProvider.martllm.studioProviderID, .martllm)
+        XCTAssertEqual(LLMRemoteProvider.from(providerID: .martllm), .martllm)
+        XCTAssertEqual(StudioModelProviderID.martllm.domain, .llm)
+    }
+
+    func testAddingMartLLMKeepsDefaultsAndPrimaryOnboardingOrder() {
+        XCTAssertEqual(LLMRemoteProvider.defaultProvider, .openAI)
+        XCTAssertFalse(OnboardingLLMProvider.primaryOrder.contains(.remote(.martllm)))
+        XCTAssertTrue(OnboardingLLMProvider.moreProviders.contains(.remote(.martllm)))
     }
 
     func testOpenAISuggestedModelsNotEmpty() {
