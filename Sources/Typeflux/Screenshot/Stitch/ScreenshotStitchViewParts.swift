@@ -192,9 +192,9 @@ struct ScreenshotStitchPreview: View {
             .frame(width: shown.width, height: shown.height)
             .overlay { if canvasDrag == nil { Rectangle().strokeBorder(ScreenshotControls.ink.opacity(0.15)) } }
             .shadow(color: .black.opacity(isTransparent ? 0 : 0.22), radius: 9, y: 6)
-            .position(x: shown.midX, y: shown.midY)
             .onTapGesture { model.selection = nil }
             .accessibilityIdentifier("screenshot.stitch.previewImage")
+            .position(x: shown.midX, y: shown.midY)
     }
 
     @ViewBuilder
@@ -204,11 +204,13 @@ struct ScreenshotStitchPreview: View {
             .fill(Color.white.opacity(0.001))
             .overlay(Rectangle().strokeBorder(isSelected ? TFColors.accent : .clear, lineWidth: 2))
             .frame(width: max(frame.width, 1), height: max(frame.height, 1))
-            .position(x: frame.midX, y: frame.midY)
+            // Every gesture and hover below goes before `position`: attached after it, SwiftUI stretches its hit
+            // area over the whole canvas, so one image takes the clicks meant for the others.
             .onTapGesture { model.selection = isSelected ? nil : id }
             .gesture(placementGesture(id: id, kind: .move, scale: scale))
             .accessibilityAddTraits(isSelected ? .isSelected : [])
             .accessibilityIdentifier("screenshot.stitch.placement.\(index)")
+            .position(x: frame.midX, y: frame.midY)
         if isSelected {
             edgeHandle(id: id, frame: frame, top: true)
             edgeHandle(id: id, frame: frame, top: false)
@@ -246,10 +248,10 @@ struct ScreenshotStitchPreview: View {
             .shadow(color: .black.opacity(0.3), radius: 2, y: 1)
             .frame(width: 24, height: 24)
             .contentShape(Rectangle())
-            .position(x: frame.maxX, y: frame.maxY)
             .gesture(placementGesture(id: id, kind: .resize, scale: scale))
             .accessibilityLabel(L("screenshot.stitch.resize"))
             .accessibilityIdentifier("screenshot.stitch.resize")
+            .position(x: frame.maxX, y: frame.maxY)
     }
 
     /// A bar on the selected image's edge; dragging it cuts rows off that side. Hovering names it, and while it
@@ -275,7 +277,6 @@ struct ScreenshotStitchPreview: View {
                         .accessibilityHidden(true)
                 }
             }
-            .position(x: frame.midX, y: top ? frame.minY : frame.maxY)
             // Measured on screen: the handle moves with the cut while it is dragged.
             .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global).onChanged { value in
                 let drag = trimDrag ?? Self.startTrim(id: id, height: frame.height, in: model)
@@ -285,8 +286,13 @@ struct ScreenshotStitchPreview: View {
                 model.setTrim(id, top: trims.top, bottom: trims.bottom)
             }.onEnded { _ in trimDrag = nil })
             .onHover { inside in
-                hoveredEdge = inside ? edge : (hoveredEdge == edge ? nil : hoveredEdge)
-                if inside { NSCursor.resizeUpDown.push() } else { NSCursor.pop() }
+                if inside {
+                    if hoveredEdge == nil { NSCursor.resizeUpDown.push() } else { NSCursor.resizeUpDown.set() }
+                    hoveredEdge = edge
+                } else if hoveredEdge == edge {
+                    hoveredEdge = nil
+                    NSCursor.pop()
+                }
             }
             .onDisappear {
                 // Deselected under the pointer: no exit event comes, so give the cursor back here.
@@ -294,6 +300,7 @@ struct ScreenshotStitchPreview: View {
             }
             .accessibilityLabel(L(top ? "screenshot.stitch.trimTop" : "screenshot.stitch.trimBottom"))
             .accessibilityIdentifier(top ? "screenshot.stitch.trimTop" : "screenshot.stitch.trimBottom")
+            .position(x: frame.midX, y: top ? frame.minY : frame.maxY)
     }
 
     private func edgeLabel(id: UUID, top: Bool, isDragging: Bool) -> some View {
