@@ -33,6 +33,7 @@ enum LLMRemoteProvider: String, CaseIterable, Codable {
     case openRouter
     case aimlAPI
     case hopscotch
+    case martllm
     case openAI
     case anthropic
     case gemini
@@ -80,6 +81,8 @@ enum LLMRemoteProvider: String, CaseIterable, Codable {
             "AI/ML API"
         case .hopscotch:
             "Hopscotch"
+        case .martllm:
+            "MartLLM"
         case .openAI:
             "OpenAI"
         case .anthropic:
@@ -115,8 +118,8 @@ enum LLMRemoteProvider: String, CaseIterable, Codable {
             .anthropic
         case .gemini:
             .gemini
-        case .typefluxCloud, .freeModel, .custom, .openRouter, .aimlAPI, .hopscotch, .openAI, .deepSeek, .kimi, .qwen,
-             .zhipu, .minimax, .grok, .groq, .xiaomi, .openCodeZen, .openCodeGo:
+        case .typefluxCloud, .freeModel, .custom, .openRouter, .aimlAPI, .hopscotch, .martllm, .openAI, .deepSeek,
+             .kimi, .qwen, .zhipu, .minimax, .grok, .groq, .xiaomi, .openCodeZen, .openCodeGo:
             .openAICompatible
         }
     }
@@ -135,6 +138,8 @@ enum LLMRemoteProvider: String, CaseIterable, Codable {
             "https://api.aimlapi.com/v1"
         case .hopscotch:
             "https://api.hopscotchlabs.ai/v1"
+        case .martllm:
+            "https://api.martllm.com/v1"
         case .openAI:
             "https://api.openai.com/v1"
         case .anthropic:
@@ -258,6 +263,17 @@ enum LLMRemoteProvider: String, CaseIterable, Codable {
                 "anthropic/claude-sonnet-5-5",
                 "anthropic/claude-haiku-5-5"
             ]
+        case .martllm:
+            // maker/model IDs from GET https://api.martllm.com/v1/models (no key needed);
+            // every entry lists "tools" in its supported_parameters.
+            return [
+                "deepseek/deepseek-v4.1-flash",
+                "google/gemini-3.8-flash",
+                "z-ai/glm-5.3",
+                "moonshotai/kimi-k3",
+                "qwen/qwen3.6-plus",
+                "minimax/minimax-m3"
+            ]
         case .openAI:
             return [
                 "gpt-5.4",
@@ -373,8 +389,8 @@ enum LLMRemoteProvider: String, CaseIterable, Codable {
         switch self {
         case .openAI, .gemini:
             true
-        case .typefluxCloud, .freeModel, .custom, .openRouter, .aimlAPI, .hopscotch, .anthropic, .deepSeek, .kimi,
-             .qwen, .zhipu, .minimax, .grok, .groq, .xiaomi, .openCodeZen, .openCodeGo:
+        case .typefluxCloud, .freeModel, .custom, .openRouter, .aimlAPI, .hopscotch, .martllm, .anthropic, .deepSeek,
+             .kimi, .qwen, .zhipu, .minimax, .grok, .groq, .xiaomi, .openCodeZen, .openCodeGo:
             false
         }
     }
@@ -393,6 +409,8 @@ enum LLMRemoteProvider: String, CaseIterable, Codable {
             .aimlAPI
         case .hopscotch:
             .hopscotch
+        case .martllm:
+            .martllm
         case .openAI:
             .openAI
         case .anthropic:
@@ -436,6 +454,8 @@ enum LLMRemoteProvider: String, CaseIterable, Codable {
             .aimlAPI
         case .hopscotch:
             .hopscotch
+        case .martllm:
+            .martllm
         case .openAI:
             .openAI
         case .anthropic:
