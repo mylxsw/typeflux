@@ -276,6 +276,38 @@ final class ScreenshotStitchPanel: NSPanel {
         becomesKeyOnlyIfNeeded = true
         isReleasedWhenClosed = false
         identifier = NSUserInterfaceItemIdentifier("screenshot.stitch")
+        // The panel never activates the app, and its icon buttons are named only by their tooltips.
+        allowsToolTipsWhenApplicationIsInactive = true
+    }
+
+    /// Where the window buttons begin.
+    static let buttonInset: CGFloat = 14
+
+    /// Levels the window buttons with the header's title: AppKit centers them in its own, shorter title bar and
+    /// puts them back whenever it lays that out again.
+    func centerWindowButtons() {
+        let buttons = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton]
+            .compactMap(standardWindowButton)
+        guard let first = buttons.first, let container = first.superview?.superview,
+              let frame = container.superview?.bounds else { return }
+        let height = ScreenshotStitchMetrics.headerHeight
+        let wanted = NSRect(x: 0, y: frame.height - height, width: frame.width, height: height)
+        if container.frame != wanted { container.frame = wanted }
+        let shift = Self.buttonInset - first.frame.minX
+        for button in buttons {
+            let origin = NSPoint(x: button.frame.minX + shift, y: ((height - button.frame.height) / 2).rounded())
+            if button.frame.origin != origin { button.setFrameOrigin(origin) }
+        }
+    }
+
+    override func update() {
+        super.update()
+        centerWindowButtons()
+    }
+
+    override func setFrame(_ frameRect: NSRect, display flag: Bool) {
+        super.setFrame(frameRect, display: flag)
+        centerWindowButtons()
     }
 
     override var canBecomeKey: Bool { true }

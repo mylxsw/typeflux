@@ -1,10 +1,10 @@
 import SwiftUI
 
-/// Choosing images in the stitch window: the list on the left, the highlighted image large on the right.
-/// Click to look, double-click or Return to pick; the numbers are the order they are joined in.
+/// Choosing images in the stitch window: thumbnails on the left, the highlighted one large in the middle.
+/// Click to look; click its circle, double-click or press Return to pick. The numbers are the order they are joined in.
 struct ScreenshotStitchPickView: View {
     @ObservedObject var picker: ScreenshotStitchPicker
-    let textColor: Color
+    let metrics: ScreenshotStitchMetrics
     let perform: (ScreenshotStitchView.Action) -> Void
 
     @State private var hovered: String?
@@ -12,74 +12,45 @@ struct ScreenshotStitchPickView: View {
     private var isEmpty: Bool { picker.rows.isEmpty && !picker.isLoading }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 0) {
-            sidebar
-                .screenshotStitchSidebar()
-            VStack(alignment: .leading, spacing: 0) {
+        ScreenshotStitchSkeleton(metrics: metrics, showsSidebar: !isEmpty, showsInspector: false) {
+            list
+        } center: {
+            VStack(spacing: 0) {
                 content
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .padding(.horizontal, 24)
-                    .padding(.top, 12)
-                    .padding(.bottom, 10)
                 if let current = picker.current {
-                    ClipboardDetailGrid(rows: ScreenshotStitchPicker.detailRows(of: current))
-                        .padding(.horizontal, 24)
-                        .padding(.bottom, 12)
+                    info(current)
+                        .padding(.horizontal, 16)
+                        .frame(height: ScreenshotStitchMetrics.infoHeight)
                 }
-                actions
-                    .padding(.horizontal, 24)
-                    .padding(.bottom, 16)
             }
+        } inspector: {
+            EmptyView()
+        } footer: {
+            actions
         }
         .background(shortcuts)
     }
 
     // MARK: List
 
-    private var sidebar: some View {
-        VStack(spacing: 0) {
-            VStack(spacing: 0) {
-                ScreenshotControls.menuRow("camera.viewfinder", L("screenshot.stitch.add.capture"), shortcut: "⌘N") {
-                    perform(.capture)
-                }
-                .disabled(picker.isFull)
-                .opacity(picker.isFull ? 0.4 : 1)
-                .accessibilityIdentifier("screenshot.stitch.add.capture")
-                ScreenshotControls.menuRow("folder", L("screenshot.stitch.add.file"), shortcut: "⌘O") {
-                    perform(.addFiles)
-                }
-                .accessibilityIdentifier("screenshot.stitch.add.file")
-            }
-            .padding(8)
-            ScreenshotPanelDivider()
-            if isEmpty {
-                ScreenshotControls.caption(L("screenshot.stitch.add.noClipboard"))
-                    .padding(.top, 22)
-                Spacer(minLength: 0)
-            } else {
-                list
-            }
-        }
-    }
-
     private var list: some View {
         ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 2) {
+            ScrollView(.vertical, showsIndicators: false) {
+                LazyVStack(alignment: .leading, spacing: ScreenshotStitchMetrics.rowSpacing) {
                     ForEach(picker.rows) { row in
                         if let header = row.header {
                             Text(header)
                                 .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(StudioTheme.textSecondary)
-                                .padding(.horizontal, 10)
-                                .padding(.top, 10)
+                                .foregroundStyle(TFColors.textTertiary)
+                                .padding(.horizontal, ScreenshotStitchMetrics.rowPadding)
+                                .padding(.top, row.id == picker.rows.first?.id ? 0 : 8)
                                 .padding(.bottom, 4)
                         }
                         self.row(row.candidate).id(row.id)
                     }
                 }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 6)
+                .padding(ScreenshotStitchMetrics.columnPadding)
             }
             .onChange(of: picker.highlighted) { id in
                 // Without an anchor the list scrolls only when the row is not in view.
@@ -89,19 +60,47 @@ struct ScreenshotStitchPickView: View {
     }
 
     private func row(_ candidate: ScreenshotStitchPicker.Candidate) -> some View {
-        ScreenshotStitchPickRow(picker: picker, candidate: candidate,
-                                isSelected: picker.highlighted == candidate.id, isHovered: hovered == candidate.id,
-                                order: picker.order(of: candidate.id))
+        ScreenshotStitchPickRow(picker: picker, candidate: candidate, metrics: metrics,
+                                isSelected: picker.highlighted == candidate.id, isHovered: hovered == candidate.id)
             .overlay(ClipboardRowClickArea(
                 onClick: { clicks in if clicks == 2 { perform(.togglePick(candidate.id)) } },
                 onPress: { picker.highlight(candidate.id) },
                 onCommandClick: { perform(.togglePick(candidate.id)) }
             ))
-            .onHover { hovered = $0 ? candidate.id : (hovered == candidate.id ? nil : hovered) }
             .accessibilityElement(children: .combine)
             .accessibilityAction { picker.highlight(candidate.id) }
             .accessibilityAddTraits(picker.highlighted == candidate.id ? .isSelected : [])
             .accessibilityIdentifier("screenshot.stitch.candidate")
+            .overlay(alignment: .topLeading) { circle(candidate) }
+            .onHover { hovered = $0 ? candidate.id : (hovered == candidate.id ? nil : hovered) }
+    }
+
+    /// The order an image is joined in, or an empty circle; clicking it picks the image or takes it out.
+    private func circle(_ candidate: ScreenshotStitchPicker.Candidate) -> some View {
+        let order = picker.order(of: candidate.id)
+        return Button {
+            picker.highlight(candidate.id)
+            perform(.togglePick(candidate.id))
+        } label: {
+            Group {
+                if order != nil {
+                    ClipboardStitchBadge(order: order)
+                } else {
+                    Circle().fill(.black.opacity(0.38))
+                        .overlay(Circle().strokeBorder(.white.opacity(0.92), lineWidth: 1.5))
+                        .frame(width: 20, height: 20)
+                        .shadow(color: .black.opacity(0.3), radius: 1.5, y: 1)
+                        .padding(6)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(ScreenshotStitchMetrics.rowPadding)
+        .help(L(order == nil ? "screenshot.stitch.pick" : "screenshot.stitch.remove"))
+        .accessibilityLabel(L(order == nil ? "screenshot.stitch.pick" : "screenshot.stitch.remove"))
+        .accessibilityValue(order.map { L("clipboard.stitch.order", $0) } ?? "")
+        .accessibilityIdentifier("screenshot.stitch.candidate.toggle")
     }
 
     // MARK: Large image
@@ -110,56 +109,78 @@ struct ScreenshotStitchPickView: View {
     private var content: some View {
         if let current = picker.current {
             ScreenshotStitchLargeImage(picker: picker, candidate: current)
+                .padding(EdgeInsets(top: 16, leading: 16, bottom: 4, trailing: 16))
                 .accessibilityIdentifier("screenshot.stitch.large")
         } else if isEmpty {
-            ScreenshotStitchEmptyState(text: L("screenshot.stitch.pick.empty"), textColor: textColor)
+            ScreenshotStitchEmptyState(title: L("screenshot.stitch.add.noClipboard")) { sources }
         } else {
             ProgressView().controlSize(.small)
         }
     }
 
+    private func info(_ current: ScreenshotStitchPicker.Candidate) -> some View {
+        let isPicked = picker.order(of: current.id) != nil
+        return HStack(spacing: 8) {
+            Text(ScreenshotStitchPicker.sourceName(of: current) ?? current.entry.title)
+                .font(.system(size: 12, weight: .medium))
+            Text(ScreenshotStitchPicker.summary(of: current))
+                .font(.system(size: 11.5)).foregroundStyle(TFColors.textTertiary)
+                .layoutPriority(1)
+            Spacer(minLength: 0)
+            TFButton(title: "\(L("clipboard.action.quickLook")) · \(L("screenshot.stitch.spaceKey"))",
+                     systemImage: "arrow.up.left.and.arrow.down.right", kind: .plain, iconOnly: true) {
+                picker.isQuickLooking = true
+            }
+            .accessibilityIdentifier("screenshot.stitch.quickLook")
+            TFButton(title: L(isPicked ? "screenshot.stitch.remove" : "screenshot.stitch.pick"),
+                     systemImage: isPicked ? "minus" : "plus", shortcutHint: "↩") {
+                // Return can come before the button is drawn for the image ↑ or ↓ just moved to.
+                if let id = picker.current?.id { perform(.togglePick(id)) }
+            }
+            .fixedSize()
+            .keyboardShortcut(.defaultAction)
+            .disabled(!isPicked && picker.isFull)
+            .accessibilityIdentifier("screenshot.stitch.togglePick")
+        }
+        .lineLimit(1)
+    }
+
     // MARK: Actions
 
-    private var actions: some View {
-        HStack(spacing: 10) {
-            if picker.current != nil {
-                Button { picker.isQuickLooking = true } label: {
-                    Text("\(L("clipboard.action.quickLook"))  \(L("screenshot.stitch.spaceKey"))")
-                        .foregroundStyle(textColor.opacity(0.6))
-                        .padding(.vertical, 6).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("screenshot.stitch.quickLook")
-            }
-            Spacer()
-            ScreenshotPanelButtons.plain(L("screenshot.beautify.cancel")) { perform(.cancel) }
-                .keyboardShortcut(.cancelAction)
-                .accessibilityIdentifier("screenshot.stitch.pick.cancel")
-            if let current = picker.current {
-                let isPicked = picker.order(of: current.id) != nil
-                let isEnabled = isPicked || !picker.isFull
-                ScreenshotControls.textOption(
-                    "\(L(isPicked ? "screenshot.stitch.remove" : "screenshot.stitch.add"))  ↩", isOn: true
-                ) {
-                    // Return can come before the button is drawn for the image ↑ or ↓ just moved to.
-                    if let id = picker.current?.id { perform(.togglePick(id)) }
-                }
-                    .accessibilityRemoveTraits(.isSelected)
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(!isEnabled)
-                    .opacity(isEnabled ? 1 : 0.4)
-                    .accessibilityIdentifier("screenshot.stitch.togglePick")
-            }
-            ScreenshotPanelButtons.primary("\(L("clipboard.action.stitchImages"))  ⌘J", symbol: "checkmark",
-                                           isEnabled: !picker.picked.isEmpty) { perform(.stitch) }
-                .keyboardShortcut("j", modifiers: .command)
-                .accessibilityIdentifier("screenshot.stitch.join")
+    /// The ways to add images that were not copied.
+    @ViewBuilder
+    private var sources: some View {
+        TFButton(title: L("screenshot.stitch.add.file"), systemImage: "folder", shortcutHint: "⌘O") {
+            perform(.addFiles)
         }
-        .font(.system(size: 12))
+        .accessibilityIdentifier("screenshot.stitch.add.file")
+        TFButton(title: L("screenshot.stitch.add.capture"), systemImage: "camera.viewfinder", shortcutHint: "⌘N") {
+            perform(.capture)
+        }
+        .disabled(picker.isFull)
+        .accessibilityIdentifier("screenshot.stitch.add.capture")
+    }
+
+    @ViewBuilder
+    private var actions: some View {
+        if !isEmpty { sources }
+        Spacer()
+        // With nothing joined yet there is nothing to go back to: the window's own button closes it.
+        if picker.hasStrip {
+            TFButton(title: L("screenshot.beautify.cancel"), shortcutHint: "esc") { perform(.cancel) }
+                .accessibilityIdentifier("screenshot.stitch.pick.cancel")
+        }
+        let count = picker.picked.count
+        TFButton(title: count > 0 ? L("screenshot.stitch.join", count) : L("clipboard.action.stitchImages"),
+                 systemImage: "checkmark", kind: .primary, shortcutHint: "⌘J") { perform(.stitch) }
+            .keyboardShortcut("j", modifiers: .command)
+            .disabled(count == 0)
+            .accessibilityIdentifier("screenshot.stitch.join")
     }
 
     private var shortcuts: some View {
         ZStack {
+            Button("") { perform(.cancel) }.keyboardShortcut(.cancelAction)
             Button("") { picker.moveHighlight(by: -1) }.keyboardShortcut(.upArrow, modifiers: [])
             Button("") { picker.moveHighlight(by: 1) }.keyboardShortcut(.downArrow, modifiers: [])
             Button("") { if picker.current != nil { picker.isQuickLooking.toggle() } }
@@ -169,61 +190,51 @@ struct ScreenshotStitchPickView: View {
     }
 }
 
-/// One image in the list, drawn like a clipboard panel row: its app, a thumbnail and one line about it.
+/// One image in the list: its thumbnail over the app it came from and when.
 struct ScreenshotStitchPickRow: View {
     let picker: ScreenshotStitchPicker
     let candidate: ScreenshotStitchPicker.Candidate
+    let metrics: ScreenshotStitchMetrics
     let isSelected: Bool
     let isHovered: Bool
-    let order: Int?
 
     @State private var thumbnail: CGImage?
 
     var body: some View {
-        HStack(alignment: .center, spacing: 11) {
-            ClipboardEntryLeadingIcon(entry: candidate.entry)
-            VStack(alignment: .leading, spacing: 5) {
-                ZStack {
-                    AskTheme.raisedSurface
-                    if let image = thumbnail ?? picker.cachedThumbnail(of: candidate) {
-                        Image(decorative: image, scale: 1).resizable().scaledToFill()
-                    }
-                }
-                .frame(width: min(ClipboardInlineMedia.thumbnailWidth(for: candidate.entry.imagePixelSize), 180),
-                       height: ClipboardInlineMedia.height)
-                .clipboardMediaFrame()
-                Text(ScreenshotStitchPicker.details(of: candidate).joined(separator: " · "))
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(StudioTheme.textTertiary)
-                    .lineLimit(1)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .clipboardRowBackground(isSelected: isSelected, isHovered: isHovered)
-        .overlay(alignment: .topTrailing) { ClipboardStitchBadge(order: order) }
-        .contentShape(Rectangle())
-        .task(id: candidate.id) { thumbnail = await picker.thumbnail(of: candidate) }
+        ScreenshotStitchThumbnail(
+            image: thumbnail ?? picker.cachedThumbnail(of: candidate),
+            size: CGSize(width: metrics.thumbnailWidth,
+                         height: metrics.thumbnailHeight(for: candidate.entry.imagePixelSize ?? .zero)),
+            isSelected: isSelected, isHovered: isHovered, caption: ScreenshotStitchPicker.caption(of: candidate)
+        ) { EmptyView() }
+            .contentShape(Rectangle())
+            .task(id: candidate.id) { thumbnail = await picker.thumbnail(of: candidate) }
     }
 }
 
 /// An image as large as the space allows. A long one is shown at reading width from its start and scrolls, rather
 /// than shrunk to a sliver.
 struct ScreenshotStitchLargeImage: View {
-    nonisolated static let readingWidth: CGFloat = 500
+    /// When an image counts as long, and how wide it is shown then.
+    struct Fit: Equatable {
+        /// Taller than this many times its width.
+        var longRatio: CGFloat
+        var readingWidth: CGFloat
+
+        /// A phone screenshot is shown whole.
+        static let preview = Fit(longRatio: 2.6, readingWidth: 600)
+        static let quickLook = Fit(longRatio: 2, readingWidth: 720)
+    }
 
     let picker: ScreenshotStitchPicker
     let candidate: ScreenshotStitchPicker.Candidate
-    /// Narrower than this when shown whole, the image scrolls instead.
-    var minimumWidth: CGFloat = Self.readingWidth
+    var fit: Fit = .preview
 
     @State private var loaded: (id: String, image: CGImage?)?
 
     var body: some View {
         GeometryReader { geometry in
-            let layout = Self.layout(candidate.entry.imagePixelSize ?? .zero, in: geometry.size,
-                                     minimumWidth: minimumWidth)
+            let layout = Self.layout(candidate.entry.imagePixelSize ?? .zero, in: geometry.size, fit: fit)
             Group {
                 if layout.scrolls.isEmpty {
                     picture(layout.size)
@@ -256,17 +267,19 @@ struct ScreenshotStitchLargeImage: View {
             }
         }
         .frame(width: size.width, height: size.height)
-        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
+            .strokeBorder(ScreenshotControls.ink.opacity(0.15)))
         .accessibilityElement()
         .accessibilityLabel(ScreenshotStitchPicker.details(of: candidate).joined(separator: " · "))
     }
 
     /// The size `pixels` is shown at in `area`, never enlarged, and the direction it scrolls in.
-    static func layout(_ pixels: CGSize, in area: CGSize, minimumWidth: CGFloat) -> (size: CGSize, scrolls: Axis.Set) {
+    static func layout(_ pixels: CGSize, in area: CGSize, fit: Fit = .preview) -> (size: CGSize, scrolls: Axis.Set) {
         guard pixels.width > 0, pixels.height > 0, area.width > 0, area.height > 0 else { return (.zero, []) }
         let fitted = ScreenshotStitchPreview.fit(pixels, in: CGRect(origin: .zero, size: area)).size
-        if fitted.width < min(minimumWidth, pixels.width, area.width), pixels.height > pixels.width {
-            let width = min(readingWidth, pixels.width, area.width)
+        let width = min(fit.readingWidth, pixels.width, area.width)
+        if fitted.width < width, pixels.height > pixels.width * fit.longRatio {
             return (CGSize(width: width, height: pixels.height * width / pixels.width), .vertical)
         }
         let minimumHeight: CGFloat = 240
@@ -286,10 +299,9 @@ struct ScreenshotStitchQuickLook: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
-                ScreenshotControls.iconButton("xmark", help: L("imageHost.toast.close")) {
+                TFButton(title: L("imageHost.toast.close"), systemImage: "xmark", kind: .plain, iconOnly: true) {
                     picker.isQuickLooking = false
                 }
-                    .accessibilityLabel(L("imageHost.toast.close"))
                     .accessibilityIdentifier("screenshot.stitch.quickLook.close")
                 Text(ScreenshotStitchPicker.sourceName(of: candidate) ?? candidate.entry.title)
                     .font(.system(size: 13, weight: .semibold))
@@ -298,59 +310,19 @@ struct ScreenshotStitchQuickLook: View {
                 ClipboardStitchBadge(order: picker.order(of: candidate.id))
             }
             .padding(.horizontal, 8)
-            .frame(height: 38)
-            ScreenshotStitchLargeImage(picker: picker, candidate: candidate, minimumWidth: 300)
+            .frame(height: 42)
+            ScreenshotStitchLargeImage(picker: picker, candidate: candidate, fit: .quickLook)
                 .padding(.horizontal, 14)
                 .padding(.bottom, 14)
         }
-        .background(RoundedRectangle(cornerRadius: 12).fill(AskTheme.popoverSurface))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(AskTheme.floatingBorder, lineWidth: 0.5))
+        .background(RoundedRectangle(cornerRadius: TFMetrics.cardCornerRadius).fill(AskTheme.popoverSurface))
+        .overlay(RoundedRectangle(cornerRadius: TFMetrics.cardCornerRadius)
+            .strokeBorder(AskTheme.floatingBorder, lineWidth: TFMetrics.borderWidth))
         .padding(10)
         .background(Color.black.opacity(0.35))
         .contentShape(Rectangle())
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
         .accessibilityIdentifier("screenshot.stitch.quickLook.view")
-    }
-}
-
-/// The dashed box where images can be dropped.
-struct ScreenshotStitchEmptyState: View {
-    let text: String
-    let textColor: Color
-
-    var body: some View {
-        VStack(spacing: 10) {
-            Image(systemName: "photo.on.rectangle.angled")
-                .font(.system(size: 28, weight: .light))
-                .foregroundStyle(textColor.opacity(0.35))
-            Text(text)
-                .font(.system(size: 12)).foregroundStyle(textColor.opacity(0.55))
-        }
-        .frame(maxWidth: 360, maxHeight: 200)
-        .background(RoundedRectangle(cornerRadius: 12)
-            .strokeBorder(textColor.opacity(0.18), style: StrokeStyle(lineWidth: 1, dash: [5, 4])))
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("screenshot.stitch.empty")
-    }
-}
-
-extension View {
-    /// The card on the left of the stitch window.
-    func screenshotStitchSidebar() -> some View {
-        frame(width: ScreenshotStitchView.sidebarWidth)
-            .frame(maxHeight: .infinity)
-            .screenshotPanelCard()
-            .padding(.leading, 16)
-            .padding(.top, 4)
-            .padding(.bottom, 16)
-    }
-
-    /// Buttons that exist only for their keys.
-    func screenshotHiddenShortcuts() -> some View {
-        buttonStyle(.plain)
-            .opacity(0)
-            .frame(width: 0, height: 0)
-            .accessibilityHidden(true)
     }
 }

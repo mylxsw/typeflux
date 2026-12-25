@@ -124,6 +124,9 @@ struct TFSegmentedControl<Value: Hashable>: View {
     var size: TFControlSize?
     /// Equal-width segments filling the width, for form rows.
     var fillsWidth = false
+    /// Room beside each title in a narrow row. With it titles are never cut off: a long one takes width from
+    /// the others instead.
+    var tightPadding: CGFloat?
     var identifier: ((Value) -> String)?
     @Environment(\.tfControlSize) private var environmentSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -173,7 +176,8 @@ struct TFSegmentedControl<Value: Hashable>: View {
             .font(.system(size: size.segmentFontSize, weight: selected ? .semibold : .medium))
             .foregroundStyle(selected ? TFColors.textPrimary : TFColors.textSecondary)
             .lineLimit(1)
-            .padding(.horizontal, size.segmentHorizontalPadding)
+            .fixedSize(horizontal: tightPadding != nil, vertical: false)
+            .padding(.horizontal, tightPadding ?? size.segmentHorizontalPadding)
             .frame(maxWidth: fillsWidth ? .infinity : nil)
             .frame(height: size.segmentItemHeight)
             .background {

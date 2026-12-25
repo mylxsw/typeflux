@@ -48,8 +48,18 @@ struct ScreenshotStitchCanvas: Equatable {
         static let all: [Handle] = [(0, -1), (0, 1), (-1, 0), (1, 0), (-1, -1), (1, -1), (-1, 1), (1, 1)]
             .map { Handle(horizontal: $0.0, vertical: $0.1) }
 
-        /// `rect` with this handle dragged by `delta` pixels; the opposite side stays where it is.
-        func dragging(_ rect: CGRect, by delta: CGSize, maximum: CGFloat) -> CGRect {
+        /// `rect` with this handle dragged by `delta` pixels; the opposite side stays where it is. With `keepsRatio`
+        /// a corner keeps the canvas's proportions.
+        func dragging(_ rect: CGRect, by delta: CGSize, maximum: CGFloat, keepsRatio: Bool = false) -> CGRect {
+            var delta = delta
+            if keepsRatio, isCorner, rect.width > 0, rect.height > 0 {
+                let wanted = max((rect.width + delta.width * CGFloat(horizontal)) / rect.width,
+                                 (rect.height + delta.height * CGFloat(vertical)) / rect.height)
+                let least = ScreenshotStitchCanvas.minimumSide / min(rect.width, rect.height)
+                let factor = min(max(wanted, least), maximum / max(rect.width, rect.height))
+                delta = CGSize(width: rect.width * (factor - 1) * CGFloat(horizontal),
+                               height: rect.height * (factor - 1) * CGFloat(vertical))
+            }
             func side(_ low: CGFloat, _ high: CGFloat, _ delta: CGFloat, _ direction: Int) -> (CGFloat, CGFloat) {
                 switch direction {
                 case -1: (high - ScreenshotStitchCanvas.clamped(high - low - delta, maximum: maximum), high)

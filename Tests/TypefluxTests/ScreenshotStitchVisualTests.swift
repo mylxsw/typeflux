@@ -151,20 +151,73 @@ struct ScreenshotStitchVisualTests {
         model.insert([0, 480].map { ScreenshotStitchModel.Item.make(Self.chatScreen(page, offset: $0)) })
         model.update { $0.frame.background = .transparent }
         await model.settle()
+        model.setTrim(model.items[1].id, top: 240, bottom: 0)
+        await model.settle()
         model.selection = model.items[1].id
-        let preview = try await ScreenshotSnapshotSupport.bitmap(
-            of: ScreenshotStitchPreview(model: model, textColor: .white).frame(width: 640, height: 560)
-                .background(Color(white: 0.075)).environment(\.interfaceStyle, .classic))
-        try ScreenshotSnapshotSupport.write(#require(preview.cgImage), name: "stitch-6-selected-trim")
+        try await window(model, ScreenshotStitchPicker(clipboardEntries: { [] }), name: "stitch-6-selected-trim")
     }
 
-    /// The window in `stage`, drawn dark and light.
+    /// The window drawn dark and light. `opaque` is what Reduce Transparency and Increase Contrast fall back to.
     private func window(_ model: ScreenshotStitchModel, _ picker: ScreenshotStitchPicker, name: String,
-                        style: InterfaceStyle = .classic) async throws {
+                        style: InterfaceStyle = .classic, opaque: Bool = false,
+                        size: CGSize = ScreenshotStitchView.size) async throws {
         for dark in [true, false] {
-            let view = ScreenshotStitchView(model: model, picker: picker) { _ in }.environment(\.interfaceStyle, style)
-            let bitmap = try await ScreenshotSnapshotSupport.bitmap(of: view, dark: dark, wait: .milliseconds(700))
+            let view = ScreenshotStitchView(model: model, picker: picker, panelSize: size) { _ in }
+                .environment(\.interfaceStyle, style)
+                .environment(\.askGlassMaterialOverride, opaque ? .opaque : nil)
+            let bitmap = try await ScreenshotSnapshotSupport.bitmap(of: view, dark: dark, wait: .milliseconds(500))
+            #expect(bitmap.size == size, "The content never asks for more than the window")
             try ScreenshotSnapshotSupport.write(#require(bitmap.cgImage), name: "\(name)-\(dark ? "dark" : "light")")
+        }
+    }
+
+    /// Screens and pieces of the chat, tall and wide.
+    private static func mixedItems() -> [ScreenshotStitchModel.Item] {
+        let page = chatPage()
+        return [0, 200, 480, 700, 960].enumerated().map { index, offset in
+            var screen = chatScreen(page, offset: offset)
+            if index != 1 {
+                screen = ScreenshotLoadedImage(image: screen.image.cropping(to: CGRect(x: 0, y: 200, width: 780,
+                                                                                       height: 420 + index * 30))!,
+                                               scale: 2, url: nil, type: .png)
+            }
+            return .make(screen)
+        }
+    }
+
+    /// Every material and language, in the default and the smallest window: the options never scroll there.
+    @Test func `the window in every material, language and size`() async throws {
+        let previous = AppLocalization.shared.language
+        defer { AppLocalization.shared.setLanguage(previous) }
+        let defaults = UserDefaults(suiteName: "ScreenshotStitchVisualTests-\(UUID().uuidString)")!
+        let model = ScreenshotStitchModel(store: ScreenshotStitchSettingsStore(defaults: defaults))
+        model.insert(Self.mixedItems())
+        model.update { $0.arrangement = .grid; $0.setBackgroundPreset(.lavender) }
+        await model.settle()
+        let picker = ScreenshotStitchPicker(clipboardEntries: { [] })
+        AppLocalization.shared.setLanguage(.simplifiedChinese)
+        for (name, style, opaque) in [("glass", InterfaceStyle.liquidGlass, false), ("frosted", .frosted, false),
+                                      ("classic", .classic, false), ("opaque", .liquidGlass, true)] {
+            try await window(model, picker, name: "stitch-material-\(name)", style: style, opaque: opaque)
+        }
+        let narrow = ScreenshotStitchMetrics(windowWidth: ScreenshotStitchView.minimumSize.width)
+        let room = ScreenshotStitchView.minimumSize.height - ScreenshotStitchMetrics.headerHeight
+            - ScreenshotStitchMetrics.footerHeight
+        for language in AppLanguage.allCases {
+            AppLocalization.shared.setLanguage(language)
+            model.selection = nil
+            for mode in [ScreenshotStitchSettings.Mode.seamless, .gap] {
+                model.update { $0.mode = mode }
+                await model.settle()
+                let host = NSHostingView(rootView: ScreenshotStitchInspector(model: model, metrics: narrow).content
+                    .frame(width: narrow.inspectorWidth).environment(\.interfaceStyle, .classic))
+                #expect(host.fittingSize.height <= room, "\(language) \(mode) \(host.fittingSize.height)")
+            }
+            try await window(model, picker, name: "stitch-narrow-\(language.rawValue)",
+                             size: ScreenshotStitchView.minimumSize)
+            model.selection = model.items[1].id
+            try await window(model, picker, name: "stitch-narrow-selected-\(language.rawValue)",
+                             size: ScreenshotStitchView.minimumSize)
         }
     }
 
@@ -197,6 +250,7 @@ struct ScreenshotStitchVisualTests {
         picker.highlight(ids[1])
         try await window(model, picker, name: "stitch-pick")
         try await window(model, picker, name: "stitch-pick-glass", style: .liquidGlass)
+        try await window(model, picker, name: "stitch-pick-narrow", size: ScreenshotStitchView.minimumSize)
         picker.isQuickLooking = true
         try await window(model, picker, name: "stitch-quicklook")
         let none = ScreenshotStitchPicker(clipboardEntries: { [] })
@@ -226,9 +280,7 @@ struct ScreenshotStitchVisualTests {
             image: ScreenCaptureTestSupport.image(width: 400, height: 2600), scale: 1, url: nil, type: .png)) })
         await model.settle()
         #expect(model.preview?.isReduced == true)
-        let bitmap = try await ScreenshotSnapshotSupport.bitmap(
-            of: ScreenshotStitchPreview(model: model, textColor: .white).frame(width: 640, height: 400))
-        #expect(bitmap.pixelsWide > 0)
+        try await window(model, ScreenshotStitchPicker(clipboardEntries: { [] }), name: "stitch-7-reduced")
     }
 
     /// The editor on an opened file: a mark, the crop box being dragged, and its toolbar.

@@ -100,7 +100,64 @@ struct ScreenshotStitchInteractionTests {
         let frame = header.convert(header.bounds, to: nil)
         #expect(frame.maxY >= panel.frame.height - 1, "The drag area is the header at the top")
         #expect(frame.height <= 48)
+        for button in [NSWindow.ButtonType.closeButton, .zoomButton] {
+            let button = try #require(panel.standardWindowButton(button))
+            #expect(button.convert(button.bounds, to: nil).maxX <= ScreenshotStitchMetrics.titleInset - 10)
+            let center = button.convert(NSPoint(x: button.bounds.midX, y: button.bounds.midY), to: nil)
+            #expect(abs(panel.frame.height - center.y - ScreenshotStitchMetrics.headerHeight / 2) <= 1,
+                    "The window buttons are level with the title")
+        }
         try snapshot(content, name: "stitch-window")
+        // The header's buttons take clicks where it runs under the title bar.
+        let model = try #require(controller.model)
+        model.update { $0.spacing = 3 }
+        try await click(in: panel, at: center(of: undo, in: panel))
+        #expect(model.settings.spacing != 3)
+    }
+
+    @Test func theSelectedImageIsRestoredAndTakenOutUnderTheCanvas() async throws {
+        let (controller, panel) = try await openStitch()
+        defer { controller.close() }
+        let model = try #require(controller.model)
+        let id = model.items[1].id
+        model.setTrim(id, top: 120, bottom: 0)
+        model.selection = id
+        await model.settle()
+        let info = try await element("screenshot.stitch.selection.info", in: panel)
+        #expect(info.text.contains("120"))
+        let restore = try await element("screenshot.stitch.selection.restore", in: panel)
+        try await click(in: panel, at: center(of: restore, in: panel))
+        #expect(model.items[1].trimTop == 0 && model.selection == id)
+        // Esc lets go of the image before it leaves the window.
+        try await key("\u{1b}", code: 53, in: panel)
+        #expect(model.selection == nil && controller.isOpen)
+        model.selection = id
+        let remove = try await element("screenshot.stitch.selection.remove", in: panel)
+        try await click(in: panel, at: center(of: remove, in: panel))
+        #expect(model.items.count == 2 && model.selection == nil)
+    }
+
+    @Test func theOptionsOnTheRightChangeTheStitch() async throws {
+        let (controller, panel) = try await openStitch()
+        defer { controller.close() }
+        let model = try #require(controller.model)
+        for (identifier, isDone) in [
+            ("arrangement.grid", { $0.arrangement == .grid }), ("columns.plus", { $0.columns == 3 }),
+            ("columns.minus", { $0.columns == 2 }), ("uniform", { !$0.uniformSize }),
+            ("mode.seamless", { $0.mode == .seamless })
+        ] as [(String, (ScreenshotStitchSettings) -> Bool)] {
+            let control = try await element("screenshot.stitch.\(identifier)", in: panel)
+            try await click(in: panel, at: center(of: control, in: panel))
+            #expect(isDone(model.settings), "\(identifier)")
+        }
+        let add = try await element("screenshot.stitch.add", in: panel)
+        try await click(in: panel, at: center(of: add, in: panel))
+        #expect(controller.picker.isActive && controller.picker.picked.count == 3)
+        // The circle takes an image out without a double click.
+        try await Support.wait("the list is on screen") { controller.picker.current != nil }
+        let circle = try await element("screenshot.stitch.candidate.toggle", in: panel)
+        try await click(in: panel, at: center(of: circle, in: panel))
+        #expect(controller.picker.picked.count == 2)
     }
 
     @Test func draggingAnEdgeHandleCutsTheSelectedImage() async throws {
@@ -166,8 +223,8 @@ struct ScreenshotStitchInteractionTests {
         try await click(in: panel, at: center(of: second, in: panel))
         #expect(model.selection == ids[1], "The first click selects, even while the panel is not key")
         let first = try await element("screenshot.stitch.item.0", in: panel)
-        let pitch = ScreenshotStitchView.thumbnailSide + ScreenshotStitchView.thumbnailSpacing
-        try await drag(in: panel, from: center(of: first, in: panel), by: CGVector(dx: pitch * 2, dy: 0))
+        let pitch = second.frame.midY - first.frame.midY
+        try await drag(in: panel, from: center(of: first, in: panel), by: CGVector(dx: 0, dy: pitch * 2.2))
         #expect(model.items.map(\.id) == [ids[1], ids[2], ids[0]])
         #expect(panel.frame.origin == origin, "The drag reorders; it does not move the panel")
     }

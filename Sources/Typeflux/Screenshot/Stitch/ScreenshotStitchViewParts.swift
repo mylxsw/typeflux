@@ -1,10 +1,14 @@
 import SwiftUI
 
 /// The joined image as it will be copied, with the selected image outlined and its top and bottom edges
-/// draggable to cut rows off it.
+/// draggable to cut rows off it; under it, the canvas's size or what was done to the selected image.
 struct ScreenshotStitchPreview: View {
+    /// Room around the canvas, for its handles and shadow.
+    static let margin: CGFloat = 20
+
     @ObservedObject var model: ScreenshotStitchModel
-    let textColor: Color
+    var focus: FocusState<ScreenshotStitchCanvasFields.Field?>.Binding
+    let add: () -> Void
 
     struct TrimDrag: Equatable {
         var id: UUID
@@ -77,52 +81,62 @@ struct ScreenshotStitchPreview: View {
     @State private var isHovering = false
 
     var body: some View {
-        VStack(spacing: 6) {
-            GeometryReader { geometry in
-                ZStack {
-                    if let preview = model.preview, !model.isEmpty {
-                        let viewport = viewport(of: preview, in: geometry.size)
-                        let shown = viewport.frame(preview.extent)
-                        let isResizing = canvasDrag != nil || preview.isAdjusting
-                        let canvas = viewport.frame(isResizing ? model.canvasRect : preview.canvasRect)
-                        image(preview, in: shown, canvas: canvas)
-                        if !isResizing {
-                            let factor = shown.width / max(CGFloat(preview.image.width), 1)
-                            ForEach(Array(preview.ids.enumerated()), id: \.element) { index, id in
-                                if index < preview.frames.count {
-                                    let frame = placementDrag?.id == id
-                                        ? viewport.frame(placementDrag!.currentFrame)
-                                        : Self.map(preview.frames[index], factor: factor, in: shown)
-                                    itemArea(id: id, index: index, frame: frame, scale: viewport.scale)
-                                }
-                            }
-                        }
-                        // A selected image shows its own handles instead.
-                        if model.selection == nil || canvasDrag != nil {
-                            ScreenshotStitchCanvasFrame(
-                                frame: canvas, isVisible: isHovering || model.canvas != nil || canvasDrag != nil,
-                                onDrag: { resizeCanvas($0, by: $1, viewport: viewport) }, onEnd: endResizingCanvas
-                            )
-                        }
-                        if canvasDrag != nil { sizeBadge(above: canvas, in: geometry.size) }
-                    } else if model.isEmpty, model.pendingCount == 0 {
-                        ScreenshotStitchEmptyState(text: L("screenshot.stitch.empty"), textColor: textColor)
-                    }
-                    if model.pendingCount > 0 || (model.preview == nil && !model.isEmpty) || model.isExporting {
-                        ProgressView().controlSize(.small)
-                    }
-                }
-                .frame(width: geometry.size.width, height: geometry.size.height)
-                // A canvas dragged past the preview must not cover the sidebar; handles on the border still fit.
-                .clipShape(Rectangle().inset(by: -12))
-                .contentShape(Rectangle().inset(by: -12))
-                .onHover { isHovering = $0 }
-                .overlay(alignment: .bottom) { info(in: geometry.size).offset(y: 22) }
+        GeometryReader { geometry in
+            let height = geometry.size.height - Self.margin * 2 - ScreenshotStitchMetrics.infoHeight
+            let size = CGSize(width: max(geometry.size.width - Self.margin * 2, 1), height: max(height, 1))
+            VStack(spacing: 0) {
+                canvas(in: size)
+                    .padding(Self.margin)
+                info(in: size)
+                    .padding(.horizontal, 16)
+                    .frame(height: ScreenshotStitchMetrics.infoHeight)
             }
-            Color.clear.frame(height: 16)
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(L("screenshot.stitch.preview"))
+    }
+
+    private func canvas(in size: CGSize) -> some View {
+        ZStack {
+            if let preview = model.preview, !model.isEmpty {
+                let viewport = viewport(of: preview, in: size)
+                let shown = viewport.frame(preview.extent)
+                let isResizing = canvasDrag != nil || preview.isAdjusting
+                let canvas = viewport.frame(isResizing ? model.canvasRect : preview.canvasRect)
+                image(preview, in: shown, canvas: canvas)
+                if !isResizing {
+                    let factor = shown.width / max(CGFloat(preview.image.width), 1)
+                    ForEach(Array(preview.ids.enumerated()), id: \.element) { index, id in
+                        if index < preview.frames.count {
+                            let frame = placementDrag?.id == id
+                                ? viewport.frame(placementDrag!.currentFrame)
+                                : Self.map(preview.frames[index], factor: factor, in: shown)
+                            itemArea(id: id, index: index, frame: frame, scale: viewport.scale)
+                        }
+                    }
+                }
+                // A selected image shows its own handles instead.
+                if model.selection == nil || canvasDrag != nil {
+                    ScreenshotStitchCanvasFrame(
+                        frame: canvas, isVisible: isHovering || focus.wrappedValue != nil || canvasDrag != nil,
+                        onDrag: { resizeCanvas($0, by: $1, viewport: viewport) }, onEnd: endResizingCanvas
+                    )
+                }
+                if canvasDrag != nil { sizeBadge(above: canvas, in: size) }
+            } else if model.isEmpty, model.pendingCount == 0 {
+                ScreenshotStitchEmptyState {
+                    TFButton(title: L("screenshot.stitch.add"), systemImage: "plus", action: add)
+                }
+            }
+            if model.pendingCount > 0 || (model.preview == nil && !model.isEmpty) || model.isExporting {
+                ProgressView().controlSize(.small)
+            }
+        }
+        .frame(width: size.width, height: size.height)
+        // A canvas dragged past the preview must not cover the columns; handles and the shadow still fit.
+        .clipShape(Rectangle().inset(by: -Self.margin))
+        .contentShape(Rectangle().inset(by: -12))
+        .onHover { isHovering = $0 }
     }
 
     private func viewport(of preview: ScreenshotStitchModel.Preview, in size: CGSize) -> Viewport {
@@ -142,7 +156,7 @@ struct ScreenshotStitchPreview: View {
                          pointsPerPixel: viewport.scale)
             canvasDrag = drag
         }
-        model.setCanvasRect(drag.rect(after: translation))
+        model.setCanvasRect(drag.rect(after: translation, keepsRatio: NSEvent.modifierFlags.contains(.shift)))
     }
 
     private func endResizingCanvas() {
@@ -169,14 +183,15 @@ struct ScreenshotStitchPreview: View {
         if isTransparent {
             ScreenshotTransparencyGrid()
                 .frame(width: canvas.width, height: canvas.height)
-                .shadow(color: .black.opacity(0.3), radius: 18, y: 8)
+                .shadow(color: .black.opacity(0.22), radius: 9, y: 6)
                 .position(x: canvas.midX, y: canvas.midY)
         }
         Image(decorative: preview.image, scale: 1)
             .resizable()
             .interpolation(.high)
             .frame(width: shown.width, height: shown.height)
-            .shadow(color: .black.opacity(isTransparent ? 0 : 0.3), radius: 18, y: 8)
+            .overlay { if canvasDrag == nil { Rectangle().strokeBorder(ScreenshotControls.ink.opacity(0.15)) } }
+            .shadow(color: .black.opacity(isTransparent ? 0 : 0.22), radius: 9, y: 6)
             .position(x: shown.midX, y: shown.midY)
             .onTapGesture { model.selection = nil }
             .accessibilityIdentifier("screenshot.stitch.previewImage")
@@ -187,7 +202,7 @@ struct ScreenshotStitchPreview: View {
         let isSelected = model.selection == id
         Rectangle()
             .fill(Color.white.opacity(0.001))
-            .overlay(Rectangle().strokeBorder(isSelected ? AskTheme.accent : .clear, lineWidth: 2))
+            .overlay(Rectangle().strokeBorder(isSelected ? TFColors.accent : .clear, lineWidth: 2))
             .frame(width: max(frame.width, 1), height: max(frame.height, 1))
             .position(x: frame.midX, y: frame.midY)
             .onTapGesture { model.selection = isSelected ? nil : id }
@@ -225,9 +240,9 @@ struct ScreenshotStitchPreview: View {
     private func resizeHandle(id: UUID, frame: CGRect, scale: CGFloat) -> some View {
         let isActive = placementDrag?.id == id && placementDrag?.kind == .resize
         return Circle()
-            .fill(isActive ? AskTheme.accent : Color.white)
-            .overlay(Circle().strokeBorder(isActive ? Color.white : AskTheme.accent, lineWidth: 1.5))
-            .frame(width: 12, height: 12)
+            .fill(isActive ? TFColors.accent : Color.white)
+            .overlay(Circle().strokeBorder(isActive ? Color.white : TFColors.accent, lineWidth: 1.5))
+            .frame(width: 13, height: 13)
             .shadow(color: .black.opacity(0.3), radius: 2, y: 1)
             .frame(width: 24, height: 24)
             .contentShape(Rectangle())
@@ -243,10 +258,10 @@ struct ScreenshotStitchPreview: View {
         let edge = Edge(id: id, top: top)
         let isActive = trimDrag?.id == id && draggedTop == top
         return Capsule()
-            .fill(isActive || hoveredEdge == edge ? AskTheme.accent : Color.white)
-            .overlay(Capsule().strokeBorder(isActive || hoveredEdge == edge ? Color.white : AskTheme.accent,
+            .fill(isActive || hoveredEdge == edge ? TFColors.accent : Color.white)
+            .overlay(Capsule().strokeBorder(isActive || hoveredEdge == edge ? Color.white : TFColors.accent,
                                             lineWidth: 1.5))
-            .frame(width: min(44, max(frame.width - 8, 12)), height: 8)
+            .frame(width: min(35, max(frame.width - 8, 12)), height: 9)
             .shadow(color: .black.opacity(0.3), radius: 2, y: 1)
             .frame(width: 64, height: 20)
             .contentShape(Rectangle())
@@ -313,35 +328,46 @@ struct ScreenshotStitchPreview: View {
         return TrimDrag(id: id, top: trim.top, bottom: trim.bottom, pointsPerRow: height / CGFloat(rows))
     }
 
-    /// "2340 × 5064 px · 46%", and notices when the canvas cuts images off or the result was scaled down.
+    /// The canvas's size, or the selected image and what was done to it; then a notice when the canvas cuts images
+    /// off or the result was scaled down, and the zoom.
     private func info(in size: CGSize) -> some View {
         HStack(spacing: 8) {
+            if let selected = model.selection, let index = model.items.firstIndex(where: { $0.id == selected }) {
+                ScreenshotStitchSelectionInfo(model: model, item: model.items[index], number: index + 1)
+            } else if !model.isEmpty {
+                ScreenshotStitchCanvasFields(model: model, focus: focus)
+            }
+            Spacer(minLength: 0)
             if let preview = model.preview, !model.isEmpty {
-                Text(Self.infoText(
+                if let notice = Self.notice(cutsImages: preview.cutsImages, isReduced: preview.isReduced) {
+                    Text(notice)
+                        .foregroundStyle(TFColors.warning)
+                        .help(notice)
+                        .accessibilityIdentifier(preview.cutsImages ? "screenshot.stitch.canvas.cut"
+                                                     : "screenshot.stitch.reduced")
+                }
+                Text(Self.zoomText(
                     outputSize: preview.outputSize,
                     previewWidth: preview.canvasRect.width * viewport(of: preview, in: size).scale
                 ))
-                    .font(.system(size: 11).monospacedDigit()).foregroundStyle(textColor.opacity(0.55))
-                    .accessibilityIdentifier("screenshot.stitch.info")
-                if preview.cutsImages {
-                    Text(L("screenshot.stitch.canvas.cut"))
-                        .font(.system(size: 11)).foregroundStyle(.orange)
-                        .accessibilityIdentifier("screenshot.stitch.canvas.cut")
-                }
-                if preview.isReduced {
-                    Label(L("screenshot.stitch.reduced", Int(ScreenshotStitchLayout.maxDimension)),
-                          systemImage: "arrow.down.right.and.arrow.up.left")
-                        .font(.system(size: 11)).foregroundStyle(.orange)
-                }
+                .monospacedDigit()
+                .foregroundStyle(TFColors.textTertiary)
+                .fixedSize()
+                .accessibilityIdentifier("screenshot.stitch.info")
             }
         }
-        .fixedSize()
-        .frame(height: 16)
+        .font(.system(size: 11.5))
+        .lineLimit(1)
     }
 
-    static func infoText(outputSize: CGSize, previewWidth: CGFloat) -> String {
+    static func notice(cutsImages: Bool, isReduced: Bool) -> String? {
+        if cutsImages { return L("screenshot.stitch.canvas.cut") }
+        return isReduced ? L("screenshot.stitch.reduced", Int(ScreenshotStitchLayout.maxDimension)) : nil
+    }
+
+    static func zoomText(outputSize: CGSize, previewWidth: CGFloat) -> String {
         let zoom = outputSize.width > 0 ? previewWidth / outputSize.width : 1
-        return "\(Int(outputSize.width)) × \(Int(outputSize.height)) px · \(Int((zoom * 100).rounded()))%"
+        return "\(Int((zoom * 100).rounded()))%"
     }
 
     /// `size` scaled to fit in `bounds`, never enlarged, centered.
@@ -367,100 +393,5 @@ struct ScreenshotStitchPreview: View {
         return CGRect(x: fitted.minX + (frame.minX - origin.x) * scale,
                       y: fitted.minY + (frame.minY - origin.y) * scale,
                       width: frame.width * scale, height: frame.height * scale)
-    }
-}
-
-/// The images in order: numbered thumbnails in rows that drag to reorder, with ✕ on hover, and `trailing`
-/// (the "+" button) in the last cell.
-struct ScreenshotStitchThumbnailGrid<Trailing: View>: View {
-    @ObservedObject var model: ScreenshotStitchModel
-    let textColor: Color
-    @ViewBuilder let trailing: () -> Trailing
-
-    @State private var hovered: UUID?
-    @State private var dragged: (id: UUID, offset: CGSize)?
-
-    private static var side: CGFloat { ScreenshotStitchView.thumbnailSide }
-    private static var spacing: CGFloat { ScreenshotStitchView.thumbnailSpacing }
-    private static var columns: Int { ScreenshotStitchView.thumbnailColumns }
-
-    var body: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.fixed(Self.side), spacing: Self.spacing), count: Self.columns),
-                  alignment: .leading, spacing: Self.spacing) {
-            ForEach(Array(model.items.enumerated()), id: \.element.id) { index, item in
-                thumbnail(item, index: index)
-            }
-            ForEach(0 ..< model.pendingCount, id: \.self) { _ in
-                RoundedRectangle(cornerRadius: 8).fill(textColor.opacity(0.08))
-                    .frame(width: Self.side, height: Self.side)
-                    .overlay(ProgressView().controlSize(.small))
-            }
-            trailing()
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("screenshot.stitch.thumbnails")
-    }
-
-    private func thumbnail(_ item: ScreenshotStitchModel.Item, index: Int) -> some View {
-        let isSelected = model.selection == item.id
-        let offset = dragged?.id == item.id ? dragged?.offset ?? .zero : .zero
-        return Image(decorative: item.thumbnail, scale: 1)
-            .resizable()
-            .scaledToFill()
-            .frame(width: Self.side, height: Self.side)
-            .clipShape(RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8)
-                .strokeBorder(isSelected ? AskTheme.accent : ScreenshotControls.ink.opacity(0.15),
-                              lineWidth: isSelected ? 2 : 1))
-            .overlay(alignment: .topLeading) {
-                Text("\(index + 1)")
-                    .font(.system(size: 10, weight: .bold).monospacedDigit())
-                    .foregroundStyle(.white)
-                    .frame(minWidth: 16, minHeight: 16)
-                    .background(Circle().fill(AskTheme.accent))
-                    .padding(3)
-            }
-            .overlay(alignment: .topTrailing) {
-                if hovered == item.id, dragged == nil {
-                    Button { model.remove(item.id) } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 8, weight: .bold))
-                            .foregroundStyle(.white)
-                            .frame(width: 16, height: 16)
-                            .background(Circle().fill(.black.opacity(0.7)))
-                    }
-                    .buttonStyle(.plain)
-                    .padding(3)
-                    .accessibilityLabel(L("screenshot.stitch.remove"))
-                }
-            }
-            .offset(offset)
-            .zIndex(offset == .zero ? 0 : 1)
-            .shadow(color: .black.opacity(offset == .zero ? 0 : 0.35), radius: 6, y: 3)
-            .onHover { hovered = $0 ? item.id : (hovered == item.id ? nil : hovered) }
-            .onTapGesture { model.selection = isSelected ? nil : item.id }
-            .gesture(DragGesture(minimumDistance: 4).onChanged { value in
-                dragged = (item.id, value.translation)
-            }.onEnded { value in
-                dragged = nil
-                model.move(from: index, to: ScreenshotStitchView.thumbnailTarget(
-                    from: index, translation: value.translation, columns: Self.columns, count: model.items.count
-                ))
-            })
-            .help(item.url?.lastPathComponent ?? "")
-            .accessibilityLabel("\(index + 1)")
-            .accessibilityAddTraits(isSelected ? .isSelected : [])
-            .accessibilityIdentifier("screenshot.stitch.item.\(index)")
-    }
-}
-
-extension ScreenshotStitchView {
-    /// Where a thumbnail dragged by `translation` points lands in a grid `columns` wide.
-    static func thumbnailTarget(from index: Int, translation: CGSize, columns: Int, count: Int) -> Int {
-        let pitch = thumbnailSide + thumbnailSpacing
-        let columns = max(columns, 1)
-        let column = min(max(index % columns + Int((translation.width / pitch).rounded()), 0), columns - 1)
-        let row = max(index / columns + Int((translation.height / pitch).rounded()), 0)
-        return min(row * columns + column, max(count - 1, 0))
     }
 }

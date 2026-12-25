@@ -143,13 +143,14 @@ final class ScreenshotStitchTests: XCTestCase {
         XCTAssertEqual(mixed.canvas, CGSize(width: 154, height: 200))
     }
 
-    func testGridFillsRowsAndNeverEnlarges() {
+    func testGridFillsTheShortestColumnAndNeverEnlarges() {
         let sizes = [CGSize(width: 100, height: 100), CGSize(width: 200, height: 100), CGSize(width: 100, height: 50)]
         let uniform = ScreenshotStitchLayout.make(sizes: sizes, settings: settings(.seamless, .grid), scale: 1)
+        // The third image goes under the second, whose column is the shorter one.
         XCTAssertEqual(uniform.frames, [CGRect(x: 0, y: 0, width: 100, height: 100),
-                                        CGRect(x: 100, y: 25, width: 100, height: 50),
-                                        CGRect(x: 0, y: 100, width: 100, height: 50)])
-        XCTAssertEqual(uniform.canvas, CGSize(width: 200, height: 150))
+                                        CGRect(x: 100, y: 0, width: 100, height: 50),
+                                        CGRect(x: 100, y: 50, width: 100, height: 50)])
+        XCTAssertEqual(uniform.canvas, CGSize(width: 200, height: 100))
         let natural = ScreenshotStitchLayout.make(sizes: sizes, settings: settings(.seamless, .grid, uniform: false),
                                                   scale: 1)
         // Cells as wide as the widest image; the narrow ones are centered, not enlarged.
@@ -159,6 +160,21 @@ final class ScreenshotStitchTests: XCTestCase {
         let wide = ScreenshotStitchLayout.make(sizes: Array(sizes.prefix(2)),
                                                settings: settings(.seamless, .grid, columns: 6), scale: 1)
         XCTAssertEqual(wide.canvas, CGSize(width: 200, height: 100))
+    }
+
+    func testGridKeepsReadingOrderForEvenImagesAndCountsTheGap() {
+        // Heights a pixel apart from rounding still fill from the left.
+        let even = [100, 101, 100, 100].map { CGSize(width: 100, height: CGFloat($0)) }
+        let rows = ScreenshotStitchLayout.make(sizes: even, settings: settings(.gap, .grid, spacing: 10, padding: 5),
+                                               scale: 1)
+        XCTAssertEqual(rows.frames.map(\.minX), [5, 115, 5, 115])
+        XCTAssertEqual(rows.frames.map(\.minY), [5, 5, 115, 116])
+        XCTAssertEqual(rows.canvas, CGSize(width: 220, height: 221))
+        // One tall image: the short ones stack beside it.
+        let mixed = [100, 400, 100, 100, 100].map { CGSize(width: 100, height: CGFloat($0)) }
+        let packed = ScreenshotStitchLayout.make(sizes: mixed, settings: settings(.seamless, .grid), scale: 1)
+        XCTAssertEqual(packed.frames.map(\.minX), [0, 100, 0, 0, 0])
+        XCTAssertEqual(packed.canvas, CGSize(width: 200, height: 400))
     }
 
     func testOversizedResultsAreReducedToTheMaximum() {

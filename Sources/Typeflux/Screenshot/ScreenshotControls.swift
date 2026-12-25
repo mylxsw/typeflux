@@ -26,10 +26,7 @@ enum ScreenshotControls {
     static func toggle(_ title: String, isOn: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 5) {
-                Capsule()
-                    .fill(isOn ? AskTheme.accent : AskTheme.pressFill)
-                    .frame(width: 24, height: 14)
-                    .overlay(Circle().fill(.white).frame(width: 10, height: 10).offset(x: isOn ? 5 : -5))
+                toggleSwitch(isOn: isOn)
                 Text(title).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1).fixedSize()
             }
             .frame(height: 22)
@@ -38,6 +35,14 @@ enum ScreenshotControls {
         .buttonStyle(.plain)
         .accessibilityLabel(title)
         .accessibilityValue(isOn ? "1" : "0")
+    }
+
+    /// The switch alone, for rows that put it after their title.
+    static func toggleSwitch(isOn: Bool) -> some View {
+        Capsule()
+            .fill(isOn ? AskTheme.accent : AskTheme.pressFill)
+            .frame(width: 24, height: 14)
+            .overlay(Circle().fill(.white).frame(width: 10, height: 10).offset(x: isOn ? 5 : -5))
     }
 
     /// Options side by side on one recessed strip.
@@ -127,46 +132,81 @@ enum ScreenshotControls {
 // MARK: - Panels
 
 /// The beautify panel's background choice: three plain swatches beside the name, then colors and wallpapers.
+/// With a `Grid`, all of them in even rows without the name.
 struct ScreenshotBackgroundPalette: View {
+    struct Grid: Equatable {
+        var side: CGFloat = 24
+        var radius: CGFloat = 5
+        var columns = 7
+        var rowSpacing: CGFloat = 8
+        /// The rows span this width.
+        var width: CGFloat
+
+        var spacing: CGFloat { columns > 1 ? max(0, (width - side * CGFloat(columns)) / CGFloat(columns - 1)) : 0 }
+    }
+
     @Environment(\.interfaceStyle) private var interfaceStyle
     let selected: ScreenshotBeautification.Background
     let customColor: Color?
     let selectCustomColor: ((Color) -> Void)?
+    let grid: Grid?
     let select: (ScreenshotBeautification.Background) -> Void
 
     init(selected: ScreenshotBeautification.Background, customColor: Color? = nil,
-         selectCustomColor: ((Color) -> Void)? = nil,
+         selectCustomColor: ((Color) -> Void)? = nil, grid: Grid? = nil,
          select: @escaping (ScreenshotBeautification.Background) -> Void) {
         self.selected = selected
         self.customColor = customColor
         self.selectCustomColor = selectCustomColor
+        self.grid = grid
         self.select = select
     }
 
     private var textColor: Color { interfaceStyle == .classic ? ScreenshotControls.ink : StudioTheme.textPrimary }
 
+    private static let plain: [ScreenshotBeautification.Background] = [.transparent, .white, .charcoal]
+
+    private var colors: [ScreenshotBeautification.Background] {
+        [.sky, .mint, .sunset, .lavender, .ocean, .peach, .graphite]
+            + ScreenshotBeautification.Background.availableCases.filter { $0.wallpaperURL != nil }
+    }
+
+    static func name(of selected: ScreenshotBeautification.Background, customColor: Color?) -> String {
+        customColor != nil ? L("screenshot.beautify.background.custom")
+            : L("screenshot.beautify.background.\(selected.rawValue)")
+    }
+
     var body: some View {
+        if let grid { evenRows(grid) } else { panel }
+    }
+
+    private func evenRows(_ grid: Grid) -> some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.fixed(grid.side), spacing: grid.spacing), count: grid.columns),
+                  alignment: .leading, spacing: grid.rowSpacing) {
+            ForEach(Self.plain, id: \.self) { swatchButton($0, size: grid.side, radius: grid.radius, inset: 0) }
+            if let selectCustomColor { customSwatch(grid, select: selectCustomColor) }
+            ForEach(colors, id: \.self) { swatchButton($0, size: grid.side, radius: grid.radius, inset: 0) }
+        }
+        .frame(width: grid.width, alignment: .leading)
+    }
+
+    private var panel: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(L("screenshot.beautify.background")).foregroundStyle(textColor.opacity(0.6))
                         .font(.system(size: 11, weight: .medium))
-                    Text(customColor != nil ? L("screenshot.beautify.background.custom")
-                                            : L("screenshot.beautify.background.\(selected.rawValue)"))
+                    Text(Self.name(of: selected, customColor: customColor))
                         .foregroundStyle(textColor.opacity(0.9)).font(.system(size: 10))
                 }
                 .lineLimit(1)
                 Spacer(minLength: 8)
                 HStack(spacing: 4) {
-                    ForEach([ScreenshotBeautification.Background.transparent, .white, .charcoal], id: \.self) {
+                    ForEach(Self.plain, id: \.self) {
                         swatchButton($0, size: 26, radius: 13)
                     }
                 }
             }
-            let wallpapers = ScreenshotBeautification.Background.availableCases.filter { $0.wallpaperURL != nil }
-            let colors: [ScreenshotBeautification.Background] = [
-                .sky, .mint, .sunset, .lavender, .ocean, .peach, .graphite
-            ] + wallpapers
             LazyVGrid(columns: Array(repeating: GridItem(.fixed(38), spacing: 7), count: 5),
                       alignment: .leading, spacing: 7) {
                 if let selectCustomColor { customSwatchButton(selectCustomColor) }
@@ -191,8 +231,66 @@ struct ScreenshotBackgroundPalette: View {
             .accessibilityIdentifier("screenshot.background.custom")
     }
 
+    /// The color wheel of an even row, or the chosen color. The system's color well lies under it and takes the click.
+    private func customSwatch(_ grid: Grid, select: @escaping (Color) -> Void) -> some View {
+        let isSelected = customColor != nil
+        let shape = RoundedRectangle(cornerRadius: grid.radius)
+        let fallback = selected.colors.first.map { Color(cgColor: $0) } ?? Color.white
+        return ColorPicker("", selection: Binding(get: { customColor ?? fallback }, set: { select($0) }),
+                           supportsOpacity: false)
+            .labelsHidden()
+            .frame(width: grid.side, height: grid.side)
+            .clipShape(shape)
+            .overlay {
+                Group {
+                    if let customColor {
+                        shape.fill(customColor)
+                    } else {
+                        shape.fill(AngularGradient(colors: [.red, .yellow, .green, .cyan, .blue, .purple, .red],
+                                                   center: .center))
+                    }
+                }
+                .overlay(shape.strokeBorder(ScreenshotControls.ink.opacity(0.2)))
+                .overlay { if isSelected { checkmark(customColor.map(Self.isLight) ?? false ? .black : .white) } }
+                .allowsHitTesting(false)
+            }
+            .overlay(ring(radius: grid.radius, isSelected: isSelected, inset: 0))
+            .help(L("screenshot.beautify.background.custom"))
+            .accessibilityLabel(L("screenshot.beautify.background.custom"))
+            .accessibilityValue(isSelected ? "1" : "0")
+            .accessibilityIdentifier("screenshot.background.custom")
+    }
+
+    /// Whether a dark checkmark reads better on `color`.
+    static func isLight(_ color: Color) -> Bool {
+        guard let rgb = NSColor(color).usingColorSpace(.sRGB) else { return false }
+        return rgb.redComponent * 0.299 + rgb.greenComponent * 0.587 + rgb.blueComponent * 0.114 > 0.67
+    }
+
+    /// The checkerboard follows the appearance, so its checkmark does too.
+    static func checkmarkColor(on background: ScreenshotBeautification.Background) -> Color {
+        switch background {
+        case .transparent: ScreenshotControls.ink
+        case .white, .mint: .black
+        default: .white
+        }
+    }
+
+    private func checkmark(_ color: Color) -> some View {
+        Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(color)
+    }
+
+    /// The outline 3 points around the selected swatch; without an `inset` it reaches past the swatch's own frame.
+    private func ring(radius: CGFloat, isSelected: Bool, inset: CGFloat) -> some View {
+        RoundedRectangle(cornerRadius: radius + 3)
+            .strokeBorder(isSelected ? ScreenshotControls.ink.opacity(0.9) : .clear, lineWidth: 1.5)
+            .padding(inset - 3)
+            .allowsHitTesting(false)
+    }
+
+    /// `inset` is the room kept around the swatch for its ring.
     private func swatchButton(_ background: ScreenshotBeautification.Background,
-                              size: CGFloat, radius: CGFloat) -> some View {
+                              size: CGFloat, radius: CGFloat, inset: CGFloat = 3) -> some View {
         let isSelected = customColor == nil && selected == background
         return Button { select(background) } label: {
             swatch(background)
@@ -200,15 +298,10 @@ struct ScreenshotBackgroundPalette: View {
                 .clipShape(RoundedRectangle(cornerRadius: radius))
                 .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder(ScreenshotControls.ink.opacity(0.2)))
                 .overlay {
-                    if isSelected {
-                        Image(systemName: "checkmark")
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundStyle(background == .white || background == .mint ? .black : .white)
-                    }
+                    if isSelected { checkmark(Self.checkmarkColor(on: background)) }
                 }
-                .padding(3)
-                .overlay(RoundedRectangle(cornerRadius: radius + 3)
-                    .strokeBorder(isSelected ? ScreenshotControls.ink.opacity(0.9) : .clear, lineWidth: 1.5))
+                .padding(inset)
+                .overlay(ring(radius: radius, isSelected: isSelected, inset: inset))
         }
         .buttonStyle(.plain)
         .help(L("screenshot.beautify.background.\(background.rawValue)"))
