@@ -103,7 +103,8 @@ final class AskModelLibrary: ObservableObject {
         self.automaticallyLoadsCatalog = automaticallyLoadsCatalog
         let store = SettingsStore(defaults: defaults)
         settings = store
-        let existing = ModelRegistry.read(defaults)
+        let stored = ModelRegistry.stored(defaults)
+        let existing = stored?.mergingMissingBuiltInProviders()
         registry = existing ?? (defaults.data(forKey: ModelRegistry.storageKey) == nil
             ? ModelRegistry.migrate(settings: store, profiles: Self.readProfiles(defaults)) : ModelRegistry())
         defaultReference = defaults.string(forKey: "ask.model.default") ?? "cloud:default"
@@ -119,6 +120,8 @@ final class AskModelLibrary: ObservableObject {
             } catch { catalogError = error.localizedDescription }
         } else if existing == nil {
             catalogError = L("models.corrupt")
+        } else if existing != stored {
+            do { try registry.write(defaults) } catch { catalogError = error.localizedDescription }
         }
     }
 
