@@ -383,3 +383,33 @@ private enum ScreenshotEditorOptions {
         ScreenshotEditSource.file(URL(fileURLWithPath: "/Users/me/Desktop/chat.png"), .png).options()
     }
 }
+
+extension ScreenshotStitchVisualTests {
+    /// Selected rows and "Auto" are filled with the design's soft accent; other windows keep the shared fill.
+    @Test func `selection uses the soft accent`() async throws {
+        for dark in [true, false] {
+            func fill(_ view: some View, at point: CGPoint) async throws -> [CGFloat] {
+                let bitmap = try await ScreenshotSnapshotSupport.bitmap(of: view.background(Color.black), dark: dark)
+                let scale = CGFloat(bitmap.pixelsWide) / bitmap.size.width
+                let color = try #require(bitmap.colorAt(x: Int(point.x * scale), y: Int(point.y * scale))?
+                    .usingColorSpace(.sRGB))
+                return [color.redComponent, color.greenComponent, color.blueComponent]
+            }
+            func matches(_ first: [CGFloat], _ second: [CGFloat]) -> Bool {
+                zip(first, second).allSatisfy { abs($0 - $1) < 0.02 }
+            }
+            let soft = try await fill(AskTheme.accentSoft.frame(width: 40, height: 40), at: CGPoint(x: 20, y: 20))
+            let shared = try await fill(TFColors.selection.frame(width: 40, height: 40), at: CGPoint(x: 20, y: 20))
+            #expect(!matches(soft, shared))
+
+            let row = ScreenshotStitchThumbnail(image: nil, size: CGSize(width: 80, height: 60), isSelected: true,
+                                                isHovered: false) { EmptyView() }
+            #expect(try await matches(fill(row, at: CGPoint(x: 2, y: 38)), soft))
+            // Left of the title, inside the capsule.
+            let button = TFButton(title: "Auto", size: .small, selected: true, selectedFill: AskTheme.accentSoft) {}
+            #expect(try await matches(fill(button, at: CGPoint(x: 5, y: 12)), soft))
+            let plain = TFButton(title: "Auto", size: .small, selected: true) {}
+            #expect(try await matches(fill(plain, at: CGPoint(x: 5, y: 12)), shared))
+        }
+    }
+}
