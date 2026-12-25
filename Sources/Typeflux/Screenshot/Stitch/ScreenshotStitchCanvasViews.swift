@@ -12,15 +12,20 @@ struct ScreenshotStitchCanvasFields: View {
 
     var body: some View {
         let size = model.isEmpty ? .zero : model.canvasRect.size
-        HStack(spacing: 6) {
+        HStack(spacing: 8) {
+            Text(L("screenshot.stitch.canvas")).font(.system(size: 12, weight: .medium)).fixedSize()
             field(.width, value: size.width, draft: \.width, label: L("screenshot.stitch.canvas.width"))
-            Image(systemName: "xmark").font(.system(size: 9)).foregroundStyle(.secondary).accessibilityHidden(true)
+            Text(verbatim: "×").font(.system(size: 12)).foregroundStyle(TFColors.textTertiary).accessibilityHidden(true)
             field(.height, value: size.height, draft: \.height, label: L("screenshot.stitch.canvas.height"))
-            ScreenshotControls.textOption(L("screenshot.stitch.canvas.auto"), isOn: model.canvas == nil) {
+            Text(verbatim: "px").font(.system(size: 12)).foregroundStyle(TFColors.textTertiary)
+                .accessibilityHidden(true)
+            TFButton(title: L("screenshot.stitch.canvas.auto"), size: .small, selected: model.canvas == nil,
+                     selectedFill: AskTheme.accentSoft) {
                 model.canvasDraft = .init()
                 focus.wrappedValue = nil
                 model.fitCanvas()
             }
+            .fixedSize()
             .accessibilityIdentifier("screenshot.stitch.canvas.auto")
         }
         .disabled(model.isEmpty)
@@ -49,20 +54,48 @@ struct ScreenshotStitchCanvasFields: View {
                 }
             }
         ))
-        .textFieldStyle(.plain)
+        .textFieldStyle(TFTextFieldStyle(monospaced: true, size: .small))
         .multilineTextAlignment(.center)
-        .font(.system(size: 11, weight: .medium, design: .monospaced))
         .focused(focus, equals: field)
         .onSubmit {
             model.commitCanvasDraft()
             focus.wrappedValue = nil
         }
-        .frame(width: 54, height: 24)
-        .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
-        .overlay(RoundedRectangle(cornerRadius: 6)
-            .strokeBorder(focus.wrappedValue == field ? AskTheme.accent : .clear, lineWidth: 1))
+        .frame(width: 62)
         .accessibilityLabel(label)
         .accessibilityIdentifier("screenshot.stitch.canvas.\(field)")
+    }
+}
+
+/// The selected image: its number, the rows cut from it by hand or how to cut them, and buttons to undo that or
+/// take the image out.
+struct ScreenshotStitchSelectionInfo: View {
+    @ObservedObject var model: ScreenshotStitchModel
+    let item: ScreenshotStitchModel.Item
+    let number: Int
+
+    /// "Top −120 · Bottom −40 px", or how to edit an image that is still whole.
+    static func text(trimTop: Int, trimBottom: Int) -> String {
+        let cuts = [trimTop > 0 ? L("screenshot.stitch.cutTop", trimTop) : nil,
+                    trimBottom > 0 ? L("screenshot.stitch.cutBottom", trimBottom) : nil].compactMap { $0 }
+        return cuts.isEmpty ? L("screenshot.stitch.trimHint") : cuts.joined(separator: " · ") + " px"
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(L("screenshot.stitch.nth", number)).font(.system(size: 12, weight: .medium)).fixedSize()
+            Text(Self.text(trimTop: item.trimTop, trimBottom: item.trimBottom))
+                .font(.system(size: 12).monospacedDigit())
+                .foregroundStyle(TFColors.textTertiary)
+                .accessibilityIdentifier("screenshot.stitch.selection.info")
+            TFButton(title: L("screenshot.stitch.restore"), size: .small) { model.restore(item.id) }
+                .fixedSize()
+                .disabled(!model.isAdjusted(item.id))
+                .accessibilityIdentifier("screenshot.stitch.selection.restore")
+            TFButton(title: L("screenshot.stitch.remove"), destructive: true, size: .small) { model.remove(item.id) }
+                .fixedSize()
+                .accessibilityIdentifier("screenshot.stitch.selection.remove")
+        }
     }
 }
 
@@ -75,10 +108,11 @@ struct ScreenshotStitchCanvasFrame: View {
         var maximum: CGFloat
         var pointsPerPixel: CGFloat
 
-        func rect(after translation: CGSize) -> CGRect {
+        func rect(after translation: CGSize, keepsRatio: Bool = false) -> CGRect {
             let scale = max(pointsPerPixel, 0.0001)
             return handle.dragging(start, by: CGSize(width: translation.width / scale,
-                                                     height: translation.height / scale), maximum: maximum)
+                                                     height: translation.height / scale),
+                                   maximum: maximum, keepsRatio: keepsRatio)
         }
     }
 
@@ -93,7 +127,7 @@ struct ScreenshotStitchCanvasFrame: View {
     var body: some View {
         ZStack {
             Rectangle()
-                .strokeBorder(AskTheme.accent, lineWidth: 1.5)
+                .strokeBorder(TFColors.accent, lineWidth: 1.5)
                 .frame(width: frame.width, height: frame.height)
                 .position(x: frame.midX, y: frame.midY)
                 .allowsHitTesting(false)
@@ -111,8 +145,8 @@ struct ScreenshotStitchCanvasFrame: View {
                          height: handle.vertical == 0 ? max(frame.height - 24, 16) : 16)
         return Circle()
             .fill(.white)
-            .overlay(Circle().strokeBorder(AskTheme.accent, lineWidth: 1.5))
-            .frame(width: 10, height: 10)
+            .overlay(Circle().strokeBorder(TFColors.accent, lineWidth: 1.5))
+            .frame(width: 11, height: 11)
             .opacity(isVisible ? 1 : 0)
             .frame(width: hit.width, height: hit.height)
             .contentShape(Rectangle())

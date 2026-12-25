@@ -74,20 +74,18 @@ struct ScreenshotStitchLayout: Equatable {
                 let factor = settings.uniformSize ? cell / size.width : min(1, cell / size.width)
                 return CGSize(width: (size.width * factor).rounded(), height: (size.height * factor).rounded())
             }
-            frames = []
-            var top: CGFloat = 0
-            for start in stride(from: 0, to: fitted.count, by: columns) {
-                let row = fitted[start ..< min(start + columns, fitted.count)]
-                let rowHeight = row.map(\.height).max() ?? 0
-                for (column, size) in row.enumerated() {
-                    let left = CGFloat(column) * (cell + gap)
-                    frames.append(CGRect(x: left + ((cell - size.width) / 2).rounded(),
-                                         y: top + ((rowHeight - size.height) / 2).rounded(),
-                                         width: size.width, height: size.height))
-                }
-                top += rowHeight + gap
+            // Each image goes to the shortest column, so uneven heights leave no holes; columns within a pixel of
+            // each other fill from the left.
+            var bottoms = [CGFloat](repeating: 0, count: columns)
+            frames = fitted.map { size in
+                let shortest = bottoms.min()!
+                let column = bottoms.firstIndex { $0 <= shortest + 1 }!
+                defer { bottoms[column] += size.height + gap }
+                return CGRect(x: CGFloat(column) * (cell + gap) + ((cell - size.width) / 2).rounded(),
+                              y: bottoms[column], width: size.width, height: size.height)
             }
-            content = CGSize(width: CGFloat(columns) * cell + CGFloat(columns - 1) * gap, height: top - gap)
+            content = CGSize(width: CGFloat(columns) * cell + CGFloat(columns - 1) * gap,
+                             height: bottoms.max()! - gap)
         }
         frames = frames.map { $0.offsetBy(dx: pad, dy: pad) }
         var unreduced = CGSize(width: content.width + pad * 2, height: content.height + pad * 2)
