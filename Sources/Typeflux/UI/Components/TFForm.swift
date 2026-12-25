@@ -290,6 +290,8 @@ struct TFSwitch: View {
 struct TFTextFieldStyle: TextFieldStyle {
     var monospaced = false
     var isError = false
+    /// `.small` lines up with the small buttons of an inline row.
+    var size: TFControlSize = .regular
     @FocusState private var focused: Bool
 
     // TextFieldStyle requires this underscored protocol method.
@@ -300,8 +302,8 @@ struct TFTextFieldStyle: TextFieldStyle {
             .textFieldStyle(.plain)
             .font(.system(size: monospaced ? 12 : 13, design: monospaced ? .monospaced : .default))
             .focused($focused)
-            .padding(.horizontal, 10)
-            .frame(height: TFControlSize.regular.height)
+            .padding(.horizontal, size == .small ? 6 : 10)
+            .frame(height: size.height)
             .background(shape.fill(TFColors.control))
             .overlay {
                 shape.strokeBorder(isError ? TFColors.danger : (focused ? TFColors.accent : TFColors.border),

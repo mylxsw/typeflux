@@ -54,6 +54,7 @@ final class ScreenshotStitchPicker: ObservableObject { // swiftlint:disable:this
     init(clipboardEntries: @escaping @Sendable () -> [ClipboardEntry]) {
         self.clipboardEntries = clipboardEntries
         thumbnails.countLimit = 300
+        thumbnails.totalCostLimit = 64 << 20
     }
 
     var candidates: [Candidate] { rows.map(\.candidate) }
@@ -241,7 +242,9 @@ final class ScreenshotStitchPicker: ObservableObject { // swiftlint:disable:this
                 return ScreenshotStitchRenderer.thumbnail(of: image, maxDimension: longest).image
             }
         }.value
-        if let image, session == self.session { thumbnails.setObject(image, forKey: candidate.id as NSString) }
+        if let image, session == self.session {
+            thumbnails.setObject(image, forKey: candidate.id as NSString, cost: image.bytesPerRow * image.height)
+        }
         return image
     }
 
@@ -259,7 +262,7 @@ final class ScreenshotStitchPicker: ObservableObject { // swiftlint:disable:this
     /// Enough pixels for a wide image across a large window, and for a long one at reading width.
     nonisolated static func previewSide(for size: CGSize?) -> Int {
         guard let size, size.width > 0, size.height > 0 else { return 2400 }
-        let atReadingWidth = size.height / size.width * ScreenshotStitchLargeImage.readingWidth * 2
+        let atReadingWidth = size.height / size.width * ScreenshotStitchLargeImage.Fit.quickLook.readingWidth * 2
         return Int(min(max(2400, atReadingWidth), ScreenshotStitchLayout.maxDimension, max(size.width, size.height)))
     }
 
@@ -340,24 +343,19 @@ final class ScreenshotStitchPicker: ObservableObject { // swiftlint:disable:this
         return candidate.isCopied ? nil : candidate.url?.lastPathComponent
     }
 
-    /// The rows under the large preview.
-    static func detailRows(of candidate: Candidate) -> [ClipboardPreviewPane.DetailRow] {
-        var rows = [ClipboardPreviewPane.DetailRow(label: L("clipboard.preview.type"), value: kind(of: candidate))]
-        if candidate.isCopied {
-            if let app = sourceName(of: candidate) {
-                rows.append(.init(label: L("clipboard.preview.source"), value: app))
-            }
-            let formatter = DateFormatter()
-            formatter.locale = AppLocalization.shared.locale
-            formatter.dateStyle = .medium
-            formatter.timeStyle = .short
-            formatter.doesRelativeDateFormatting = true
-            rows.append(.init(label: L("clipboard.preview.copiedAt"),
-                              value: formatter.string(from: candidate.entry.date)))
-        } else if let url = candidate.url {
-            rows.append(.init(label: L("clipboard.preview.location"), value: url.path))
-        }
-        return rows
+    /// The line under the large image: "PNG · 1170×2532 · Today 14:32"; an added file has no time.
+    static func summary(of candidate: Candidate, now: Date = Date()) -> String {
+        guard candidate.isCopied else { return kind(of: candidate) }
+        let section = ClipboardFeed.section(for: candidate.entry.date, now: now, calendar: .current)
+        let time = time(candidate.entry.date, now: now)
+        return "\(kind(of: candidate)) · \(section == .earlier ? time : "\(section.title) \(time)")"
+    }
+
+    /// The line under a thumbnail: "Safari · 14:46", or the file's name.
+    static func caption(of candidate: Candidate, now: Date = Date()) -> String {
+        let copiedAt = candidate.isCopied ? time(candidate.entry.date, now: now) : nil
+        let parts = [sourceName(of: candidate), copiedAt].compactMap { $0 }
+        return parts.isEmpty ? kind(of: candidate) : parts.joined(separator: " · ")
     }
 
     /// The time for today and yesterday, whose rows are under a day's title; the date too before that.

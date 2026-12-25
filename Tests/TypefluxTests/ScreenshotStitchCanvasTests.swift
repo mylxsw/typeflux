@@ -35,6 +35,16 @@ final class ScreenshotStitchCanvasTests: XCTestCase {
         XCTAssertEqual(handle(-1, 0).dragging(rect, by: CGSize(width: 900, height: 0), maximum: 1000),
                        CGRect(x: 300 - Canvas.minimumSide, y: 0, width: Canvas.minimumSide, height: 200))
         XCTAssertEqual(handle(1, 1).dragging(rect, by: CGSize(width: 9000, height: 0), maximum: 1000).width, 1000)
+        // With ⇧ a corner keeps the proportions and an edge still moves alone.
+        XCTAssertEqual(handle(1, 1).dragging(rect, by: CGSize(width: 150, height: 10), maximum: 1000, keepsRatio: true),
+                       CGRect(x: 0, y: 0, width: 450, height: 300))
+        XCTAssertEqual(handle(-1, -1).dragging(rect, by: CGSize(width: 150, height: 100), maximum: 1000,
+                                               keepsRatio: true), CGRect(x: 150, y: 100, width: 150, height: 100))
+        XCTAssertEqual(handle(1, 1).dragging(rect, by: CGSize(width: 9000, height: 0), maximum: 600, keepsRatio: true)
+            .size, CGSize(width: 600, height: 400), "The limit keeps them too")
+        XCTAssertEqual(handle(1, 1).dragging(rect, by: CGSize(width: -900, height: -900), maximum: 600,
+                                             keepsRatio: true).size, CGSize(width: 96, height: Canvas.minimumSide))
+        XCTAssertEqual(handle(1, 0).dragging(rect, by: delta, maximum: 1000, keepsRatio: true).height, 200)
         XCTAssertEqual(Canvas.Handle.all.count, 8)
         XCTAssertEqual(Canvas.Handle.all.filter(\.isCorner).count, 4)
         XCTAssertEqual(handle(1, 0).point(on: rect), CGPoint(x: 300, y: 100))
