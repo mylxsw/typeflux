@@ -127,6 +127,8 @@ struct ModelProviderIcon: View {
             "square.stack.3d.up"
         case .hopscotch:
             "arrow.triangle.swap"
+        case .martllm:
+            "storefront"
         case .openAI:
             "circle.hexagongrid"
         case .anthropic:
