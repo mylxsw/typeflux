@@ -13,8 +13,8 @@ final class ScreenshotStitchModel: ObservableObject { // swiftlint:disable:this 
     /// The preview's longest side in pixels.
     static let previewMaxDimension: CGFloat = 1600
     static let itemPreviewMaxDimension = 1200
-    /// The strip's thumbnails fill a square this many pixels wide (56 points at 2×, with room to spare).
-    static let thumbnailSide = 128
+    /// The list's thumbnails fill a square this many pixels wide: its widest row, 140 points, at 2×.
+    static let thumbnailSide = 280
 
     struct Item: Identifiable, Equatable {
         let id: UUID
@@ -254,6 +254,21 @@ final class ScreenshotStitchModel: ObservableObject { // swiftlint:disable:this 
         change(key: "trim.\(id)") {
             $0.items[index].trimTop = top
             $0.items[index].trimBottom = bottom
+        }
+    }
+
+    /// Whether an image was cut, moved or resized by hand.
+    func isAdjusted(_ id: UUID) -> Bool {
+        placements[id] != nil || items.contains { $0.id == id && ($0.trimTop > 0 || $0.trimBottom > 0) }
+    }
+
+    /// Undoes everything done to an image by hand.
+    func restore(_ id: UUID) {
+        guard isAdjusted(id), let index = items.firstIndex(where: { $0.id == id }) else { return }
+        change {
+            $0.items[index].trimTop = 0
+            $0.items[index].trimBottom = 0
+            $0.placements[id] = nil
         }
     }
 

@@ -285,35 +285,22 @@ final class ScreenshotStitchModelTests: XCTestCase {
 
     // MARK: Views
 
-    func testPreviewGeometryHelpers() {
-        let fitted = ScreenshotStitchPreview.fit(CGSize(width: 400, height: 200), in: CGRect(x: 0, y: 0, width: 200,
-                                                                                            height: 200))
-        XCTAssertEqual(fitted, CGRect(x: 0, y: 50, width: 200, height: 100))
-        XCTAssertEqual(ScreenshotStitchPreview.fit(CGSize(width: 10, height: 10), in: CGRect(x: 0, y: 0, width: 100,
-                                                                                            height: 100)),
-                       CGRect(x: 45, y: 45, width: 10, height: 10), "Never enlarged")
-        XCTAssertEqual(ScreenshotStitchPreview.fit(.zero, in: CGRect(x: 0, y: 0, width: 10, height: 10)), .zero)
-        XCTAssertEqual(ScreenshotStitchPreview.map(CGRect(x: 10, y: 10, width: 20, height: 20), factor: 0.5,
-                                                   in: fitted), CGRect(x: 5, y: 55, width: 10, height: 10))
-        XCTAssertEqual(ScreenshotStitchPreview.infoText(outputSize: CGSize(width: 2000, height: 1000), previewWidth: 500),
-                       "2000 × 1000 px · 25%")
-        // Thumbnails sit four to a row, 64 points apart.
-        func target(_ index: Int, _ x: CGFloat, _ y: CGFloat, count: Int = 4) -> Int {
-            ScreenshotStitchView.thumbnailTarget(from: index, translation: CGSize(width: x, height: y), columns: 4,
-                                                 count: count)
-        }
-        XCTAssertEqual(target(1, 70, 0), 2)
-        XCTAssertEqual(target(1, -500, 0), 0, "Stays in its row")
-        XCTAssertEqual(target(1, 500, 0), 3, "Stays in its row")
-        XCTAssertEqual(target(1, 0, 64, count: 8), 5, "One row down")
-        XCTAssertEqual(target(5, -64, -64, count: 8), 0, "Up and left")
-        XCTAssertEqual(target(1, 0, 500, count: 6), 5, "Past the end lands last")
-        XCTAssertEqual(target(1, 0, -500, count: 6), 1, "Never above the first row")
-        XCTAssertEqual(ScreenshotStitchView.thumbnailTarget(from: 0, translation: CGSize(width: 64, height: 0),
-                                                            columns: 0, count: 3), 0, "No columns means one")
-        XCTAssertEqual(ScreenshotStitchView.size(for: CGSize(width: 3000, height: 3000)), ScreenshotStitchView.size)
-        XCTAssertEqual(ScreenshotStitchView.size(for: CGSize(width: 500, height: 500)), CGSize(width: 860, height: 600))
-        XCTAssertEqual(ScreenshotStitchView.size(for: CGSize(width: 1100, height: 760)), CGSize(width: 1052, height: 688))
+    func testRestoringUndoesOneImagesCutsAndPlacementInOneStep() {
+        let model = makeModel()
+        model.insert([ScreenshotStitchModel.Item.make(loaded(100, 400)), .make(loaded(100, 400))])
+        let id = model.items[0].id
+        XCTAssertFalse(model.isAdjusted(id))
+        model.restore(id)
+        model.setTrim(id, top: 40, bottom: 0)
+        model.setTrim(model.items[1].id, top: 10, bottom: 0)
+        XCTAssertTrue(model.isAdjusted(id))
+        model.setManualFrame(id, frame: CGRect(x: 5, y: 5, width: 50, height: 180))
+        model.restore(id)
+        XCTAssertFalse(model.isAdjusted(id))
+        XCTAssertEqual(model.items[1].trimTop, 10, "Other images keep their cuts")
+        model.undo()
+        XCTAssertEqual(model.items[0].trimTop, 40)
+        XCTAssertNotNil(model.manualFrame(for: id))
     }
 
     func testDraggingAnEdgeTurnsPointsIntoRows() {
@@ -335,30 +322,5 @@ final class ScreenshotStitchModelTests: XCTestCase {
         XCTAssertEqual(ScreenshotStitchPreview.cutRows(id: id, top: true, in: model), 40)
         XCTAssertEqual(ScreenshotStitchPreview.cutRows(id: id, top: false, in: model), 60)
         XCTAssertEqual(ScreenshotStitchPreview.cutRows(id: UUID(), top: true, in: model), 0)
-    }
-
-    func testPlacementDragMovesAndResizesWithThePreviewZoom() {
-        let start = CGRect(x: 10, y: 20, width: 100, height: 50)
-        let id = UUID()
-        let move = ScreenshotStitchPreview.PlacementDrag(id: id, kind: .move, startFrame: start,
-                                                         currentFrame: start, pointsPerPixel: 0.5)
-        XCTAssertEqual(move.frame(after: CGSize(width: 10, height: 5)),
-                       CGRect(x: 30, y: 30, width: 100, height: 50))
-        let resize = ScreenshotStitchPreview.PlacementDrag(id: id, kind: .resize, startFrame: start,
-                                                           currentFrame: start, pointsPerPixel: 0.5)
-        XCTAssertEqual(resize.frame(after: CGSize(width: 25, height: 0)),
-                       CGRect(x: 10, y: 20, width: 150, height: 75))
-        XCTAssertEqual(resize.frame(after: CGSize(width: -100, height: 0)),
-                       CGRect(x: 10, y: 20, width: 5, height: 2.5))
-        let fitted = CGRect(x: 10, y: 20, width: 135, height: 200)
-        XCTAssertEqual(ScreenshotStitchPreview.mapPlacement(CGRect(x: 120, y: 30, width: 150, height: 90),
-                                                            in: fitted, outputSize: CGSize(width: 270, height: 200)),
-                       CGRect(x: 70, y: 35, width: 75, height: 45))
-        XCTAssertEqual(ScreenshotStitchPreview.mapPlacement(start, in: .zero,
-                                                            outputSize: CGSize(width: 100, height: 100)), .zero)
-        let flat = ScreenshotStitchPreview.PlacementDrag(id: id, kind: .move, startFrame: start,
-                                                         currentFrame: start, pointsPerPixel: 0)
-        XCTAssertGreaterThan(flat.frame(after: CGSize(width: 1, height: 1)).minX, 9000,
-                             "A zero zoom never divides by zero")
     }
 }

@@ -186,26 +186,31 @@ struct ScreenshotStitchPickerTests {
         #expect(details.prefix(2) == ["PNG · 1170×2532", "微信"] && details[2].contains("32"))
         #expect(ScreenshotStitchPicker.details(of: copied(0, app: nil), now: Self.now).count == 2)
         #expect(ScreenshotStitchPicker.time(Self.now.addingTimeInterval(-5 * 86400), now: Self.now).contains("15"))
-        #expect(ScreenshotStitchPicker.detailRows(of: copied(18)).map(\.label)
-            == [L("clipboard.preview.type"), L("clipboard.preview.source"), L("clipboard.preview.copiedAt")])
+        #expect(ScreenshotStitchPicker.caption(of: copied(18), now: Self.now) == "微信 · \(details[2])")
+        #expect(ScreenshotStitchPicker.summary(of: copied(18), now: Self.now) == "PNG · 1170×2532 · 今天 \(details[2])")
+        let earlier = ScreenshotStitchPicker.summary(of: copied(5 * 1440), now: Self.now)
+        #expect(earlier.contains("15") && !earlier.contains("更早"), "Before yesterday the date says when")
         let added = ScreenshotStitchPicker.Candidate(id: "b", url: url, entry: Self.entry(url, app: nil, files: true),
                                                      isCopied: false)
         #expect(ScreenshotStitchPicker.details(of: added).last == "photo.jpg")
-        #expect(ScreenshotStitchPicker.detailRows(of: added).last?.value == "/tmp/photo.jpg")
+        #expect(ScreenshotStitchPicker.caption(of: added) == "photo.jpg")
+        #expect(ScreenshotStitchPicker.summary(of: added) == ScreenshotStitchPicker.kind(of: added))
     }
 
     @Test func `a long image is shown at reading width and others whole`() {
         typealias Large = ScreenshotStitchLargeImage
         let area = CGSize(width: 820, height: 560)
-        let whole = Large.layout(CGSize(width: 1640, height: 900), in: area, minimumWidth: 500)
+        let whole = Large.layout(CGSize(width: 1640, height: 900), in: area)
         #expect(whole.scrolls.isEmpty && whole.size == CGSize(width: 820, height: 450))
-        let long = Large.layout(CGSize(width: 1170, height: 2532), in: area, minimumWidth: 500)
-        #expect(long.scrolls == .vertical && long.size.width == Large.readingWidth && long.size.height > 1000)
-        #expect(Large.layout(CGSize(width: 1170, height: 2532), in: CGSize(width: 1100, height: 720),
-                             minimumWidth: 300).scrolls.isEmpty, "The quick look shows a phone screenshot whole")
-        #expect(Large.layout(CGSize(width: 8000, height: 400), in: area, minimumWidth: 500).scrolls == .horizontal)
-        #expect(Large.layout(CGSize(width: 100, height: 300), in: area, minimumWidth: 500).size
+        let phone = CGSize(width: 1170, height: 2532)
+        #expect(Large.layout(phone, in: area).scrolls.isEmpty, "A phone screenshot is shown whole")
+        let close = Large.layout(phone, in: area, fit: .quickLook)
+        #expect(close.scrolls == .vertical && close.size.width == 720, "The quick look shows it close up")
+        let long = Large.layout(CGSize(width: 1170, height: 6000), in: area)
+        #expect(long.scrolls == .vertical && long.size.width == 600 && long.size.height > 3000)
+        #expect(Large.layout(CGSize(width: 8000, height: 400), in: area).scrolls == .horizontal)
+        #expect(Large.layout(CGSize(width: 100, height: 300), in: area).size
             == CGSize(width: 100, height: 300), "Never enlarged")
-        #expect(Large.layout(.zero, in: area, minimumWidth: 500).size == .zero)
+        #expect(Large.layout(.zero, in: area).size == .zero)
     }
 }

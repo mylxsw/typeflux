@@ -18,7 +18,7 @@ enum TFButtonKind: String, CaseIterable, Identifiable {
 
 /// What a button looks like in one interaction state. Kept free of SwiftUI so it can be tested.
 struct TFButtonAppearance: Equatable {
-    enum Fill: Equatable { case none, control, accent, accentHover, danger, glass }
+    enum Fill: Equatable { case none, control, selection, accent, accentHover, danger, glass }
     enum Foreground: Equatable { case onFill, primary, secondary, accent, danger }
     enum Overlay: Equatable { case none, hover, pressed, darken }
 
@@ -30,8 +30,13 @@ struct TFButtonAppearance: Equatable {
 
     /// `destructive` turns the text red; only a destructive `.primary` button is filled red,
     /// and that belongs in a confirmation dialog.
-    static func resolve(kind: TFButtonKind, destructive: Bool, isHovering: Bool, isPressed: Bool) -> Self {
+    /// `selected` marks a setting that is on, with the quiet accent fill of an active filter.
+    static func resolve(kind: TFButtonKind, destructive: Bool, isHovering: Bool, isPressed: Bool,
+                        selected: Bool = false) -> Self {
         let interaction: Overlay = isPressed ? .pressed : (isHovering ? .hover : .none)
+        if selected {
+            return .init(fill: .selection, foreground: .accent, overlay: interaction, hasBorder: false)
+        }
         switch kind {
         case .primary:
             if destructive {
@@ -82,10 +87,13 @@ struct TFButtonStyle: ButtonStyle {
     /// Nil follows the environment's `tfControlSize`.
     var size: TFControlSize?
     var iconOnly = false
+    var selected = false
+    var selectedFill = TFColors.selection
 
     func makeBody(configuration: Configuration) -> some View {
         TFButtonChrome(kind: kind, destructive: destructive, size: size, iconOnly: iconOnly,
-                       isPressed: configuration.isPressed, hoverOverride: nil) {
+                       selected: selected, selectedFill: selectedFill, isPressed: configuration.isPressed,
+                       hoverOverride: nil) {
             configuration.label
         }
     }
@@ -97,6 +105,8 @@ struct TFButtonChrome<Label: View>: View {
     var destructive: Bool
     var size: TFControlSize?
     var iconOnly: Bool
+    var selected = false
+    var selectedFill = TFColors.selection
     var isPressed: Bool
     /// Set when an overlay (such as a native menu button) receives the pointer instead of the chrome.
     var hoverOverride: Bool?
@@ -112,7 +122,7 @@ struct TFButtonChrome<Label: View>: View {
         let size = resolvedSize
         let appearance = TFButtonAppearance.resolve(kind: kind, destructive: destructive,
                                                     isHovering: (hoverOverride ?? isHovering) && isEnabled,
-                                                    isPressed: isPressed)
+                                                    isPressed: isPressed, selected: selected)
         label
             .font(.system(size: size.fontSize, weight: kind == .primary ? .semibold : size.fontWeight))
             .foregroundStyle(appearance.foregroundColor)
@@ -139,6 +149,7 @@ struct TFButtonChrome<Label: View>: View {
         switch fill {
         case .none: Color.clear
         case .control: Capsule(style: .circular).fill(TFColors.control)
+        case .selection: Capsule(style: .circular).fill(selectedFill)
         case .accent: Capsule(style: .circular).fill(TFColors.accent)
         case .accentHover: Capsule(style: .circular).fill(TFColors.accentHover)
         case .danger: Capsule(style: .circular).fill(TFColors.danger)
@@ -172,6 +183,14 @@ struct TFButton: View {
     /// Replaces the icon with a spinner, keeps the width and ignores clicks.
     var isLoading = false
     var showsMenuIndicator = false
+    /// The button's keys, shown quietly after the title.
+    var shortcutHint: String?
+    /// A setting that is on.
+    var selected = false
+    /// What a selected button is filled with.
+    var selectedFill = TFColors.selection
+    /// Takes the width it is offered instead of hugging its title.
+    var fillsWidth = false
     let action: () -> Void
     @Environment(\.tfControlSize) private var environmentSize
 
@@ -187,18 +206,29 @@ struct TFButton: View {
                             if isLoading && systemImage == nil { TFSpinner(size: size) }
                         }
                 }
+                if let shortcutHint, !iconOnly {
+                    Text(shortcutHint)
+                        .font(.system(size: 11))
+                        .foregroundStyle(kind == .primary ? Color.white.opacity(0.8) : TFColors.textTertiary)
+                        .accessibilityHidden(true)
+                }
                 if showsMenuIndicator && !iconOnly {
                     Image(systemName: "chevron.down")
                         .font(.system(size: 9, weight: .semibold))
                         .opacity(0.75)
                 }
             }
+            // A centered title may run closer to the edges before it is cut off.
+            .padding(.horizontal, fillsWidth ? -6 : 0)
+            .frame(maxWidth: fillsWidth ? .infinity : nil)
         }
-        .buttonStyle(TFButtonStyle(kind: kind, destructive: destructive, size: size, iconOnly: iconOnly))
+        .buttonStyle(TFButtonStyle(kind: kind, destructive: destructive, size: size, iconOnly: iconOnly,
+                                    selected: selected, selectedFill: selectedFill))
         .allowsHitTesting(!isLoading)
         .help(iconOnly ? title : "")
         .accessibilityLabel(title)
         .accessibilityValue(isLoading ? L("component.loading") : "")
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     @ViewBuilder private func leading(size: TFControlSize) -> some View {

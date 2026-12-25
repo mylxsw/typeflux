@@ -53,6 +53,12 @@ struct TFComponentLogicTests {
         #expect(TFButtonAppearance.resolve(kind: .primary, destructive: true, isHovering: false, isPressed: false).overlay == .none)
     }
 
+    @Test func aSelectedButtonLooksLikeAnActiveFilter() {
+        #expect(TFButtonAppearance.resolve(kind: .secondary, destructive: false, isHovering: true, isPressed: false,
+                                           selected: true)
+            == .init(fill: .selection, foreground: .accent, overlay: .hover, hasBorder: false))
+    }
+
     @Test func otherButtonKindsResolveFillTextAndOverlay() {
         let secondary = TFButtonAppearance.resolve(kind: .secondary, destructive: false, isHovering: true, isPressed: false)
         #expect(secondary == .init(fill: .control, foreground: .primary, overlay: .hover, hasBorder: true))
