@@ -51,6 +51,74 @@ final class ModelRegistryTests: XCTestCase {
         XCTAssertEqual(second.rewriteReference, library.rewriteReference)
     }
 
+    func testExistingRegistryMergesNewBuiltInProvidersOnLoad() throws {
+        var legacy = ModelRegistry.migrate(settings: SettingsStore(defaults: defaults), profiles: [])
+        legacy.providers.removeAll { $0.remote == .aimlAPI || $0.remote == .hopscotch }
+        let model = RegisteredModel(id: "kept", name: "Kept", reference: "custom:kept")
+        let openAIIndex = try XCTUnwrap(legacy.providers.firstIndex { $0.remote == .openAI })
+        legacy.providers[openAIIndex].models = [model]
+        let cloudIndex = try XCTUnwrap(legacy.providers.firstIndex { $0.isCloud })
+        legacy.providers[cloudIndex].models = []
+        let endpoint = RegisteredProvider(
+            id: "endpoint:kept", name: "Kept Gateway", baseURL: "https://example.invalid/v1",
+            credentialAccount: "ask-model:kept",
+            models: [.init(id: "m", name: "M", reference: "custom:kept-endpoint")], apiStyle: .responses
+        )
+        legacy.providers.append(endpoint)
+        try legacy.write(defaults)
+        defaults.set(model.reference, forKey: "llm.profile.reference")
+
+        let library = AskModelLibrary(defaults: defaults, automaticallyLoadsCatalog: false)
+        XCTAssertEqual(library.registry.providers.compactMap { $0.remote?.rawValue },
+                       LLMRemoteProvider.settingsDisplayOrder.map(\.rawValue))
+        for remote in [LLMRemoteProvider.aimlAPI, .hopscotch] {
+            let provider = try XCTUnwrap(library.providers.first { $0.remote == remote })
+            XCTAssertEqual(provider.id, remote.rawValue)
+            XCTAssertEqual(provider.name, remote.displayName)
+            XCTAssertTrue(provider.models.isEmpty)
+            XCTAssertNotNil(library.unavailableReason(provider, loggedIn: true))
+        }
+        XCTAssertEqual(library.registry.resolve(model.reference)?.1, model)
+        XCTAssertEqual(library.registry.providers.last, endpoint)
+        XCTAssertTrue(try XCTUnwrap(library.providers.first { $0.isCloud }).models.isEmpty)
+        XCTAssertEqual(library.registry.providers.count, legacy.providers.count + 2)
+        XCTAssertEqual(library.settings.rewriteModelReference, model.reference)
+
+        let persisted = try JSONDecoder().decode(
+            ModelRegistry.self, from: try XCTUnwrap(defaults.data(forKey: ModelRegistry.storageKey))
+        )
+        XCTAssertEqual(persisted, library.registry)
+        XCTAssertEqual(AskModelLibrary(defaults: defaults, automaticallyLoadsCatalog: false).registry, library.registry)
+    }
+
+    func testMergingBuiltInsKeepsCustomProvidersAndDeletedModels() throws {
+        let cloud = RegisteredProvider(id: "typefluxCloud", name: "Typeflux Cloud", remote: .typefluxCloud)
+        let ollama = RegisteredProvider(id: "ollama", name: "Ollama", models: [.init(id: "local", name: "Local")])
+        let endpoint = RegisteredProvider(id: "endpoint:kept", name: "Kept", baseURL: "https://example.invalid/v1")
+        let existing = [ollama, cloud, endpoint]
+        try ModelRegistry(providers: existing).write(defaults)
+
+        let library = AskModelLibrary(defaults: defaults, automaticallyLoadsCatalog: false)
+        let providers = library.registry.providers
+        XCTAssertEqual(providers.compactMap { $0.remote?.rawValue },
+                       LLMRemoteProvider.settingsDisplayOrder.map(\.rawValue))
+        XCTAssertEqual(providers.filter { existing.contains($0) }, existing)
+        XCTAssertTrue(library.providers.first { $0.isCloud }?.models.isEmpty == true)
+        XCTAssertEqual(providers.filter { $0.remote == .aimlAPI }.count, 1)
+        XCTAssertEqual(providers.filter { $0.remote == .hopscotch }.count, 1)
+    }
+
+    func testReloadMergesBuiltInsFromLegacyExternalPreferences() throws {
+        let library = AskModelLibrary(defaults: defaults, automaticallyLoadsCatalog: false)
+        var legacy = try XCTUnwrap(ModelRegistry.stored(defaults))
+        legacy.providers.removeAll { $0.remote == .hopscotch }
+        try legacy.write(defaults)
+
+        library.reloadFeaturePreferences()
+        XCTAssertTrue(library.providers.contains { $0.remote == .hopscotch })
+        XCTAssertTrue(library.providers.contains { $0.remote == .aimlAPI })
+    }
+
     func testOllamaMigrationAndDeletedSelectionNeverUsesLegacyModel() throws {
         let settings = SettingsStore(defaults: defaults)
         settings.llmProvider = .ollama
