@@ -115,6 +115,32 @@ struct ScreenshotStitchInteractionTests {
         #expect(model.settings.spacing != 3)
     }
 
+    @Test func anArrowCanBeDrawnFromTheStitchToolbar() async throws {
+        let (controller, panel) = try await openStitch(count: 2)
+        defer { controller.close() }
+        let model = try #require(controller.model)
+        let arrow = try await element("screenshot.tool.arrow", in: panel)
+        try await click(in: panel, at: center(of: arrow, in: panel))
+        try await Support.wait("the inline editor is on screen") { model.markup.surface?.window === panel }
+        let surface = try #require(model.markup.surface)
+        let image = try #require(model.preview?.annotationGeometry.images.first)
+        let visible = image.visible.intersection(surface.visibleRect)
+        try #require(visible.width > 100 && visible.height > 100)
+        let start = surface.convert(CGPoint(x: visible.midX - 40, y: visible.minY + 65), to: nil)
+        try await drag(in: panel, from: start, by: CGVector(dx: 60, dy: -35))
+        let mark = try #require(model.marks.first)
+        #expect(mark.fragments.first?.owner == image.id)
+        #expect(model.markup.editor.selected?.tool == .arrow)
+        try snapshot(try #require(panel.contentView), name: "stitch-inline-window-arrow")
+
+        try await key("e", code: 14, modifiers: .command, in: panel)
+        #expect(!model.markup.isAnnotating && panel.isVisible)
+        try await key("z", code: 6, modifiers: .command, in: panel)
+        #expect(model.marks.isEmpty)
+        try await key("z", code: 6, modifiers: [.command, .shift], in: panel)
+        #expect(model.marks.first?.id == mark.id)
+    }
+
     @Test func theSelectedImageIsRestoredAndTakenOutUnderTheCanvas() async throws {
         let (controller, panel) = try await openStitch()
         defer { controller.close() }

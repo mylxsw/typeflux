@@ -54,10 +54,10 @@ enum ScreenshotControls {
 
     /// The toolbar's 30 pt icon button.
     static func iconButton(_ symbol: String, help: String, isOn: Bool = false, isEnabled: Bool = true,
-                           tint: Color? = nil, action: @escaping () -> Void) -> some View {
+                           tint: Color? = nil, iconSize: CGFloat = 14, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 14, weight: .medium))
+                .font(.system(size: iconSize, weight: .medium))
                 .foregroundStyle(tint ?? (isOn ? AskTheme.accent : Color.primary.opacity(0.75)))
                 .frame(width: 30, height: 30)
                 .background(RoundedRectangle(cornerRadius: 8).fill(isOn ? AskTheme.accentSoft : Color.clear))

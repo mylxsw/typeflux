@@ -98,6 +98,12 @@ struct ScreenshotAnnotationEditor {
         self.toolStyles = toolStyles
     }
 
+    /// Hosts with their own history can project a document into the current viewport.
+    mutating func replaceAnnotations(_ annotations: [ScreenshotAnnotation], selecting id: UUID? = nil) {
+        document = ScreenshotAnnotationDocument(annotations: annotations)
+        selectedID = id.flatMap { document.annotation(id: $0)?.id }
+    }
+
     /// Styles changed elsewhere, such as on another display; what is drawn keeps its own.
     mutating func replaceToolStyles(_ styles: ScreenshotToolStyles) {
         toolStyles = styles
@@ -213,27 +219,29 @@ struct ScreenshotAnnotationEditor {
     ///   - crop: the chosen region.
     ///   - cropHit: where the press lands on the region; its handles win over drawing.
     mutating func mouseDown(at point: CGPoint, clickCount: Int = 1, shift: Bool = false, crop: CGRect,
-                            cropHit: ScreenshotSelection.Hit) -> Press {
+                            cropHit: ScreenshotSelection.Hit, handleReach: CGFloat = Self.handleHitRadius,
+                            allowsAnnotationHit: Bool = true, hitID: UUID? = nil) -> Press {
         drag = nil
-        if clickCount >= 2, crop.contains(point), let hit = document.hit(at: point), hit.editableText != nil {
+        let hit = hitID.flatMap(document.annotation(id:)) ?? document.hit(at: point)
+        if allowsAnnotationHit, clickCount >= 2, crop.contains(point), let hit, hit.editableText != nil {
             selectedID = hit.id
             editingTextID = hit.id
             return .editText(hit.id)
         }
         if let selected, let handle = bendHandle,
-           hypot(handle.x - point.x, handle.y - point.y) <= Self.handleHitRadius {
+           hypot(handle.x - point.x, handle.y - point.y) <= handleReach {
             drag = .bending(original: selected, before: document.annotations)
             return .handled
         }
         if let selected, let corner = Self.corners(of: selected.frame).firstIndex(where: {
-            hypot($0.x - point.x, $0.y - point.y) <= Self.handleHitRadius
+            hypot($0.x - point.x, $0.y - point.y) <= handleReach
         }), selected.isResizable {
             drag = .resizing(anchor: Self.corners(of: selected.frame)[(corner + 2) % 4], original: selected,
                              before: document.annotations)
             return .handled
         }
         if case .handle = cropHit { return .ignored }
-        if crop.contains(point), let hit = hit(at: point) {
+        if allowsAnnotationHit, crop.contains(point), let hit = hitID == nil ? self.hit(at: point) : hit {
             selectedID = hit.id
             drag = .moving(start: point, original: hit, before: document.annotations)
             return .handled
