@@ -98,7 +98,7 @@ struct ScreenshotStitchPreview: View {
 
     private func canvas(in size: CGSize) -> some View {
         ZStack {
-            if let preview = model.preview, !model.isEmpty {
+            if let preview = model.preview, !model.isEmpty, !preview.showsUncroppedCanvas {
                 let viewport = viewport(of: preview, in: size)
                 let shown = viewport.frame(preview.extent)
                 let isResizing = canvasDrag != nil || preview.isAdjusting
@@ -137,6 +137,15 @@ struct ScreenshotStitchPreview: View {
         .clipShape(Rectangle().inset(by: -Self.margin))
         .contentShape(Rectangle().inset(by: -12))
         .onHover { isHovering = $0 }
+        .simultaneousGesture(SpatialTapGesture(count: 2).onEnded { tap in
+            guard let preview = model.preview else { return }
+            let shown = viewport(of: preview, in: size).frame(preview.extent)
+            guard shown.contains(tap.location), shown.width > 0, shown.height > 0 else { return }
+            let bounds = preview.annotationGeometry.bounds
+            model.markup.synchronize()
+            model.markup.activateMark(at: CGPoint(x: (tap.location.x - shown.minX) * bounds.width / shown.width,
+                                                  y: (tap.location.y - shown.minY) * bounds.height / shown.height))
+        })
     }
 
     private func viewport(of preview: ScreenshotStitchModel.Preview, in size: CGSize) -> Viewport {
@@ -190,6 +199,13 @@ struct ScreenshotStitchPreview: View {
             .resizable()
             .interpolation(.high)
             .frame(width: shown.width, height: shown.height)
+            .overlay {
+                if !model.marks.isEmpty {
+                    ScreenshotStitchMarksPreview(preview: preview, marks: model.markup.canvasModel(for: preview))
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
             .overlay { if canvasDrag == nil { Rectangle().strokeBorder(ScreenshotControls.ink.opacity(0.15)) } }
             .shadow(color: .black.opacity(isTransparent ? 0 : 0.22), radius: 9, y: 6)
             .onTapGesture { model.selection = nil }
@@ -229,7 +245,7 @@ struct ScreenshotStitchPreview: View {
                 updated.currentFrame = applied
                 placementDrag = updated
             }
-            .onEnded { _ in placementDrag = nil }
+            .onEnded { _ in placementDrag = nil; model.endCoalescingChanges() }
     }
 
     private func beginPlacementDrag(id: UUID, kind: PlacementDrag.Kind, scale: CGFloat) -> PlacementDrag {
@@ -280,11 +296,12 @@ struct ScreenshotStitchPreview: View {
             // Measured on screen: the handle moves with the cut while it is dragged.
             .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global).onChanged { value in
                 let drag = trimDrag ?? Self.startTrim(id: id, height: frame.height, in: model)
+                if trimDrag == nil { model.endCoalescingChanges() }
                 trimDrag = drag
                 draggedTop = top
                 let trims = drag.trims(after: value.translation.height, top: top)
                 model.setTrim(id, top: trims.top, bottom: trims.bottom)
-            }.onEnded { _ in trimDrag = nil })
+            }.onEnded { _ in trimDrag = nil; model.endCoalescingChanges() })
             .onHover { inside in
                 if inside {
                     if hoveredEdge == nil { NSCursor.resizeUpDown.push() } else { NSCursor.resizeUpDown.set() }
@@ -334,12 +351,16 @@ struct ScreenshotStitchPreview: View {
         let rows = max(model.items[index].image.height - trim.top - trim.bottom, 1)
         return TrimDrag(id: id, top: trim.top, bottom: trim.bottom, pointsPerRow: height / CGFloat(rows))
     }
+}
 
+extension ScreenshotStitchPreview {
     /// The canvas's size, or the selected image and what was done to it; then a notice when the canvas cuts images
     /// off or the result was scaled down, and the zoom.
     private func info(in size: CGSize) -> some View {
         HStack(spacing: 8) {
-            if let selected = model.selection, let index = model.items.firstIndex(where: { $0.id == selected }) {
+            if let notice = model.historyNotice {
+                Text(notice).foregroundStyle(TFColors.textTertiary)
+            } else if let selected = model.selection, let index = model.items.firstIndex(where: { $0.id == selected }) {
                 ScreenshotStitchSelectionInfo(model: model, item: model.items[index], number: index + 1)
             } else if !model.isEmpty {
                 ScreenshotStitchCanvasFields(model: model, focus: focus)

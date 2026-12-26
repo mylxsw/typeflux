@@ -83,20 +83,34 @@ final class ScreenshotStitchPanelControllerTests: XCTestCase {
         guard case .deliver(_, _, .save) = events.last else { return XCTFail("\(events)") }
     }
 
-    func testAnnotateHidesThePanelUntilItIsShownAgain() async {
-        open([image(), image()])
-        controller.model?.update { $0.mode = .seamless }
-        await controller.model?.settle()
-        controller.perform(.annotate)
-        await controller.work?.value
-        await controller.model?.settle()
-        XCTAssertTrue(controller.isOpen)
-        XCTAssertFalse(controller.isVisible)
-        guard case let .annotate(_, _, count, mode) = events.first else { return XCTFail("\(events)") }
-        XCTAssertEqual(count, 2)
-        XCTAssertEqual(mode, .seamless)
-        controller.show()
+    func testMarkupStaysInThePanelAndClosingRequiresConfirmation() async throws {
+        open([image(240, 240)])
+        let model = try XCTUnwrap(controller.model)
+        let panel = try XCTUnwrap(controller.panel)
+        await model.settle()
+        let frame = try XCTUnwrap(model.preview?.annotationGeometry.images.first?.visible)
+        let editor = model.markup
+        editor.selectTool(.arrow)
+        let start = CGPoint(x: frame.minX + 12, y: frame.minY + 12)
+        let end = CGPoint(x: frame.midX, y: frame.midY)
+        XCTAssertEqual(editor.press(at: start, clickCount: 1, shift: false, reach: 10), .handled)
+        editor.drag(to: end, shift: false)
+        editor.release(at: end, shift: false)
+        XCTAssertTrue(editor.isAnnotating)
         XCTAssertTrue(controller.isVisible)
+        XCTAssertTrue(events.isEmpty)
+        XCTAssertEqual(model.marks.count, 1)
+
+        XCTAssertFalse(controller.windowShouldClose(panel))
+        XCTAssertTrue(editor.asksToClose)
+        editor.answerClose(discard: false)
+        XCTAssertTrue(controller.panel === panel)
+        XCTAssertFalse(editor.asksToClose)
+
+        controller.perform(.copy)
+        await controller.work?.value
+        XCTAssertFalse(controller.isOpen)
+        guard case .deliver(_, _, .copy) = events.first else { return XCTFail("\(events)") }
     }
 
     func testCaptureHidesThePanelWhenThereIsRoom() async {
