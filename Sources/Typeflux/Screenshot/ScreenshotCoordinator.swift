@@ -634,14 +634,15 @@ final class ScreenshotCoordinator {
         switch event {
         case let .deliver(image, scale, action):
             analytics.event(.screenshot, "stitch_delivered", properties: ["action": action.analyticsName])
-            encodeThenOutput(image, scale: scale, action: action)
-        case let .annotate(image, scale, count, mode):
-            guard state == .idle else {
-                toast.show(.busy)
-                stitch.show()
-                return
+            if case let .followUp(followUp) = action {
+                guard let followUpHandler else { toast.show(.failed); return }
+                followUpHandler.handle(followUp, image: ScreenshotFollowUpImage(image: image, scale: scale,
+                                                                               isLongImage: true))
+            } else {
+                encodeThenOutput(image, scale: scale, action: action)
             }
-            edit(image, scale: scale, source: .stitch(count: count, mode: mode))
+        case .openImageHostSettings:
+            onOpenImageHostSettings?()
         case .capture:
             guard state == .idle else {
                 toast.show(.busy)

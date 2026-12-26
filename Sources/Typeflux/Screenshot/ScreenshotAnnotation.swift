@@ -263,6 +263,35 @@ struct ScreenshotAnnotation: Equatable, Identifiable {
         transformed { CGPoint(x: $0.x + dx, y: $0.y + dy) }
     }
 
+    func identified(as id: UUID) -> Self {
+        var copy = self
+        copy.id = id
+        return copy
+    }
+
+    /// Maps between image and editor coordinates, including visual sizes.
+    func mapped(by transform: CGAffineTransform) -> Self {
+        let scale = hypot(transform.a, transform.b)
+        var result = transformed { $0.applying(transform) }
+        result.style.size *= scale
+        result.style.cornerRadius *= scale
+        result.textWrapWidth = textWrapWidth.map { $0 * scale }
+        switch result.kind {
+        case let .text(origin, text, fontSize):
+            result.kind = .text(origin: origin, text, fontSize: fontSize * scale)
+        case let .callout(anchor, origin, text, fontSize):
+            result.kind = .callout(anchor: anchor, origin: origin, text, fontSize: fontSize * scale)
+        case var .mosaic(mosaic):
+            mosaic.textHeight = mosaic.textHeight.map { $0 * scale }
+            if case let .brush(points, width) = mosaic.shape {
+                mosaic.shape = .brush(points, width: width * scale)
+            }
+            result.kind = .mosaic(mosaic)
+        default: break
+        }
+        return result
+    }
+
     /// Stretches the shape so that `old` becomes `new`; text scales uniformly about the opposite corner.
     func resized(from old: CGRect, to new: CGRect, fixedCorner: CGPoint? = nil) -> ScreenshotAnnotation {
         let scaleX = old.width > 0 ? new.width / old.width : 1

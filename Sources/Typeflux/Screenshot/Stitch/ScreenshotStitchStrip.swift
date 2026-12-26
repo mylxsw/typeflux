@@ -77,7 +77,8 @@ struct ScreenshotStitchStrip: View {
         }
         .contentShape(Rectangle())
         .onHover { hovered = $0 ? item.id : (hovered == item.id ? nil : hovered) }
-        .onTapGesture { model.selection = isSelected ? nil : item.id }
+        .onTapGesture { select(item.id) }
+        .accessibilityAction { select(item.id) }
         .gesture(DragGesture(minimumDistance: 4, coordinateSpace: .global).onChanged { value in
             dragged = (item.id, value.translation.height)
         }.onEnded { value in
@@ -89,6 +90,15 @@ struct ScreenshotStitchStrip: View {
         .accessibilityLabel(L("screenshot.stitch.nth", index + 1))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityIdentifier("screenshot.stitch.item.\(index)")
+    }
+
+    private func select(_ id: UUID) {
+        if model.markup.isAnnotating {
+            model.selection = id
+            model.markup.locateImage(id)
+        } else {
+            model.selection = model.selection == id ? nil : id
+        }
     }
 
     private func removeButton(_ item: ScreenshotStitchModel.Item) -> some View {

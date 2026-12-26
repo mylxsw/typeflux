@@ -7,8 +7,7 @@ import UniformTypeIdentifiers
 enum ScreenshotStitchEvent {
     /// Copy or Save: the panel has closed, the joined image is to be delivered.
     case deliver(CGImage, scale: CGFloat, ScreenshotOutputAction)
-    /// Annotate: the panel is hidden, the joined image is to be edited; ‹ in the editor shows the panel again.
-    case annotate(CGImage, scale: CGFloat, count: Int, mode: ScreenshotStitchSettings.Mode)
+    case openImageHostSettings
     /// "Capture one": the panel is hidden until the capture ends.
     case capture
     /// Something the user should know, such as an image that could not be read.
@@ -45,14 +44,24 @@ final class ScreenshotStitchPanelController: NSObject, ScreenshotStitchPresentin
     private var isExporting = false
     private let primaryDisplayHeight: () -> CGFloat
     private let settingsStore: ScreenshotStitchSettingsStore
+    private let toolStyles: ScreenshotToolStyleStore
+    private let textMeasurer: (any ScreenshotTextHeightMeasuring)?
+    private let sensitiveScanner: (any ScreenshotSensitiveInfoScanning)?
+    var uploadTargets: () -> [ScreenshotUploadTarget] = { [] }
     /// Picks files to add; the open panel by default.
     var chooseFiles: (@escaping ([URL]) -> Void) -> Void = ScreenshotStitchPanelController.runOpenPanel
 
     init(primaryDisplayHeight: @escaping () -> CGFloat = { NSScreen.screens.first?.frame.height ?? 0 },
          settingsStore: ScreenshotStitchSettingsStore = ScreenshotStitchSettingsStore(),
+         toolStyles: ScreenshotToolStyleStore = ScreenshotToolStyleStore(),
+         textMeasurer: (any ScreenshotTextHeightMeasuring)? = nil,
+         sensitiveScanner: (any ScreenshotSensitiveInfoScanning)? = nil,
          clipboardEntries: @escaping @Sendable () -> [ClipboardEntry] = { [] }) {
         self.primaryDisplayHeight = primaryDisplayHeight
         self.settingsStore = settingsStore
+        self.toolStyles = toolStyles
+        self.textMeasurer = textMeasurer
+        self.sensitiveScanner = sensitiveScanner
         picker = ScreenshotStitchPicker(clipboardEntries: clipboardEntries)
     }
 
@@ -63,7 +72,8 @@ final class ScreenshotStitchPanelController: NSObject, ScreenshotStitchPresentin
     func open(adding images: [ScreenshotLoadedImage], on screen: CGRect,
               onEvent: @escaping (ScreenshotStitchEvent) -> Void) -> Int {
         self.onEvent = onEvent
-        let model = model ?? ScreenshotStitchModel(store: settingsStore)
+        let model = model ?? ScreenshotStitchModel(store: settingsStore, toolStyles: toolStyles,
+                                                          textMeasurer: textMeasurer, sensitiveScanner: sensitiveScanner)
         self.model = model
         if panel == nil { panel = makePanel(model: model, on: screen) }
         if images.isEmpty, model.isEmpty, model.pendingCount == 0, !picker.isActive { picker.begin(items: []) }
@@ -85,6 +95,9 @@ final class ScreenshotStitchPanelController: NSObject, ScreenshotStitchPresentin
     }
 
     func close() {
+        work?.cancel()
+        work = nil
+        model?.markup.close()
         model?.cancelWork()
         isExporting = false
         picker.end()
@@ -97,7 +110,7 @@ final class ScreenshotStitchPanelController: NSObject, ScreenshotStitchPresentin
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        close()
+        requestClose()
         return false
     }
 
@@ -112,20 +125,8 @@ final class ScreenshotStitchPanelController: NSObject, ScreenshotStitchPresentin
     func perform(_ action: ScreenshotStitchView.Action) {
         guard let model else { return }
         switch action {
-        case .copy: export { [weak self] image, scale in
-            self?.close()
-            self?.onEvent?(.deliver(image, scale: scale, .copy))
-        }
-        case .save: export { [weak self] image, scale in
-            self?.close()
-            self?.onEvent?(.deliver(image, scale: scale, .save))
-        }
-        case .annotate:
-            let count = model.items.count, mode = model.settings.mode
-            export { [weak self] image, scale in
-                self?.hide()
-                self?.onEvent?(.annotate(image, scale: scale, count: count, mode: mode))
-            }
+        case .copy: deliver(.copy)
+        case .save: deliver(.save)
         case .capture:
             guard picker.isActive ? !picker.isFull : model.remainingCapacity > 0 else { return }
             hide()
@@ -133,6 +134,7 @@ final class ScreenshotStitchPanelController: NSObject, ScreenshotStitchPresentin
         case .addFiles:
             chooseFiles { [weak self] urls in self?.add(urls) }
         case .pick:
+            model.markup.setAnnotating(false)
             model.selection = nil
             model.commitCanvasDraft()
             picker.begin(items: model.items)
@@ -154,7 +156,27 @@ final class ScreenshotStitchPanelController: NSObject, ScreenshotStitchPresentin
         } else if picker.isActive, picker.hasStrip {
             picker.end()
         } else {
+            requestClose()
+        }
+    }
+
+    private func requestClose() {
+        guard let model else { return }
+        model.markup.surface?.finishText()
+        if model.marks.isEmpty {
             close()
+        } else {
+            model.markup.askToClose()
+        }
+    }
+
+    private func deliver(_ action: ScreenshotOutputAction) {
+        guard let model, !model.markup.editor.isDragging else { return }
+        model.markup.surface?.finishText()
+        if model.markup.isCropping { model.markup.perform(.applyCrop) }
+        export { [weak self] image, scale in
+            self?.close()
+            self?.onEvent?(.deliver(image, scale: scale, action))
         }
     }
 
@@ -184,9 +206,9 @@ final class ScreenshotStitchPanelController: NSObject, ScreenshotStitchPresentin
             let images = await Task.detached(priority: .userInitiated) {
                 urls.compactMap { try? ScreenshotImageLoader.load($0) }
             }.value
-            guard let model else { return }
+            guard let self, let model, model === self.model, !Task.isCancelled else { return }
             let added = model.add(images)
-            self?.notify(unreadable: urls.count - images.count, overflow: images.count - added)
+            self.notify(unreadable: urls.count - images.count, overflow: images.count - added)
         }
     }
 
@@ -203,8 +225,9 @@ final class ScreenshotStitchPanelController: NSObject, ScreenshotStitchPresentin
         isExporting = true
         work = Task { [weak self, weak model] in
             let result = await model?.export()
-            self?.isExporting = false
-            guard let result else { return }
+            guard let self, let model, model === self.model, !Task.isCancelled else { return }
+            self.isExporting = false
+            guard let result else { self.onEvent?(.notice(.failed)); return }
             deliver(result.image, result.scale)
         }
     }
@@ -220,6 +243,15 @@ final class ScreenshotStitchPanelController: NSObject, ScreenshotStitchPresentin
         let panel = ScreenshotStitchPanel(contentRect: rect)
         panel.title = L("screenshot.stitch.title")
         panel.delegate = self
+        model.markup.uploadTargets = { [weak self] in self?.uploadTargets() ?? [] }
+        model.markup.onDeliver = { [weak self] action in self?.deliver(action) }
+        model.markup.onClose = { [weak self] in self?.requestClose() }
+        model.markup.onDiscard = { [weak self] in self?.close() }
+        model.markup.onOpenImageHostSettings = { [weak self] in self?.onEvent?(.openImageHostSettings) }
+        panel.handleKey = { [weak picker, weak model, weak panel] event in
+            guard let model, picker?.isActive == false || model.markup.asksToClose else { return false }
+            return model.markup.handleKey(event, typingInField: panel?.firstResponder is NSTextView)
+        }
         let host = ScreenshotStitchHostingView(rootView: AnyView(ScreenshotStitchView(
             model: model, picker: picker, panelSize: nil,
             perform: { [weak self] in self?.perform($0) }
@@ -255,6 +287,7 @@ final class ScreenshotStitchHostingView: NSHostingView<AnyView> {
 
 /// A titled panel that takes keys without activating the app, above ordinary windows.
 final class ScreenshotStitchPanel: NSPanel {
+    var handleKey: ((NSEvent) -> Bool)?
     init(contentRect: CGRect) {
         super.init(contentRect: contentRect,
                    styleMask: [.titled, .closable, .miniaturizable, .resizable,
@@ -316,6 +349,7 @@ final class ScreenshotStitchPanel: NSPanel {
     /// thumbnail, slider or handle under the pointer.
     override func sendEvent(_ event: NSEvent) {
         if event.type == .leftMouseDown, !isKeyWindow { makeKey() }
+        if (event.type == .keyDown || event.type == .keyUp), handleKey?(event) == true { return }
         super.sendEvent(event)
     }
 }

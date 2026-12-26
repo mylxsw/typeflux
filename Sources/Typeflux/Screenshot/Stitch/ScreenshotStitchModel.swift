@@ -70,6 +70,9 @@ final class ScreenshotStitchModel: ObservableObject { // swiftlint:disable:this 
         var cutsImages: Bool
         /// Rendered for a canvas being resized.
         var isAdjusting: Bool
+        var showsUncroppedCanvas: Bool
+        var outputScale: CGFloat
+        var annotationGeometry: ScreenshotStitchAnnotationGeometry
     }
 
     /// An image for `arrange`: one already in the strip, or one to load.
@@ -98,6 +101,7 @@ final class ScreenshotStitchModel: ObservableObject { // swiftlint:disable:this 
         var settings: ScreenshotStitchSettings
         var placements: [UUID: CGRect] = [:]
         var canvas: ScreenshotStitchCanvas?
+        var marks: [ScreenshotStitchMark]
     }
 
     private struct Pair: Hashable {
@@ -111,6 +115,8 @@ final class ScreenshotStitchModel: ObservableObject { // swiftlint:disable:this 
     @Published private(set) var placements: [UUID: CGRect] = [:]
     /// The canvas size chosen by hand; `nil` fits the images.
     @Published private(set) var canvas: ScreenshotStitchCanvas?
+    @Published private(set) var marks: [ScreenshotStitchMark] = []
+    @Published private(set) var historyNotice: String?
     @Published var canvasDraft = CanvasDraft()
     /// The canvas is being dragged: the preview also shows, dimmed, what lies outside it.
     private(set) var isAdjustingCanvas = false
@@ -125,8 +131,8 @@ final class ScreenshotStitchModel: ObservableObject { // swiftlint:disable:this 
     private(set) var lastRenderDuration: Duration?
 
     private let store: ScreenshotStitchSettingsStore
-    private var undoStack: [Snapshot] = []
-    private var redoStack: [Snapshot] = []
+    private var undoStack: [(state: Snapshot, label: String)] = []
+    private var redoStack: [(state: Snapshot, label: String)] = []
     /// Changes under the same key (one slider's drag) undo as one step.
     private var lastChangeKey: String?
     private var signatures: [UUID: ScrollFrameSignature?] = [:]
@@ -134,10 +140,24 @@ final class ScreenshotStitchModel: ObservableObject { // swiftlint:disable:this 
     private var overlapTask: Task<Void, Never>?
     private var renderTask: Task<Void, Never>?
     private var needsRender = false
+    private var showsUncroppedCanvas = false
+    var isRenderingAnnotationGeometry: Bool { renderTask != nil || needsRender }
     /// Images being prepared, by request.
     private var addTasks: [UUID: Task<Void, Never>] = [:]
 
-    init(store: ScreenshotStitchSettingsStore = ScreenshotStitchSettingsStore()) {
+    private let toolStyles: ScreenshotToolStyleStore
+    private let textMeasurer: (any ScreenshotTextHeightMeasuring)?
+    private let sensitiveScanner: (any ScreenshotSensitiveInfoScanning)?
+    private(set) lazy var markup = ScreenshotStitchAnnotationSession(model: self, styles: toolStyles,
+        measurer: textMeasurer, scanner: sensitiveScanner)
+
+    init(store: ScreenshotStitchSettingsStore = ScreenshotStitchSettingsStore(),
+         toolStyles: ScreenshotToolStyleStore = ScreenshotToolStyleStore(),
+         textMeasurer: (any ScreenshotTextHeightMeasuring)? = nil,
+         sensitiveScanner: (any ScreenshotSensitiveInfoScanning)? = nil) {
+        self.toolStyles = toolStyles
+        self.textMeasurer = textMeasurer
+        self.sensitiveScanner = sensitiveScanner
         self.store = store
         settings = store.load()
     }
@@ -222,7 +242,7 @@ final class ScreenshotStitchModel: ObservableObject { // swiftlint:disable:this 
 
     func remove(_ id: UUID) {
         guard items.contains(where: { $0.id == id }) else { return }
-        change {
+        change(label: "screenshot.stitch.remove") {
             $0.items.removeAll { $0.id == id }
             $0.placements[id] = nil
         }
@@ -238,7 +258,7 @@ final class ScreenshotStitchModel: ObservableObject { // swiftlint:disable:this 
         guard items.indices.contains(source) else { return }
         let target = min(max(destination, 0), items.count - 1)
         guard target != source else { return }
-        change {
+        change(label: "screenshot.stitch.order") {
             let item = $0.items.remove(at: source)
             $0.items.insert(item, at: target)
         }
@@ -361,7 +381,7 @@ final class ScreenshotStitchModel: ObservableObject { // swiftlint:disable:this 
     func setCanvasRect(_ rect: CGRect) {
         guard !items.isEmpty, rect != canvasRect else { return }
         let next = ScreenshotStitchCanvas.covering(rect, in: baseCanvasSize)
-        change(key: "canvas") { $0.canvas = next }
+        change(key: "canvas", label: "screenshot.edit.crop") { $0.canvas = next }
     }
 
     /// Back to the canvas that fits the images.
@@ -388,7 +408,7 @@ final class ScreenshotStitchModel: ObservableObject { // swiftlint:disable:this 
     // MARK: Settings
 
     /// Applies a change to the settings; changes under the same `key` (one slider's drag) undo as one step.
-    func update(key: String? = nil, _ body: (inout ScreenshotStitchSettings) -> Void) {
+    func update(key: String? = nil, label: String = "screenshot.stitch.layoutSection", _ body: (inout ScreenshotStitchSettings) -> Void) {
         var next = settings
         body(&next)
         next = next.normalized
@@ -397,7 +417,7 @@ final class ScreenshotStitchModel: ObservableObject { // swiftlint:disable:this 
             || next.columns != settings.columns || next.uniformSize != settings.uniformSize
         let resetsLayout = rearranges || next.spacing != settings.spacing
             || next.frame.padding != settings.frame.padding
-        change(key: key) {
+        change(key: key, label: label) {
             $0.settings = next
             if resetsLayout { $0.placements.removeAll() }
             // The size stays; which part of the old arrangement it covered means nothing in a new one.
@@ -421,24 +441,47 @@ final class ScreenshotStitchModel: ObservableObject { // swiftlint:disable:this 
 
     // MARK: Undo
 
+    var undoLabel: String? { undoStack.last?.label }
+    var redoLabel: String? { redoStack.last?.label }
+
     func undo() {
         guard let last = undoStack.popLast() else { return }
-        redoStack.append(snapshot)
-        apply(last)
+        redoStack.append((snapshot, last.label))
+        apply(last.state)
+        historyNotice = L("screenshot.stitch.undid", L(last.label))
     }
 
     func redo() {
         guard let next = redoStack.popLast() else { return }
-        undoStack.append(snapshot)
-        apply(next)
+        undoStack.append((snapshot, next.label))
+        apply(next.state)
+        historyNotice = L("screenshot.stitch.redid", L(next.label))
+    }
+
+    func endCoalescingChanges() { lastChangeKey = nil }
+
+    func replaceMarks(_ marks: [ScreenshotStitchMark], label: String, key: String? = nil,
+                      recordingUndo: Bool = true) {
+        guard marks != self.marks else { return }
+        if recordingUndo {
+            change(key: key, label: label) { $0.marks = marks }
+        } else {
+            self.marks = marks
+        }
     }
 
     private var snapshot: Snapshot {
-        Snapshot(items: items, settings: settings, placements: placements, canvas: canvas)
+        Snapshot(items: items, settings: settings, placements: placements, canvas: canvas, marks: marks)
     }
 
-    private func apply(_ snapshot: Snapshot) {
-        lastChangeKey = nil
+    private func apply(_ snapshot: Snapshot, key: String? = nil) {
+        lastChangeKey = key
+        let layoutChanged = items != snapshot.items || settings != snapshot.settings
+            || placements != snapshot.placements || canvas != snapshot.canvas
+        marks = snapshot.marks
+        canUndo = !undoStack.isEmpty
+        canRedo = !redoStack.isEmpty
+        guard layoutChanged else { return }
         items = snapshot.items
         settings = snapshot.settings
         placements = snapshot.placements
@@ -447,20 +490,26 @@ final class ScreenshotStitchModel: ObservableObject { // swiftlint:disable:this 
         didChange()
     }
 
-    private func change(key: String? = nil, _ body: (inout Snapshot) -> Void) {
+    private func change(key: String? = nil, label: String = "screenshot.stitch.layoutSection",
+                        _ body: (inout Snapshot) -> Void) {
         let before = snapshot
         var after = before
         body(&after)
+        let ids = Set(after.items.map(\.id))
+        if before.items.map(\.id) != after.items.map(\.id) {
+            after.marks = after.marks.compactMap { mark in
+                var kept = mark
+                kept.fragments.removeAll { $0.owner.map { !ids.contains($0) } ?? false }
+                return kept.fragments.isEmpty ? nil : kept
+            }
+        }
         if key == nil || key != lastChangeKey {
-            undoStack.append(before)
+            undoStack.append((before, label))
+            if undoStack.count > ScreenshotAnnotationDocument.historyLimit { undoStack.removeFirst() }
             redoStack.removeAll()
         }
-        lastChangeKey = key
-        items = after.items
-        settings = after.settings
-        placements = after.placements
-        canvas = after.canvas
-        didChange()
+        historyNotice = nil
+        apply(after, key: key)
     }
 
     private func didChange() {
@@ -607,13 +656,16 @@ final class ScreenshotStitchModel: ObservableObject { // swiftlint:disable:this 
         let settings = settings, scale = outputScale, ids = items.map(\.id)
         let canvasRect = CGRect(origin: input.full.canvasOrigin, size: input.full.unreducedCanvas)
         var extent = canvasRect, layout = input.layout, exportRect: CGRect?
-        if isAdjustingCanvas {
+        let uncropped = showsUncroppedCanvas
+        if isAdjustingCanvas || uncropped {
             extent = items.compactMap { unreducedFrame(for: $0.id) }.reduce(canvasRect) { $0.union($1) }
+            if uncropped { extent = extent.union(CGRect(origin: .zero, size: baseCanvasSize)) }
             let adjusting = adjustingLayout(extent: extent)
             layout = adjusting.layout
-            exportRect = adjusting.exportRect
+            exportRect = uncropped ? nil : adjusting.exportRect
         }
         let shown = (layout: layout, exportRect: exportRect, extent: extent)
+        let geometry = annotationGeometry(layout: layout, extent: extent, scale: scale)
         renderTask = Task { [weak self] in
             let clock = ContinuousClock()
             let start = clock.now
@@ -630,23 +682,54 @@ final class ScreenshotStitchModel: ObservableObject { // swiftlint:disable:this 
                                        unreducedOutputSize: input.full.unreducedCanvas,
                                        isReduced: input.full.isReduced, extent: shown.extent,
                                        canvasRect: canvasRect, cutsImages: input.full.cutsImages,
-                                       isAdjusting: shown.exportRect != nil)
+                                       isAdjusting: shown.exportRect != nil, showsUncroppedCanvas: uncropped,
+                                       outputScale: scale, annotationGeometry: geometry)
             }
             if self.needsRender { self.render() }
         }
     }
 
-    /// The joined image at full size, rendered off the main thread.
+    func showUncroppedPreview(_ show: Bool) {
+        guard show != showsUncroppedCanvas else { return }
+        showsUncroppedCanvas = show
+        render()
+    }
+
+    private func annotationGeometry(layout: ScreenshotStitchLayout, extent: CGRect,
+                                    scale: CGFloat) -> ScreenshotStitchAnnotationGeometry {
+        let cuts = trims()
+        return ScreenshotStitchAnnotationGeometry(size: layout.canvas, extent: extent, frames: layout.frames,
+            ids: items.map(\.id), trims: cuts.map(\.top),
+            sourceSizes: items.map { CGSize(width: $0.image.width, height: $0.image.height) },
+            visibleHeights: zip(items, cuts).map { $0.image.height - $1.top - $1.bottom },
+            pixelsPerPoint: max(scale * layout.reduction, .leastNonzeroMagnitude), outputScale: scale)
+    }
+
+    /// The joined image and its marks at full size, rendered off the main thread.
     func export() async -> (image: CGImage, scale: CGFloat)? {
         commitCanvasDraft()
         guard canExport else { return nil }
         isExporting = true
         defer { isExporting = false }
-        let pieces = fullPieces(), settings = settings, scale = outputScale, manual = manualFrames, canvas = canvas
+        let pieces = fullPieces(), settings = settings, scale = outputScale
+        let layout = ScreenshotStitchRenderer.layout(pieces, settings: settings, scale: scale,
+                                                    manualFrames: manualFrames, customCanvas: canvas)
+        let extent = CGRect(origin: layout.canvasOrigin, size: layout.unreducedCanvas)
+        let geometry = annotationGeometry(layout: layout, extent: extent, scale: scale)
+        let projected = marks.flatMap { $0.project(in: geometry) }
+        let annotations = projected.map(\.annotation)
+        let clips = Dictionary(uniqueKeysWithValues: projected.compactMap { projection in
+            projection.clip.map { (projection.annotation.id, $0) }
+        })
         let image = await Task.detached(priority: .userInitiated) {
-            try? ScreenshotStitchRenderer.render(pieces, settings: settings, scale: scale, manualFrames: manual,
-                                                 customCanvas: canvas)
+            guard let base = try? ScreenshotStitchRenderer.render(pieces, layout: layout, settings: settings,
+                                                                  scale: scale) else { return nil as CGImage? }
+            guard !annotations.isEmpty else { return base }
+            let display = ScreenSnapshot.Display(id: 0, frame: geometry.bounds, scale: scale, image: base)
+            return try? ScreenshotRenderer.render(display, crop: geometry.bounds,
+                                                  annotations: annotations, mosaicClips: clips)
         }.value
+        guard !Task.isCancelled else { return nil }
         return image.map { ($0, scale) }
     }
 
