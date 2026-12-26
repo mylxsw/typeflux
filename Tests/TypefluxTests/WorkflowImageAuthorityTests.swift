@@ -70,7 +70,8 @@ private final class WorkflowAuthorityGate: @unchecked Sendable {
         default:
             let value = try await AskWorkflowImage.clipboard(file, digest: AskWorkflowImage.hash(workflowAuthorityPNG),
                 worker: worker, preserveOriginalPNG: kind == "preserve", readSource: read)
-            #expect(value.png == workflowAuthorityPNG && value.tiff.count == 4)
+            #expect(value.png == workflowAuthorityPNG)
+            #expect(value.tiff == Data([0x49, 0x49, 42, 0]))
             #expect((value.sourceRevision != nil) == (kind == "preserve"))
         }
     }
