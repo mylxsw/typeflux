@@ -316,6 +316,7 @@ final class ScreenshotToolbarHostingView: NSHostingView<AnyView> {
 struct ScreenshotEditorToolbar: View {
     let state: ScreenshotEditorToolbarModel.State
     let perform: (ScreenshotEditorToolbarModel.Action) -> Void
+    var isStitch = false
     @State private var showsShortcutHints = false
 
     static let barHeight: CGFloat = 38
@@ -377,6 +378,17 @@ struct ScreenshotEditorToolbar: View {
         .background(AskLauncherCommandMonitor { showsShortcutHints = $0 })
     }
 
+    var annotationToolButtons: some View {
+        ForEach(ScreenshotAnnotationTool.allCases, id: \.self) { tool in
+            let selected = state.tool == tool && !state.isCropping
+            iconButton(ScreenshotEditorToolbarModel.symbol(for: tool),
+                       help: ScreenshotEditorToolbarModel.help(for: tool),
+                       shortcut: tool.shortcut, isOn: selected) { perform(.tool(tool)) }
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                .accessibilityIdentifier("screenshot.tool.\(tool.rawValue)")
+        }
+    }
+
     private var mainBar: some View {
         HStack(spacing: 2) {
             if state.showsBack {
@@ -395,12 +407,7 @@ struct ScreenshotEditorToolbar: View {
                     .accessibilityIdentifier("screenshot.record")
                 separator
             }
-            ForEach(ScreenshotAnnotationTool.allCases, id: \.self) { tool in
-                iconButton(ScreenshotEditorToolbarModel.symbol(for: tool),
-                           help: ScreenshotEditorToolbarModel.help(for: tool),
-                           shortcut: tool.shortcut,
-                           isOn: state.tool == tool && !state.isCropping) { perform(.tool(tool)) }
-            }
+            annotationToolButtons
             if state.showsCrop {
                 iconButton("crop", help: "\(L("screenshot.edit.crop"))  X", shortcut: "X", isOn: state.isCropping) {
                     perform(.crop)
@@ -704,25 +711,77 @@ struct ScreenshotEditorToolbar: View {
                 colorButton
                 separator
             }
-            if state.showsMosaicOptions {
-                mosaicOptions
-                if let key = state.mosaicPreparation.noticeKey {
-                    Text(L(key)).font(.system(size: 10)).foregroundStyle(.secondary)
-                        .frame(maxWidth: 150).fixedSize(horizontal: false, vertical: true)
-                }
-            } else if let tool = state.optionsTool {
-                shapeOptions(for: tool)
-                toolOptions(for: tool)
-                sizeSlider(for: tool)
-                if tool == .rect {
-                    slider(value: state.style.cornerRadius, in: ScreenshotAnnotationStyle.cornerRadiusRange,
-                           caption: L("screenshot.edit.cornerRadius")) { perform(.cornerRadius($0.rounded())) }
-                }
-            }
+            styleOptions
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 5)
         .background(glass(cornerRadius: 10))
+    }
+
+    @ViewBuilder
+    private var styleOptions: some View {
+        if state.showsMosaicOptions {
+            mosaicOptions
+            if let key = state.mosaicPreparation.noticeKey {
+                Text(L(key)).font(.system(size: 10)).foregroundStyle(.secondary)
+                    .frame(maxWidth: 150).fixedSize(horizontal: false, vertical: true)
+            }
+        } else if let tool = state.optionsTool {
+            shapeOptions(for: tool)
+            toolOptions(for: tool)
+            sizeSlider(for: tool)
+            if tool == .rect {
+                slider(value: state.style.cornerRadius, in: ScreenshotAnnotationStyle.cornerRadiusRange,
+                       caption: L("screenshot.edit.cornerRadius")) { perform(.cornerRadius($0.rounded())) }
+            }
+        }
+    }
+
+    var inspectorOptions: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if state.showsColor {
+                caption(L("screenshot.edit.color"))
+                Grid(horizontalSpacing: 8, verticalSpacing: 7) {
+                    let palette = ScreenshotAnnotationStyle.Color.presets
+                    ForEach(0..<2, id: \.self) { row in
+                        GridRow {
+                            ForEach(palette.dropFirst(row * 5).prefix(5), id: \.self) { swatch($0, diameter: 24) }
+                        }
+                    }
+                }
+                HStack(spacing: 4) {
+                    ColorPicker(L("screenshot.edit.color"), selection: Binding(get: {
+                        Color(cgColor: state.style.color.cgColor())
+                    }, set: { color in
+                        guard let rgb = NSColor(color).usingColorSpace(.sRGB) else { return }
+                        perform(.color(.init(red: rgb.redComponent, green: rgb.greenComponent, blue: rgb.blueComponent)))
+                    }), supportsOpacity: false)
+                    .labelsHidden()
+                    iconButton("eyedropper", help: L("screenshot.color.pick"), isOn: state.isPickingColor) {
+                        perform(.pickColor)
+                    }
+                }
+                if !state.recentColors.isEmpty {
+                    caption(L("screenshot.color.recent"))
+                    TFFlowLayout(spacing: 4) {
+                        ForEach(state.recentColors, id: \.self) { swatch($0, diameter: 18) }
+                    }
+                }
+                slider(value: state.style.opacity, in: ScreenshotAnnotationStyle.opacityRange,
+                       step: 0.05, caption: L("screenshot.edit.opacity"),
+                       label: "\(Int((state.style.opacity * 100).rounded()))%") { perform(.opacity($0)) }
+            }
+            TFFlowLayout(spacing: 6) { styleOptions }
+        }
+    }
+
+    @ViewBuilder
+    var stitchUploadPanel: some View {
+        if let prompt = state.uploadPrompt {
+            uploadPrompt(prompt)
+        } else if state.showsUploadMenu {
+            uploadMenu
+        }
     }
 
     /// Fill and dash for shapes, dash for lines; nothing for the other tools.
@@ -1012,12 +1071,18 @@ struct ScreenshotEditorToolbar: View {
     private func swatch(_ color: ScreenshotAnnotationStyle.Color, diameter: CGFloat) -> some View {
         let isOn = state.style.color == color
         return Button { perform(.color(color)) } label: {
-            Circle()
-                .fill(Color(cgColor: color.cgColor()))
-                .overlay(Circle().strokeBorder(Color.black.opacity(0.2), lineWidth: 1))
+            let shape = RoundedRectangle(cornerRadius: isStitch ? 5 : diameter / 2)
+            shape.fill(Color(cgColor: color.cgColor()))
+                .overlay(shape.strokeBorder(Color.black.opacity(0.2), lineWidth: 1))
+                .overlay {
+                    if isStitch, isOn {
+                        Image(systemName: "checkmark").font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(Color(cgColor: color.contrastingTextColor))
+                    }
+                }
                 .frame(width: diameter, height: diameter)
                 .padding(2)
-                .overlay(Circle().strokeBorder(isOn ? Color.primary : Color.clear, lineWidth: 2))
+                .overlay(shape.strokeBorder(isOn ? Color.primary : Color.clear, lineWidth: 2))
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
@@ -1025,6 +1090,7 @@ struct ScreenshotEditorToolbar: View {
         .modifier(EditorShortcutHint(key: ScreenshotAnnotationStyle.Color.presets.firstIndex(of: color)
             .map { String(($0 + 1) % 10) }, visible: showsShortcutHints))
         .accessibilityLabel(ScreenshotEditorToolbarModel.help(for: color))
+        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 
     /// A compact slider with its caption and value; a drag reports its start and end, so it undoes in one step.
@@ -1071,7 +1137,7 @@ struct ScreenshotEditorToolbar: View {
                             tint: Color? = nil,
                             action: @escaping () -> Void) -> some View {
         ScreenshotControls.iconButton(symbol, help: help, isOn: isOn, isEnabled: isEnabled, tint: tint,
-                                      action: action)
+                                      iconSize: isStitch ? 16 : 14, action: action)
             .modifier(EditorShortcutHint(key: isEnabled ? shortcut : nil, visible: showsShortcutHints))
             .accessibilityLabel(help)
     }
@@ -1093,7 +1159,10 @@ struct ScreenshotEditorToolbar: View {
         ScreenshotControls.caption(text)
     }
 
-    private var separator: some View { ScreenshotControls.separator }
+    @ViewBuilder
+    private var separator: some View {
+        if !isStitch { ScreenshotControls.separator }
+    }
 
     private func glass(cornerRadius: CGFloat) -> some View {
         Color.clear.screenshotSurface(corner: cornerRadius)

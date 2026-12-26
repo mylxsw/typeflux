@@ -22,7 +22,7 @@ enum ScreenshotRenderer {
     ///   - crop: the region in global Quartz points.
     ///   - annotations: in global Quartz points.
     static func render(_ display: ScreenSnapshot.Display, crop: CGRect,
-                       annotations: [ScreenshotAnnotation]) throws -> CGImage {
+                       annotations: [ScreenshotAnnotation], mosaicClips: [UUID: CGRect] = [:]) throws -> CGImage {
         let base = try ScreenshotImageExporter.crop(display, to: crop)
         guard !annotations.isEmpty else { return base }
         guard let cropPixels = ScreenCaptureGeometry.pixelRect(for: crop, displayFrame: display.frame,
@@ -38,9 +38,15 @@ enum ScreenshotRenderer {
         context.scaleBy(x: 1, y: -1)
         drawImage(base, in: CGRect(x: 0, y: 0, width: base.width, height: base.height), context: context)
         for annotation in annotations {
-            guard let mosaic = annotation.mosaic,
-                  let patch = mosaicPatch(for: mosaic, color: annotation.style.color, source: display.image,
-                                          sourceFrame: display.frame, crop: crop) else { continue }
+            guard let mosaic = annotation.mosaic else { continue }
+            let clip = mosaicClips[annotation.id]?.intersection(crop)
+            guard let patch = mosaicPatch(for: mosaic, color: annotation.style.color, source: display.image,
+                                          sourceFrame: display.frame, crop: clip ?? crop) else {
+                // A stitch fragment was already checked against its image. A failed patch must
+                // fail the export, since the user expects those pixels to be covered.
+                if clip != nil { throw ScreenshotExportError.encodingFailed }
+                continue
+            }
             drawImage(patch.image, in: patch.pixelRect.offsetBy(dx: -cropPixels.minX, dy: -cropPixels.minY),
                       context: context)
         }

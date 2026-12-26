@@ -413,3 +413,42 @@ extension ScreenshotStitchVisualTests {
         }
     }
 }
+
+extension ScreenshotStitchVisualTests {
+    @Test func `inline arrow and stitch layout`() async throws {
+        let previous = AppLocalization.shared.language
+        AppLocalization.shared.setLanguage(.simplifiedChinese)
+        defer { AppLocalization.shared.setLanguage(previous) }
+        let defaults = UserDefaults(suiteName: "ScreenshotStitchMarkup-\(UUID().uuidString)")!
+        let model = ScreenshotStitchModel(store: ScreenshotStitchSettingsStore(defaults: defaults),
+                                          toolStyles: ScreenshotToolStyleStore(defaults: defaults))
+        let page = Self.chatPage()
+        model.insert([0, 480].map { ScreenshotStitchModel.Item.make(Self.chatScreen(page, offset: $0)) })
+        model.update { $0.mode = .gap; $0.arrangement = .horizontal }
+        await model.settle()
+        let markup = model.markup
+        let frame = try #require(model.preview?.annotationGeometry.images.first?.visible)
+        markup.selectTool(.arrow)
+        let start = CGPoint(x: frame.minX + 60, y: frame.minY + 224)
+        let end = CGPoint(x: frame.minX + 190, y: frame.minY + 155)
+        _ = markup.press(at: start, clickCount: 1, shift: false, reach: 10)
+        markup.drag(to: end, shift: false)
+        markup.release(at: end, shift: false)
+        #expect(markup.editor.selected?.tool == .arrow)
+        let picker = ScreenshotStitchPicker(clipboardEntries: { [] })
+        let annotation = ScreenshotStitchView(model: model, picker: picker) { _ in }
+            .environment(\.interfaceStyle, .classic)
+        let dark = try await ScreenshotSnapshotSupport.bitmap(of: annotation)
+        try ScreenshotSnapshotSupport.write(#require(dark.cgImage), name: "stitch-inline-arrow")
+        let narrow = ScreenshotStitchView(model: model, picker: picker,
+                                         panelSize: ScreenshotStitchView.minimumSize) { _ in }
+            .environment(\.interfaceStyle, .classic)
+        let light = try await ScreenshotSnapshotSupport.bitmap(of: narrow, dark: false)
+        try ScreenshotSnapshotSupport.write(#require(light.cgImage), name: "stitch-inline-arrow-narrow")
+        markup.setAnnotating(false)
+        model.update { $0.arrangement = .vertical }
+        await model.settle()
+        let layout = try await ScreenshotSnapshotSupport.bitmap(of: annotation)
+        try ScreenshotSnapshotSupport.write(#require(layout.cgImage), name: "stitch-inline-after-layout")
+    }
+}

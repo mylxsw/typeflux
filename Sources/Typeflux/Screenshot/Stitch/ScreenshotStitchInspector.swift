@@ -149,7 +149,7 @@ struct ScreenshotStitchInspector: View {
             selected: settings.backgroundPreset, customColor: customBackgroundColor,
             selectCustomColor: selectCustomBackground, grid: .init(width: metrics.inspectorContentWidth)
         ) { background in
-            model.update { $0.setBackgroundPreset(background) }
+            model.update(label: "screenshot.beautify.background") { $0.setBackgroundPreset(background) }
         }
     }
 
@@ -164,7 +164,7 @@ struct ScreenshotStitchInspector: View {
         let custom = ScreenshotStitchSettings.CustomColor(
             red: Double(converted.redComponent), green: Double(converted.greenComponent),
             blue: Double(converted.blueComponent), alpha: Double(converted.alphaComponent))
-        model.update(key: "customBackground") { $0.setCustomBackground(custom) }
+        model.update(key: "customBackground", label: "screenshot.beautify.background") { $0.setCustomBackground(custom) }
     }
 
     // MARK: Style
@@ -190,9 +190,9 @@ struct ScreenshotStitchInspector: View {
             set: { newValue in
                 // Whole points, or whole percent for a share.
                 let rounded = isShare ? (newValue * 100).rounded() / 100 : newValue.rounded()
-                model.update(key: key) { $0[keyPath: value] = rounded }
+                model.update(key: key, label: title) { $0[keyPath: value] = rounded }
             }
-        ), range: range, isShare: isShare)
+        ), range: range, isShare: isShare, editingChanged: { _ in model.endCoalescingChanges() })
         .accessibilityIdentifier("screenshot.stitch.slider.\(key)")
     }
 }
@@ -203,6 +203,7 @@ struct ScreenshotStitchSlider: View {
     @Binding var value: CGFloat
     let range: ClosedRange<CGFloat>
     var isShare = false
+    var editingChanged: (Bool) -> Void = { _ in }
 
     static func text(_ value: CGFloat, isShare: Bool) -> String {
         isShare ? "\(Int((value * 100).rounded()))%" : "\(Int(value.rounded()))"
@@ -211,7 +212,7 @@ struct ScreenshotStitchSlider: View {
     var body: some View {
         HStack(spacing: 8) {
             Text(title).lineLimit(1).frame(width: 52, alignment: .leading)
-            Slider(value: $value, in: range)
+            Slider(value: $value, in: range, onEditingChanged: editingChanged)
                 .controlSize(.small)
                 .tint(TFColors.accent)
                 .accessibilityLabel(title)

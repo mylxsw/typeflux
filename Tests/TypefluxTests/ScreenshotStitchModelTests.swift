@@ -324,3 +324,147 @@ final class ScreenshotStitchModelTests: XCTestCase {
         XCTAssertEqual(ScreenshotStitchPreview.cutRows(id: UUID(), top: true, in: model), 0)
     }
 }
+
+extension ScreenshotStitchModelTests {
+    func testMarksFollowTheirImageAndShareLayoutHistory() async throws {
+        let model = makeModel()
+        model.insert([loaded(), loaded()].map { ScreenshotStitchModel.Item.make($0) })
+        await model.settle()
+        let before = try XCTUnwrap(model.preview?.annotationGeometry)
+        let image = try XCTUnwrap(before.images[1])
+        let tip = CGPoint(x: image.visible.midX, y: image.visible.midY)
+        let arrow = ScreenshotAnnotation(kind: .arrow(from: CGPoint(x: 0, y: 0), to: tip))
+        let mark = ScreenshotStitchMark(arrow, in: before)
+        XCTAssertEqual(mark.fragments.first?.owner, image.id)
+        model.replaceMarks([mark], label: "screenshot.tool.arrow")
+        model.update { $0.arrangement = .horizontal }
+        await model.settle()
+        let after = try XCTUnwrap(model.preview?.annotationGeometry)
+        let moved = try XCTUnwrap(mark.project(in: after).first?.annotation)
+        let movedImage = try XCTUnwrap(after.images.first { $0.id == image.id })
+        XCTAssertEqual(ScreenshotStitchMark.reference(moved).x, movedImage.visible.midX, accuracy: 0.01)
+        XCTAssertEqual(ScreenshotStitchMark.reference(moved).y, movedImage.visible.midY, accuracy: 0.01)
+
+        model.remove(image.id)
+        XCTAssertTrue(model.marks.isEmpty)
+        model.undo()
+        XCTAssertEqual(model.marks, [mark])
+        model.undo()
+        XCTAssertEqual(model.settings.arrangement, .vertical)
+        XCTAssertEqual(model.undoLabel, "screenshot.tool.arrow")
+        model.undo()
+        XCTAssertTrue(model.marks.isEmpty)
+        model.redo()
+        XCTAssertEqual(model.marks, [mark])
+        await model.settle()
+    }
+
+    func testCrossImageMosaicSurvivesReorderAndExportsBothFragments() async throws {
+        let model = makeModel()
+        model.insert([loaded(gray: 0.2), loaded(gray: 0.8)].map { ScreenshotStitchModel.Item.make($0) })
+        model.update { $0.mode = .seamless; $0.removesOverlap = false }
+        await model.settle()
+        let original = try XCTUnwrap(model.preview?.annotationGeometry)
+        let first = original.images[0].visible
+        let box = CGRect(x: first.midX - 12, y: first.maxY - 12, width: 24, height: 24)
+        let annotation = ScreenshotAnnotation(kind: .mosaic(.init(shape: .rect(box), effect: .solid)))
+        let mark = ScreenshotStitchMark(annotation, in: original)
+        XCTAssertEqual(mark.fragments.count, 2)
+        model.replaceMarks([mark], label: "screenshot.tool.mosaic")
+        model.move(from: 0, to: 1)
+        await model.settle()
+        let preview = try XCTUnwrap(model.preview)
+        let rendered = await model.export()
+        let output = try XCTUnwrap(rendered?.image)
+        let projections = mark.project(in: preview.annotationGeometry)
+        XCTAssertEqual(projections.count, 2)
+        for projection in projections {
+            let covered = projection.annotation.frame.intersection(try XCTUnwrap(projection.clip))
+            XCTAssertFalse(covered.isEmpty)
+            let pixel = CGPoint(x: covered.midX * preview.outputScale, y: covered.midY * preview.outputScale)
+            let color = try XCTUnwrap(ScreenshotMagnifier.color(of: output, at: pixel))
+            XCTAssertGreaterThan(color.red, color.green)
+        }
+    }
+
+    func testTrimHidesAndRestoresAnImageMark() async throws {
+        let model = makeModel()
+        model.insert([ScreenshotStitchModel.Item.make(loaded())])
+        await model.settle()
+        let original = try XCTUnwrap(model.preview?.annotationGeometry)
+        let frame = original.images[0].visible
+        let counter = ScreenshotAnnotation(kind: .counter(center: CGPoint(x: frame.midX, y: frame.minY + 10)))
+        let mark = ScreenshotStitchMark(counter, in: original)
+        model.replaceMarks([mark], label: "screenshot.tool.counter")
+        model.setTrim(model.items[0].id, top: 50, bottom: 0)
+        await model.settle()
+        XCTAssertTrue(mark.project(in: try XCTUnwrap(model.preview?.annotationGeometry)).isEmpty)
+        model.undo()
+        await model.settle()
+        XCTAssertEqual(mark.project(in: try XCTUnwrap(model.preview?.annotationGeometry)).count, 1)
+        XCTAssertEqual(model.marks.count, 1)
+    }
+
+    func testWholeCanvasCropCanBeReopenedAndUndone() async throws {
+        let model = makeModel()
+        model.insert([ScreenshotStitchModel.Item.make(loaded(400, 600))])
+        await model.settle()
+        let full = try XCTUnwrap(model.preview)
+        let markup = model.markup
+        markup.perform(.crop)
+        await model.settle()
+        markup.updatePreview(try XCTUnwrap(model.preview))
+        let draft = try XCTUnwrap(markup.cropDraft)
+        markup.perform(.cropAspect(.square))
+        let square = try XCTUnwrap(markup.cropDraft)
+        XCTAssertEqual(square.width, square.height)
+        XCTAssertLessThan(square.height, draft.height)
+        markup.perform(.applyCrop)
+        await model.settle()
+        XCTAssertFalse(markup.isCropping)
+        XCTAssertEqual(model.preview?.outputSize.width, model.preview?.outputSize.height)
+        XCTAssertEqual(model.undoLabel, "screenshot.edit.crop")
+        markup.perform(.crop)
+        await model.settle()
+        let reopened = try XCTUnwrap(model.preview)
+        markup.updatePreview(reopened)
+        XCTAssertTrue(reopened.showsUncroppedCanvas)
+        XCTAssertGreaterThan(reopened.extent.height, reopened.canvasRect.height)
+        markup.perform(.crop)
+        markup.perform(.undo)
+        await model.settle()
+        XCTAssertEqual(model.preview?.outputSize, full.outputSize)
+    }
+
+    func testTypingAndStyleChangesUseTheSharedEditorAndHistory() async throws {
+        let model = makeModel()
+        model.insert([ScreenshotStitchModel.Item.make(loaded(400, 600))])
+        await model.settle()
+        let frame = try XCTUnwrap(model.preview?.annotationGeometry.images.first?.visible)
+        let origin = CGPoint(x: frame.minX + 20, y: frame.minY + 20)
+        let markup = model.markup
+        markup.selectTool(.text)
+        XCTAssertEqual(markup.press(at: origin, clickCount: 1, shift: false, reach: 10), .beginText(at: origin))
+        markup.typing(true)
+        markup.finishText("   ", at: origin, width: 120)
+        XCTAssertTrue(model.marks.isEmpty)
+
+        XCTAssertEqual(markup.press(at: origin, clickCount: 1, shift: false, reach: 10), .beginText(at: origin))
+        markup.typing(true)
+        markup.finishText("Two\nlines", at: origin, width: 120)
+        XCTAssertEqual(markup.editor.selected?.editableText?.text, "Two\nlines")
+        let original = model.marks
+        markup.perform(.styleChange(began: true))
+        markup.perform(.size(26))
+        markup.perform(.size(32))
+        markup.perform(.styleChange(began: false))
+        XCTAssertEqual(markup.editor.selected?.size, 32)
+        markup.perform(.undo)
+        XCTAssertEqual(model.marks, original)
+        XCTAssertEqual(model.undoLabel, "screenshot.tool.text")
+        markup.perform(.undo)
+        XCTAssertTrue(model.marks.isEmpty)
+        markup.perform(.redo)
+        XCTAssertEqual(model.marks, original)
+    }
+}
