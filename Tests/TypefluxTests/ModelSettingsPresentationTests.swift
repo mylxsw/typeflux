@@ -47,6 +47,42 @@ final class ModelSettingsPresentationTests: XCTestCase {
         XCTAssertTrue(none.unconfigured.isEmpty)
     }
 
+    func testLanguageGroupsCountOnlyUnconfiguredMoreProviders() {
+        let providers = [LLMRemoteProvider.trustedRouter, .infer, .openAI, .aimlAPI, .martllm, .hopscotch].map {
+            RegisteredProvider(id: $0.rawValue, name: $0.displayName, remote: $0)
+        } + [RegisteredProvider(id: "endpoint:example", name: "Infer")]
+        let expected: [LLMRemoteProvider?] = [.aimlAPI, .hopscotch, .infer, .martllm, .trustedRouter]
+
+        for count in 0...expected.count {
+            let configured = Set(expected.prefix(count))
+            let groups = ModelSettingsPresentation.languageGroups(providers, query: " \n ") {
+                configured.contains($0.remote)
+            }
+            XCTAssertEqual(groups.more.map(\.remote), Array(expected.dropFirst(count)))
+            XCTAssertEqual(Set(groups.connected.map(\.remote)), configured)
+            XCTAssertEqual(groups.unconfigured.map(\.id), ["openAI", "endpoint:example"])
+        }
+    }
+
+    func testLanguageSearchShowsMoreProvidersInTheirNormalGroup() {
+        let infer = RegisteredProvider(id: "infer", name: "Infer", remote: .infer, models: [
+            RegisteredModel(id: "example/model", name: "Example"),
+        ])
+        let providers = [
+            infer,
+            RegisteredProvider(id: "hopscotch", name: "Hopscotch", remote: .hopscotch),
+        ]
+
+        for query in [" INFeR ", "Example", "example/model"] {
+            let groups = ModelSettingsPresentation.languageGroups(providers, query: query) { _ in false }
+            XCTAssertEqual(groups.unconfigured, [infer])
+            XCTAssertTrue(groups.more.isEmpty)
+        }
+        let configured = ModelSettingsPresentation.languageGroups(providers, query: "infer") { _ in true }
+        XCTAssertEqual(configured.connected, [infer])
+        XCTAssertTrue(configured.more.isEmpty)
+    }
+
     func testEndpointLabelDropsSchemeAndTrailingSlashes() {
         XCTAssertEqual(
             ModelSettingsPresentation.endpointLabel("https://squirrel.aicode.cc/v1/"),

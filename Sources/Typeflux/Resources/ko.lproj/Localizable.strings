@@ -1691,6 +1691,7 @@
 "models.addEndpoint" = "사용자 지정 제공업체 추가";
 "models.connected" = "연결됨";
 "models.notConfigured" = "설정되지 않음";
+"models.more" = "더 보기";
 "models.download" = "사용하려면 선택한 로컬 모델을 다운로드하세요";
 "models.googleCredentials" = "Google Cloud 인증이 필요합니다";
 "models.cloudConnection" = "Typeflux 계정을 사용합니다. 사용 가능한 모델은 클라우드 서비스에서 관리합니다.";
