@@ -128,6 +128,7 @@ final class LLMRemoteProviderTests: XCTestCase {
                 .gemini,
                 .groq,
                 .hopscotch,
+                .infer,
                 .kimi,
                 .minimax,
                 .openAI,
@@ -346,6 +347,34 @@ extension LLMRemoteProviderTests {
         XCTAssertEqual(LLMRemoteProvider.defaultProvider, .openAI)
         XCTAssertFalse(OnboardingLLMProvider.primaryOrder.contains(.remote(.hopscotch)))
         XCTAssertTrue(OnboardingLLMProvider.moreProviders.contains(.remote(.hopscotch)))
+    }
+
+    func testInferUsesOpenAICompatibleEndpoint() {
+        XCTAssertEqual(LLMRemoteProvider.infer.defaultBaseURL, "https://infer.flow7.org/v1")
+        XCTAssertEqual(LLMRemoteProvider.infer.apiStyle, .openAICompatible)
+        XCTAssertEqual(LLMRemoteProvider.infer.displayName, "Infer")
+        XCTAssertFalse(LLMRemoteProvider.infer.supportsNativeStructuredOutput)
+        XCTAssertEqual(LLMRemoteProvider(rawValue: "infer"), .infer)
+    }
+
+    func testInferSuggestedModelsUseRouteQualifiedIDs() {
+        let models = LLMRemoteProvider.infer.suggestedModels
+        XCTAssertEqual(LLMRemoteProvider.infer.defaultModel, "infer/claude-sonnet-5-6:low-cost")
+        XCTAssertEqual(Set(models).count, models.count)
+        XCTAssertTrue(models.allSatisfy { $0.hasPrefix("infer/") && $0.hasSuffix(":low-cost") })
+        XCTAssertTrue(LLMRemoteProvider.custom.suggestedModels.contains("infer/claude-sonnet-5-6:low-cost"))
+    }
+
+    func testInferMapsToItsOwnStudioProvider() {
+        XCTAssertEqual(LLMRemoteProvider.infer.studioProviderID, .infer)
+        XCTAssertEqual(LLMRemoteProvider.from(providerID: .infer), .infer)
+        XCTAssertEqual(StudioModelProviderID.infer.domain, .llm)
+    }
+
+    func testAddingInferKeepsDefaultsAndPrimaryOnboardingOrder() {
+        XCTAssertEqual(LLMRemoteProvider.defaultProvider, .openAI)
+        XCTAssertFalse(OnboardingLLMProvider.primaryOrder.contains(.remote(.infer)))
+        XCTAssertTrue(OnboardingLLMProvider.moreProviders.contains(.remote(.infer)))
     }
 
     func testOpenAISuggestedModelsNotEmpty() {

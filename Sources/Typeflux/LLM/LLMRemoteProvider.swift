@@ -33,6 +33,7 @@ enum LLMRemoteProvider: String, CaseIterable, Codable {
     case openRouter
     case aimlAPI
     case hopscotch
+    case infer
     case openAI
     case anthropic
     case gemini
@@ -80,6 +81,8 @@ enum LLMRemoteProvider: String, CaseIterable, Codable {
             "AI/ML API"
         case .hopscotch:
             "Hopscotch"
+        case .infer:
+            "Infer"
         case .openAI:
             "OpenAI"
         case .anthropic:
@@ -116,7 +119,7 @@ enum LLMRemoteProvider: String, CaseIterable, Codable {
         case .gemini:
             .gemini
         case .typefluxCloud, .freeModel, .custom, .openRouter, .aimlAPI, .hopscotch, .openAI, .deepSeek, .kimi, .qwen,
-             .zhipu, .minimax, .grok, .groq, .xiaomi, .openCodeZen, .openCodeGo:
+             .zhipu, .minimax, .grok, .groq, .xiaomi, .openCodeZen, .openCodeGo, .infer:
             .openAICompatible
         }
     }
@@ -135,6 +138,8 @@ enum LLMRemoteProvider: String, CaseIterable, Codable {
             "https://api.aimlapi.com/v1"
         case .hopscotch:
             "https://api.hopscotchlabs.ai/v1"
+        case .infer:
+            "https://infer.flow7.org/v1"
         case .openAI:
             "https://api.openai.com/v1"
         case .anthropic:
@@ -258,6 +263,17 @@ enum LLMRemoteProvider: String, CaseIterable, Codable {
                 "anthropic/claude-sonnet-5-5",
                 "anthropic/claude-haiku-5-5"
             ]
+        case .infer:
+            // Model IDs from https://infer.flow7.org/api/public/catalog, as infer/<model>:<route>.
+            // The low-cost route of each model; :balanced, :stable and :official also work.
+            return [
+                "infer/claude-sonnet-5-6:low-cost",
+                "infer/claude-opus-5-6:low-cost",
+                "infer/claude-fable-5-2:low-cost",
+                "infer/gpt-6.3-astra:low-cost",
+                "infer/gpt-6.2-sol:low-cost",
+                "infer/grok-4.7:low-cost"
+            ]
         case .openAI:
             return [
                 "gpt-5.4",
@@ -374,7 +390,7 @@ enum LLMRemoteProvider: String, CaseIterable, Codable {
         case .openAI, .gemini:
             true
         case .typefluxCloud, .freeModel, .custom, .openRouter, .aimlAPI, .hopscotch, .anthropic, .deepSeek, .kimi,
-             .qwen, .zhipu, .minimax, .grok, .groq, .xiaomi, .openCodeZen, .openCodeGo:
+             .qwen, .zhipu, .minimax, .grok, .groq, .xiaomi, .openCodeZen, .openCodeGo, .infer:
             false
         }
     }
@@ -393,6 +409,8 @@ enum LLMRemoteProvider: String, CaseIterable, Codable {
             .aimlAPI
         case .hopscotch:
             .hopscotch
+        case .infer:
+            .infer
         case .openAI:
             .openAI
         case .anthropic:
@@ -436,6 +454,8 @@ enum LLMRemoteProvider: String, CaseIterable, Codable {
             .aimlAPI
         case .hopscotch:
             .hopscotch
+        case .infer:
+            .infer
         case .openAI:
             .openAI
         case .anthropic:
