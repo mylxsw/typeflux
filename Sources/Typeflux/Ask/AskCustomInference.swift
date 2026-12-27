@@ -112,6 +112,9 @@ struct AskCustomInference: AskModelCompleting {
         if !key.isEmpty {
             request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
         }
+        for (field, value) in LLMRemoteProvider.appHeaders(for: url) {
+            request.setValue(value, forHTTPHeaderField: field)
+        }
         return try await AskReasoningRequest.send(body, allowRetry: !bounded) { body in
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
             return try await send(request, onUsage: onUsage, onProgress: onProgress)

@@ -135,6 +135,7 @@ final class LLMRemoteProviderTests: XCTestCase {
                 .openCodeZen,
                 .openRouter,
                 .qwen,
+                .trustedRouter,
                 .grok,
                 .xiaomi,
                 .zhipu,
@@ -346,6 +347,33 @@ extension LLMRemoteProviderTests {
         XCTAssertEqual(LLMRemoteProvider.defaultProvider, .openAI)
         XCTAssertFalse(OnboardingLLMProvider.primaryOrder.contains(.remote(.hopscotch)))
         XCTAssertTrue(OnboardingLLMProvider.moreProviders.contains(.remote(.hopscotch)))
+    }
+
+    func testTrustedRouterUsesOpenAICompatibleEndpoint() {
+        XCTAssertEqual(LLMRemoteProvider.trustedRouter.defaultBaseURL, "https://api.trustedrouter.com/v1")
+        XCTAssertEqual(LLMRemoteProvider.trustedRouter.apiStyle, .openAICompatible)
+        XCTAssertEqual(LLMRemoteProvider.trustedRouter.displayName, "TrustedRouter")
+        XCTAssertFalse(LLMRemoteProvider.trustedRouter.supportsNativeStructuredOutput)
+        XCTAssertEqual(LLMRemoteProvider(rawValue: "trustedRouter"), .trustedRouter)
+    }
+
+    func testTrustedRouterSuggestedModelsUseCatalogIDs() {
+        let models = LLMRemoteProvider.trustedRouter.suggestedModels
+        XCTAssertEqual(LLMRemoteProvider.trustedRouter.defaultModel, "deepseek/deepseek-v4-flash")
+        XCTAssertEqual(Set(models).count, models.count)
+        XCTAssertTrue(models.allSatisfy { $0.split(separator: "/", maxSplits: 1).count == 2 })
+    }
+
+    func testTrustedRouterMapsToItsOwnStudioProvider() {
+        XCTAssertEqual(LLMRemoteProvider.trustedRouter.studioProviderID, .trustedRouter)
+        XCTAssertEqual(LLMRemoteProvider.from(providerID: .trustedRouter), .trustedRouter)
+        XCTAssertEqual(StudioModelProviderID.trustedRouter.domain, .llm)
+    }
+
+    func testAddingTrustedRouterKeepsDefaultsAndPrimaryOnboardingOrder() {
+        XCTAssertEqual(LLMRemoteProvider.defaultProvider, .openAI)
+        XCTAssertFalse(OnboardingLLMProvider.primaryOrder.contains(.remote(.trustedRouter)))
+        XCTAssertTrue(OnboardingLLMProvider.moreProviders.contains(.remote(.trustedRouter)))
     }
 
     func testOpenAISuggestedModelsNotEmpty() {

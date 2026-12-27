@@ -47,6 +47,31 @@ final class ModelProtocolHTTPTests: XCTestCase {
         }
     }
 
+    func testTrustedRouterChatNamesTheAppAndReadsItsCatalog() async throws {
+        let session = AskThinkingCaptureProtocol.session
+        for (baseURL, title) in [(LLMRemoteProvider.trustedRouter.defaultBaseURL, "Typeflux"),
+                                 (LLMRemoteProvider.openRouter.defaultBaseURL, nil)] {
+            _ = try await AskCustomInference(session: session).complete(
+                profile: .init(name: "Gateway", baseURL: baseURL, model: "m"), key: "key",
+                payload: #"{"messages":[{"role":"user","content":"Hello"}]}"#
+            )
+            let request = try XCTUnwrap(AskThinkingCaptureProtocol.requests.last)
+            XCTAssertEqual(request.value(forHTTPHeaderField: "X-Title"), title)
+        }
+
+        AskThinkingCaptureProtocol.reply = #"{"object":"list","data":[{"id":"z-ai/glm-5.3","name":"GLM 5.3","context_length":1048576,"architecture":{"input_modalities":["text","image"]},"top_provider":{"context_length":1048576,"max_completion_tokens":null}}]}"#
+        let remote = LLMRemoteProvider.trustedRouter
+        let models = try await HTTPProviderModelCatalog(session: session).models(
+            provider: .init(id: remote.rawValue, name: remote.displayName, remote: remote),
+            connection: .init(provider: remote, baseURL: remote.defaultBaseURL, model: "", apiKey: "key")
+        )
+        XCTAssertEqual(AskThinkingCaptureProtocol.requests.last?.url?.absoluteString,
+                       "https://api.trustedrouter.com/v1/models")
+        XCTAssertEqual(models.map(\.id), ["z-ai/glm-5.3"])
+        XCTAssertEqual(models.first?.vision, true)
+        XCTAssertEqual(models.first?.contextWindowTokens, 1_048_576)
+    }
+
     func testCatalogUsesSelectedProtocolForCustomProvider() async throws {
         AskThinkingCaptureProtocol.reply = #"{"data":[{"id":"claude","display_name":"Claude"}],"has_more":false}"#
         let catalog = HTTPProviderModelCatalog(session: AskThinkingCaptureProtocol.session)

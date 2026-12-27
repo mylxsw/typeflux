@@ -210,6 +210,20 @@ extension LLMConnectionResolverTests {
         XCTAssertEqual(connection.model, "llama3")
     }
 
+    func testOnlyTrustedRouterReceivesTheAppTitle() throws {
+        for provider in LLMRemoteProvider.allCases where !provider.defaultBaseURL.isEmpty {
+            let connection = try LLMConnectionResolver.resolve(
+                provider: provider, baseURL: provider.defaultBaseURL, model: "m", apiKey: "key"
+            )
+            XCTAssertEqual(connection.headers(for: .modelSetup)["X-Title"],
+                           provider == .trustedRouter ? "Typeflux" : nil, "\(provider)")
+        }
+        let moved = try LLMConnectionResolver.resolve(
+            provider: .trustedRouter, baseURL: "https://gateway.example.invalid/v1", model: "m", apiKey: "key"
+        )
+        XCTAssertTrue(moved.additionalHeaders.isEmpty)
+    }
+
     func testTypefluxCloudHeadersIncludeScenario() throws {
         let connection = try ResolvedLLMConnection(
             provider: .typefluxCloud,
