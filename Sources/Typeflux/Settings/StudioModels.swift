@@ -368,6 +368,7 @@ enum StudioModelProviderID: String, CaseIterable, Identifiable {
     case openRouter
     case aimlAPI
     case hopscotch
+    case martllm
     case openAI
     case anthropic
     case gemini
@@ -391,8 +392,9 @@ enum StudioModelProviderID: String, CaseIterable, Identifiable {
         case .appleSpeech, .localSTT, .freeSTT, .whisperAPI, .multimodalLLM, .aliCloud, .doubaoRealtime,
              .googleCloud, .groqSTT, .soniox, .typefluxOfficial:
             .stt
-        case .typefluxCloud, .ollama, .freeModel, .customLLM, .openRouter, .aimlAPI, .hopscotch, .openAI, .anthropic,
-             .gemini, .deepSeek, .kimi, .qwen, .zhipu, .minimax, .grok, .xiaomi, .groq, .openCodeZen, .openCodeGo:
+        case .typefluxCloud, .ollama, .freeModel, .customLLM, .openRouter, .aimlAPI, .hopscotch, .martllm, .openAI,
+             .anthropic, .gemini, .deepSeek, .kimi, .qwen, .zhipu, .minimax, .grok, .xiaomi, .groq, .openCodeZen,
+             .openCodeGo:
             .llm
         }
     }
