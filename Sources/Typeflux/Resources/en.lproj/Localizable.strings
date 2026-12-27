@@ -1701,6 +1701,7 @@
 "models.addEndpoint" = "Add custom provider";
 "models.connected" = "Connected";
 "models.notConfigured" = "Not configured";
+"models.more" = "More";
 "models.download" = "Download the selected local model to use";
 "models.googleCredentials" = "Google Cloud authorization is required";
 "models.cloudConnection" = "Uses your Typeflux account. Model availability is managed by the cloud service.";

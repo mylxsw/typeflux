@@ -24,5 +24,7 @@ struct ModelProviderRow: View {
                           level: row.available ? .success : .neutral)
             TFChevron()
         }
+        .accessibilityIdentifier("models.providers.\(row.id)")
+        .accessibilityAction { action() }
     }
 }
