@@ -369,6 +369,7 @@ enum StudioModelProviderID: String, CaseIterable, Identifiable {
     case aimlAPI
     case hopscotch
     case martllm
+    case infer
     case openAI
     case anthropic
     case gemini
@@ -394,7 +395,7 @@ enum StudioModelProviderID: String, CaseIterable, Identifiable {
             .stt
         case .typefluxCloud, .ollama, .freeModel, .customLLM, .openRouter, .aimlAPI, .hopscotch, .martllm, .openAI,
              .anthropic, .gemini, .deepSeek, .kimi, .qwen, .zhipu, .minimax, .grok, .xiaomi, .groq, .openCodeZen,
-             .openCodeGo:
+             .openCodeGo, .infer:
             .llm
         }
     }
