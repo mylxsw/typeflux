@@ -16,9 +16,20 @@ import Foundation
 /// plus common Ollama tags.
 enum ModelVisionCatalog {
     static func vision(forModelID id: String) -> Bool? {
+        if inferRouteWithoutImages(id) { return false }
         let name = normalized(id)
         guard !name.isEmpty else { return nil }
         return rules.first { $0.pattern.firstMatch(in: name, range: NSRange(name.startIndex..., in: name)) != nil }?.vision
+    }
+
+    /// Infer IDs are `infer/<model>:<route>`. Its public catalog
+    /// (https://infer.flow7.org/api/public/catalog) lists image input off on the
+    /// `low-cost`, `balanced` and `stable` routes, so the model name says nothing
+    /// there; `:official` routes fall through to the name rules.
+    private static func inferRouteWithoutImages(_ id: String) -> Bool {
+        let value = id.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard value.hasPrefix("infer/") else { return false }
+        return [":low-cost", ":balanced", ":stable"].contains { value.hasSuffix($0) }
     }
 
     /// Lowercased last path component, so `openai/gpt-4o`, `accounts/fireworks/models/qwen2p5-vl-32b`
