@@ -119,7 +119,7 @@ enum LLMConnectionResolver {
             baseURL: url,
             model: trimmedModel.isEmpty ? provider.defaultModel : trimmedModel,
             apiKey: apiKey,
-            additionalHeaders: [:], apiStyle: apiStyle
+            additionalHeaders: LLMRemoteProvider.appHeaders(for: url), apiStyle: apiStyle
         )
     }
 }

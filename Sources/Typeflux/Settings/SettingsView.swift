@@ -1828,7 +1828,8 @@ struct StudioView: View {
                 .toggleStyle(.switch)
 
             case .freeModel, .customLLM, .openRouter, .aimlAPI, .hopscotch, .martllm, .openAI, .anthropic, .gemini,
-                 .deepSeek, .kimi, .qwen, .zhipu, .minimax, .grok, .groq, .xiaomi, .openCodeZen, .openCodeGo, .infer:
+                 .deepSeek, .kimi, .qwen, .zhipu, .minimax, .grok, .groq, .xiaomi, .openCodeZen, .openCodeGo, .infer,
+                 .trustedRouter:
                 llmRemoteProviderForm
 
             case .typefluxCloud:
@@ -2206,7 +2207,7 @@ struct StudioView: View {
             !viewModel.llmModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 && FreeLLMModelRegistry.resolve(modelName: viewModel.llmModel) != nil
         case .customLLM, .openRouter, .aimlAPI, .hopscotch, .martllm, .openAI, .anthropic, .gemini, .deepSeek, .kimi,
-             .qwen, .zhipu, .minimax, .grok, .groq, .xiaomi, .openCodeZen, .openCodeGo, .infer:
+             .qwen, .zhipu, .minimax, .grok, .groq, .xiaomi, .openCodeZen, .openCodeGo, .infer, .trustedRouter:
             !viewModel.llmAPIKey.isEmpty && !viewModel.llmBaseURL.isEmpty
                 && !viewModel.llmModel.isEmpty
         case .multimodalLLM:
@@ -2274,6 +2275,8 @@ struct StudioView: View {
             URL(string: "https://martllm.com/signup?ref=agent:typeflux&next=/dashboard/keys")
         case .infer:
             URL(string: "https://infer.flow7.org/app#/keys")
+        case .trustedRouter:
+            URL(string: "https://trustedrouter.com/console/api-keys?utm_source=typeflux")
         case .kimi:
             URL(string: "https://platform.moonshot.cn/console/api-keys")
         case .qwen:
@@ -2310,7 +2313,8 @@ struct StudioView: View {
         case .ollama:
             LLMProvider.ollama.displayName
         case .freeModel, .customLLM, .openRouter, .aimlAPI, .hopscotch, .martllm, .openAI, .anthropic, .gemini,
-             .deepSeek, .kimi, .qwen, .zhipu, .minimax, .grok, .groq, .xiaomi, .openCodeZen, .openCodeGo, .infer:
+             .deepSeek, .kimi, .qwen, .zhipu, .minimax, .grok, .groq, .xiaomi, .openCodeZen, .openCodeGo, .infer,
+             .trustedRouter:
             focusedLLMRemoteProvider?.displayName ?? LLMProvider.openAICompatible.displayName
         case .multimodalLLM:
             STTProvider.multimodalLLM.displayName

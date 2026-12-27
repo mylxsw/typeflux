@@ -131,6 +131,8 @@ struct ModelProviderIcon: View {
             "storefront"
         case .infer:
             "arrow.triangle.merge"
+        case .trustedRouter:
+            "lock.shield"
         case .openAI:
             "circle.hexagongrid"
         case .anthropic:
