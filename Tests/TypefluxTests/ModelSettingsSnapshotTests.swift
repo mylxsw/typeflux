@@ -7,6 +7,86 @@ import Testing
 @Suite("Model settings screenshots", .serialized, .exclusiveUIState)
 @MainActor
 struct ModelSettingsSnapshotTests {
+    @Test func moreProviders() async throws {
+        guard let path = ProcessInfo.processInfo.environment["TYPEFLUX_MODEL_MORE_SNAPSHOTS"] else { return }
+        let directory = URL(fileURLWithPath: path)
+        try await SettingsBehaviorTestSupport.withFixture { settings in
+            settings.appLanguage = .simplifiedChinese
+            settings.interfaceStyle = .classic
+            AppLocalization.shared.setLanguage(.simplifiedChinese)
+            let library = AskModelLibrary(defaults: settings.defaults, automaticallyLoadsCatalog: false)
+            for dark in [true, false] {
+                settings.appearanceMode = dark ? .dark : .light
+                let model = StudioViewModel(settingsStore: settings,
+                                            historyStore: FileHistoryStore(baseDir: directory.appendingPathComponent("history")),
+                                            initialSection: .models, localModelManager: FixtureLocalModels(), modelLibrary: library)
+                model.selectModelPageTab(.language)
+                let view = StudioView(viewModel: model)
+                    .environment(\.colorScheme, dark ? .dark : .light)
+                try await SettingsBehaviorTestSupport.withWindow(view, width: 1280, height: 640, nativeWindow: true) { window, host in
+                    window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+                    try await checkMoreProviders(model, window: window, host: host, directory: directory, dark: dark)
+                }
+            }
+        }
+    }
+
+    private func checkMoreProviders(_ model: StudioViewModel, window: NSWindow, host: NSView,
+                                    directory: URL, dark: Bool) async throws {
+        typealias Support = SettingsBehaviorTestSupport
+        let moreID = "models.providers.more"
+        let providerIDs = ["aimlAPI", "hopscotch", "infer", "martllm", "trustedRouter"].map { "models.providers." + $0 }
+        func element(_ id: String) -> Support.Element? {
+            Support.elements(in: host).first { $0.value("accessibilityIdentifier") as? String == id }
+        }
+        func scrollViews(_ view: NSView) -> [NSScrollView] {
+            ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrollViews)
+        }
+        let scroll = try #require(scrollViews(host).first { ($0.documentView?.bounds.height ?? 0) > $0.contentSize.height })
+        let document = try #require(scroll.documentView)
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: max(0, document.bounds.height - scroll.contentSize.height)))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        try await Support.wait("collapsed More row") { element(moreID)?.text == "已收起" }
+        let more = try #require(element(moreID))
+        #expect(more.label == "更多, 5 项")
+        #expect(providerIDs.allSatisfy { element($0) == nil })
+        if dark { try Support.snapshotContent(host, name: "01-more-collapsed-macos", directory: directory) }
+
+        try more.press()
+        func allVisible() -> Bool {
+            host.layoutSubtreeIfNeeded()
+            let viewport = window.convertToScreen(scroll.contentView.convert(scroll.contentView.bounds, to: nil))
+            return ([moreID] + providerIDs).allSatisfy { id in
+                guard let frame = element(id)?.frame, !frame.isEmpty else { return false }
+                return viewport.insetBy(dx: -1, dy: -1).contains(frame)
+            }
+        }
+        try await Task.sleep(for: .milliseconds(410))
+        try await Support.wait("More and all five rows within the viewport after animation") { allVisible() }
+        if dark { try Support.snapshotContent(host, name: "02-more-expanded-macos", directory: directory) }
+        let expandedOffset = scroll.contentView.bounds.origin
+        try #require(element("models.providers.infer")).press()
+        try await Support.wait("Infer detail") {
+            model.selectedLanguageProviderID == "infer" && element("models.provider.back") != nil
+        }
+        try #require(element("models.provider.back")).press()
+        try await Support.wait("restored expanded list") {
+            model.selectedLanguageProviderID == nil && element(moreID)?.text == "已展开"
+        }
+        #expect(scroll.contentView.bounds.origin == expandedOffset)
+        #expect(allVisible())
+
+        model.modelSearchQuery = "Infer"
+        try await Support.wait("ungrouped Infer search result") {
+            element(moreID) == nil && element("models.providers.infer") != nil
+        }
+        if !dark { try Support.snapshotContent(host, name: "03-more-search-macos", directory: directory) }
+        model.modelSearchQuery = ""
+        try await Support.wait("restored disclosure state") { element(moreID)?.text == "已展开" }
+        try #require(element(moreID)).press()
+        try await Support.wait("collapsed provider rows") { providerIDs.allSatisfy { element($0) == nil } }
+    }
+
     @Test func screenshots() async throws {
         guard let directory = ProcessInfo.processInfo.environment["TYPEFLUX_MODEL_SNAPSHOTS"] else { return }
         let root = URL(fileURLWithPath: directory)

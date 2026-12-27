@@ -2,6 +2,20 @@ import Foundation
 
 /// Pure presentation rules for the model settings page, kept out of SwiftUI so they stay testable.
 enum ModelSettingsPresentation {
+    struct LanguageGroups {
+        let connected: [RegisteredProvider]
+        let unconfigured: [RegisteredProvider]
+        let more: [RegisteredProvider]
+    }
+
+    private static let moreProviders: Set<LLMRemoteProvider> = [
+        .aimlAPI, .hopscotch, .infer, .martllm, .trustedRouter
+    ]
+
+    static func isSearching(_ query: String) -> Bool {
+        !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     /// Case-insensitive match against any search term. An empty query matches everything.
     static func matches(_ query: String, terms: [String]) -> Bool {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -18,6 +32,30 @@ enum ModelSettingsPresentation {
     ) -> (connected: [Item], unconfigured: [Item]) {
         let visible = items.filter { matches(query, terms: searchTerms($0)) }
         return (visible.filter(isAvailable), visible.filter { !isAvailable($0) })
+    }
+
+    /// Only unconfigured providers are eligible. Search results always use the main list.
+    static func languageGroups(
+        _ providers: [RegisteredProvider],
+        query: String,
+        isAvailable: (RegisteredProvider) -> Bool
+    ) -> LanguageGroups {
+        let groups = partition(providers, query: query, isAvailable: isAvailable) {
+            [$0.name] + $0.configurationModels.flatMap { [$0.name, $0.id] }
+        }
+        guard !isSearching(query) else {
+            return LanguageGroups(connected: groups.connected, unconfigured: groups.unconfigured, more: [])
+        }
+
+        let isInMore: (RegisteredProvider) -> Bool = { $0.remote.map(moreProviders.contains) ?? false }
+        let more = groups.unconfigured.filter(isInMore).sorted {
+            $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+        }
+        return LanguageGroups(
+            connected: groups.connected,
+            unconfigured: groups.unconfigured.filter { !isInMore($0) },
+            more: more
+        )
     }
 
     /// Host and path of an endpoint without the scheme, e.g. `api.example.com/v1`.
