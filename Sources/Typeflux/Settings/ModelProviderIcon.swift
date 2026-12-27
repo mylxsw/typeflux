@@ -129,6 +129,8 @@ struct ModelProviderIcon: View {
             "arrow.triangle.swap"
         case .martllm:
             "storefront"
+        case .infer:
+            "arrow.triangle.merge"
         case .openAI:
             "circle.hexagongrid"
         case .anthropic:

@@ -445,6 +445,7 @@ extension OnboardingLLMModel {
         case .aimlAPI: return URL(string: "https://aimlapi.com/app/keys")
         case .hopscotch: return URL(string: "https://platform.hopscotchlabs.ai/keys")
         case .martllm: return URL(string: "https://martllm.com/signup?ref=agent:typeflux&next=/dashboard/keys")
+        case .infer: return URL(string: "https://infer.flow7.org/app#/keys")
         case .kimi: return URL(string: "https://platform.moonshot.cn/console/api-keys")
         case .qwen: return URL(string: "https://dashscope.console.aliyun.com/apiKey")
         case .zhipu: return URL(string: "https://open.bigmodel.cn/usercenter/proj-mgmt/apikey")
