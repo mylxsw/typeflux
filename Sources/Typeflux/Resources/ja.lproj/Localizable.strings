@@ -940,6 +940,7 @@
 "settings.models.card.martllm.summary" = "1 つの MartLLM キーで、DeepSeek、Google、Z.ai、Moonshot、Qwen などのチャットモデルを OpenAI 互換エンドポイント経由で利用します。モデル ID は maker/model 形式で指定します。";
 "settings.models.card.infer.summary" = "1 つの Infer キーで、Anthropic、OpenAI、xAI などのチャットモデルを OpenAI 互換 API 経由で利用します。モデル ID は infer/<model>:<route> 形式で、route は low-cost、balanced、stable、official のいずれかです。";
 "settings.models.card.trustedRouter.summary" = "1 つの TrustedRouter キーで、Anthropic、OpenAI、Google、DeepSeek、Qwen などのチャットモデルを、アテステーション済みゲートウェイを備えた OpenAI 互換ルーター経由で利用します。";
+"settings.models.card.haryai.summary" = "1 つの HaryAI キーで、DeepSeek、Anthropic、OpenAI、Moonshot AI、MiniMax のチャットモデルを、前払い制の OpenAI 互換サードパーティゲートウェイ経由で利用します。";
 "settings.models.card.openAI.summary" = "固定エンドポイントと組み込みのモデル提案を備えた OpenAI でホストされるモデル。";
 "settings.models.card.anthropic.summary" = "Claude は、簡略化された API キー設定を使用して、Anthropic のネイティブ メッセージ API を通じてモデル化します。";
 "settings.models.card.gemini.summary" = "Gemini は、Google のネイティブ生成言語 API を介してモデル化します。";
