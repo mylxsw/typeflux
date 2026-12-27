@@ -939,6 +939,7 @@
 "settings.models.card.hopscotch.summary" = "하나의 Hopscotch 키로 Z.ai, Google, Anthropic 등의 채팅 모델을 OpenAI 호환 라우터를 통해 사용합니다. 모델 ID는 provider/model 형식으로 지정합니다.";
 "settings.models.card.martllm.summary" = "하나의 MartLLM 키로 DeepSeek, Google, Z.ai, Moonshot, Qwen 등의 채팅 모델을 OpenAI 호환 엔드포인트를 통해 사용합니다. 모델 ID는 maker/model 형식으로 지정합니다.";
 "settings.models.card.infer.summary" = "하나의 Infer 키로 Anthropic, OpenAI, xAI 등의 채팅 모델을 OpenAI 호환 API를 통해 사용합니다. 모델 ID는 infer/<model>:<route> 형식이며, route는 low-cost, balanced, stable, official 중 하나입니다.";
+"settings.models.card.trustedRouter.summary" = "하나의 TrustedRouter 키로 Anthropic, OpenAI, Google, DeepSeek, Qwen 등의 채팅 모델을 원격 증명된 게이트웨이를 갖춘 OpenAI 호환 라우터를 통해 사용합니다.";
 "settings.models.card.openAI.summary" = "고정된 엔드포인트와 내장된 모델 제안을 갖춘 OpenAI 호스팅 모델입니다.";
 "settings.models.card.anthropic.summary" = "Claude는 단순화된 API 키 설정을 사용하여 Anthropic의 기본 메시지 API을 통해 모델을 만듭니다.";
 "settings.models.card.gemini.summary" = "Gemini는 Google의 기본 생성 언어 API을(를) 통해 모델을 만듭니다.";

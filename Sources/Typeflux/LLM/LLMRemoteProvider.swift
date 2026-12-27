@@ -35,6 +35,7 @@ enum LLMRemoteProvider: String, CaseIterable, Codable {
     case hopscotch
     case martllm
     case infer
+    case trustedRouter
     case openAI
     case anthropic
     case gemini
@@ -86,6 +87,8 @@ enum LLMRemoteProvider: String, CaseIterable, Codable {
             "MartLLM"
         case .infer:
             "Infer"
+        case .trustedRouter:
+            "TrustedRouter"
         case .openAI:
             "OpenAI"
         case .anthropic:
@@ -122,7 +125,7 @@ enum LLMRemoteProvider: String, CaseIterable, Codable {
         case .gemini:
             .gemini
         case .typefluxCloud, .freeModel, .custom, .openRouter, .aimlAPI, .hopscotch, .martllm, .openAI, .deepSeek,
-             .kimi, .qwen, .zhipu, .minimax, .grok, .groq, .xiaomi, .openCodeZen, .openCodeGo, .infer:
+             .kimi, .qwen, .zhipu, .minimax, .grok, .groq, .xiaomi, .openCodeZen, .openCodeGo, .infer, .trustedRouter:
             .openAICompatible
         }
     }
@@ -145,6 +148,8 @@ enum LLMRemoteProvider: String, CaseIterable, Codable {
             "https://api.martllm.com/v1"
         case .infer:
             "https://infer.flow7.org/v1"
+        case .trustedRouter:
+            "https://api.trustedrouter.com/v1"
         case .openAI:
             "https://api.openai.com/v1"
         case .anthropic:
@@ -290,6 +295,30 @@ enum LLMRemoteProvider: String, CaseIterable, Codable {
                 "infer/gpt-6.2-sol:low-cost",
                 "infer/grok-4.7:low-cost"
             ]
+        case .trustedRouter:
+            // IDs from GET https://api.trustedrouter.com/v1/models; every entry lists tool calls.
+            return [
+                "deepseek/deepseek-v4-flash",
+                "deepseek/deepseek-v4-pro",
+                "anthropic/claude-opus-5.6",
+                "anthropic/claude-sonnet-5.6",
+                "anthropic/claude-haiku-5.5",
+                "openai/gpt-6.2-sol",
+                "openai/gpt-5.4-mini",
+                "google/gemini-4-neon",
+                "google/gemini-3.8-flash",
+                "x-ai/grok-4.7",
+                "qwen/qwen4-max",
+                "qwen/qwen3.8-27b",
+                "moonshotai/kimi-k3",
+                "z-ai/glm-5.3",
+                "z-ai/glm-5.3-flash",
+                "mistralai/mistral-large-4",
+                "minimax/minimax-m4",
+                "meta-llama/llama-4-maverick",
+                "trustedrouter/auto",
+                "trustedrouter/verified"
+            ]
         case .openAI:
             return [
                 "gpt-5.4",
@@ -401,12 +430,17 @@ enum LLMRemoteProvider: String, CaseIterable, Codable {
         suggestedModels.first ?? ""
     }
 
+    /// Names this app to TrustedRouter. Goes by host, so no other endpoint receives it.
+    static func appHeaders(for url: URL) -> [String: String] {
+        url.host?.lowercased() == "api.trustedrouter.com" ? ["X-Title": "Typeflux"] : [:]
+    }
+
     var supportsNativeStructuredOutput: Bool {
         switch self {
         case .openAI, .gemini:
             true
         case .typefluxCloud, .freeModel, .custom, .openRouter, .aimlAPI, .hopscotch, .martllm, .anthropic, .deepSeek,
-             .kimi, .qwen, .zhipu, .minimax, .grok, .groq, .xiaomi, .openCodeZen, .openCodeGo, .infer:
+             .kimi, .qwen, .zhipu, .minimax, .grok, .groq, .xiaomi, .openCodeZen, .openCodeGo, .infer, .trustedRouter:
             false
         }
     }
@@ -429,6 +463,8 @@ enum LLMRemoteProvider: String, CaseIterable, Codable {
             .martllm
         case .infer:
             .infer
+        case .trustedRouter:
+            .trustedRouter
         case .openAI:
             .openAI
         case .anthropic:
@@ -476,6 +512,8 @@ enum LLMRemoteProvider: String, CaseIterable, Codable {
             .martllm
         case .infer:
             .infer
+        case .trustedRouter:
+            .trustedRouter
         case .openAI:
             .openAI
         case .anthropic:
