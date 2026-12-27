@@ -1829,7 +1829,7 @@ struct StudioView: View {
 
             case .freeModel, .customLLM, .openRouter, .aimlAPI, .hopscotch, .martllm, .openAI, .anthropic, .gemini,
                  .deepSeek, .kimi, .qwen, .zhipu, .minimax, .grok, .groq, .xiaomi, .openCodeZen, .openCodeGo, .infer,
-                 .trustedRouter:
+                 .trustedRouter, .haryai:
                 llmRemoteProviderForm
 
             case .typefluxCloud:
@@ -2207,7 +2207,8 @@ struct StudioView: View {
             !viewModel.llmModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 && FreeLLMModelRegistry.resolve(modelName: viewModel.llmModel) != nil
         case .customLLM, .openRouter, .aimlAPI, .hopscotch, .martllm, .openAI, .anthropic, .gemini, .deepSeek, .kimi,
-             .qwen, .zhipu, .minimax, .grok, .groq, .xiaomi, .openCodeZen, .openCodeGo, .infer, .trustedRouter:
+             .qwen, .zhipu, .minimax, .grok, .groq, .xiaomi, .openCodeZen, .openCodeGo, .infer, .trustedRouter,
+             .haryai:
             !viewModel.llmAPIKey.isEmpty && !viewModel.llmBaseURL.isEmpty
                 && !viewModel.llmModel.isEmpty
         case .multimodalLLM:
@@ -2277,6 +2278,8 @@ struct StudioView: View {
             URL(string: "https://infer.flow7.org/app#/keys")
         case .trustedRouter:
             URL(string: "https://trustedrouter.com/console/api-keys?utm_source=typeflux")
+        case .haryai:
+            URL(string: "https://haryai.com/en/dashboard")
         case .kimi:
             URL(string: "https://platform.moonshot.cn/console/api-keys")
         case .qwen:
@@ -2314,7 +2317,7 @@ struct StudioView: View {
             LLMProvider.ollama.displayName
         case .freeModel, .customLLM, .openRouter, .aimlAPI, .hopscotch, .martllm, .openAI, .anthropic, .gemini,
              .deepSeek, .kimi, .qwen, .zhipu, .minimax, .grok, .groq, .xiaomi, .openCodeZen, .openCodeGo, .infer,
-             .trustedRouter:
+             .trustedRouter, .haryai:
             focusedLLMRemoteProvider?.displayName ?? LLMProvider.openAICompatible.displayName
         case .multimodalLLM:
             STTProvider.multimodalLLM.displayName

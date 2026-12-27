@@ -127,6 +127,7 @@ final class LLMRemoteProviderTests: XCTestCase {
                 .freeModel,
                 .gemini,
                 .groq,
+                .haryai,
                 .hopscotch,
                 .infer,
                 .kimi,
@@ -432,6 +433,33 @@ extension LLMRemoteProviderTests {
         XCTAssertEqual(LLMRemoteProvider.defaultProvider, .openAI)
         XCTAssertFalse(OnboardingLLMProvider.primaryOrder.contains(.remote(.trustedRouter)))
         XCTAssertTrue(OnboardingLLMProvider.moreProviders.contains(.remote(.trustedRouter)))
+    }
+
+    func testHaryAIUsesOpenAICompatibleEndpoint() {
+        XCTAssertEqual(LLMRemoteProvider.haryai.defaultBaseURL, "https://api.haryai.com/v1")
+        XCTAssertEqual(LLMRemoteProvider.haryai.apiStyle, .openAICompatible)
+        XCTAssertEqual(LLMRemoteProvider.haryai.displayName, "HaryAI")
+        XCTAssertFalse(LLMRemoteProvider.haryai.supportsNativeStructuredOutput)
+        XCTAssertEqual(LLMRemoteProvider(rawValue: "haryai"), .haryai)
+    }
+
+    func testHaryAISuggestedModelsUsePlainModelIDs() {
+        let models = LLMRemoteProvider.haryai.suggestedModels
+        XCTAssertEqual(LLMRemoteProvider.haryai.defaultModel, "deepseek-flash")
+        XCTAssertEqual(Set(models).count, models.count)
+        XCTAssertTrue(models.allSatisfy { !$0.contains("/") })
+    }
+
+    func testHaryAIMapsToItsOwnStudioProvider() {
+        XCTAssertEqual(LLMRemoteProvider.haryai.studioProviderID, .haryai)
+        XCTAssertEqual(LLMRemoteProvider.from(providerID: .haryai), .haryai)
+        XCTAssertEqual(StudioModelProviderID.haryai.domain, .llm)
+    }
+
+    func testAddingHaryAIKeepsDefaultsAndPrimaryOnboardingOrder() {
+        XCTAssertEqual(LLMRemoteProvider.defaultProvider, .openAI)
+        XCTAssertFalse(OnboardingLLMProvider.primaryOrder.contains(.remote(.haryai)))
+        XCTAssertTrue(OnboardingLLMProvider.moreProviders.contains(.remote(.haryai)))
     }
 
     func testOpenAISuggestedModelsNotEmpty() {

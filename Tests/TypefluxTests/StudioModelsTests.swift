@@ -203,7 +203,8 @@ final class StudioModelsTests: XCTestCase {
     func testLLMProvidersDomain() {
         let llmProviders: [StudioModelProviderID] = [
             .ollama, .freeModel, .customLLM, .openRouter, .aimlAPI, .hopscotch, .martllm, .openAI, .anthropic,
-            .gemini, .deepSeek, .kimi, .qwen, .zhipu, .minimax, .grok, .xiaomi, .infer, .trustedRouter
+            .gemini, .deepSeek, .kimi, .qwen, .zhipu, .minimax, .grok, .xiaomi, .infer, .trustedRouter,
+            .haryai
         ]
         for provider in llmProviders {
             XCTAssertEqual(provider.domain, .llm, "\(provider) should be in LLM domain")

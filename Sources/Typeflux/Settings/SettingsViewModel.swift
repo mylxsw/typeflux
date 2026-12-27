@@ -2833,7 +2833,7 @@ final class StudioViewModel: ObservableObject {
         switch focusedModelProvider {
         case .freeModel, .customLLM, .openRouter, .aimlAPI, .hopscotch, .martllm, .openAI, .anthropic, .gemini,
              .deepSeek, .kimi, .qwen, .zhipu, .minimax, .grok, .groq, .xiaomi, .openCodeZen, .openCodeGo, .infer,
-             .trustedRouter:
+             .trustedRouter, .haryai:
             let remoteProvider = LLMRemoteProvider.from(providerID: focusedModelProvider) ?? llmRemoteProvider
             settingsStore.setLLMBaseURL(llmBaseURL, for: remoteProvider)
             settingsStore.setLLMModel(llmModel, for: remoteProvider)
@@ -2915,7 +2915,7 @@ final class StudioViewModel: ObservableObject {
                         return (firstTokenDate, collected)
                     case .typefluxCloud, .freeModel, .customLLM, .openRouter, .aimlAPI, .hopscotch, .martllm, .openAI,
                          .anthropic, .gemini, .deepSeek, .kimi, .qwen, .zhipu, .minimax, .grok, .groq, .xiaomi,
-                         .openCodeZen, .openCodeGo, .infer, .trustedRouter:
+                         .openCodeZen, .openCodeGo, .infer, .trustedRouter, .haryai:
                         let connection = try await LLMConnectionTestResolver.resolve(
                             provider: capturedRemoteProvider,
                             baseURL: capturedBaseURL,

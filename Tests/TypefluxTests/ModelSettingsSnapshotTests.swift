@@ -35,7 +35,8 @@ struct ModelSettingsSnapshotTests {
                                     directory: URL, dark: Bool) async throws {
         typealias Support = SettingsBehaviorTestSupport
         let moreID = "models.providers.more"
-        let providerIDs = ["aimlAPI", "hopscotch", "infer", "martllm", "trustedRouter"].map { "models.providers." + $0 }
+        let providerIDs = ["aimlAPI", "haryai", "hopscotch", "infer", "martllm", "trustedRouter"]
+            .map { "models.providers." + $0 }
         func element(_ id: String) -> Support.Element? {
             Support.elements(in: host).first { $0.value("accessibilityIdentifier") as? String == id }
         }
@@ -48,7 +49,7 @@ struct ModelSettingsSnapshotTests {
         scroll.reflectScrolledClipView(scroll.contentView)
         try await Support.wait("collapsed More row") { element(moreID)?.text == "已收起" }
         let more = try #require(element(moreID))
-        #expect(more.label == "更多, 5 项")
+        #expect(more.label == "更多, 6 项")
         #expect(providerIDs.allSatisfy { element($0) == nil })
         if dark { try Support.snapshotContent(host, name: "01-more-collapsed-macos", directory: directory) }
 
@@ -62,7 +63,7 @@ struct ModelSettingsSnapshotTests {
             }
         }
         try await Task.sleep(for: .milliseconds(410))
-        try await Support.wait("More and all five rows within the viewport after animation") { allVisible() }
+        try await Support.wait("More and all six rows within the viewport after animation") { allVisible() }
         if dark { try Support.snapshotContent(host, name: "02-more-expanded-macos", directory: directory) }
         let expandedOffset = scroll.contentView.bounds.origin
         try #require(element("models.providers.infer")).press()

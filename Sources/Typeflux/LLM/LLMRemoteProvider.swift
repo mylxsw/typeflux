@@ -36,6 +36,7 @@ enum LLMRemoteProvider: String, CaseIterable, Codable {
     case martllm
     case infer
     case trustedRouter
+    case haryai
     case openAI
     case anthropic
     case gemini
@@ -89,6 +90,8 @@ enum LLMRemoteProvider: String, CaseIterable, Codable {
             "Infer"
         case .trustedRouter:
             "TrustedRouter"
+        case .haryai:
+            "HaryAI"
         case .openAI:
             "OpenAI"
         case .anthropic:
@@ -125,7 +128,8 @@ enum LLMRemoteProvider: String, CaseIterable, Codable {
         case .gemini:
             .gemini
         case .typefluxCloud, .freeModel, .custom, .openRouter, .aimlAPI, .hopscotch, .martllm, .openAI, .deepSeek,
-             .kimi, .qwen, .zhipu, .minimax, .grok, .groq, .xiaomi, .openCodeZen, .openCodeGo, .infer, .trustedRouter:
+             .kimi, .qwen, .zhipu, .minimax, .grok, .groq, .xiaomi, .openCodeZen, .openCodeGo, .infer, .trustedRouter,
+             .haryai:
             .openAICompatible
         }
     }
@@ -150,6 +154,8 @@ enum LLMRemoteProvider: String, CaseIterable, Codable {
             "https://infer.flow7.org/v1"
         case .trustedRouter:
             "https://api.trustedrouter.com/v1"
+        case .haryai:
+            "https://api.haryai.com/v1"
         case .openAI:
             "https://api.openai.com/v1"
         case .anthropic:
@@ -319,6 +325,16 @@ enum LLMRemoteProvider: String, CaseIterable, Codable {
                 "trustedrouter/auto",
                 "trustedrouter/verified"
             ]
+        case .haryai:
+            // Chat model IDs from https://haryai.com/en/docs/api; no vendor prefix.
+            return [
+                "deepseek-flash",
+                "claude-haiku-5-5",
+                "claude-sonnet-5-6",
+                "gpt-6-luna",
+                "gpt-6.2-sol",
+                "kimi-k3.1-pro"
+            ]
         case .openAI:
             return [
                 "gpt-5.4",
@@ -440,7 +456,8 @@ enum LLMRemoteProvider: String, CaseIterable, Codable {
         case .openAI, .gemini:
             true
         case .typefluxCloud, .freeModel, .custom, .openRouter, .aimlAPI, .hopscotch, .martllm, .anthropic, .deepSeek,
-             .kimi, .qwen, .zhipu, .minimax, .grok, .groq, .xiaomi, .openCodeZen, .openCodeGo, .infer, .trustedRouter:
+             .kimi, .qwen, .zhipu, .minimax, .grok, .groq, .xiaomi, .openCodeZen, .openCodeGo, .infer, .trustedRouter,
+             .haryai:
             false
         }
     }
@@ -465,6 +482,8 @@ enum LLMRemoteProvider: String, CaseIterable, Codable {
             .infer
         case .trustedRouter:
             .trustedRouter
+        case .haryai:
+            .haryai
         case .openAI:
             .openAI
         case .anthropic:
@@ -514,6 +533,8 @@ enum LLMRemoteProvider: String, CaseIterable, Codable {
             .infer
         case .trustedRouter:
             .trustedRouter
+        case .haryai:
+            .haryai
         case .openAI:
             .openAI
         case .anthropic:
