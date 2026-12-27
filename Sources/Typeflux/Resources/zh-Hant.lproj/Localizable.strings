@@ -1698,6 +1698,7 @@
 "models.addEndpoint" = "新增自訂服務商";
 "models.connected" = "已連線";
 "models.notConfigured" = "未設定";
+"models.more" = "更多";
 "models.download" = "下載所選本地模型後可用";
 "models.googleCredentials" = "需要 Google Cloud 授權憑證";
 "models.cloudConnection" = "使用目前的 Typeflux 帳號連線，模型目錄由雲端提供。";

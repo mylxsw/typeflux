@@ -73,25 +73,42 @@ struct TFUndoBar: View {
 /// A quiet row inside a card that reveals rarely needed fields below it.
 struct TFDisclosureRow: View {
     let title: String
+    var count: Int?
     @Binding var isExpanded: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @FocusState private var isFocused: Bool
+    @State private var hovering = false
 
     var body: some View {
+        let countLabel = count.map { L("settings.list.itemCount", $0) }
         Button {
             isExpanded.toggle()
         } label: {
-            HStack(spacing: 6) {
+            HStack(spacing: count == nil ? 6 : 10) {
                 Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(count == nil ? TFColors.textSecondary : TFColors.textTertiary)
+                    .frame(width: count == nil ? nil : TFMetrics.iconTileSize)
                     .rotationEffect(.degrees(isExpanded ? 90 : 0))
-                    .animation(.easeOut(duration: 0.15), value: isExpanded)
-                Text(title).font(.system(size: 12.5, weight: .medium))
+                    .animation(reduceMotion ? nil : .easeOut(duration: count == nil ? 0.15 : 0.2), value: isExpanded)
+                HStack(spacing: 7) {
+                    Text(title).font(.system(size: 12.5, weight: .medium))
+                    if let countLabel {
+                        Text(countLabel).font(.system(size: 11)).foregroundStyle(TFColors.textTertiary)
+                    }
+                }
                 Spacer(minLength: 0)
             }
             .foregroundStyle(TFColors.textSecondary)
-            .padding(.horizontal, 14).frame(height: 40)
+            .padding(.horizontal, count == nil ? 14 : TFMetrics.rowHorizontalPadding)
+            .frame(height: 40)
+            .background(count != nil && hovering ? TFColors.hoverOverlay : .clear)
             .contentShape(Rectangle())
+            .onHover { hovering = $0 }
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(title)
+        .focused($isFocused)
+        .keyboardShortcut(count != nil && isFocused ? KeyboardShortcut(.return, modifiers: []) : nil)
+        .accessibilityLabel(countLabel.map { "\(title), \($0)" } ?? title)
         .accessibilityValue(L(isExpanded ? "component.expanded" : "component.collapsed"))
     }
 }

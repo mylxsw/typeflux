@@ -151,6 +151,11 @@ enum SettingsBehaviorTestSupport {
             try snapshotNativeWindow(window, name: name)
             return
         }
+        try snapshotContent(host, name: name)
+    }
+
+    static func snapshotContent(_ host: NSView, name: String, directory: URL? = nil) throws {
+        host.layoutSubtreeIfNeeded()
         let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
         host.cacheDisplay(in: host.bounds, to: bitmap)
         let png = try #require(bitmap.representation(using: .png, properties: [:]))
@@ -162,8 +167,9 @@ enum SettingsBehaviorTestSupport {
         #expect(rows.contains { y in columns.contains { x in
             captured.colorAt(x: x, y: y).map { $0 != corner } ?? false
         } }, "\(name) is a uniform image")
-        if let path = ProcessInfo.processInfo.environment["TYPEFLUX_GUL303_SNAPSHOTS"] {
-            let directory = URL(fileURLWithPath: path)
+        let fixtureDirectory = ProcessInfo.processInfo.environment["TYPEFLUX_GUL303_SNAPSHOTS"]
+            .map { URL(fileURLWithPath: $0) }
+        if let directory = directory ?? fixtureDirectory {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             try png.write(to: directory.appendingPathComponent(name + ".png"))
         }

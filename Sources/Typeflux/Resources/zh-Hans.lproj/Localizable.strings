@@ -1701,6 +1701,7 @@
 "models.addEndpoint" = "添加自定义服务商";
 "models.connected" = "已连接";
 "models.notConfigured" = "未配置";
+"models.more" = "更多";
 "models.download" = "下载所选本地模型后可用";
 "models.googleCredentials" = "需要 Google Cloud 授权凭据";
 "models.cloudConnection" = "使用当前 Typeflux 账户连接，模型目录由云端提供。";

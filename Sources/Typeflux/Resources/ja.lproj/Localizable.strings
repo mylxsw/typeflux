@@ -1691,6 +1691,7 @@
 "models.addEndpoint" = "カスタムプロバイダーを追加";
 "models.connected" = "接続済み";
 "models.notConfigured" = "未設定";
+"models.more" = "その他";
 "models.download" = "使うには選択したローカルモデルをダウンロードしてください";
 "models.googleCredentials" = "Google Cloud の認証が必要です";
 "models.cloudConnection" = "Typeflux アカウントを使用します。利用できるモデルはクラウドサービスで管理されます。";

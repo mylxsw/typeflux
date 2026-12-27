@@ -1,9 +1,16 @@
+import AppKit
 import SwiftUI
 
 struct ModelSettingsPage<SpeechDetail: View>: View {
     @ObservedObject var viewModel: StudioViewModel
     @ObservedObject var library: AskModelLibrary
     @ObservedObject private var auth = AuthState.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isMoreExpanded = false
+    @State private var moreRowsOpacity = 1.0
+    @State private var moreRowsClickableAt: ContinuousClock.Instant?
+    @State private var needsMoreScroll = false
+
     private var selectedProvider: String? {
         get { viewModel.selectedLanguageProviderID }
         nonmutating set { viewModel.selectedLanguageProviderID = newValue }
@@ -33,31 +40,53 @@ struct ModelSettingsPage<SpeechDetail: View>: View {
             }
     }
 
-    private var content: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                switch viewModel.modelPageTab {
-                case .scenes:
-                    scenes
-                    catalogError
-                case .speech:
-                    if viewModel.isShowingSpeechProviderDetail {
-                        speechDetail()
-                    } else {
-                        speechList
-                    }
-                case .language:
-                    if let id = selectedProvider, library.providers.contains(where: { $0.id == id }) {
-                        ProviderModelsView(library: library, providerID: id) { selectedProvider = nil }
-                    } else {
-                        languageList
-                        catalogError
-                    }
+    @ViewBuilder private var content: some View {
+        switch viewModel.modelPageTab {
+        case .scenes:
+            modelScroll {
+                scenes
+                catalogError
+            }
+        case .speech:
+            modelScroll {
+                if viewModel.isShowingSpeechProviderDetail {
+                    speechDetail()
+                } else {
+                    speechList
                 }
-            }.padding(2).padding(.bottom, StudioTheme.Layout.shellContentBottomInset)
+            }
+        case .language:
+            languagePage
         }
-        // Each tab opens at its top rather than at the previous tab's scroll position.
-        .id(viewModel.modelPageTab)
+    }
+
+    private func modelScroll(@ViewBuilder content: () -> some View) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0, content: content)
+                .padding(2)
+                .padding(.bottom, StudioTheme.Layout.shellContentBottomInset)
+        }
+    }
+
+    private var languagePage: some View {
+        let showsDetail = viewModel.isShowingModelProviderDetail
+        return ZStack {
+            // Keep the list's scroll view mounted while editing a provider.
+            modelScroll {
+                languageList
+                catalogError
+            }
+            .opacity(showsDetail ? 0 : 1)
+            .allowsHitTesting(!showsDetail)
+            .disabled(showsDetail)
+            .accessibilityHidden(showsDetail)
+            if showsDetail, let selectedProvider {
+                modelScroll {
+                    ProviderModelsView(library: library, providerID: selectedProvider) { self.selectedProvider = nil }
+                }
+                .id(selectedProvider)
+            }
+        }
     }
 
     @ViewBuilder private var catalogError: some View {
@@ -123,12 +152,10 @@ struct ModelSettingsPage<SpeechDetail: View>: View {
     }
 
     private var languageList: some View {
-        let providers = library.configurationProviders
-        let groups = ModelSettingsPresentation.partition(
-            providers,
+        let groups = ModelSettingsPresentation.languageGroups(
+            library.configurationProviders,
             query: search,
-            isAvailable: { library.unavailableReason($0, loggedIn: auth.isLoggedIn) == nil },
-            searchTerms: { provider in [provider.name] + provider.configurationModels.flatMap { [$0.name, $0.id] } }
+            isAvailable: { library.unavailableReason($0, loggedIn: auth.isLoggedIn) == nil }
         )
         let rows: ([RegisteredProvider]) -> [ModelProviderRowData] = { items in
             items.map { provider in
@@ -157,7 +184,8 @@ struct ModelSettingsPage<SpeechDetail: View>: View {
         // while the wheel moves across configured/unconfigured groups.
         return providerGroups(
             connected: rows(groups.connected),
-            unconfigured: rows(groups.unconfigured)
+            unconfigured: rows(groups.unconfigured),
+            more: rows(groups.more)
         ) { selectedProvider = $0 }
     }
 
@@ -226,16 +254,19 @@ extension ModelSettingsPage {
     private func providerGroups(
         connected: [ModelProviderRowData],
         unconfigured: [ModelProviderRowData],
+        more: [ModelProviderRowData] = [],
         onSelect: @escaping (String) -> Void
     ) -> some View {
         VStack(alignment: .leading, spacing: TFMetrics.sectionSpacing) {
             if !connected.isEmpty {
                 providerGroup(L("models.configured"), connected, onSelect: onSelect)
             }
-            if !unconfigured.isEmpty {
+            if !more.isEmpty {
+                unconfiguredGroup(unconfigured, more: more, onSelect: onSelect)
+            } else if !unconfigured.isEmpty {
                 providerGroup(L("models.notConfigured"), unconfigured, onSelect: onSelect)
             }
-            if connected.isEmpty, unconfigured.isEmpty, !search.trimmingCharacters(in: .whitespaces).isEmpty {
+            if connected.isEmpty, unconfigured.isEmpty, ModelSettingsPresentation.isSearching(search) {
                 TFSearchEmptyState(query: search, onClear: { viewModel.modelSearchQuery = "" })
             }
         }
@@ -248,6 +279,64 @@ extension ModelSettingsPage {
             TFListGroup(rows) { row in
                 ModelProviderRow(row: row) { onSelect(row.id) }
             }
+        }
+    }
+
+    private func unconfiguredGroup(_ rows: [ModelProviderRowData], more: [ModelProviderRowData],
+                                   onSelect: @escaping (String) -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            TFSectionHeader(title: L("models.notConfigured"), count: rows.count + more.count)
+            TFCard {
+                ForEach(rows) { row in
+                    if row.id != rows.first?.id { TFDivider() }
+                    ModelProviderRow(row: row) { onSelect(row.id) }
+                }
+                if !rows.isEmpty { TFDivider() }
+                VStack(spacing: 0) {
+                    TFDisclosureRow(
+                        title: L("models.more"),
+                        count: more.count,
+                        isExpanded: Binding(get: { isMoreExpanded }, set: setMoreExpanded)
+                    )
+                    .accessibilityIdentifier("models.providers.more")
+                    if isMoreExpanded {
+                        VStack(spacing: 0) {
+                            ForEach(more) { row in
+                                TFDivider()
+                                ModelProviderRow(row: row) {
+                                    if isMoreExpanded, let moreRowsClickableAt,
+                                       ContinuousClock.now >= moreRowsClickableAt {
+                                        onSelect(row.id)
+                                    }
+                                }
+                            }
+                        }
+                        .opacity(moreRowsOpacity)
+                        .transition(.opacity)
+                        .onAppear {
+                            if reduceMotion {
+                                withAnimation(.easeOut(duration: 0.1)) { moreRowsOpacity = 1 }
+                            }
+                        }
+                    }
+                }
+                .background {
+                    if isMoreExpanded {
+                        MoreProvidersScrollAnchor(pending: $needsMoreScroll, animated: !reduceMotion)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                }
+            }
+        }
+    }
+
+    private func setMoreExpanded(_ expanded: Bool) {
+        needsMoreScroll = expanded
+        moreRowsClickableAt = expanded ? ContinuousClock.now + .milliseconds(400) : nil
+        moreRowsOpacity = expanded && reduceMotion ? 0 : 1
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
+            isMoreExpanded = expanded
         }
     }
 
@@ -275,6 +364,52 @@ extension ModelSettingsPage {
         case .doubaoRealtime: viewModel.doubaoResourceID
         case .typefluxOfficial, .appleSpeech: provider.displayName
         }
+    }
+}
+
+/// Reveals the expanded rows after the native document view has laid them out.
+private struct MoreProvidersScrollAnchor: NSViewRepresentable {
+    @Binding var pending: Bool
+    let animated: Bool
+
+    func makeNSView(context _: Context) -> NSView {
+        NSView()
+    }
+
+    func updateNSView(_ anchor: NSView, context _: Context) {
+        guard pending else { return }
+        DispatchQueue.main.async { [weak anchor] in
+            guard pending, let anchor else { return }
+            pending = false
+            reveal(anchor)
+            if animated {
+                // SwiftUI can adjust the native scroll offset again as the height transition settles.
+                DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(220)) { [weak anchor] in
+                    if let anchor { reveal(anchor) }
+                }
+            }
+        }
+    }
+
+    private func reveal(_ anchor: NSView) {
+        guard let scroll = anchor.enclosingScrollView else { return }
+        scroll.layoutSubtreeIfNeeded()
+        let clip = scroll.contentView
+        let viewport = clip.bounds
+        let group = clip.convert(anchor.bounds, from: anchor)
+
+        // Scroll just enough to reveal the last row, stopping at the disclosure
+        // when the viewport is shorter than the group.
+        let offset: CGFloat
+        if clip.isFlipped {
+            offset = min(group.maxY - viewport.maxY, group.minY - viewport.minY)
+            guard offset > 0 else { return }
+        } else {
+            offset = max(group.minY - viewport.minY, group.maxY - viewport.maxY)
+            guard offset < 0 else { return }
+        }
+        clip.scroll(to: viewport.offsetBy(dx: 0, dy: offset).origin)
+        scroll.reflectScrolledClipView(clip)
     }
 }
 
