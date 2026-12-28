@@ -156,97 +156,13 @@ struct AskLauncherFeatureSearchTests {
         #expect(!fixture.model.plugins.isRunning && fixture.model.launcherDraft.text.isEmpty)
     }
 
-    @Test func `dedicated icons render in keyword search results`() async throws {
+    @Test func `built in commands are discoverable by keyword`() throws {
         let fixture = try AskTestFixture()
         defer { fixture.model.resetSession() }
         let entries = fixture.model.launcherSearchEntries(language: .simplifiedChinese)
         for query in ["chat", "fy", "dict", "jt", "lp", "notebook", "clip", "settings", "cal", "rw", "sum", "ex", "g", "tab", "cmd", "ocr", "gif", "jtai", "锁屏"] {
             let results = try #require(AskQuickResults.search(query, sources: .init(entries: entries)))
             #expect(!results.features.isEmpty)
-            let root = URL(fileURLWithPath: ProcessInfo.processInfo.environment["TYPEFLUX_FEATURE_SNAPSHOTS"]
-                ?? NSTemporaryDirectory()).appendingPathComponent("dedicated-search-icons")
-            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-            try await render(
-                AskQuickResultsView(results: results, question: query, onRun: { _, _ in }, onHighlight: { _ in }),
-                size: .init(width: 680, height: 180), appearance: .darkAqua,
-                file: root.appendingPathComponent(query + ".png")
-            )
-            let feature = try #require(results.features.first)
-            try await render(
-                AskPluginResultsView(display: .init(hint: feature.keyword, title: feature.title,
-                    symbol: feature.symbol, phase: .waiting), question: "", onMain: {}, onAction: { _ in },
-                    onAskAI: {}, onHighlight: { _ in }),
-                size: .init(width: 680, height: 160), appearance: .darkAqua,
-                file: root.appendingPathComponent(query + "-hint.png")
-            )
         }
-        let items = entries.prefix(9).map { entry in
-            AskPluginItem(id: entry.keyword.id, title: entry.keyword.keyword,
-                subtitle: entry.title + " · " + entry.detail,
-                icon: AskLauncherFeatureIcons.name(for: entry.keyword).map { .feature($0) })
-        }
-        let plan = AskPluginPlan(mode: .live, title: "Keywords")
-        let output = AskPluginOutput(body: "", original: "", meta: [], source: "", actions: [], items: items)
-        let root = URL(fileURLWithPath: ProcessInfo.processInfo.environment["TYPEFLUX_FEATURE_SNAPSHOTS"]
-            ?? NSTemporaryDirectory()).appendingPathComponent("dedicated-search-icons")
-        try await render(
-            AskPluginResultsView(display: .init(title: "Keywords", symbol: "list.bullet",
-                phase: .done(plan, output)), question: "", onMain: {}, onAction: { _ in },
-                onAskAI: {}, onHighlight: { _ in }),
-            size: .init(width: 680, height: 550), appearance: .darkAqua,
-            file: root.appendingPathComponent("directory.png")
-        )
-    }
-
-    @Test func `renders feature search and system settings`() async throws {
-        guard let directory = ProcessInfo.processInfo.environment["TYPEFLUX_FEATURE_SNAPSHOTS"] else { return }
-        let root = URL(fileURLWithPath: directory)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        let fixture = try AskTestFixture()
-        defer { fixture.model.resetSession() }
-        let oldLanguage = AppLocalization.shared.language
-        AppLocalization.shared.setLanguage(.simplifiedChinese)
-        defer { AppLocalization.shared.setLanguage(oldLanguage) }
-        let settings = fixture.model.modelLibrary.settings
-        let workflows = AskWorkflowStore(settings: settings, root: root.appendingPathComponent("workflows"))
-        for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
-            let results = try #require(AskQuickResults.search("切换", sources: .init(
-                entries: fixture.model.launcherSearchEntries(language: .simplifiedChinese)
-            )))
-            try await render(
-                AskQuickResultsView(results: results, question: "切换", onRun: { _, _ in }, onHighlight: { _ in }),
-                size: .init(width: 680, height: 370),
-                appearance: appearance,
-                file: root.appendingPathComponent("features-" + name + ".png")
-            )
-            try await render(
-                AskLauncherPluginSettingsView(settings: settings, workflows: workflows, initialFilter: .system),
-                size: .init(width: 740, height: 1080),
-                appearance: appearance,
-                file: root.appendingPathComponent("system-settings-" + name + ".png")
-            )
-        }
-    }
-
-    private func render(_ view: some View, size: NSSize, appearance: NSAppearance.Name, file: URL) async throws {
-        _ = NSApplication.shared
-        let window = AskTestVoiceWindow(
-            contentRect: .init(origin: .zero, size: size),
-            styleMask: [.borderless],
-            backing: .buffered,
-            defer: false
-        )
-        window.isReleasedWhenClosed = false
-        window.appearance = NSAppearance(named: appearance)
-        let hosting = NSHostingView(rootView: view.padding(16).background(ModelVisualStyle.canvas))
-        hosting.frame = .init(origin: .zero, size: size)
-        window.contentView = hosting
-        window.orderFront(nil)
-        defer { window.orderOut(nil); window.close() }
-        try await Task.sleep(for: .milliseconds(300))
-        hosting.layoutSubtreeIfNeeded()
-        let bitmap = try #require(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
-        hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
-        try #require(bitmap.representation(using: .png, properties: [:])).write(to: file)
     }
 }

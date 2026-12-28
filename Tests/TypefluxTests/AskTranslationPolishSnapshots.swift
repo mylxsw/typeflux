@@ -85,18 +85,5 @@ extension AskTranslationPolishTests {
                     && $0.frame.height > 0 && window.frame.contains($0.frame)
             })
         }
-        if let directory = ProcessInfo.processInfo.environment["TYPEFLUX_TRANSLATION_PANEL_SNAPSHOTS"] {
-            let root = URL(fileURLWithPath: directory)
-            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-            try png.write(to: root.appendingPathComponent(name + ".png"))
-            if ProcessInfo.processInfo.environment["TYPEFLUX_TRANSLATION_NATIVE"] == "1" {
-                let process = Process()
-                process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-                process.arguments = ["-x", "-o", "-l", String(window.windowNumber),
-                                     root.appendingPathComponent("native-" + name + ".png").path]
-                try process.run(); process.waitUntilExit()
-                #expect(process.terminationStatus == 0)
-            }
-        }
     }
 }

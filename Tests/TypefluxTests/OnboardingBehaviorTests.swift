@@ -28,7 +28,6 @@ struct OnboardingBehaviorTests {
 
     private func capture(_ host: NSView, name: String) async throws {
         try await Task.sleep(for: .milliseconds(150))
-        try UI.snapshot(host, name: name)
     }
 
     @Test func `recall shows configured keys and completes only after the final action`() async throws {

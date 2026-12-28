@@ -139,7 +139,6 @@ struct AskWorkflowAssistantModelSelectionTests {
                     try UI.button("Fixture B", in: menu).press()
                     try await UI.wait { assistant.selectedModelReference == "cloud:fixture-b" }
                     try await UI.wait { UI.contains("Fixture B", in: host) }
-                    try UI.snapshot(host, name: "workflow-assistant-model-\(language.rawValue)")
                     assistant.send("Hold")
                     try await UI.wait {
                         UI.elements(in: host).first {

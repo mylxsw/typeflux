@@ -136,7 +136,7 @@ struct AskLauncherHeaderTests {
         // does not; `setCapturedContent` refuses it there, as it did for the old footer chip.
     }
 
-    @Test func `selection chip stays on the bar and toggles the outgoing text`() async throws {
+    @Test func `selection chip toggles the outgoing text`() async throws {
         let fixture = try AskTestFixture()
         captured(fixture)
         let previousLanguage = AppLocalization.shared.language
@@ -152,16 +152,12 @@ struct AskLauncherHeaderTests {
         try await Task.sleep(for: .milliseconds(300))
         let original = fixture.model.launcherDraft
         let selection = try element("ask.context.selection.toggle", in: window)
-        let model = try element("ask.composer.model", in: window)
-        #expect(abs(selection.frame.midY - model.frame.midY) < 2)
-        try saveSnapshot(#require(window.contentView), name: "selection-toggle-enabled")
         try hover(selection, in: window, inside: true)
         let card = try await hoverCard(in: window, fixture: fixture)
         try await Task.sleep(for: .milliseconds(300))
         #expect(!card.canBecomeKey && !card.canBecomeMain)
         #expect(!card.ignoresMouseEvents, "the text can be scrolled without taking editor focus")
         #expect(find("ask.context.selection.hoverText", in: card) != nil)
-        try saveSnapshot(#require(card.contentView), name: "selection-hover-enabled")
         // Clicking after the hover opened must toggle on the first click.
         try click(selection, in: window)
         try await fixture.wait { fixture.model.launcherDraft.selectionOff == true }
@@ -175,13 +171,11 @@ struct AskLauncherHeaderTests {
             find("ask.context.selection.toggle", in: window)?.value("accessibilityValue") as? String
                 == L("ask.context.selection.disabled")
         }
-        try saveSnapshot(#require(window.contentView), name: "selection-toggle-disabled")
         try hover(disabled, in: window, inside: true)
         let disabledCard = try await hoverCard(in: window, fixture: fixture)
         try await Task.sleep(for: .milliseconds(300))
         #expect(find("ask.context.selection.hoverText", in: disabledCard) != nil,
                 "disabled text remains inspectable")
-        try saveSnapshot(#require(disabledCard.contentView), name: "selection-hover-disabled")
         try click(disabled, in: window)
         try await fixture.wait { fixture.model.launcherDraft.selectionOff == nil }
         #expect(fixture.model.launcherDraft.request(deviceId: "device", tools: []).selection == original.selection)
@@ -312,14 +306,12 @@ struct AskLauncherHeaderTests {
         let before = reported.height
         let kind = voiceWarning ? "voice" : "sendError"
         #expect(find("ask.notice.\(kind)", in: window) != nil)
-        try saveSnapshot(window.contentView!, name: "warning-\(kind)-before-close")
         try click(try element("ask.banner.dismiss", in: window), in: window)
         try await fixture.wait {
             voiceWarning ? fixture.model.voiceInput.error == nil : fixture.model.error == nil
         }
         try await Task.sleep(for: .milliseconds(200))
         #expect(find("ask.notice.\(kind)", in: window) == nil)
-        try saveSnapshot(window.contentView!, name: "warning-\(kind)-after-close")
         #expect(before == AskLauncherWindowMode.expandedHeight)
         #expect(reported.height == before)
         #expect(fixture.model.launcherDraft.text == "Keep this draft")
@@ -563,17 +555,6 @@ struct AskLauncherHeaderTests {
             + "includeScreenshot=\(fixture.model.launcherDraft.includeScreenshot), "
             + "hasCapture=\(fixture.model.launcherDraft.screenshot != nil)"
         return try #require(window.childWindows?.first { $0 is AskHoverCardPresenter.Panel && $0.isVisible }, "\(state)")
-    }
-
-    private func saveSnapshot(_ view: NSView, name: String) throws {
-        guard let directory = ProcessInfo.processInfo.environment["TYPEFLUX_ASK_SNAPSHOTS"] else { return }
-        let root = URL(fileURLWithPath: directory)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        view.layoutSubtreeIfNeeded()
-        let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-        view.cacheDisplay(in: view.bounds, to: bitmap)
-        try #require(bitmap.representation(using: .png, properties: [:]))
-            .write(to: root.appendingPathComponent("gul235-\(name).png"))
     }
 
     private func key(_ characters: String, code: UInt16, modifiers: NSEvent.ModifierFlags = [],

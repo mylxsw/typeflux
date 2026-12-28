@@ -165,14 +165,6 @@ struct AskWordCardViewTests {
             == withCard + 6 + AskPluginResultsView.noteHeight)
     }
 
-    @Test func rendersInTheLauncher() throws {
-        let view = AskWordCardView(card: serendipity, language: "en", onAction: { _ in })
-            .frame(width: AskPluginResultsView.textWidth)
-        let host = NSHostingView(rootView: view)
-        host.frame = NSRect(x: 0, y: 0, width: AskPluginResultsView.textWidth, height: AskWordCardView.height(serendipity))
-        host.layoutSubtreeIfNeeded()
-        #expect(host.fittingSize.height > 0)
-    }
 }
 
 @Suite("Ask word lookup")

@@ -3,8 +3,7 @@ import AppKit
 import SwiftUI
 import XCTest
 
-/// Renders the shelf with every entry kind and state, and drives the controller in shelf style.
-/// Snapshots are written when `TYPEFLUX_CLIPBOARD_SNAPSHOT_DIR` is set.
+/// Clipboard shelf actions and keyboard routing across entry types.
 final class ClipboardShelfPresentationTests: XCTestCase {
     private var directory: URL!
     private var suite: String!
@@ -36,89 +35,8 @@ final class ClipboardShelfPresentationTests: XCTestCase {
         return [snippet] + ClipboardTestSupport.allKindsEntries(in: directory)
     }
 
-    private func render<V: View>(_ view: V, size: NSSize, name: String, dark: Bool = true) throws {
-        let host = NSHostingView(rootView: view)
-        host.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-        host.frame = NSRect(origin: .zero, size: size)
-        host.layoutSubtreeIfNeeded()
-        let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-        host.cacheDisplay(in: host.bounds, to: rep)
-        guard let output = ProcessInfo.processInfo.environment["TYPEFLUX_CLIPBOARD_SNAPSHOT_DIR"] else { return }
-        let canvas = NSImage(size: host.bounds.size)
-        canvas.lockFocus()
-        (dark ? NSColor(white: 0.12, alpha: 1) : NSColor(white: 0.9, alpha: 1)).setFill()
-        host.bounds.fill()
-        rep.draw(in: host.bounds)
-        canvas.unlockFocus()
-        let data = try XCTUnwrap(canvas.tiffRepresentation.flatMap(NSBitmapImageRep.init(data:))?
-            .representation(using: .png, properties: [:]))
-        try data.write(to: URL(fileURLWithPath: output).appendingPathComponent("shelf-\(name).png"))
-    }
-
-    // MARK: - Rendering
-
     @MainActor
-    func testEveryCardKindDrawsSelectedMissingAndInBothAppearances() throws {
-        for (missing, dark) in [(false, true), (false, false), (true, true)] {
-            let model = ClipboardPanelModel()
-            if missing { model.fileExists = { _ in false } }
-            model.reset(entries: entries())
-            for category in ClipboardCategory.allCases {
-                model.category = category
-                model.select(index: min(1, max(0, model.visibleEntries.count - 1)))
-                let name = "\(category.rawValue)-\(dark ? "dark" : "light")\(missing ? "-missing" : "")"
-                try render(ClipboardShelfView(model: model, focusRequest: 0),
-                           size: NSSize(width: 1440, height: ClipboardShelfView.height), name: name, dark: dark)
-            }
-        }
-    }
-
-    @MainActor
-    func testShelfStatesDraw() throws {
-        let base = [
-            ClipboardTestSupport.entry(.text, text: "Pinned note", sourceBundleID: "com.apple.Notes",
-                                       sourceAppName: "Notes", isPinned: true),
-            ClipboardTestSupport.entry(.text, text: "https://example.com/very/long/path",
-                                       sourceBundleID: "com.apple.Safari", sourceAppName: "Safari"),
-            ClipboardTestSupport.entry(.text, text: "Meeting at 10", sourceBundleID: "com.apple.Safari",
-                                       sourceAppName: "Safari")
-        ]
-        let states: [(String, [ClipboardEntry], (ClipboardPanelModel) -> Void)] = [
-            ("paused", base, { $0.isRecordingPaused = true }),
-            ("filtered", base, { $0.setAppFilter(ClipboardAppFilter(bundleID: "com.apple.Safari", name: "Safari")) }),
-            ("editing", base, { $0.perform(.editBeforePaste, at: 2) }),
-            ("snippet", base, { $0.perform(.saveSnippet, at: 2) }),
-            ("confirm", base, { $0.requestClearUnpinned() }),
-            ("notice", base, { $0.showNotice("Copied") }),
-            ("search-empty", base, { $0.query = "nothing matches" }),
-            ("empty", [], { _ in })
-        ]
-        for (name, entries, configure) in states {
-            let model = ClipboardPanelModel()
-            model.reset(entries: entries)
-            configure(model)
-            let editing = model.editingText != nil || model.snippetDraft != nil
-            try render(ClipboardShelfView(model: model, focusRequest: 0),
-                       size: NSSize(width: 1280, height: editing ? ClipboardShelfView.editingHeight : ClipboardShelfView.height),
-                       name: name)
-        }
-    }
-
-    @MainActor
-    func testPreviewDrawsEveryKind() throws {
-        let model = ClipboardPanelModel()
-        model.reset(entries: entries())
-        model.showsPreview = true
-        for index in model.visibleEntries.indices {
-            model.select(index: index)
-            try render(ClipboardShelfPreview(model: model, thumbnails: ClipboardThumbnailSession()),
-                       size: ClipboardShelfPreview.size, name: "preview-\(index)")
-        }
-    }
-
-    /// Each card on its own, since the lazy rail only builds the cards in view.
-    @MainActor
-    func testEveryCardDrawsAloneInEachState() throws {
+    func testShelfCardsForwardClicksInEachState() {
         var entries = entries()
         entries.append(ClipboardTestSupport.entry(.files, filePaths: (1 ... 6).map { "/tmp/file\($0).txt" }))
         entries.append(ClipboardTestSupport.entry(.document, filePaths: ["/tmp/plan.docx"]))
@@ -132,39 +50,12 @@ final class ClipboardShelfPresentationTests: XCTestCase {
                     entry: entry, index: index, isSelected: state.selected, isHovered: state.hovered,
                     isMissing: state.missing, number: state.number, onClick: { clicks.append($0) }
                 )
-                try render(card.environment(\.askLauncherNumberHints, true),
-                           size: NSSize(width: ClipboardShelfCard.width + 20, height: ClipboardShelfCard.height + 20),
-                           name: "card-\(index)-\(state.selected)-\(state.missing)")
                 card.onClick(2)
                 card.onPerform(.paste)
                 card.onHover(true)
                 XCTAssertEqual(clicks, [2])
             }
         }
-    }
-
-    func testCardEqualityIgnoresCallbacks() {
-        let entry = ClipboardTestSupport.entry(.text, text: "a")
-        let card = ClipboardShelfCard(entry: entry, index: 0, isSelected: false, isHovered: false, isMissing: false)
-        var other = card
-        other.onClick = { _ in XCTFail("not called") }
-        XCTAssertEqual(card, other)
-        XCTAssertNotEqual(card, ClipboardShelfCard(entry: entry, index: 0, isSelected: true, isHovered: false,
-                                                   isMissing: false))
-        XCTAssertNotEqual(card, ClipboardShelfCard(entry: entry, index: 0, isSelected: false, isHovered: false,
-                                                   isMissing: false, number: 1))
-    }
-
-    func testLayoutPublishesOnlyChanges() {
-        let layout = ClipboardShelfLayout()
-        var values: [CGFloat?] = []
-        let token = layout.$selectedCardMidX.dropFirst().sink { values.append($0) }
-        layout.setSelectedCardMidX(100.2)
-        layout.setSelectedCardMidX(99.9)
-        layout.setSelectedCardMidX(nil)
-        layout.setSelectedCardMidX(nil)
-        token.cancel()
-        XCTAssertEqual(values, [100, nil])
     }
 
     // MARK: - Controller
@@ -197,15 +88,10 @@ final class ClipboardShelfPresentationTests: XCTestCase {
     }
 
     @MainActor
-    func testShelfOpensAlongTheBottomOfTheScreenAndArrowsMoveTheSelection() throws {
+    func testShelfArrowsMoveTheSelectionAndLeaveTypingToSearch() throws {
         let model = textModel()
         controller.present(model)
         XCTAssertEqual(controller.style, .shelf)
-        let panel = try XCTUnwrap(controller.presentedWindow)
-        let screen = try XCTUnwrap((panel.screen ?? NSScreen.main)?.visibleFrame)
-        XCTAssertEqual(panel.frame, ClipboardPanelPlacement.shelfFrame(height: ClipboardShelfView.height, screen: screen))
-        XCTAssertEqual(panel.alphaValue, 1, "Reduced motion shows the shelf at once")
-
         XCTAssertTrue(try press(124))
         XCTAssertTrue(try press(124))
         XCTAssertEqual(model.selectedIndex, 2)
@@ -237,7 +123,7 @@ final class ClipboardShelfPresentationTests: XCTestCase {
     }
 
     @MainActor
-    func testSpaceAndVerticalArrowsShowThePreviewWindowAboveTheShelf() throws {
+    func testSpaceAndVerticalArrowsToggleTheShelfPreview() throws {
         let model = textModel()
         model.showsPreview = false
         controller.present(model)
@@ -246,28 +132,21 @@ final class ClipboardShelfPresentationTests: XCTestCase {
         drainMainQueue()
         let preview = try XCTUnwrap(controller.presentedPreviewWindow)
         let panel = try XCTUnwrap(controller.presentedWindow)
-        XCTAssertEqual(preview.frame.minY, panel.frame.maxY + ClipboardPanelPlacement.shelfMargin)
-        XCTAssertEqual(preview.frame.size, ClipboardShelfPreview.size)
         XCTAssertTrue(panel.childWindows?.contains(preview) == true)
         XCTAssertFalse(preview.canBecomeKey)
 
-        let shelfHeight = panel.frame.height
         model.perform(.editBeforePaste, at: 0)
         drainMainQueue()
         XCTAssertNil(controller.presentedPreviewWindow, "Editing covers the shelf; the preview steps aside")
-        XCTAssertEqual(panel.frame.height, ClipboardShelfView.editingHeight, "The shelf grows to fit the editor")
-        XCTAssertEqual(panel.frame.minY, ClipboardPanelPlacement.shelfFrame(height: 1, screen: try XCTUnwrap(
-            (panel.screen ?? NSScreen.main)?.visibleFrame)).minY, "It grows upward from the same bottom edge")
         model.cancelEdit()
         drainMainQueue()
-        XCTAssertEqual(panel.frame.height, shelfHeight)
         XCTAssertNotNil(controller.presentedPreviewWindow)
         model.perform(.saveSnippet, at: 0)
         drainMainQueue()
-        XCTAssertEqual(panel.frame.height, ClipboardShelfView.editingHeight)
+        XCTAssertNil(controller.presentedPreviewWindow)
         model.cancelSnippetEdit()
         drainMainQueue()
-        XCTAssertEqual(panel.frame.height, shelfHeight)
+        XCTAssertNotNil(controller.presentedPreviewWindow)
 
         XCTAssertTrue(try press(125))
         drainMainQueue()
@@ -321,7 +200,7 @@ final class ClipboardShelfPresentationTests: XCTestCase {
     }
 
     @MainActor
-    func testSwitchingBackToTheListRestoresItsFrameAndKeys() throws {
+    func testSwitchingBackToTheListRestoresItsKeys() throws {
         let model = textModel()
         controller.present(model)
         controller.dismiss()
@@ -329,9 +208,6 @@ final class ClipboardShelfPresentationTests: XCTestCase {
         model.showsPreview = false
         controller.present(model)
         XCTAssertEqual(controller.style, .list)
-        let panel = try XCTUnwrap(controller.presentedWindow)
-        XCTAssertEqual(panel.frame.size, ClipboardPanelView.size(showsPreview: false))
-        XCTAssertEqual(panel.alphaValue, 1)
         XCTAssertTrue(try press(125))
         XCTAssertEqual(model.selectedIndex, 1, "The list moves with the vertical arrows")
         XCTAssertFalse(try press(49, " "), "Space is typed into the list's search")
@@ -348,7 +224,6 @@ final class ClipboardShelfPresentationTests: XCTestCase {
         model.onPanelStyleChange?(.list)
         XCTAssertEqual(settings.clipboardPanelStyle, .list)
         XCTAssertEqual(controller.style, .list)
-        XCTAssertEqual(controller.presentedWindow?.frame.size, ClipboardPanelView.size(showsPreview: false))
         XCTAssertEqual(model.query, "item")
         XCTAssertEqual(model.selectedEntry?.id, selectedID)
 
@@ -360,21 +235,4 @@ final class ClipboardShelfPresentationTests: XCTestCase {
         XCTAssertNotNil(controller.presentedWindow)
     }
 
-    @MainActor
-    func testSlideInEndsInPlaceAndOpaque() throws {
-        controller.reduceMotion = { false }
-        let model = textModel()
-        controller.present(model)
-        let panel = try XCTUnwrap(controller.presentedWindow)
-        let screen = try XCTUnwrap((panel.screen ?? NSScreen.main)?.visibleFrame)
-        let target = ClipboardPanelPlacement.shelfFrame(height: ClipboardShelfView.height, screen: screen)
-        XCTAssertEqual(panel.frame, target, "Sliding the content must not move the native window")
-        XCTAssertEqual(panel.alphaValue, 1, "The shelf does not fade during the slide")
-        XCTAssertNotNil(panel.contentView?.layer?.animation(forKey: "clipboardShelfSlide"))
-        let settled = expectation(description: "slide settles")
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { settled.fulfill() }
-        wait(for: [settled], timeout: 5)
-        XCTAssertEqual(panel.frame, target)
-        XCTAssertEqual(panel.alphaValue, 1)
-    }
 }

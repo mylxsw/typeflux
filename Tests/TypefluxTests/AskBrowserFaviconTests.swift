@@ -179,30 +179,4 @@ struct AskBrowserFaviconTests {
         #expect(await AskBrowserFaviconCache.load(url, transport: BrowserFaviconTestTransport(fails: true)) == nil)
     }
 
-    @Test func `native icon renders cached image and fallback without changing row size`() async throws {
-        _ = NSApplication.shared
-        let data = try png(), url = try #require(URL(string: "https://example.com/favicon.ico"))
-        let loader = BrowserFaviconTestLoader(data: data, delay: .milliseconds(30))
-        let cache = AskBrowserFaviconCache(loader: { await loader.load($0) }, decode: Self.decodeImage)
-        for site in try [url, #require(URL(string: "https://missing.test/favicon.ico"))] {
-            let scope = AskImagePresentationScope()
-            let access = AskImagePresentationAccess(scope: scope, epoch: scope.epoch, authorize: { true })
-            let view = NSHostingView(rootView: AskBrowserFaviconView(url: site, fallback: nil,
-                                                                     symbol: "rectangle.on.rectangle", filled: true,
-                                                                     cache: cache).environment(\.askContextImageAccess, access))
-            let edge = AskTheme.launcherResultIconSize
-            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: edge, height: edge),
-                                  styleMask: .borderless, backing: .buffered, defer: false)
-            window.isReleasedWhenClosed = false
-            window.contentView = view
-            window.orderFront(nil)
-            defer { window.orderOut(nil); window.close() }
-            view.layoutSubtreeIfNeeded()
-            let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-            view.cacheDisplay(in: view.bounds, to: bitmap)
-            #expect(bitmap.pixelsWide > 0 && bitmap.pixelsHigh > 0)
-            #expect(view.fittingSize == NSSize(width: edge, height: edge))
-            try await AskQuickSearchSessionTests.wait { cache.cached(site, access: access) != nil }
-        }
-    }
 }

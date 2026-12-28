@@ -68,44 +68,33 @@ extension AskQuickResultsInteractionTests {
         }
     }
 
-    /// Screen ⑨: the result stays and the bottom bar sums up what the actions did
-    /// (written to `implemented-launcher*.png` with TYPEFLUX_ASK_SNAPSHOTS set).
     @Test func theLauncherBarSumsUpTheActions() async throws {
         try await withPasteboard { pasteboard in
             let visuals = WorkflowOutputActionsVisualTests()
-            try await visuals.chinese {
-                let workflows = try AskWorkflowFixture()
-                try workflows.write("local.fx", manifest: visuals.manifest,
-                                    files: ["main.py": WorkflowOutputActionsVisualTests.script], executable: ["main.py"])
-                workflows.store.reload()
-                workflows.store.trust("local.fx")
-                for light in [false, true] {
-                    pasteboard.clearContents()
-                    let fixture = try AskTestFixture()
-                    defer { fixture.model.resetSession() }
-                    let model = fixture.model
-                    model.workflows = workflows.store
-                    model.notifyUser = { _, _ in true }
-                    _ = await AskWorkflowPath.searchPath()
-                    await model.refreshLauncherWorkflows()
-                    _ = model.plugins.detect(in: "fx 100 usd jpy")
-                    model.launcherDraft.text = "100 usd jpy"
-                    model.plugins.update(text: "100 usd jpy", selection: nil, language: .simplifiedChinese,
-                                         runWhenPlanned: true)
-                    await visuals.wait { model.plugins.output != nil }
-                    // Run the actions here, so the bar is complete when the view is drawn.
-                    let followUp = try #require(model.plugins.output?.followUp)
-                    model.performWorkflowFollowUp(followUp) {}
-                    await visuals.wait { model.currentWorkflowActions != nil }
-                    #expect(model.currentWorkflowActions?.outcomes.count == 2)
-                    #expect(pasteboard.string(forType: .string) == "100 USD = 14,912.30 JPY")
-                    let view = AskLauncherView(model: model, onDismiss: {})
-                        .environment(\.askGlassMaterialOverride, .opaque)
-                    try await visuals.render(view, size: NSSize(width: AskMetrics.launcherWidth, height: 330),
-                                             name: light ? "implemented-launcher-light.png" : "implemented-launcher.png",
-                                             light: light)
-                }
-            }
+            let workflows = try AskWorkflowFixture()
+            try workflows.write("local.fx", manifest: visuals.manifest,
+                                files: ["main.py": WorkflowOutputActionsVisualTests.script], executable: ["main.py"])
+            workflows.store.reload()
+            workflows.store.trust("local.fx")
+            pasteboard.clearContents()
+            let fixture = try AskTestFixture()
+            defer { fixture.model.resetSession() }
+            let model = fixture.model
+            model.workflows = workflows.store
+            model.notifyUser = { _, _ in true }
+            _ = await AskWorkflowPath.searchPath()
+            await model.refreshLauncherWorkflows()
+            _ = model.plugins.detect(in: "fx 100 usd jpy")
+            model.launcherDraft.text = "100 usd jpy"
+            model.plugins.update(text: "100 usd jpy", selection: nil, language: .simplifiedChinese,
+                                 runWhenPlanned: true)
+            await visuals.wait { model.plugins.output != nil }
+            // Run the actions here, so the bar is complete when the view is drawn.
+            let followUp = try #require(model.plugins.output?.followUp)
+            model.performWorkflowFollowUp(followUp) {}
+            await visuals.wait { model.currentWorkflowActions != nil }
+            #expect(model.currentWorkflowActions?.outcomes.count == 2)
+            #expect(pasteboard.string(forType: .string) == "100 USD = 14,912.30 JPY")
         }
     }
 }

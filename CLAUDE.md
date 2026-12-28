@@ -34,7 +34,6 @@ swift test --filter TypefluxTests.LLMRouterTests
 # Broader scopes only when relevant; discovery and script-only checks
 make test-unit         # tests without recognized UI/integration fixtures
 make test-integration  # storage, network, process, and timer fixtures
-make test-ui           # main actor and shared UI/localization state
 make test-screen-capture # explicit native capture; needs screen recording access
 make test-groups       # audit complete discovery and show assignments
 make test-scripts      # Python development scripts; no Swift build
@@ -153,13 +152,13 @@ Tests live in `Tests/TypefluxTests/`. The test target imports the main `Typeflux
 Follow this policy for the entire requested task, including tasks with multiple changes:
 
 - Finish all requested implementation and self-review first, then perform one focused validation pass. Do not execute tests after each edit or subtask. Builds, discovery and `--plan` do not execute tests. A requested performance investigation may use a declared before/after comparison of the same focused scope.
-- Choose suites/methods for every changed behavior, its directly affected callers and shared dependencies. Explain that mapping in the delivery. Resource groups are inventory aids, not automatic change-impact analysis; do not choose all UI tests for a single UI change.
+- Choose suites/methods for every changed behavior, its directly affected callers and shared dependencies. Explain that mapping in the delivery. Resource groups are inventory aids, not automatic change-impact analysis; choose only the suites relevant to the changed behavior.
 - Use `make test SUITE="SuiteA SuiteB"`, `make test FILTER="regex"`, or repeated `--suite`/`--filter` options on `scripts/test_groups.py`. An empty or unmatched scope is an error, never a fallback to all tests.
 - Do not proactively run full tests, full coverage or full UI/iOS validation. If full validation is warranted by a cross-cutting change or requested by the user, state the reason and scope before execution, then use `make test-full REASON="..."` or `make coverage-full REASON="..."`. A passing focused scope is sufficient for an ordinary PR; full validation is not a default PR gate.
 - If validation fails, fix the cause and retry only failed methods or the smallest containing suite. For build/runner failures, retry the same focused command. Never retry the full suite to fix a failure.
 - Coverage replaces the plain test pass for the same scope; do not run both. Report changed-code coverage separately from project-wide coverage.
 - Use audited parallel phases from the runner. Unknown suites and shared UI/localization tests remain serial. Do not launch simultaneous local SwiftPM/UI runs against the same build directory or desktop. Review isolation when adding or changing a registered parallel suite, including its helpers and called production code.
-- Use the normal runner first: it verifies reusable build/discovery metadata, never cached passing results. Known calculator, scroll, overlay and retry suites automatically use reviewed compact source closures. For method retries, retain the original `--profile`; use `--rebuild` to refresh metadata or `--swiftpm` for compatibility. Update a profile when its fixture dependencies change.
+- Use the normal runner first: it verifies reusable build/discovery metadata, never cached passing results. Known calculator, scroll and retry suites automatically use reviewed compact source closures. For method retries, retain the original `--profile`; use `--rebuild` to refresh metadata or `--swiftpm` for compatibility. Update a profile when its fixture dependencies change.
 - Report total command wall time, including preparation, discovery, runner startup and execution; phase timings alone are insufficient. Separate first use/rebuild from verified cache hits, and report failed-test retries and unverified behavior honestly.
 
 ## Development Standards

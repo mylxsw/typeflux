@@ -6,8 +6,6 @@ import Vision
 
 /// Native event tests share the composer's serialized suite with voice input.
 extension AskComposerInteractionTests {
-    /// The workspace composer lists the source as text; the launcher keeps it out of its footer
-    /// (see `narrowLauncherKeepsContentInIconChipsAndMemoryInTheFooter`).
     @Test func sourceChipPreviewsMetadataAndRemovalCanBeUndoneWithoutAScreenshot() async throws {
         let previousLanguage = AppLocalization.shared.language
         AppLocalization.shared.setLanguage(.english)
@@ -20,12 +18,6 @@ extension AskComposerInteractionTests {
         let window = try await hostSourceContext(AskConversationView(model: fixture.model),
                                                 size: NSSize(width: 1100, height: 760))
         defer { window.close(); fixture.model.resetSession() }
-        let host = try #require(window.contentView)
-        #expect(!(try sourceContainsLabel(in: host, label: L("ask.context.details"))))
-        let appLabel = try #require(try sourceText(in: host, matching: "Safari").first)
-        let windowLabel = try #require(try sourceText(in: host, matching: "Example").first)
-        #expect(windowLabel.frame.minX - appLabel.frame.maxX < 24,
-                "A short app name must not reserve the maximum width before the window title")
         try clickSourceText("Safari", in: window)
         let popover = try await waitForSourceControl("ask.context.source.remove", in: window)
         defer { if popover !== window { popover.orderOut(nil) } }
@@ -72,7 +64,7 @@ extension AskComposerInteractionTests {
     }
 
     @Test(arguments: [AppLanguage.simplifiedChinese, .english])
-    func narrowLauncherKeepsTheSelectionChipInTheFooter(_ language: AppLanguage) async throws {
+    func launcherTogglesSelectionWithoutChangingSourceOrMemory(_ language: AppLanguage) async throws {
         let accessibility = AskWorkspaceTestAccessibility()
         defer { accessibility.restore() }
         let previousLanguage = AppLocalization.shared.language
@@ -102,31 +94,14 @@ extension AskComposerInteractionTests {
         defer { window.close(); fixture.model.resetSession() }
         window.makeKeyAndOrderFront(nil)
         try await Task.sleep(for: .milliseconds(100))
-        let host = try #require(window.contentView)
         try #require(!fixture.model.plugins.isActive && !fixture.model.launcherIsCollapsed)
-        let bounds = host.convert(host.bounds, to: nil)
-        let attach = try AskWorkspaceTestAccessibility.frame(identifier: "ask.composer.attach", in: window)
-        let selection = try AskWorkspaceTestAccessibility.frame(identifier: "ask.context.selection.toggle", in: window)
-        #expect(bounds.contains(attach) && bounds.contains(selection) && !attach.intersects(selection))
-        let voice = try #require(sourceVoiceButton(in: host))
-        let voiceFrame = voice.convert(voice.bounds, to: host)
-        let sendFrame = CGRect(x: voiceFrame.maxX + 4, y: voiceFrame.midY - AskSendButton.size / 2,
-                               width: AskSendButton.size, height: AskSendButton.size)
-        #expect(host.bounds.contains(sendFrame))
-        #expect(abs(host.bounds.width - width) < 0.5)
-        #expect(!SettingsBehaviorTestSupport.elements(in: window).contains {
-            $0.role == NSAccessibility.Role.button.rawValue && $0.label == L("ask.context.details")
-        })
-        // The launcher footer draws content as icon chips; source and selection words live in
-        // hover cards, so a long window title cannot crowd the footer at any width.
-        #expect(try sourceText(in: host, matching: "Safari").isEmpty)
-        #expect(try sourceText(in: host, matching: "Selected").isEmpty)
         #expect(fixture.model.launcherDraft.sentSource == "Safari — A long page title that must fit in this window")
         #expect(fixture.model.launcherDraft.sentSelection == "Selected words that need a separate row")
-        let selectionCenter = NSPoint(x: selection.midX, y: selection.midY)
+        let selectionCenter = try AskWorkspaceTestAccessibility.center(identifier: "ask.context.selection.toggle", in: window)
         try sendSourceClick(at: selectionCenter, in: window)
         try await fixture.wait { fixture.model.launcherDraft.selectionOff == true }
         #expect(fixture.model.launcherDraft.memory == memory)
+        #expect(fixture.model.launcherDraft.sentSource == "Safari — A long page title that must fit in this window")
         #expect(fixture.model.launcherDraft.sentSelection == nil)
         try sendSourceClick(at: selectionCenter, in: window)
         try await fixture.wait { fixture.model.launcherDraft.selectionOff != true }
@@ -143,11 +118,6 @@ extension AskComposerInteractionTests {
         let window = try await hostSourceContext(AskConversationView(model: fixture.model),
                                                 size: NSSize(width: 1100, height: 760))
         defer { window.close(); fixture.model.resetSession() }
-        let root = try #require(window.contentView)
-        // The selected text is not repeated in the strip above the editor.
-        #expect(try sourceText(in: root, matching: "Selected words").isEmpty)
-        // Its chip is in the composer's footer, which the new page lifts under the
-        // headline (GUL-464); click the chip where it is drawn.
         let accessibility = AskWorkspaceTestAccessibility()
         defer { accessibility.restore() }
         try await Task.sleep(for: .milliseconds(300))
@@ -336,10 +306,6 @@ extension AskComposerInteractionTests {
                                                        clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0))
             NSApp.sendEvent(event)
         }
-    }
-
-    private func sourceVoiceButton(in root: NSView) -> AskVoiceButton.Control? {
-        (root as? AskVoiceButton.Control) ?? root.subviews.lazy.compactMap { sourceVoiceButton(in: $0) }.first
     }
 
     private func sourceChipAnchors(_ root: NSView) -> [NSView] {

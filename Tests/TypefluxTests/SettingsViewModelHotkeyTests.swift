@@ -99,24 +99,4 @@ extension SettingsViewModelHotkeyTests {
         XCTAssertEqual(store.auxiliaryHotkey?.signature, HotkeyBinding.defaultAuxiliary.signature)
     }
 
-    func testAuxiliarySettingsRenderBesideVoiceInput() throws {
-        let name = "SettingsViewModelHotkeyTests.render.\(UUID())"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
-        defer { defaults.removePersistentDomain(forName: name) }
-        let model = StudioViewModel(settingsStore: SettingsStore(defaults: defaults), historyStore: HotkeyTestHistoryStore(), initialSection: .settings)
-        let size = CGSize(width: 1100, height: 2100)
-        let view = StudioView(viewModel: model).frame(width: size.width, height: size.height).preferredColorScheme(.light)
-        let host = NSHostingView(rootView: view)
-        host.frame = NSRect(origin: .zero, size: size)
-        let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = host
-        defer { window.close() }
-        host.layoutSubtreeIfNeeded()
-        let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-        host.cacheDisplay(in: host.bounds, to: bitmap)
-        let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
-        try png.write(to: URL(fileURLWithPath: "/tmp/typeflux-aux-settings.png"))
-        XCTAssertEqual(host.frame.size, size)
-    }
 }

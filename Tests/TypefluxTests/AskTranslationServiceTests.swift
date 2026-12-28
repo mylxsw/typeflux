@@ -117,7 +117,12 @@ struct AskTranslationSettingsTests {
                 #expect(migrated.firstAI?.enabled == true && migrated.modelReference == "custom:removed")
                 let enabled = migrated.services.filter(\.enabled).map(\.id)
                 let provider = AskTranslationProvider(rawValue: engine)
-                #expect(enabled == (device ? ["device"] : []) + (provider.map { ["provider." + $0.rawValue] } ?? []) + ["ai.primary"])
+                var expected = device ? ["device"] : []
+                if let provider {
+                    expected.append("provider." + provider.rawValue)
+                }
+                expected.append("ai.primary")
+                #expect(enabled == expected)
                 #expect(migrated.services.count == 9)
                 #expect(store.defaults.data(forKey: SettingsStore.askTranslationLegacySettingsKey) == data)
                 #expect(store.defaults.data(forKey: SettingsStore.askTranslationSettingsKey) != nil)

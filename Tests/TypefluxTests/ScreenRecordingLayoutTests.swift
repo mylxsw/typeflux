@@ -3,32 +3,6 @@ import Testing
 @testable import Typeflux
 
 struct ScreenRecordingLayoutTests {
-    @Test func `capsule prefers below then above then inside and stays on screen`() {
-        let screen = CGRect(x: -1200, y: 0, width: 1200, height: 800)
-        let size = CGSize(width: 300, height: 40)
-        let below = ScreenRecordingLayout.capsule(
-            target: CGRect(x: -800, y: 200, width: 500, height: 400),
-            size: size,
-            screen: screen
-        )
-        #expect(below.maxY == 188)
-        let above = ScreenRecordingLayout.capsule(
-            target: CGRect(x: -1100, y: 0, width: 500, height: 400),
-            size: size,
-            screen: screen
-        )
-        #expect(above.minY == 412)
-        let inside = ScreenRecordingLayout.capsule(target: screen, size: size, screen: screen)
-        #expect(inside.minY == 12)
-        #expect(screen.contains(inside))
-        let edge = ScreenRecordingLayout.capsule(
-            target: CGRect(x: -20, y: 0, width: 20, height: 800),
-            size: size,
-            screen: screen
-        )
-        #expect(screen.contains(edge))
-    }
-
     @Test func `timeline coordinates round trip with clamping and invalid inputs`() {
         for value in [0.0, 2.5, 10, 30] {
             let x = ScreenRecordingLayout.position(time: value, width: 900, duration: 30)

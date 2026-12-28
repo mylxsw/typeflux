@@ -89,14 +89,6 @@ struct LauncherInputSourceSettingsTests {
         let button = try #require(descendants(hosting).compactMap { $0 as? NSPopUpButton }.first)
         #expect(hosting.bounds.contains(hosting.convert(button.bounds, from: button)))
         try await check(settings, button)
-        if let directory = ProcessInfo.processInfo.environment["TYPEFLUX_SETTINGS_SNAPSHOTS"], let name {
-            hosting.layoutSubtreeIfNeeded()
-            let bitmap = try #require(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
-            hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
-            try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
-            try #require(bitmap.representation(using: .png, properties: [:]))
-                .write(to: URL(fileURLWithPath: directory).appendingPathComponent(name + ".png"))
-        }
     }
 
     private func choose(_ index: Int, in button: NSPopUpButton) throws {

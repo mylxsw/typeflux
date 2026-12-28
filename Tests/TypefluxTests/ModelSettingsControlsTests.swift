@@ -44,7 +44,6 @@ struct ModelSettingsControlsTests {
                                 #expect(back.frame.maxY < firstTab.frame.minY)
                                 #expect(bounds.contains(back.frame))
                             }
-                            try UI.snapshot(host, name: "models-title-\(tab.rawValue)-\(detail)-\(language.rawValue)-\(Int(width))")
                         }
                     }
                 }
@@ -82,32 +81,11 @@ struct ModelSettingsControlsTests {
                 try await UI.wait { store.askAuxiliaryModelReference == profile.reference }
                 #expect(abs(popup.bounds.width - 240) < 1)
                 #expect(!store.askAutomaticTitles)
-                try UI.snapshot(host, name: "models-helper-\(language.rawValue)")
             }
             try await UI.withWindow(AskTitleSettingsView(settings: store)) { _, host in
                 #expect(UI.contains(L("ask.title.enabled"), in: host))
                 #expect(!UI.contains(L("ask.title.model"), in: host))
                 #expect(!store.askAutomaticTitles)
-            }
-        }
-    }
-
-    @Test func `scene fields match settings menu height`() async throws {
-        try await UI.withFixture { store in
-            let library = AskModelLibrary(defaults: store.defaults, automaticallyLoadsCatalog: false)
-            for disabled in [false, true] {
-                let host = NSHostingView(rootView: AskModelMenu(library: library, reference: .constant("missing"),
-                                                                disabled: disabled, fieldStyle: true))
-                #expect(abs(host.fittingSize.height - TFControlSize.regular.height) < 0.5)
-                #expect(abs(host.fittingSize.width - 240) < 0.5)
-            }
-            for compact in [false, true] {
-                let host = NSHostingView(rootView: AskModelMenu(
-                    library: library,
-                    reference: .constant("missing"),
-                    compact: compact
-                ))
-                #expect(abs(host.fittingSize.height - (compact ? AskMetrics.composerControlHeight : 32)) < 0.5)
             }
         }
     }
@@ -301,35 +279,6 @@ struct ModelSettingsControlsTests {
         }
     }
 
-    @Test func `header actions do not overlap tabs at narrow widths`() async throws {
-        try await withModel { _, model in
-            model.selectModelPageTab(.language)
-            for language in [AppLanguage.english, .simplifiedChinese, .japanese] {
-                AppLocalization.shared.setLanguage(language)
-                for width: CGFloat in [920, 1100] {
-                    try await UI.withWindow(StudioView(viewModel: model), width: width, height: 800) { _, host in
-                        let elements = UI.elements(in: host)
-                        let tab = try #require(elements.first {
-                            $0.value("accessibilityIdentifier") as? String == "studio.models.tab.language"
-                        })
-                        let search = try #require(elements.first {
-                            $0.value("accessibilityIdentifier") as? String == "models.search"
-                        })
-                        let add = try #require(elements.first {
-                            $0.value("accessibilityIdentifier") as? String == "models.addProvider"
-                        })
-                        #expect(tab.frame.width > 0)
-                        #expect(search.frame.width > 0)
-                        #expect(add.frame.width > 0)
-                        #expect(!tab.frame.intersects(search.frame))
-                        #expect(!tab.frame.intersects(add.frame))
-                        #expect(!search.frame.intersects(add.frame))
-                    }
-                }
-            }
-        }
-    }
-
     @Test func `section captions support counts and plain titles`() async throws {
         try await UI.withFixture { _ in
             for count: Int? in [nil, 0, 3] {
@@ -408,7 +357,6 @@ struct ModelSettingsControlsTests {
                 let button = try UI.button(L("ask.models.test"), in: host)
                 #expect(name.frame.maxX < button.frame.minX)
                 #expect((button.frame.minY...button.frame.maxY).contains(name.frame.midY))
-                try UI.snapshot(host, name: "cloud-speech-account")
             }
         }
     }

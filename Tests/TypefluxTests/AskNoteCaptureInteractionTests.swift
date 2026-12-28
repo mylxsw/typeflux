@@ -102,12 +102,10 @@ struct AskNoteCaptureInteractionTests {
         try await Task.sleep(for: .milliseconds(100))
         #expect(launcher.fixture.model.noteCapture.hasContent)
         try await fit(launcher)
-        try capture(launcher.window, name: dark ? "capture-dark" : "capture-light")
         try await launcher.press(36)
         try await launcher.fixture.wait { launcher.fixture.model.noteCapture.saved != nil }
         #expect(launcher.fixture.model.noteCapture.saved?.title == "首页改版想法")
         try await fit(launcher)
-        try capture(launcher.window, name: dark ? "saved-dark" : "saved-light")
         try pressButton("ask.noteCapture.open", in: launcher.window)
         #expect(opened == launcher.fixture.model.noteCapture.saved?.id)
         #expect(launcher.dismissed == 1)
@@ -146,18 +144,15 @@ struct AskNoteCaptureInteractionTests {
         await model.noteCaptureSearchTask?.value
         #expect(model.noteCapture.matches.count == 2 && model.launcherDraft.text == input)
         try await fit(launcher)
-        try capture(launcher.window, name: dark ? "picker-dark" : "picker-light")
         try pressButton("ask.noteCapture.target." + before.id.uuidString, in: launcher.window)
         #expect(model.noteCapture.target?.id == before.id)
         #expect(try store.revisions(of: before.id).isEmpty)
         try await fit(launcher)
-        try capture(launcher.window, name: dark ? "append-dark" : "append-light")
         try await launcher.press(36)
         try await launcher.fixture.wait { model.noteCapture.savedWasAppend }
         #expect(try store.note(id: before.id)?.body == before.body + "\n\n" + input)
         #expect(try store.count(.all) == 2)
         try await fit(launcher)
-        try capture(launcher.window, name: dark ? "appended-dark" : "appended-light")
         try pressButton("ask.noteCapture.undo", in: launcher.window)
         try await launcher.fixture.wait { model.noteCapture.undone }
         #expect(try store.note(id: before.id)?.body == before.body)
@@ -181,7 +176,6 @@ struct AskNoteCaptureInteractionTests {
         try await launcher.press(36)
         try await launcher.fixture.wait { model.noteCapture.requiresReview }
         try await fit(launcher)
-        try capture(launcher.window, name: "conflict")
         try pressButton("ask.noteCapture.reload", in: launcher.window)
         await model.noteCaptureTask?.value
         #expect(!model.noteCapture.requiresReview && model.launcherDraft.text == "New content")
@@ -248,7 +242,6 @@ struct AskNoteCaptureInteractionTests {
         await model.noteCaptureSearchTask?.value
         #expect(model.noteCapture.matches.isEmpty && !model.noteCapture.actionEnabled)
         try await fit(launcher)
-        try capture(launcher.window, name: "picker-empty")
         try pressButton("ask.noteCapture.cancel", in: launcher.window)
         #expect(!model.noteCapture.choosingTarget && model.launcherDraft.text == "Retained")
     }
@@ -282,17 +275,5 @@ struct AskNoteCaptureInteractionTests {
         typealias Press = @convention(c) (AnyObject, Selector) -> Bool
         let press = unsafeBitCast(button.method(for: selector), to: Press.self)
         #expect(press(button, selector))
-    }
-
-    private func capture(_ window: NSWindow, name: String) throws {
-        guard let directory = ProcessInfo.processInfo.environment["TYPEFLUX_CAPTURE_SNAPSHOTS"] else { return }
-        let root = URL(fileURLWithPath: directory)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        let view = try #require(window.contentView)
-        view.layoutSubtreeIfNeeded()
-        let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-        view.cacheDisplay(in: view.bounds, to: bitmap)
-        let data = try #require(bitmap.representation(using: .png, properties: [:]))
-        try data.write(to: root.appendingPathComponent(name + ".png"))
     }
 }

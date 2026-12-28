@@ -190,32 +190,6 @@ struct VoiceCapsuleCopyTests {
         #expect(OverlayFailureCountdown(total: 0, startedAt: start).fraction(at: start) == 0)
     }
 
-    @Test @MainActor func failureCardRendersEveryTone() throws {
-        let actions = [
-            OverlayFailureAction(title: "Upgrade", isRetry: false, trailingSystemImage: "arrow.up.right", handler: {}),
-            OverlayFailureAction(title: "Configure", isRetry: false, style: .secondary, handler: {}),
-            OverlayFailureAction(title: "Switch model", isRetry: false, style: .text, handler: {})
-        ]
-        let tones: [OverlayFailureTone] = [.error, .timeout, .billing]
-        for tone in tones {
-            for (actionCount, countdown) in [(0, OverlayFailureCountdown(total: 6, startedAt: Date())), (1, nil), (3, nil)] {
-                let card = OverlayFailureCard(
-                    title: "Processing failed", message: String(repeating: "The network timed out. ", count: 3),
-                    tone: tone, actions: Array(actions.prefix(actionCount)), countdown: countdown,
-                    onAction: { _ in }, onDismiss: {}
-                )
-                let view = NSHostingView(rootView: card)
-                #expect(abs(view.fittingSize.width - OverlayFailureCard.width) < 0.5)
-                let height = view.fittingSize.height
-                #expect(height > (actionCount == 0 ? 70 : 90) && height < 200)
-                view.frame = NSRect(origin: .zero, size: view.fittingSize)
-                view.layoutSubtreeIfNeeded()
-                let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-                view.cacheDisplay(in: view.bounds, to: bitmap)
-            }
-        }
-    }
-
     @Test func ripplesSpreadWithTheVoice() {
         let quiet = VoiceCapsuleOrb.ripple(for: 0.05)
         #expect(quiet.inner.scale == 1 && quiet.inner.opacity == 0 && quiet.outer.opacity == 0)

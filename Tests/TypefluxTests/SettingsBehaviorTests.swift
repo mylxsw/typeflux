@@ -75,7 +75,6 @@ struct SettingsBehaviorTests {
                 try RenderedUI.button(AppearanceMode.light.displayName, in: host).press()
                 try await RenderedUI.wait { model.appearanceMode == .light }
                 #expect(SettingsStore(defaults: settings.defaults).appearanceMode == .light)
-                try RenderedUI.snapshot(host, name: "settings-appearance")
             }
         }
     }
@@ -104,7 +103,6 @@ struct SettingsBehaviorTests {
                 ) }
                 #expect(SettingsStore(defaults: settings.defaults).outputOpenCCEnabled)
                 #expect(settings.isOutputOpenCCEffectiveEnabled)
-                try RenderedUI.snapshot(host, name: "settings-traditional-output")
                 model.setAppLanguage(.english)
                 try await RenderedUI.wait { !RenderedUI.contains(L("settings.output.opencc.title"), in: host) }
                 #expect(settings.outputOpenCCEnabled)
@@ -220,7 +218,6 @@ extension SettingsBehaviorTests {
                             model.navigate(to: .settings)
                             try await RenderedUI.wait { RenderedUI.contains(L("settings.interfaceStyle.title"), in: host) }
                         }
-                        try RenderedUI.snapshot(host, name: "responsive-settings-\(style.rawValue)-\(Int(width))")
                     }
                 }
             }

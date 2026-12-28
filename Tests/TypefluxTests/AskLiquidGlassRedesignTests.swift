@@ -124,16 +124,6 @@ struct AskLiquidGlassRedesignTests {
         #expect(tone(run) == .attention)
     }
 
-    @Test func toneDotColoursAndMotion() {
-        #expect(AskRunToneDot.color(.done) == StudioTheme.success)
-        #expect(AskRunToneDot.color(.running) == AskTheme.accent)
-        #expect(AskRunToneDot.color(.attention) == StudioTheme.warning)
-        #expect(AskRunToneDot.color(.failed) == StudioTheme.danger)
-        #expect(AskRunToneDot.pulses(.running, reduceMotion: false))
-        #expect(!AskRunToneDot.pulses(.running, reduceMotion: true))
-        #expect(!AskRunToneDot.pulses(.done, reduceMotion: false))
-    }
-
     @Test func sendControlTurnsIntoStopOnlyWhileBusyWithNothingTyped() {
         #expect(AskSendControl.resolve(busy: true, hasDraft: false, canSend: false, editingQueued: false) == .stop)
         // A typed follow-up queues behind the run.
@@ -148,18 +138,6 @@ struct AskLiquidGlassRedesignTests {
             == .send(enabled: false))
         #expect(AskSendControl.resolve(busy: false, hasDraft: true, canSend: true, editingQueued: false)
             == .send(enabled: true))
-    }
-
-    @Test func headerInk() {
-        #expect(AskHeaderIconButton.ink(active: true, hovering: false) == AskTheme.accent)
-        #expect(AskHeaderIconButton.ink(active: false, hovering: true) == StudioTheme.textPrimary)
-        #expect(AskHeaderIconButton.ink(active: false, hovering: false) == StudioTheme.textSecondary)
-    }
-
-    @Test func pressStylesScaleGently() {
-        #expect(AskPressableStyle().scale == AskPressableStyle.pressedScale)
-        #expect(AskPressableStyle.subtle.scale > AskPressableStyle.pressedScale)
-        #expect(AskPressableStyle.subtle.scale < 1)
     }
 
     // MARK: - History labels

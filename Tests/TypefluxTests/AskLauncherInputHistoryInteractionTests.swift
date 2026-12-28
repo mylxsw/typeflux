@@ -119,34 +119,4 @@ struct AskLauncherInputHistoryInteractionTests {
         return walk(window)
     }
 
-    @Test func renderHistoryInBothAppearances() async throws {
-        guard let directory = ProcessInfo.processInfo.environment["TYPEFLUX_HISTORY_SNAPSHOTS"] else { return }
-        let previousLanguage = AppLocalization.shared.language
-        AppLocalization.shared.setLanguage(.simplifiedChinese)
-        defer { AppLocalization.shared.setLanguage(previousLanguage) }
-        let root = URL(fileURLWithPath: directory)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
-            let launcher = try await AskQuickResultsInteractionTests.Launcher(text: "")
-            defer { launcher.close() }
-            let model = launcher.fixture.model
-            model.recordLauncherInput(destination: .askAI, text: "解释一下这段代码的设计思路")
-            model.recordLauncherInput(destination: .keyword, label: "翻译", text: "hello world", keyword: "fy")
-            model.recordLauncherInput(destination: .application, label: "Zed", text: "zed")
-            model.recordLauncherInput(destination: .calculation, label: "= 33,400", text: "100*334")
-            model.recordLauncherInput(destination: .unsent, text: "帮我总结今天的会议记录")
-            model.openLauncherInputHistory()
-            launcher.window.appearance = NSAppearance(named: appearance)
-            launcher.window.setContentSize(NSSize(width: AskMetrics.launcherWidth,
-                                                  height: AskLauncherInputHistoryView.height(count: 5) + 118))
-            try await Task.sleep(for: .milliseconds(200))
-            let hosting = try #require(launcher.window.contentView)
-            hosting.layoutSubtreeIfNeeded()
-            let bitmap = try #require(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
-            hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
-            let png = try #require(bitmap.representation(using: .png, properties: [:]))
-            try png.write(to: root.appendingPathComponent("input-history-\(name).png"))
-            #expect(png.count > 4000)
-        }
-    }
 }

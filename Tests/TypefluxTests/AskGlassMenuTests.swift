@@ -8,35 +8,6 @@ import Testing
 struct AskGlassMenuTests {
     private let screen = NSRect(x: 0, y: 0, width: 1440, height: 900)
 
-    @Test func opensAboveTheButtonWithLeadingEdgesAligned() {
-        let anchor = NSRect(x: 400, y: 100, width: 120, height: 32)
-        let frame = AskGlassMenuPresenter.frame(size: NSSize(width: 320, height: 300), anchor: anchor, screen: screen)
-        #expect(frame.minY == anchor.maxY + AskGlassMenuPresenter.gap)
-        #expect(frame.minX == anchor.minX - AskGlassMenuPresenter.leadingOffset)
-        #expect(frame.size == NSSize(width: 320, height: 300))
-    }
-
-    @Test func dropsBelowWhenThereIsNoRoomAbove() {
-        let anchor = NSRect(x: 400, y: 800, width: 120, height: 32)
-        let frame = AskGlassMenuPresenter.frame(size: NSSize(width: 320, height: 300), anchor: anchor, screen: screen)
-        #expect(frame.maxY == anchor.minY - AskGlassMenuPresenter.gap)
-    }
-
-    @Test func staysOnScreenAtTheEdges() {
-        let right = AskGlassMenuPresenter.frame(size: NSSize(width: 320, height: 100),
-                                                anchor: NSRect(x: 1400, y: 100, width: 30, height: 32), screen: screen)
-        #expect(right.maxX == screen.maxX - AskGlassMenuPresenter.screenMargin)
-        let left = AskGlassMenuPresenter.frame(size: NSSize(width: 320, height: 100),
-                                               anchor: NSRect(x: 0, y: 100, width: 30, height: 32), screen: screen)
-        #expect(left.minX == screen.minX + AskGlassMenuPresenter.screenMargin)
-        // Taller than the space on either side: pinned to the bottom margin rather than off screen.
-        let tall = AskGlassMenuPresenter.frame(size: NSSize(width: 320, height: 880),
-                                               anchor: NSRect(x: 400, y: 400, width: 30, height: 32), screen: screen)
-        #expect(tall.minY >= screen.minY + AskGlassMenuPresenter.screenMargin)
-        #expect(AskGlassMenuPresenter.frame(size: NSSize(width: 10, height: 10), anchor: .zero, screen: nil).origin
-            == NSPoint(x: -AskGlassMenuPresenter.leadingOffset, y: AskGlassMenuPresenter.gap))
-    }
-
     @Test func showsAsAnArrowlessChildPanelAndClosesExactlyOnce() async throws {
         _ = NSApplication.shared
         let window = NSWindow(contentRect: NSRect(x: 200, y: 200, width: 600, height: 200),

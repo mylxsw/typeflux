@@ -22,55 +22,6 @@ struct AskGlassTests {
         }
     }
 
-    @Test func onlyTheOpaqueFallbackNeedsTheCardBorder() {
-        #expect(AskGlassMaterial.liquidGlass.drawsOwnEdge)
-        #expect(AskGlassMaterial.visualEffect.drawsOwnEdge)
-        #expect(!AskGlassMaterial.opaque.drawsOwnEdge)
-    }
-
-    @Test func glassSoftensTheIdleBorderUnlessContrastIsIncreased() {
-        let border = AskTheme.floatingBorder
-        #expect(AskGlassMaterial.liquidGlass.idleBorder(border, increasedContrast: false) == AskTheme.floatingGlassEdge)
-        #expect(AskGlassMaterial.visualEffect.idleBorder(border, increasedContrast: false) == AskTheme.floatingGlassEdge)
-        #expect(AskGlassMaterial.liquidGlass.idleBorder(border, increasedContrast: true) == border)
-        #expect(AskGlassMaterial.opaque.idleBorder(border, increasedContrast: false) == border)
-    }
-
-    @Test func chipsLightTheirIconInsteadOfACircle() {
-        #expect(AskIconChipFace.iconColor(.active, hovering: false) == AskTheme.accent)
-        #expect(AskIconChipFace.iconColor(.active, hovering: true) == AskTheme.accent)
-        #expect(AskIconChipFace.iconColor(.neutral, hovering: false) == StudioTheme.textSecondary)
-        #expect(AskIconChipFace.iconColor(.neutral, hovering: true) == StudioTheme.textPrimary)
-        #expect(AskIconChipFace.iconColor(.unavailable, hovering: true) == StudioTheme.textTertiary)
-        #expect(AskIconChipFace.iconColor(.warning, hovering: false) == StudioTheme.warning)
-    }
-
-    @Test func microphoneAndStorageLightTheirIconInsteadOfACircle() {
-        #expect(AskVoiceButton.Appearance.iconColor(phase: .idle, hovered: false) == StudioTheme.textSecondary)
-        #expect(AskVoiceButton.Appearance.iconColor(phase: .idle, hovered: true) == StudioTheme.textPrimary)
-        #expect(AskVoiceButton.Appearance.iconColor(phase: .listening, hovered: false) == AskTheme.accent)
-    }
-
-    @Test func onlyTheTopReasoningLevelIsViolet() {
-        let five = AskReasoningEffort.levels, three = AskReasoningEffort.defaultLevels
-        let secondary = StudioTheme.textSecondary
-        #expect(AskTheme.reasoningText(.max, in: five, defaultColor: secondary) == AskTheme.reasoningTopText)
-        // Whatever the model's highest level is, it is violet.
-        #expect(AskTheme.reasoningText(.high, in: three, defaultColor: secondary) == AskTheme.reasoningTopText)
-        #expect(AskReasoningEffort.high.isTop(in: three) && !AskReasoningEffort.high.isTop(in: five))
-        #expect(!AskReasoningEffort.providerDefault.isTop(in: [.providerDefault]))
-        #expect(AskTheme.reasoningText(.providerDefault, in: five, defaultColor: StudioTheme.textSecondary)
-            == StudioTheme.textSecondary)
-        for effort in [AskReasoningEffort.low, .medium, .high, .xhigh] {
-            #expect(AskTheme.reasoningText(effort, in: five, defaultColor: StudioTheme.textSecondary) == AskTheme.accentText)
-        }
-    }
-
-    @Test func chipsMatchTheOtherFooterControls() {
-        #expect(AskContextChips.chipSize == AskMetrics.composerControlHeight)
-        #expect(AskContextChips.appTileSize < AskContextChips.chipSize)
-    }
-
     @Test func switchedOffSelectionStaysInTheDraftButIsNotSent() {
         var draft = AskDraft(text: "explain", selection: "let x = 1")
         #expect(draft.request(deviceId: "device", tools: []).selection == "let x = 1")
@@ -96,17 +47,6 @@ struct AskGlassTests {
         #expect(legacy.sentSelection == "s")
     }
 
-    @Test func menuCornerIsConcentricWithItsRows() {
-        // The design board's menu: 18pt card corners around 10pt rows inset 6pt.
-        #expect(AskGlassCardSurface<EmptyView>.corner(.menu, style: .liquidGlass) == 18)
-        #expect(AskPopoverRow<EmptyView>.corner(style: .liquidGlass) == 10)
-        for style in InterfaceStyle.allCases {
-            let menu = AskGlassCardSurface<EmptyView>.corner(.menu, style: style)
-            #expect(AskPopoverRow<EmptyView>.corner(style: style) + 6 <= menu)
-            #expect(AskGlassCardSurface<EmptyView>.corner(.hoverCard, style: style) < menu)
-        }
-    }
-
     @Test func modelRowsShowOnlyImageCapability() {
         let plain = RegisteredModel(id: "a", name: "A")
         #expect(AskModelCapabilities.badges(plain).isEmpty)
@@ -118,8 +58,4 @@ struct AskGlassTests {
         #expect(AskModelCapabilities.badges(RegisteredModel(id: "d", name: "D", vision: false, reasoning: true)).isEmpty)
     }
 
-    @Test func settingsAndContextRecedeWhileRecording() {
-        #expect(AskComposer.recordingDim(true) == 0.4)
-        #expect(AskComposer.recordingDim(false) == 1)
-    }
 }

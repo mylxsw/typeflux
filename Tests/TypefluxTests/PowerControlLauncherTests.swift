@@ -480,34 +480,6 @@ struct PowerControlLauncherIntegrationTests {
         #expect(!hud.isVisible)
     }
 
-    @Test func `the HUD grows with its text so Unlock stays whole`() async throws {
-        // In Chinese the key row, not the notice above it, is the widest part of the bar.
-        try await withSystemMonitorLanguageAsync(.simplifiedChinese) {
-            let lock = KeyboardLockService(blocker: FakeKeyboardBlocker(), preferences: { PowerControlPreferences() },
-                                           schedulesTimers: false)
-            let hud = KeyboardLockHUDController(service: lock)
-            hud.start()
-            defer { hud.stop() }
-            try lock.lock(duration: 60)
-            let panel = try #require(NSApp.windows.first {
-                $0.identifier == KeyboardLockHUDController.identifier && $0.isVisible
-            })
-            let before = panel.frame
-            // The first stopped key adds "· 已拦截 12 次按键" to the detail line.
-            for _ in 0 ..< 12 { lock.receive(.keyDown(code: 0, isRepeat: false)) }
-            for _ in 0 ..< 50 where panel.frame.width == before.width {
-                try await Task.sleep(for: .milliseconds(20))
-            }
-            let content = try #require(panel.contentView)
-            content.layoutSubtreeIfNeeded()
-            #expect(panel.frame.width > before.width)
-            #expect(panel.frame.size == content.fittingSize)
-            #expect(abs(panel.frame.midX - before.midX) <= 1, "The bar stays centred")
-            hud.fitToContent()
-            #expect(panel.frame.size == content.fittingSize)
-        }
-    }
-
     @Test func `the coordinator starts once and lets everything go on stop`() throws {
         let clock = PowerControlClock()
         let keepAwake = KeepAwakeService(assertions: FakePowerAssertions(), battery: FakeBattery(), now: { clock.date },

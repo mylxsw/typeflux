@@ -373,7 +373,6 @@ struct OnboardingTryTests {
                 }
                 try drawing.mouseMoved(with: event(.mouseMoved))
                 try await Task.sleep(for: .milliseconds(180))
-                try UI.snapshot(host, name: "try-ring-native-hover")
                 try drawing.mouseDown(with: event(.leftMouseDown))
                 try drawing.mouseUp(with: event(.leftMouseUp))
                 try await UI.wait { model.tryModel.isTried(.ring) }
@@ -424,38 +423,31 @@ struct OnboardingTryTests {
                         window.titlebarAppearsTransparent = true
 
                         try await Task.sleep(for: .milliseconds(100))
-                        try UI.snapshot(host, name: "try-0-voice-empty-\(mode)")
 
                         // 1. A successful real dictation state.
                         viewModel.voicePracticeText = "Send me the new homepage design by Friday."
                         viewModel.voicePracticeSucceeded = true
                         try await Task.sleep(for: .milliseconds(100))
-                        try UI.snapshot(host, name: "try-1-voice-\(mode)")
 
                         // 2. Launcher state
                         viewModel.tryModel.selectFeature(.launcher)
                         try await Task.sleep(for: .milliseconds(100))
-                        try UI.snapshot(host, name: "try-2-launcher-\(mode)")
 
                         // 3. Ring state
                         viewModel.tryModel.selectFeature(.ring)
                         try await Task.sleep(for: .milliseconds(100))
-                        try UI.snapshot(host, name: "try-3-ring-\(mode)")
 
                         // 4. Chat state
                         viewModel.tryModel.selectFeature(.chat)
                         try await Task.sleep(for: .milliseconds(100))
-                        try UI.snapshot(host, name: "try-4-chat-\(mode)")
 
                         // 5. Unconnected state (launcher-only route)
                         viewModel.chooseRoute(.launcherOnly)
                         viewModel.currentStep = .try
                         viewModel.tryModel.selectFeature(.voice)
                         try await Task.sleep(for: .milliseconds(100))
-                        try UI.snapshot(host, name: "try-5-unconnected-\(mode)")
                         viewModel.tryModel.selectFeature(.chat)
                         try await Task.sleep(for: .milliseconds(100))
-                        try UI.snapshot(host, name: "try-6-chat-unconnected-\(mode)")
                         try UI.button(OnboardingStrings.text("connect.button", table: "OnboardingTry"), in: host)
                             .press()
                         try await UI.wait { viewModel.currentStep == .route }

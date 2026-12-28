@@ -272,14 +272,7 @@ struct AskClipboardPluginTests {
         #expect(f.model.performPluginAction(action) == .stay && f.model.launcherClipboardPreview == nil)
     }
 
-    @Test func `render clipboard launcher and preview`() async throws {
-        guard let outputPath = ProcessInfo.processInfo.environment["TYPEFLUX_CLIP_SNAPSHOTS"] else { return }
-        let output = URL(fileURLWithPath: outputPath)
-        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
-        _ = NSApplication.shared
-        let previousLanguage = AppLocalization.shared.language
-        AppLocalization.shared.setLanguage(.simplifiedChinese)
-        defer { AppLocalization.shared.setLanguage(previousLanguage) }
+    @Test func `multiline clipboard entries keep the original in the launcher preview`() async throws {
         let f = try AskTestFixture()
         let text = ClipboardTestSupport.entry(.text, text: "项目待办\n检查剪贴板搜索、预览和粘贴。\n保留原始内容与换行。",
                                               sourceAppName: "备忘录", isPinned: true)
@@ -289,37 +282,9 @@ struct AskClipboardPluginTests {
         #expect(f.model.enterLauncherKeywordFromText(pluginID: AskClipboardPlugin.id))
         try await f.wait { f.model.plugins.output != nil }
         #expect(f.model.plugins.output?.items.first?.title == "项目待办 检查剪贴板搜索、预览和粘贴。 保留原始内容与换行。")
-        for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
-            let window = AskTestVoiceWindow(contentRect: NSRect(x: 0, y: 0, width: 620, height: 400),
-                                            styleMask: [.borderless], backing: .buffered, defer: false)
-            window.isReleasedWhenClosed = false
-            window.appearance = NSAppearance(named: appearance)
-            let hosting = NSHostingView(rootView: AskLauncherView(model: f.model, onDismiss: {}))
-            hosting.frame = NSRect(x: 0, y: 0, width: 620, height: 400)
-            window.contentView = hosting
-            window.orderFront(nil)
-            defer { window.orderOut(nil); window.close() }
-            try await Task.sleep(for: .milliseconds(500))
-            hosting.layoutSubtreeIfNeeded()
-            let bitmap = try #require(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
-            hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
-            try #require(bitmap.representation(using: .png, properties: [:]))
-                .write(to: output.appendingPathComponent("clip-\(name).png"))
-            _ = f.model.performPluginAction(.init(kind: .previewClipboard(text.id), title: "", symbol: ""))
-            try await Task.sleep(for: .milliseconds(500))
-            let previewWindow = try #require(window.childWindows?.first { $0.isVisible })
-            let preview = try #require(previewWindow.contentView)
-            preview.layoutSubtreeIfNeeded()
-            // Scroll views draw through layers that view caching can omit. Capture this test's own window.
-            let previewImage = try #require(CGWindowListCreateImage(
-                .null, .optionIncludingWindow, CGWindowID(previewWindow.windowNumber),
-                [.boundsIgnoreFraming, .bestResolution]
-            ))
-            let previewBitmap = NSBitmapImageRep(cgImage: previewImage)
-            try #require(previewBitmap.representation(using: .png, properties: [:]))
-                .write(to: output.appendingPathComponent("clip-preview-\(name).png"))
-            f.model.launcherClipboardPreview = nil
-        }
+        _ = f.model.performPluginAction(.init(kind: .previewClipboard(text.id), title: "", symbol: ""))
+        #expect(f.model.launcherClipboardPreview?.text == text.text)
+        f.model.launcherClipboardPreview = nil
         f.model.finishPluginResult()
     }
 }

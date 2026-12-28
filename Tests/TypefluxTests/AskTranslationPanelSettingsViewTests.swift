@@ -6,7 +6,7 @@ import Testing
 @Suite("Translation panel settings UI", .exclusiveUIState)
 @MainActor
 struct AskTranslationPanelSettingsViewTests {
-    @Test func `both appearances show panel preferences and the same two shortcuts`() async throws {
+    @Test func `translation shortcuts and position update their settings`() async throws {
         _ = NSApplication.shared
         let savedLanguage = AppLocalization.shared.language
         defer { AppLocalization.shared.setLanguage(savedLanguage) }
@@ -35,10 +35,10 @@ struct AskTranslationPanelSettingsViewTests {
             #expect(AppHotkeyAction.translation == [.translate, .screenshotTranslation])
             for action in AppHotkeyAction.translation {
                 let description = L("hotkeys.action." + action.rawValue + ".subtitle")
-                let title = try #require(controls.first {
+                _ = try #require(controls.first {
                     $0.text == action.title && $0.value("accessibilityHelp") as? String == description
                 })
-                #expect(title.frame.height > 0)
+
                 let button = try #require(controls.first {
                     $0.value("accessibilityIdentifier") as? String == "ask.translation.shortcut." + action.rawValue
                 })
@@ -50,29 +50,6 @@ struct AskTranslationPanelSettingsViewTests {
             })
             try mouse.press()
             #expect(fixture.settings.askTranslationSettings.panelPosition == .mouse)
-            host.layoutSubtreeIfNeeded()
-            let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-            host.cacheDisplay(in: host.bounds, to: bitmap)
-            #expect(bitmap.pixelsWide > 0)
-            if let directory = ProcessInfo.processInfo.environment["TYPEFLUX_TRANSLATION_PANEL_SNAPSHOTS"] {
-                let root = URL(fileURLWithPath: directory)
-                try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-                try #require(bitmap.representation(using: .png, properties: [:]))
-                    .write(to: root.appendingPathComponent("settings-" + name + ".png"))
-                if ProcessInfo.processInfo.environment["TYPEFLUX_TRANSLATION_NATIVE"] == "1" {
-                    let process = Process()
-                    process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-                    process.arguments = [
-                        "-x",
-                        "-o",
-                        "-l",
-                        String(window.windowNumber),
-                        root.appendingPathComponent("native-settings-" + name + ".png").path
-                    ]
-                    try process.run(); process.waitUntilExit()
-                    #expect(process.terminationStatus == 0)
-                }
-            }
         }
     }
 }

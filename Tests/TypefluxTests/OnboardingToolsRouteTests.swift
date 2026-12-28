@@ -301,6 +301,5 @@ struct OnboardingToolsRouteTests {
 
     private func snapshot(_ host: NSView, _ name: String) async throws {
         try await Task.sleep(for: .milliseconds(250))
-        try UI.snapshot(host, name: "gul740-" + name)
     }
 }

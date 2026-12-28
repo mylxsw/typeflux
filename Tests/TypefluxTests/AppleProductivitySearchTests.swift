@@ -241,7 +241,6 @@ struct AppleProductivitySearchTests {
         defer { launcher.close() }
         try await settle { launcher.fixture.model.plugins.output?.items.first?.id == "fixture-id" }
         #expect(launcher.fixture.model.plugins.keyword?.pluginID == AskAppleProductivitySearchPlugin.notesID)
-        try snapshot(launcher, name: "list")
         try await launcher.press(36)
         try await settle { launcher.fixture.model.plugins.output?.body.contains("Full fixture body") == true }
         #expect(launcher.dismissed == 0)
@@ -252,7 +251,6 @@ struct AppleProductivitySearchTests {
         try await launcher.press(36)
         try await settle { launcher.fixture.model.plugins.output?.items.isEmpty == true }
         #expect(!AskComposer(model: launcher.fixture.model, launcher: true).launcherCanOpenFeatureWindow)
-        try snapshot(launcher, name: "preview")
         launcher.editor.selectAll(nil)
         launcher.editor.insertText("other", replacementRange: NSRange(location: NSNotFound, length: 0))
         launcher.fixture.model.launcherDraft.text = "other"
@@ -293,7 +291,6 @@ struct AppleProductivitySearchTests {
         #expect(await service.accessRequests == 0)
         #expect(launcher.fixture.model.plugins.failure?.permission != nil)
         #expect(launcher.editor.placeholder == L("apple.search.permissionPlaceholder"))
-        try snapshot(launcher, name: "permission")
         try await clickPermissionButton(launcher)
         try await settle { launcher.fixture.model.plugins.output?.selected?.id == "fixture-id" }
         #expect(await service.accessRequests == 1)
@@ -349,18 +346,6 @@ struct AppleProductivitySearchTests {
                 context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0)))
         }
         try await Task.sleep(for: .milliseconds(50))
-    }
-
-    @MainActor private func snapshot(_ launcher: AskQuickResultsInteractionTests.Launcher, name: String) throws {
-        guard let directory = ProcessInfo.processInfo.environment["TYPEFLUX_APPLE_BROWSE_SNAPSHOTS"],
-              let host = launcher.window.contentView else { return }
-        if let height = launcher.heights.last { launcher.window.setContentSize(.init(width: AskMetrics.launcherWidth, height: height)) }
-        host.layoutSubtreeIfNeeded()
-        let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-        host.cacheDisplay(in: host.bounds, to: bitmap)
-        let root = URL(fileURLWithPath: directory)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        try #require(bitmap.representation(using: .png, properties: [:])).write(to: root.appendingPathComponent(name + ".png"))
     }
 }
 

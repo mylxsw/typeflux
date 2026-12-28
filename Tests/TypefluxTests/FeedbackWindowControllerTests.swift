@@ -108,42 +108,6 @@ struct FeedbackWindowControllerTests {
         }
     }
 
-    @Test func `renders every state for visual review`() async throws {
-        guard let directory = ProcessInfo.processInfo.environment["TYPEFLUX_FEEDBACK_SNAPSHOT_DIR"] else { return }
-        try await UI.withFixture { settings in
-            for mode in [AppearanceMode.light, .dark] {
-                settings.appearanceMode = mode
-                let (controller, services) = makeController()
-                controller.show(settingsStore: settings)
-                let window = try #require(controller.window)
-                window.setContentSize(FeedbackWindowView.defaultSize)
-                let model = controller.model
-                let textView = try #require(model.editor.textView)
-
-                try save(window, "\(mode)-empty", to: directory)
-
-                textView.insertText(
-                    "Dictation does not start after the shortcut.\n",
-                    replacementRange: textView.selectedRange()
-                )
-                textView.toggleBlock(.numberedList)
-                textView.insertText(
-                    "Press the shortcut\nSpeak a sentence\n",
-                    replacementRange: textView.selectedRange()
-                )
-                model.editorDidChange()
-                let png = pngData(width: 800, height: 500)
-                model.addImageData(png, filename: "screenshot.png")
-                try model.addFiles([sampleFile("typeflux.log", bytes: 4096)])
-                services.videoError = FeedbackMediaError.videoStillTooLarge(compressedBytes: 161 * 1024 * 1024)
-                try model.addFiles([sampleFile("recording.mov", bytes: 64)])
-                try await UI.wait { !model.attachments.contains { $0.state.isInProgress } }
-                try save(window, "\(mode)-editing", to: directory)
-                controller.close()
-            }
-        }
-    }
-
     private func save(_ window: NSWindow, _ name: String, to directory: String) throws {
         window.contentView?.layoutSubtreeIfNeeded()
         let view = try #require(window.contentView?.superview ?? window.contentView)

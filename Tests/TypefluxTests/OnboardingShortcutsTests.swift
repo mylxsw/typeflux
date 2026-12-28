@@ -252,9 +252,8 @@ struct OnboardingShortcutsTests {
         }
     }
 
-    @Test func `native menu capture includes its popup`() async throws {
+    @Test func `native shortcut menu opens its popup`() async throws {
         guard ProcessInfo.processInfo.environment["TYPEFLUX_NATIVE_MENU_CAPTURE"] == "1" else { return }
-        guard let directory = ProcessInfo.processInfo.environment["TYPEFLUX_GUL303_SNAPSHOTS"] else { return }
         try await UI.withFixture { settings in
             let session = OnboardingViewModel(settingsStore: settings, onComplete: {})
             session.currentStep = .shortcuts
@@ -281,7 +280,7 @@ struct OnboardingShortcutsTests {
                             $0.accessibilityIdentifier() == "onboarding.shortcuts.activation"
                         })
                         let menu = try #require(button.menu)
-                        let name = "shortcuts-menu-\(language.rawValue)-\(dark ? "dark" : "light")"
+
                         let previousWindows = Set(NSApp.windows.filter(\.isVisible).map(\.windowNumber))
                         var captureError: Error?
                         var captured = false
@@ -289,7 +288,7 @@ struct OnboardingShortcutsTests {
                             MainActor.assumeIsolated {
                                 defer { button.menu?.cancelTracking() }
                                 do {
-                                    try UI.snapshotMenuWindows(host, excluding: previousWindows, name: name)
+                                    try UI.requireVisibleMenu(in: host, excluding: previousWindows)
                                     captured = true
                                 } catch { captureError = error }
                             }
@@ -363,10 +362,6 @@ struct OnboardingShortcutsTests {
                             }
                             try await Task.sleep(for: .milliseconds(200))
                             #expect(UI.contains(OnboardingShortcutsModel.text("title"), in: host))
-                            try UI.snapshot(
-                                host,
-                                name: "shortcuts-\(state)-\(language.rawValue)-\(dark ? "dark" : "light")"
-                            )
                             model.stopRecording()
                         }
                     }

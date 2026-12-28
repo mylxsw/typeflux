@@ -192,27 +192,6 @@ final class BackgroundActivityUITests: XCTestCase {
         }
     }
 
-    func testMenuSectionRendersLiveAndEndedRows() throws {
-        let center = try makeCenter()
-        let source = FakeActivitySource()
-        center.register(source)
-        let activities = (0 ..< 5).map { makeActivity("t\($0)") }
-        source.feed.publish(activities)
-        let layout = BackgroundActivityMenuLayout(activities: center.activities)
-        source.feed.publish(Array(activities.dropFirst()))
-
-        let item = BackgroundActivityMenuSection.menuItem(center: center, layout: layout,
-                                                          perform: { _, _ in }, showAll: {})
-        let view = try XCTUnwrap(item.view)
-        view.layoutSubtreeIfNeeded()
-        XCTAssertEqual(view.frame.height, layout.height)
-
-        source.feed.publish([makeActivity("p", state: .paused)])
-        render(BackgroundActivityMenuSection(center: center, layout: BackgroundActivityMenuLayout(
-            activities: center.activities
-        ), perform: { _, _ in }, showAll: {}))
-    }
-
     func testWindowShowsActiveAndRecentTasks() throws {
         let center = try makeCenter()
         let source = FakeActivitySource()

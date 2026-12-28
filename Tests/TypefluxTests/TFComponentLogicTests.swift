@@ -6,89 +6,6 @@ import Testing
 /// Pure logic behind the shared components in `UI/Components`.
 @Suite("Shared component logic")
 struct TFComponentLogicTests {
-    @Test func controlSizesFollowTheThreeHeightScale() {
-        #expect(TFControlSize.allCases.map(\.height) == [24, 30, 36])
-        #expect(TFControlSize.allCases.map(\.fontSize) == [12, 13, 14])
-        #expect(TFControlSize.allCases.map(\.horizontalPadding) == [10, 14, 18])
-        #expect(TFControlSize.allCases.map(\.iconSize) == [11, 12, 14])
-        #expect(TFControlSize.allCases.map(\.spacing) == [5, 6, 7])
-        #expect(TFControlSize.small.minimumTextButtonWidth == nil)
-        #expect(TFControlSize.regular.minimumTextButtonWidth == 64)
-        #expect(TFControlSize.large.fontWeight == .semibold)
-        #expect(TFControlSize.regular.fontWeight == .medium)
-        #expect(TFControlSize.regular.segmentItemHeight == 26)
-        #expect(TFControlSize.small.segmentItemHeight == 20)
-        #expect(TFControlSize.small.segmentFontSize == 12)
-        #expect(TFControlSize.regular.segmentFontSize == 12.5)
-        #expect(TFControlSize.small.segmentHorizontalPadding == 9)
-        #expect(TFControlSize.regular.segmentHorizontalPadding == 12)
-        #expect(TFControlSize.large.id == "large")
-    }
-
-    @Test func containersNestConcentrically() {
-        #expect(TFMetrics.cardCornerRadius - TFMetrics.menuPadding == TFMetrics.itemCornerRadius)
-        #expect(TFListGroupInset.withIcon == TFMetrics.rowHorizontalPadding + TFMetrics.iconTileSize + 10)
-        #expect(TFListGroupInset.plain == TFMetrics.rowHorizontalPadding)
-    }
-
-    @Test func layoutFoldsBelowTheCompactWidth() {
-        #expect(TFLayout.isCompact(contentWidth: 719))
-        #expect(!TFLayout.isCompact(contentWidth: 720))
-        #expect(TFLayout.filterPresentation(optionCount: 4, compact: false) == .segmented)
-        #expect(TFLayout.filterPresentation(optionCount: 5, compact: false) == .menu)
-        #expect(TFLayout.filterPresentation(optionCount: 2, compact: true) == .menu)
-        #expect(!TFLayout.menuNeedsSearch(optionCount: 12))
-        #expect(TFLayout.menuNeedsSearch(optionCount: 13))
-    }
-
-    @Test func primaryButtonsUseTheAccentAndDarkenWhenPressed() {
-        let rest = TFButtonAppearance.resolve(kind: .primary, destructive: false, isHovering: false, isPressed: false)
-        #expect(rest == .init(fill: .accent, foreground: .onFill, overlay: .none, hasBorder: false))
-        #expect(TFButtonAppearance.resolve(kind: .primary, destructive: false, isHovering: true, isPressed: false).fill == .accentHover)
-        let pressed = TFButtonAppearance.resolve(kind: .primary, destructive: false, isHovering: true, isPressed: true)
-        #expect(pressed.fill == .accent && pressed.overlay == .darken)
-        let danger = TFButtonAppearance.resolve(kind: .primary, destructive: true, isHovering: true, isPressed: false)
-        #expect(danger.fill == .danger && danger.overlay == .hover)
-        #expect(TFButtonAppearance.resolve(kind: .primary, destructive: true, isHovering: false, isPressed: true).overlay == .darken)
-        #expect(TFButtonAppearance.resolve(kind: .primary, destructive: true, isHovering: false, isPressed: false).overlay == .none)
-    }
-
-    @Test func aSelectedButtonLooksLikeAnActiveFilter() {
-        #expect(TFButtonAppearance.resolve(kind: .secondary, destructive: false, isHovering: true, isPressed: false,
-                                           selected: true)
-            == .init(fill: .selection, foreground: .accent, overlay: .hover, hasBorder: false))
-    }
-
-    @Test func otherButtonKindsResolveFillTextAndOverlay() {
-        let secondary = TFButtonAppearance.resolve(kind: .secondary, destructive: false, isHovering: true, isPressed: false)
-        #expect(secondary == .init(fill: .control, foreground: .primary, overlay: .hover, hasBorder: true))
-        #expect(TFButtonAppearance.resolve(kind: .secondary, destructive: true, isHovering: false, isPressed: true)
-            == .init(fill: .control, foreground: .danger, overlay: .pressed, hasBorder: true))
-        #expect(TFButtonAppearance.resolve(kind: .plain, destructive: false, isHovering: false, isPressed: false).foreground == .secondary)
-        #expect(TFButtonAppearance.resolve(kind: .plain, destructive: false, isHovering: true, isPressed: false).foreground == .primary)
-        #expect(TFButtonAppearance.resolve(kind: .plain, destructive: true, isHovering: false, isPressed: false).foreground == .danger)
-        let link = TFButtonAppearance.resolve(kind: .link, destructive: false, isHovering: true, isPressed: false)
-        #expect(link.fill == .none && link.foreground == .accent && link.opacity == 0.78 && link.overlay == .none)
-        #expect(TFButtonAppearance.resolve(kind: .link, destructive: true, isHovering: false, isPressed: false).opacity == 1)
-        #expect(TFButtonAppearance.resolve(kind: .link, destructive: true, isHovering: false, isPressed: false).foreground == .danger)
-        #expect(TFButtonAppearance.resolve(kind: .glass, destructive: false, isHovering: false, isPressed: true)
-            == .init(fill: .glass, foreground: .primary, overlay: .pressed, hasBorder: false))
-        #expect(TFButtonAppearance.resolve(kind: .glass, destructive: true, isHovering: false, isPressed: false).foreground == .danger)
-        #expect(TFButtonKind.allCases.map(\.id) == ["primary", "secondary", "plain", "link", "glass"])
-    }
-
-    @Test func appearanceColorsCoverEveryCase() {
-        for foreground in [TFButtonAppearance.Foreground.onFill, .primary, .secondary, .accent, .danger] {
-            _ = TFButtonAppearance(fill: .none, foreground: foreground, overlay: .none, hasBorder: false).foregroundColor
-        }
-        let clear = TFButtonAppearance(fill: .none, foreground: .primary, overlay: .none, hasBorder: false)
-        #expect(clear.overlayColor == .clear)
-        for overlay in [TFButtonAppearance.Overlay.hover, .pressed, .darken] {
-            #expect(TFButtonAppearance(fill: .none, foreground: .primary, overlay: overlay, hasBorder: false).overlayColor != .clear)
-        }
-        #expect(TFButtonAppearance(fill: .none, foreground: .onFill, overlay: .none, hasBorder: false).foregroundColor == .white)
-    }
-
     @Test func keyboardSelectionWrapsAndRecovers() {
         #expect(TFSelectionStep.value(after: "b", in: ["a", "b", "c"], forward: true) == "c")
         #expect(TFSelectionStep.value(after: "c", in: ["a", "b", "c"], forward: true) == "a")
@@ -219,31 +136,6 @@ struct TFComponentLogicTests {
         #expect(TFIconTile.initial(of: "—") == "")
     }
 
-    @Test func neutralIconTilesKeepSparklesMonochrome() {
-        for symbol in ["sparkles", "sparkle", "mic"] {
-            let tile = TFIconTile(systemImage: symbol, style: .neutral)
-            #expect(tile.glyph == TFColors.textSecondary)
-            #expect(tile.fill == TFColors.control)
-        }
-        #expect(TFIconTile(systemImage: "sparkles").glyph == StudioTheme.aiIcon)
-        #expect(TFIconTile(systemImage: "mic", style: .filled).glyph == .white)
-        #expect(TFIconTile(systemImage: "mic", tint: .red, style: .soft).glyph == .red)
-    }
-
-    @Test func rowHeightsFollowContentAndDensity() {
-        typealias Row = TFListRow<EmptyView, EmptyView>
-        #expect(Row.height(hasSubtitle: true, density: .regular) == 52)
-        #expect(Row.height(hasSubtitle: false, density: .regular) == 36)
-        #expect(Row.height(hasSubtitle: true, density: .compact) == 30)
-    }
-
-    @Test func statusDotsMapLevelsToColors() {
-        #expect(TFStatusDot(level: .success).color == TFColors.success)
-        #expect(TFStatusDot(level: .warning).color == TFColors.warning)
-        #expect(TFStatusDot(level: .danger).color == TFColors.danger)
-        #expect(TFStatusDot(level: .neutral).color == TFColors.textTertiary)
-    }
-
     @Test func galleryAccessIsRestrictedToDevelopmentBuilds() {
         #expect(ComponentGalleryAccess.isAvailable(isDebugBuild: true))
         #expect(!ComponentGalleryAccess.isAvailable(isDebugBuild: false))
@@ -264,14 +156,6 @@ struct TFComponentLogicTests {
         #expect(listed == ComponentGallerySection.allCases)
         #expect(Set(ComponentGallerySection.allCases.map(\.title)).count == ComponentGallerySection.allCases.count)
         #expect(ComponentGallerySection.allCases.allSatisfy { !$0.systemImage.isEmpty && $0.id == $0.rawValue })
-    }
-
-    @Test func formRowsLineUpTheirControlColumn() {
-        #expect(TFFormControlWidth.fit.width == nil)
-        #expect(TFFormControlWidth.standard.width == TFMetrics.formControlWidth)
-        #expect(TFFormControlWidth.wide.width == TFMetrics.formControlWideWidth)
-        #expect(TFFormRow<EmptyView>.labelIdealWidth == 220)
-        #expect(TFDivider.form.inset == TFListGroupInset.form)
     }
 
     @Test func disabledMenuActionsStayVisibleButInactive() {

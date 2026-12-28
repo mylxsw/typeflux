@@ -148,10 +148,10 @@ final class ReadOnlySelectionTests: XCTestCase {
     }
 
     func testFindsNonFocusedMessageChild() {
-        let result = ReadOnlySelection.find(
+        let result: (node: String, text: String)? = ReadOnlySelection.find(
             roots: ["input", "window"], budget: ReadOnlySelectionBudget(),
             read: { $0 == "message" ? "selected message" : nil },
-            children: { $0 == "window" ? ["input", "message"] : [] }, matches: ==
+            children: { $0 == "window" ? ["input", "message"] : [] }, matches: { $0 == $1 }
         )
         XCTAssertEqual(result?.node, "message")
         XCTAssertEqual(result?.text, "selected message")

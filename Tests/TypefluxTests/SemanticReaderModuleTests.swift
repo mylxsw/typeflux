@@ -309,7 +309,6 @@ private final class SemanticHealthReader: AskFileReading, @unchecked Sendable {
             let model = ModuleHealthSettingsModel(registry: registry)
             try await UI.withWindow(ModuleHealthSettingsView(model: model), width: 640, height: 370) { _, host in
                 try await UI.wait { model.health[.semanticPriorityReading]?.failure == .healthPersistence }
-                try UI.snapshot(host, name: "semantic-reader-health")
                 clock.advance()
                 for domain in SemanticReaderModule.Domain.allCases {
                     #expect(UI.contains(L(model.featureKey(domain.id)), in: host))

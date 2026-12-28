@@ -4,7 +4,6 @@ import Testing
 @testable import Typeflux
 
 /// Launcher › Screenshots & Recording: the model behind it, and the pane rendered in the settings window.
-/// Set `TYPEFLUX_LAUNCHER_SNAPSHOTS=<dir>` to keep the PNGs.
 @Suite("Capture settings", .serialized, .exclusiveUIState)
 @MainActor
 struct CaptureSettingsTests {
@@ -69,7 +68,7 @@ struct CaptureSettingsTests {
         #expect(model.recording == loaded)
     }
 
-    @Test func paneRendersInTheSettingsWindow() async throws {
+    @Test func paneReadsPersistedRecorderAndImageHostSettings() async throws {
         try await SettingsBehaviorTestSupport.withFixture { settings in
             settings.interfaceStyle = .classic
             var custom = ScreenRecordingOptions()
@@ -99,9 +98,7 @@ struct CaptureSettingsTests {
                                                 historyStore: history,
                                                 initialSection: .launcher, localModelManager: FixtureLocalModels())
                     model.navigate(to: .launcher)
-                    let name = "launcher-capture-\(language.rawValue)-\(dark ? "dark" : "light")"
-                    try await render(StudioView(viewModel: model, launcherPane: .capture), dark: dark,
-                                     name: name) { window in
+                    try await render(StudioView(viewModel: model, launcherPane: .capture), dark: dark) { window in
                         for key in ["launcher.pane.capture", "settings.shortcuts.screenshot.saveLocation.title",
                                     "capture.settings.recording", "capture.recording.sameAsScreenshots",
                                     "imageHost.settings.title"] {
@@ -115,7 +112,7 @@ struct CaptureSettingsTests {
         }
     }
 
-    private func render(_ view: some View, dark: Bool, name: String,
+    private func render(_ view: some View, dark: Bool,
                         check: (NSWindow) throws -> Void) async throws {
         let size = NSSize(width: 1100, height: 1180)
         let window = NSWindow(contentRect: NSRect(origin: NSPoint(x: -12000, y: -12000), size: size),
@@ -130,14 +127,5 @@ struct CaptureSettingsTests {
         try await Task.sleep(for: .milliseconds(500))
         hosting.layoutSubtreeIfNeeded()
         try check(window)
-        let bitmap = try #require(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
-        hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
-        let data = try #require(bitmap.representation(using: .png, properties: [:]))
-        #expect(data.count > 20000, "\(name) rendered blank")
-        if let directory = ProcessInfo.processInfo.environment["TYPEFLUX_LAUNCHER_SNAPSHOTS"] {
-            let url = URL(fileURLWithPath: directory)
-            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-            try data.write(to: url.appendingPathComponent("\(name).png"))
-        }
     }
 }

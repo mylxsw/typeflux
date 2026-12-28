@@ -522,32 +522,4 @@ struct AskQuickAskTests {
         #expect(activate(found, selector))
         try await Task.sleep(for: .milliseconds(60))
     }
-
-    @Test func renderInlineAnswerInBothAppearances() async throws {
-        guard let directory = ProcessInfo.processInfo.environment["TYPEFLUX_ASK_SNAPSHOTS"] else { return }
-        let root = URL(fileURLWithPath: directory)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        let language = AppLocalization.shared.language
-        AppLocalization.shared.setLanguage(.simplifiedChinese)
-        defer { AppLocalization.shared.setLanguage(language) }
-        for (theme, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
-            let launcher = try await AskQuickResultsInteractionTests.Launcher(text: "qa 如何理解 Swift Actor？")
-            defer { launcher.close() }
-            launcher.window.appearance = NSAppearance(named: appearance)
-            try await launcher.press(36)
-            try await launcher.fixture.wait { launcher.fixture.model.quickAsk?.persisted == true && !launcher.fixture.model.quickAskRunning }
-            var value = try #require(launcher.fixture.model.quickAskConversation)
-            value.messages[value.messages.count - 1].text = "Actor 用于隔离可变状态，让多个任务安全地访问同一份数据。\n\n```swift\nactor Counter {\n    var count = 0\n    func increment() { count += 1 }\n}\n```\n\n从外部调用 actor 的方法时，需要使用 `await`。"
-            value.revision += 1
-            try await launcher.fixture.model.accept(value, route: try #require(launcher.fixture.model.credentials(for: value.id)))
-            try await Task.sleep(for: .milliseconds(300))
-            let hosting = try #require(launcher.window.contentView)
-            hosting.layoutSubtreeIfNeeded()
-            let bitmap = try #require(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
-            hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
-            let png = try #require(bitmap.representation(using: .png, properties: [:]))
-            try png.write(to: root.appendingPathComponent("quick-ask-\(theme).png"))
-            #expect(png.count > 4000)
-        }
-    }
 }

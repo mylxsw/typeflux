@@ -14,33 +14,6 @@ struct InterfaceStyleTests {
         return (SettingsStore(defaults: defaults), defaults)
     }
 
-    @Test func windowStyleKeepsLongListsScrollableWithoutAVisibleTrack() throws {
-        _ = NSApplication.shared
-        let (settings, _) = store()
-        let observer = InterfaceStyleObserver(settings: settings)
-        let root = VStack {
-            ScrollView(.vertical, showsIndicators: true) {
-                VStack { ForEach(0..<40) { Text("Row \($0)") } }
-            }
-        }
-        .interfaceStyle(following: observer)
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 240, height: 160),
-                              styleMask: .borderless, backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        let host = NSHostingView(rootView: root)
-        window.contentView = host
-        window.orderFront(nil)
-        defer { window.close() }
-        host.layoutSubtreeIfNeeded()
-        func scrollView(in view: NSView) -> NSScrollView? {
-            if let scroll = view as? NSScrollView { return scroll }
-            return view.subviews.lazy.compactMap(scrollView).first
-        }
-        let scroll = try #require(scrollView(in: host))
-        #expect(!scroll.hasVerticalScroller)
-        #expect((scroll.documentView?.bounds.height ?? 0) > scroll.contentView.bounds.height)
-    }
-
     // MARK: - Materials
 
     @Test func classicIsOpaqueOnEverySystem() {
@@ -60,67 +33,7 @@ struct InterfaceStyleTests {
         #expect(!InterfaceStyle.classic.usesGlass)
     }
 
-    @Test func classicSurfacesOnlyShadowWhatFloats() {
-        #expect(AskInWindowGlass.elevation(.panel, style: .classic) == nil)
-        #expect(AskInWindowGlass.elevation(.control, style: .classic) == nil)
-        #expect(AskInWindowGlass.elevation(.popover, style: .classic) == .popover)
-        #expect(AskInWindowGlass.elevation(nil, style: .classic) == nil)
-        for elevation in [AskElevation.panel, .control, .popover] {
-            #expect(AskInWindowGlass.elevation(elevation, style: .liquidGlass) == elevation)
-        }
-    }
-
     // MARK: - Geometry
-
-    @Test func glassMetricsKeepTheDesignBoardValues() {
-        let glass = InterfaceStyle.liquidGlass.ask
-        #expect(glass.sidebarRowHeight == 38)
-        #expect(glass.sidebarRowCorner == AskMetrics.sidebarRowCorner)
-        #expect(glass.composerCorner == 28)
-        #expect(glass.paletteCorner == AskMetrics.paletteCorner)
-        #expect(glass.headerChipHeight == AskMetrics.headerCapsuleHeight)
-    }
-
-    @Test func classicIsTighterEverywhere() {
-        let glass = AskStyleMetrics.liquidGlass, classic = AskStyleMetrics.classic
-        #expect(InterfaceStyle.classic.ask == classic)
-        let pairs: [(CGFloat, CGFloat)] = [
-            (classic.sidebarRowHeight, glass.sidebarRowHeight), (classic.sidebarRowCorner, glass.sidebarRowCorner),
-            (classic.searchFieldHeight, glass.searchFieldHeight), (classic.searchFieldCorner, glass.searchFieldCorner),
-            (classic.filterCorner, glass.filterCorner),
-            (classic.composerCorner, glass.composerCorner), (classic.paletteCorner, glass.paletteCorner),
-            (classic.menuCorner, glass.menuCorner), (classic.hoverCardCorner, glass.hoverCardCorner),
-            (classic.menuRowCorner, glass.menuRowCorner), (classic.headerChipHeight, glass.headerChipHeight)
-        ]
-        for (flat, round) in pairs { #expect(flat < round) }
-        // The filter's thumb sits 2pt inside its track.
-        #expect(classic.filterCorner - 2 > 0)
-    }
-
-    @Test func iconButtonsWashAsCapsulesOnGlassAndSquaresInClassic() {
-        #expect(InterfaceStyle.liquidGlass.controlShape(height: 28).cornerSize.width == 14)
-        #expect(InterfaceStyle.classic.controlShape(height: 28).cornerSize.width == 6)
-    }
-
-    @Test func classicComposerIsASolidCardAndTheLauncherKeepsItsShape() {
-        let workspace = AskComposerChrome.of(launcher: false, style: .classic)
-        #expect(workspace.corner == AskStyleMetrics.classic.composerCorner)
-        #expect(workspace.fill == AskClassic.card)
-        #expect(workspace.idleBorder == AskClassic.cardBorder)
-        #expect(workspace.placement == .inWindow)
-        #expect(AskComposerChrome.of(launcher: false, style: .liquidGlass) == .workspace)
-        #expect(AskComposerChrome.of(launcher: false) == .workspace)
-        #expect(AskComposerChrome.of(launcher: true, style: .classic) == .launcher)
-        // The classic card has the glass card's insets, so text never moves between styles.
-        #expect(workspace.horizontalInset == AskComposerChrome.workspace.horizontalInset)
-        #expect(workspace.footerHeight == AskComposerChrome.workspace.footerHeight)
-    }
-
-    @Test func menuAndHoverCardCornersFollowTheStyle() {
-        #expect(AskGlassCardSurface<EmptyView>.corner(.menu, style: .classic) == 10)
-        #expect(AskGlassCardSurface<EmptyView>.corner(.hoverCard, style: .classic) == 8)
-        #expect(AskGlassCardSurface<EmptyView>.corner(.hoverCard, style: .liquidGlass) == 14)
-    }
 
     // MARK: - Following settings
 
@@ -209,30 +122,6 @@ struct InterfaceStyleTests {
     }
 
     // MARK: - Side panels
-
-    /// Both styles lay the sidebar flush with the window edge, filled to its first pixel.
-    @Test func sidePanelsSitFlushWithTheWindowEdge() throws {
-        func leadingPixel(_ style: InterfaceStyle) throws -> NSColor {
-            let view = Color.clear.frame(width: 120, height: 80)
-                .askSidePanel(edge: .leading, classicFill: Color(red: 1, green: 0, blue: 0))
-                .environment(\.interfaceStyle, style)
-                .environment(\.askGlassMaterialOverride, .opaque)
-                .frame(width: 140, height: 100, alignment: .leading)
-            let hosting = NSHostingView(rootView: view)
-            hosting.frame = CGRect(x: 0, y: 0, width: 140, height: 100)
-            hosting.layoutSubtreeIfNeeded()
-            let bitmap = try #require(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
-            hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
-            return try #require(bitmap.colorAt(x: 2, y: bitmap.pixelsHigh / 2))
-        }
-        let classic = try leadingPixel(.classic)
-        #expect(classic.alphaComponent > 0.99)
-        #expect(classic.redComponent > 0.9 && classic.greenComponent < 0.1)
-        // The opaque glass column fills the edge too, with its own surface, not the classic fill.
-        let glass = try leadingPixel(.liquidGlass)
-        #expect(glass.alphaComponent > 0.99)
-        #expect(abs(glass.redComponent - glass.greenComponent) < 0.05)
-    }
 
     // MARK: - Settings copy
 

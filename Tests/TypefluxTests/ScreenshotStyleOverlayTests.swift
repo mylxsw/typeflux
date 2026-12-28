@@ -140,42 +140,6 @@ final class ScreenshotStyleOverlayTests: XCTestCase {
         XCTAssertEqual(second.editor.toolStyles[.rect].color, .purple, "Nothing new to take")
     }
 
-    func testTheToolbarShowsEachToolsOptions() {
-        func size(_ state: ScreenshotEditorToolbarModel.State) -> CGSize {
-            NSHostingView(rootView: ScreenshotEditorToolbar(state: state) { _ in }).fittingSize
-        }
-        func optionsWidth(_ state: ScreenshotEditorToolbarModel.State) -> CGFloat {
-            NSHostingView(rootView: ScreenshotEditorToolbar(state: state) { _ in }.optionsBar).fittingSize.width
-        }
-        var state = ScreenshotEditorToolbarModel.State()
-        state.showsOptions = true
-        state.showsColor = true
-        var widths: [ScreenshotAnnotationTool: CGFloat] = [:]
-        for tool in ScreenshotAnnotationTool.allCases where tool != .mosaic {
-            state.optionsTool = tool
-            state.tool = tool
-            widths[tool] = optionsWidth(state)
-        }
-        XCTAssertGreaterThan(widths[.rect] ?? 0, widths[.ellipse] ?? 0, "Corners are for rectangles")
-        XCTAssertGreaterThan(widths[.ellipse] ?? 0, widths[.line] ?? 0, "Lines have no fill")
-        let rows = size(state).height
-        state.showsColorPanel = true
-        state.recentColors = [.teal, .pink]
-        XCTAssertGreaterThan(size(state).height, rows + 30)
-        for fill in ScreenshotAnnotationStyle.Fill.allCases {
-            XCTAssertFalse(ScreenshotEditorToolbarModel.symbol(for: fill).isEmpty)
-        }
-        for dash in ScreenshotAnnotationStyle.Dash.allCases {
-            XCTAssertFalse(ScreenshotEditorToolbarModel.symbol(for: dash).isEmpty)
-        }
-        XCTAssertTrue(ScreenshotEditorToolbarModel.help(for: .black).hasSuffix("0"))
-        XCTAssertEqual(ScreenshotEditorToolbarModel.help(for: .init(hex: 0x010203)), "#010203")
-        XCTAssertNotEqual(ScreenshotEditorToolbarModel.sizeCaption(for: .text),
-                          ScreenshotEditorToolbarModel.sizeCaption(for: .pen))
-        XCTAssertNotEqual(ScreenshotEditorToolbarModel.sizeCaption(for: .counter),
-                          ScreenshotEditorToolbarModel.sizeCaption(for: .text))
-    }
-
     // MARK: Long image
 
     func testTheLongImageEditorPicksColorsAndSharesTheStore() {

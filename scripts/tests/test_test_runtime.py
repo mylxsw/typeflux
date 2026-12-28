@@ -170,7 +170,7 @@ class RuntimeTests(unittest.TestCase):
         self.assertIsNone(selected_profile_files(["UnknownTests"]))
         self.assertIsNone(selected_profile_files(["ScrollStitcherTests", "UnknownTests"]))
         self.assertIsNone(selected_profile_files([]))
-        both = selected_profile_files(["ScrollStitcherTests", "BitmapTestPixelsTests"])
+        both = selected_profile_files(["ScrollStitcherTests", "OnboardingFeatureTests"])
         self.assertIn("ScrollCaptureFixtures.swift", both)
         self.assertIn("ExclusiveUIStateTrait.swift", both)
         with self.assertRaisesRegex(ValueError, "outside"):

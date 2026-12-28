@@ -29,11 +29,6 @@ struct RingSettingsViewTests {
         let bitmap = try #require(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
         hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
         #expect(bitmap.pixelsWide > 0)
-        if let directory = ProcessInfo.processInfo.environment["TYPEFLUX_SETTINGS_SNAPSHOTS"] {
-            try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
-            try #require(bitmap.representation(using: .png, properties: [:]))
-                .write(to: URL(fileURLWithPath: directory).appendingPathComponent(name + ".png"))
-        }
     }
 
     func page(_ store: SettingsStore, tab: RingSettingsView.Tab = .actions) -> some View {
@@ -44,31 +39,6 @@ struct RingSettingsViewTests {
             RingSettingsView(settingsStore: store, tab: tab)
         }
         .padding(28)
-    }
-
-    @Test
-    func `settings page renders in both appearances, with and without actions`() async throws {
-        let suiteName = "RingSettingsViewTests-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
-        let store = SettingsStore(defaults: defaults)
-        store.setHotkey(RingConfiguration.defaultHotkey, for: .ring)
-        for light in [true, false] {
-            for tab in RingSettingsView.Tab.allCases {
-                try await render(page(store, tab: tab),
-                                 size: NSSize(width: 860, height: 760),
-                                 name: "ring-settings-\(tab.rawValue)-\(light ? "light" : "dark")", light: light)
-            }
-        }
-        store.setHotkey(nil, for: .ring)
-        try await render(page(store), size: NSSize(width: 860, height: 760),
-                         name: "ring-settings-no-hotkey", light: false)
-        store.setHotkey(RingConfiguration.defaultHotkey, for: .ring)
-        var configuration = store.ringConfiguration
-        configuration.actions = []
-        store.ringConfiguration = configuration
-        try await render(page(store, tab: .actions),
-                         size: NSSize(width: 860, height: 760), name: "ring-settings-empty", light: true)
     }
 
     @Test
@@ -187,120 +157,6 @@ struct RingSettingsViewTests {
     }
 
     @Test
-    func `studio canvas renders every state`() async throws {
-        let actions = sample
-        let size = NSSize(width: 400, height: 520)
-        try await render(canvas(actions, state: .overview), size: size, name: "ring-canvas-overview", light: true)
-        try await render(canvas(actions, state: .edit(actions[2].id), issues: [actions[4].id]), size: size,
-                         name: "ring-canvas-edit", light: false)
-        try await render(canvas(actions, state: .library(.insert(index: 3))), size: size, name: "ring-canvas-gap",
-                         light: true)
-        try await render(canvas(actions, state: .library(.insert(index: 3)),
-                                preview: RingActionLibrary.item(for: RingSystemAction.darkMode)),
-                         size: size, name: "ring-canvas-preview", light: true)
-        try await render(canvas([], state: .library(.insert(index: 0))), size: size, name: "ring-canvas-empty",
-                         light: true)
-        let full = actions + [RingAction.feature(.notes), .feature(.chat)]
-        try await render(canvas(full, state: .overview, trying: true), size: size, name: "ring-canvas-full-try",
-                         light: false)
-    }
-
-    @Test
-    func `library panel renders home, a type, search and typed targets`() async throws {
-        let size = NSSize(width: 380, height: 520)
-        let actions = sample
-        try await render(RingLibraryPanel(target: .insert(index: 3), actions: actions, library: library,
-                                          isLoadingApps: false, preview: .constant(nil)),
-                         size: size, name: "ring-library-home", light: true)
-        try await render(RingLibraryPanel(target: .replace(actions[0].id), actions: actions, library: library,
-                                          isLoadingApps: true, preview: .constant(nil)),
-                         size: size, name: "ring-library-replace", light: false)
-        try await render(RingLibraryPanel(target: .insert(index: 0), actions: [], library: library,
-                                          isLoadingApps: false, preview: .constant(nil)),
-                         size: size, name: "ring-library-first", light: true)
-        for type in RingActionLibrary.types {
-            try await render(RingLibraryPanel(target: .insert(index: 1), actions: actions, library: library,
-                                              isLoadingApps: type == .app, preview: .constant(nil), category: type,
-                                              url: type == .url ? "github.com" : ""),
-                             size: size, name: "ring-library-type-\(type.rawValue)", light: type != .keys)
-        }
-        try await render(RingLibraryPanel(target: .insert(index: 1), actions: actions, library: RingActionLibrary(),
-                                          isLoadingApps: true, preview: .constant(nil), category: .app),
-                         size: size, name: "ring-library-apps-loading", light: true)
-        try await render(RingLibraryPanel(target: .insert(index: 1), actions: actions, library: library,
-                                          isLoadingApps: false, preview: .constant(nil), category: .url,
-                                          url: "not a url"),
-                         size: size, name: "ring-library-url-invalid", light: true)
-        try await render(RingLibraryPanel(target: .insert(index: 1), actions: actions, library: library,
-                                          isLoadingApps: false, preview: .constant(nil), query: "s"),
-                         size: size, name: "ring-library-search", light: true)
-        try await render(RingLibraryPanel(target: .insert(index: 1), actions: actions, library: library,
-                                          isLoadingApps: false, preview: .constant(nil), query: "zzzz"),
-                         size: size, name: "ring-library-no-results", light: false)
-        try await render(RingLibraryPanel(target: .insert(index: 1), actions: actions, library: library,
-                                          isLoadingApps: false, preview: .constant(nil), category: .shortcut,
-                                          query: "zzzz"),
-                         size: size, name: "ring-library-shortcut-typed", light: true)
-        try await render(RingLibraryPanel(target: .insert(index: 1), actions: actions, library: RingActionLibrary(),
-                                          isLoadingApps: false, preview: .constant(nil), category: .keyword),
-                         size: size, name: "ring-library-empty-type", light: true)
-        let row = RingLibraryRow(item: RingActionLibrary.item(for: RingFeature.screenshot), query: "shot",
-                                 isHighlighted: true, isAdded: true) {}
-        try await render(row, size: NSSize(width: 360, height: 46), name: "ring-library-row", light: true)
-        for type in RingActionLibrary.types {
-            try await render(RingTypeCard(type: type) {},
-                             size: NSSize(width: 170, height: 96), name: "ring-library-card-\(type.rawValue)",
-                             light: type != .system)
-        }
-    }
-
-    @Test
-    func `inspector renders the overview and every editable target`() async throws {
-        let size = NSSize(width: 380, height: 520)
-        let actions = sample
-        let detail: (RingAction) -> String = { RingSettingsPresentation.summary(of: $0) }
-        try await render(RingInspectorOverview(actions: actions, issues: [actions[1].id: "Gone"], detail: detail),
-                         size: size, name: "ring-overview", light: true)
-        let full = actions + [RingAction.feature(.notes), .feature(.chat)]
-        try await render(RingInspectorOverview(actions: full, issues: [:], detail: detail), size: size,
-                         name: "ring-overview-full", light: false)
-        let binding = HotkeyBinding(keyCode: 13, modifierFlags: UInt(NSEvent.ModifierFlags.command.rawValue))
-        let targets: [(String, RingAction, String?)] = [
-            ("feature", actions[0], nil),
-            ("url", RingAction(kind: .url("typeflux"), title: "typeflux", symbol: "link"), L("ring.error.invalidURL")),
-            ("folder", RingAction(kind: .folder(path: "~/Downloads"), title: "Downloads", symbol: "folder"), nil),
-            ("shortcut", RingAction(kind: .shortcut(name: "Pomodoro"), title: "Focus", symbol: "timer"), nil),
-            ("keys", RingAction(kind: .keys(binding), title: "Close", symbol: "keyboard"), nil),
-            ("app", RingAction(kind: .app(bundleIdentifier: "com.apple.finder", name: "Finder"), title: "Finder",
-                               symbol: "app"), nil)
-        ]
-        for (name, action, issue) in targets {
-            try await render(RingActionInspector(action: action, index: 2, count: 6, issue: issue,
-                                                 defaultTitle: RingActionLibrary.defaultTitle(for: action.kind),
-                                                 targetSummary: RingSettingsPresentation.summary(of: action)),
-                             size: size, name: "ring-inspector-\(name)", light: name != "keys")
-        }
-        try await render(RingDirectionDots(index: 1, count: 3), size: NSSize(width: 30, height: 30),
-                         name: "ring-direction-dots", light: true)
-    }
-
-    @Test
-    func `action grid renders sparse and full layouts with long names`() async throws {
-        var actions = Array((sample + [RingAction.feature(.notes), .feature(.chat)]).prefix(8))
-        actions[0].title = "翻译当前选中的文字并保留原始格式"
-        for count in [0, 1, 3, 7, 8] {
-            for light in [true, false] {
-                try await render(
-                    RingInspectorOverview(actions: Array(actions.prefix(count)), issues: [:],
-                                          detail: { $0.title }),
-                    size: NSSize(width: 320, height: 520),
-                    name: "ring-grid-\(count)-\(light ? "light" : "dark")", light: light
-                )
-            }
-        }
-    }
-
-    @Test
     func `the OpieMenu adapter shows, aims and closes the real ring`() {
         _ = NSApplication.shared
         let menu = OpieRingMenu()
@@ -349,79 +205,7 @@ struct RingSettingsViewTests {
 
 /// Per-app scopes.
 extension RingSettingsViewTests {
-    @Test
-    func `per-app scopes render: tabs with More, info bars, app centre and global preview`() async throws {
-        let suiteName = "RingSettingsViewTests-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
-        let store = SettingsStore(defaults: defaults)
-        store.setHotkey(RingConfiguration.defaultHotkey, for: .ring)
-        let bundles = ["com.apple.Safari", "com.apple.dt.Xcode", "com.apple.finder", "com.apple.mail",
-                       "com.apple.Notes", "com.apple.Terminal", "com.example.gone"]
-        var configuration = store.ringConfiguration
-        configuration.appProfiles = bundles.enumerated().map { index, bundle in
-            RingAppProfile(bundleIdentifier: bundle, appName: bundle.components(separatedBy: ".").last ?? bundle,
-                           isEnabled: index != 2,
-                           actions: RingAppShortcutCatalog.items(for: bundle, appName: "").map { $0.action() })
-        }
-        store.ringConfiguration = configuration
-        try await render(page(store), size: NSSize(width: 860, height: 900), name: "ring-settings-apps", light: true)
-
-        let profiles = store.ringConfiguration.appProfiles
-        for (width, light) in [(CGFloat(860), true), (CGFloat(560), false)] {
-            try await render(RingScopeBar(profiles: profiles, globalCount: 6, scope: .app(profiles[5].id), apps: [],
-                                          isLoadingApps: false),
-                             size: NSSize(width: width, height: RingScopeBar.height),
-                             name: "ring-scope-bar-\(Int(width))", light: light)
-        }
-        try await render(RingScopeBar(profiles: [], globalCount: 6, scope: .global, apps: [], isLoadingApps: true),
-                         size: NSSize(width: 560, height: RingScopeBar.height), name: "ring-scope-bar-empty",
-                         light: true)
-        for (index, profile) in [nil, profiles[0], profiles[2], profiles[6]].enumerated() {
-            try await render(RingScopeInfoBar(profile: profile, hasOtherProfiles: index == 0, canReset: true,
-                                              canCopyGlobal: true),
-                             size: NSSize(width: 560, height: 50), name: "ring-scope-info-\(index)",
-                             light: index.isMultiple(of: 2))
-        }
-        try await render(RingHiddenAppsList(profiles: profiles) { _ in }, size: NSSize(width: 280, height: 400),
-                         name: "ring-scope-more", light: true)
-        try await render(RingAddAppPicker(apps: [RingLibraryApp(name: "Safari", bundleIdentifier: "com.apple.Safari"),
-                                                 RingLibraryApp(name: "Notes", bundleIdentifier: "com.apple.Notes")],
-                                          isLoading: false, configured: ["com.apple.Safari"],
-                                          running: ["com.apple.Notes"], onPick: { _, _ in }, onChooseOther: {}),
-                         size: NSSize(width: 320, height: 400), name: "ring-scope-add", light: false)
-    }
-
-    @Test
-    func `studio canvas renders an app centre and the global preview`() async throws {
-        let actions = RingAppShortcutCatalog.items(for: "com.apple.Safari", appName: "Safari").map { $0.action() }
-        let slots = RingStudioLayout.slots(actions: actions, state: .overview, preview: nil)
-        let centers = [RingStudioCenter(title: "Safari", appBundleIdentifier: "com.apple.Safari", pageCount: 2),
-                       RingStudioCenter(title: "Typeflux", pageCount: 2, pageIndex: 1)]
-        for (index, center) in centers.enumerated() {
-            let previewing = index == 1
-            try await render(RingStudioCanvas(slots: slots, selectedIndex: nil, mode: .overview, style: .liquidGlass,
-                                              center: center, actionCount: actions.count, insertionIndexes: [],
-                                              issues: [], drag: .constant(nil), isTrying: .constant(false),
-                                              onCenter: {}, isPreviewingGlobal: previewing),
-                             size: NSSize(width: 400, height: 520),
-                             name: previewing ? "ring-canvas-global-preview" : "ring-canvas-app", light: true)
-        }
-    }
 }
 
 extension RingSettingsViewTests {
-    @Test
-    func `app action library renders its entry and scoped search`() async throws {
-        let items = RingAppShortcutCatalog.items(for: "md.obsidian", appName: "Obsidian")
-        let library = RingActionLibrary(appShortcuts: items)
-        for (name, dedicated, query) in [("home", false, ""), ("actions", true, ""),
-                                         ("search", true, items[0].title), ("empty", true, "zzzz")] {
-            try await render(RingLibraryPanel(target: .insert(index: 1), actions: [items[0].action()],
-                                              library: library, isLoadingApps: false, preview: .constant(nil),
-                                              query: query, showingAppActions: dedicated),
-                             size: NSSize(width: 380, height: 520), name: "ring-app-library-" + name,
-                             light: !dedicated)
-        }
-    }
 }
