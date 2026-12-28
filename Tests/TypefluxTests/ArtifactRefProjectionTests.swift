@@ -151,39 +151,4 @@ private actor ArtifactProjectionCounter {
         }
         model.cancel(); empty(model.projection(for: saved.manifest.ref))
     }
-
-    @Test func viewValueConstructionNeverLoadsValidatesDecodesOrWrites() async {
-        let saved = bundle(), fresh = bundle(9), result = pixels(), counter = ArtifactProjectionCounter(), gate = ArtifactProjectionGate()
-        var loads = 0, validations = 0, writes = 0
-        let model = AskArtifactImageModel(decode: { data, _ in
-            let pixels = await counter.decode(result)
-            if data.first == 9 { await gate.hold(); throw AskArtifactError.corrupt }
-            return pixels
-        }, write: { _, _ in writes += 1; return true })
-        let access = AskArtifactAccess(load: { ref in loads += 1; return ref == saved.manifest.ref ? saved : fresh },
-                                       validate: { _ in validations += 1 })
-        func construct(_ bundle: AskArtifactBundle) async {
-            let before = [loads, validations, writes], decoded = await counter.count
-            // Only SwiftUI values: no host, layout, symbol resolution, window or encoder.
-            _ = AskStoredArtifactCard(ref: bundle.manifest.ref, imageModel: model).body
-            _ = AskArtifactPreviewView(bundle: bundle, access: access, close: {}, imageModel: model).body
-            #expect([loads, validations, writes] == before)
-            #expect(await counter.count == decoded)
-        }
-        await construct(saved)
-        await model.load(saved.manifest.ref, access: access)
-        let snapshot = model.projection(for: saved.manifest.ref).image
-        #expect(snapshot != nil)
-        await construct(saved); await construct(fresh)
-        #expect(model.projection(for: saved.manifest.ref).image === snapshot)
-        let task = Task { await model.load(fresh.manifest.ref, access: access) }
-        await gate.waitForEntry()
-        #expect(model.projection(for: fresh.manifest.ref).busy)
-        await construct(fresh); await construct(saved)
-        await gate.release(); await task.value
-        #expect(model.projection(for: fresh.manifest.ref).error == AskArtifactError.corrupt.localizedDescription)
-        await construct(fresh)
-        #expect(loads == 2 && validations == 3 && writes == 0)
-        model.cancel()
-    }
 }

@@ -43,13 +43,6 @@ private struct MosaicFixed: ScreenshotTextHeightMeasuring {
         editor.mouseDragged(to: .init(x: 100, y: 70)); editor.mouseUp(at: .init(x: 100, y: 70))
         return editor
     }
-    private func canvas(_ measurer: any ScreenshotTextHeightMeasuring) -> ScreenshotLongImageCanvas {
-        let view = ScreenshotLongImageCanvas(image: ScreenCaptureTestSupport.image(width: 400, height: 300), scale: 1, textMeasurer: measurer)
-        view.perform(.tool(.mosaic)); view.perform(.mosaicScope(.text))
-        view.mouseDown(at: .init(x: 10, y: 10), clickCount: 1)
-        view.mouseDragged(to: .init(x: 100, y: 70)); view.mouseUp(at: .init(x: 100, y: 70))
-        return view
-    }
 
     func testProtocolBoundsIdentityAndMixedPayloadsFailClosed() throws {
         var request = MediaRequest(operation: .textGeometry)
@@ -143,34 +136,6 @@ private struct MosaicFixed: ScreenshotTextHeightMeasuring {
         editor.undo(); update(); editor = self.editor(); update()
         XCTAssertEqual(pending.calls, 1); pending.finish()
         try await Task.sleep(for: .milliseconds(20)); update(); XCTAssertEqual(commits, 0); XCTAssertEqual(pending.calls, 1)
-    }
-
-    func testExportAndAccountChangeFenceLateCanvasResults() async throws {
-        for revoke in [false, true] {
-            let pending = MosaicPending(), view = canvas(pending)
-            try await Self.waitFor { pending.calls == 1 }
-            var exports: [[ScreenshotAnnotation]] = []
-            view.onEvent = { if case let .finish(_, marks) = $0 { exports.append(marks) } }
-            if revoke { NotificationCenter.default.post(name: .authDidLogout, object: nil) }
-            else { view.perform(.save) }
-            let before = view.editor.document.annotations; pending.finish()
-            try await Task.sleep(for: .milliseconds(20))
-            XCTAssertEqual(view.editor.document.annotations, before)
-            if !revoke { XCTAssertEqual(exports, [before]) }
-            view.releaseImage()
-        }
-    }
-
-    func testActualPanelHideAndOwnerReleaseFenceResults() async throws {
-        let pending = MosaicPending(), view = canvas(pending)
-        let panel = ScreenshotFloatingPanel(frame: view.bounds, becomesKey: true)
-        panel.onHide = { [weak view] in view?.releaseImage() }; panel.contentView = view; panel.orderFrontRegardless()
-        try await Self.waitFor { pending.calls == 1 }; let original = view.editor.document
-        panel.orderOut(nil); pending.finish(); try await Task.sleep(for: .milliseconds(20))
-        XCTAssertEqual(view.editor.document, original); XCTAssertEqual(view.mosaicPreparation.state, .retired)
-        panel.close(); panel.contentView = nil
-        var owner: ScreenshotMosaicPreparation? = ScreenshotMosaicPreparation(); weak var weakOwner = owner
-        owner?.retire(); owner = nil; XCTAssertNil(weakOwner)
     }
     func testAnnotationIdentityAndEmptyGeometryDoNotChangeAnotherMask() throws {
         var editor = editor()

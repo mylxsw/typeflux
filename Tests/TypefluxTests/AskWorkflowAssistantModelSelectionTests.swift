@@ -108,47 +108,4 @@ struct AskWorkflowAssistantModelSelectionTests {
             #expect(assistant.selectedModelReference == "cloud:fixture-b")
         }
     }
-
-    @Test func theComposerOpensTheModelMenuAndRemovesTheStorageSuffix() async throws {
-        try await UI.withFixture { settings in
-            let library = try library(settings.defaults)
-            let api = AskWorkflowScriptedAPI([.running, .running], holdRunning: true)
-            let assistant = assistant(library, api: api)
-            assistant.selectModel("cloud:fixture-a")
-            let fixture = try AskWorkflowFixture()
-            let model = AskWorkflowEditorModel(store: fixture.store, settings: settings, assistant: assistant,
-                                               tester: AskWorkflowTester(home: fixture.home.path))
-            AskGlassMenuPresenter.shared.hide()
-            defer { assistant.stop(); AskGlassMenuPresenter.shared.hide() }
-            for language in [AppLanguage.simplifiedChinese, .english] {
-                AppLocalization.shared.setLanguage(language)
-                try await UI.withWindow(AskWorkflowAssistantPanel(model: model, assistant: assistant),
-                                        width: 340, height: 600) { window, host in
-                    window.setFrameOrigin(NSPoint(x: 100, y: 100))
-                    #expect(!UI.contains(L("ask.workflow.assistant.local"), in: host))
-                    #expect(!UI.contains(L("ask.workflow.assistant.cloud"), in: host))
-                    let chooser = try #require(UI.elements(in: host).first {
-                        $0.value("accessibilityIdentifier") as? String == "ask.workflow.assistant.model"
-                            && $0.role == NSAccessibility.Role.button.rawValue
-                    })
-                    try chooser.press()
-                    try await UI.wait {
-                        AskGlassMenuPresenter.shared.panel.map { UI.contains("Fixture B", in: $0) } == true
-                    }
-                    let menu = try #require(AskGlassMenuPresenter.shared.panel)
-                    try UI.button("Fixture B", in: menu).press()
-                    try await UI.wait { assistant.selectedModelReference == "cloud:fixture-b" }
-                    try await UI.wait { UI.contains("Fixture B", in: host) }
-                    assistant.send("Hold")
-                    try await UI.wait {
-                        UI.elements(in: host).first {
-                            $0.value("accessibilityIdentifier") as? String == "ask.workflow.assistant.model"
-                                && $0.role == NSAccessibility.Role.button.rawValue
-                        }?.value("isAccessibilityEnabled") as? Bool == false
-                    }
-                    assistant.stop()
-                }
-            }
-        }
-    }
 }

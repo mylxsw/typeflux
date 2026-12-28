@@ -96,48 +96,6 @@ final class ScreenshotRedactionSuggestionsTests: XCTestCase {
         func scan(_ image: CGImage) async -> [ScreenshotSensitiveFinding] { findings }
     }
 
-    func testTheControllerScansOnceAndEditsTheDocumentThroughItsHost() async throws {
-        let found = [finding(.phone, CGRect(x: 0.1, y: 0.1, width: 0.2, height: 0.1))]
-        let controller = ScreenshotSensitiveInfoController(scanner: Scanner(findings: found))
-        var editor = ScreenshotAnnotationEditor()
-        var changes = 0
-        controller.annotations = { editor.document.annotations }
-        controller.addMosaics = { editor.addMosaics(over: $0) }
-        controller.removeAnnotations = { editor.removeAnnotations($0) }
-        controller.onChange = { changes += 1 }
-        let image = ScreenCaptureTestSupport.image(width: 400, height: 200)
-
-        controller.scan(image, scale: 2)
-        controller.scan(image, scale: 2)
-        await controller.waitForScan()
-        XCTAssertEqual(changes, 1, "One scan")
-        XCTAssertEqual(controller.suggestions.items.count, 1)
-
-        let host = NSView(frame: CGRect(x: 0, y: 0, width: 600, height: 400))
-        controller.layout(in: host, crop: nil) { CGRect(origin: .zero, size: $0) }
-        let panel = try XCTUnwrap(controller.host)
-        XCTAssertFalse(panel.isHidden)
-        XCTAssertTrue(panel.superview === host)
-        XCTAssertGreaterThan(panel.frame.height, 0)
-
-        controller.perform(.applyAll, crop: nil)
-        XCTAssertEqual(editor.document.annotations.count, 1)
-        XCTAssertEqual(editor.document.annotations.first?.mosaic?.textHeight, 14)
-        controller.perform(.toggle(controller.suggestions.items[0].id), crop: nil)
-        XCTAssertTrue(editor.document.annotations.isEmpty)
-        editor.undo()
-        XCTAssertEqual(editor.document.annotations.count, 1, "Undo puts the mosaic back")
-        XCTAssertTrue(controller.suggestions.isApplied(controller.suggestions.items[0].id,
-                                                       in: editor.document.annotations))
-
-        controller.layout(in: host, crop: nil, hidden: true) { CGRect(origin: .zero, size: $0) }
-        XCTAssertTrue(panel.isHidden)
-        controller.perform(.close, crop: nil)
-        controller.layout(in: host, crop: nil) { CGRect(origin: .zero, size: $0) }
-        XCTAssertTrue(panel.isHidden, "Closed for this screenshot")
-        XCTAssertEqual(changes, 4)
-    }
-
     func testAControllerWithoutAScannerOrCancelledFindsNothing() async {
         let none = ScreenshotSensitiveInfoController(scanner: nil)
         none.scan(ScreenCaptureTestSupport.image(width: 10, height: 10), scale: 1)

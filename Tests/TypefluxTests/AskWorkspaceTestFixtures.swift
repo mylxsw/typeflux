@@ -1,3 +1,4 @@
+import UniformTypeIdentifiers
 import AppKit
 @testable import Typeflux
 
@@ -93,8 +94,9 @@ enum AskWorkspaceTestFixtures {
             for row in 0 ..< 4 { NSRect(x: 40, y: 100 - row * 14, width: 120 - row * 15, height: 5).fill() }
             return true
         }
-        guard let tiff = image.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
-              let png = rep.representation(using: .png, properties: [:]) else { return "" }
+        guard let tiff = image.tiffRepresentation,
+              let bitmap = AskAttachmentFixture.decodeImage(tiff) else { return "" }
+        let png = AskAttachmentFixture.encode(bitmap, type: .png)
         return "data:image/png;base64," + png.base64EncodedString()
     }
 }

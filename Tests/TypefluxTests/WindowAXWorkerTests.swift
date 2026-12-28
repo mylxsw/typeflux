@@ -66,7 +66,8 @@ struct WindowAXWorkerTests {
                                              .position(CGPoint(x: 1_360, y: 20)),
                                              .size(CGSize(width: 320, height: 560)),
                                              .position(CGPoint(x: 1_330, y: 20))])
-        #expect(fake.writes[1].frame.size == CGSize(width: 300, height: 540))
+        #expect(fake.writes[1].frame.width == 300)
+        #expect(fake.writes[1].frame.height == 540)
         #expect(fake.writes[2].frame == CGRect(x: 1_360, y: 20, width: 350, height: 560))
         #expect(fake.windows[11] == CGRect(x: 1_330, y: 20, width: 350, height: 560))
     }

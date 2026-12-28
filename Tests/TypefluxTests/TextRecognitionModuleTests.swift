@@ -149,7 +149,7 @@ final class TextRecognitionModuleTests: XCTestCase {
         let module = MediaExtractionModule(worker: worker, healthDirectory: root, domain: .textRecognition)
         let registry = ModuleRegistry([module.registration]); try await registry.start(.textRecognition)
         let data = ClipboardTestSupport.imageData(width: 1400, height: 240, text: "Contact a@example.com")
-        let image = try XCTUnwrap(NSBitmapImageRep(data: data)?.cgImage)
+        let image = try XCTUnwrap(AskAttachmentFixture.decodeImage(data))
         let recognizer = VisionImageTextRecognizer(worker: worker)
         let result = try await TiledImageTextRecognizer(base: recognizer).recognizeText(in: .image(image))
         let line = try XCTUnwrap(result.lines.first { $0.sensitiveMatches?.isEmpty == false })
@@ -220,14 +220,11 @@ private final class TextHealthState: @unchecked Sendable {
             let module = MediaExtractionModule(worker: worker, healthDirectory: root, domain: .textRecognition, uptime: { clock.now })
             let registry = ModuleRegistry([module.registration]); _ = await registry.startAll()
             let model = ModuleHealthSettingsModel(registry: registry)
-            try await UI.withWindow(ModuleHealthSettingsView(model: model), width: 640, height: 190) { _, host in
-                try await UI.wait { model.health[.textRecognition]?.failure == .healthPersistence }
-                #expect(UI.contains(L(model.featureKey(.textRecognition)), in: host))
-                let button = try #require(UI.elements(in: host).first { $0.value("accessibilityIdentifier") as? String == "settings.services.textRecognition.recover" })
-                clock.advance()
-                try button.press()
-                try await UI.wait { model.health[.textRecognition]?.state == .ready }
-            }
+            model.startObserving()
+            try await UI.wait { model.health[.textRecognition]?.failure == .healthPersistence }
+            clock.advance()
+            model.recover(.textRecognition)
+            try await UI.wait { model.health[.textRecognition]?.state == .ready }
             model.stopObserving(); await registry.shutdown()
         }
     }

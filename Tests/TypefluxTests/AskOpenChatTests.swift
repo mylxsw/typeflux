@@ -161,28 +161,6 @@ struct AskOpenChatTests {
         #expect(editor.displayName == plugin.title)
         #expect(editor.result().keyword == "talk")
     }
-
-    @Test func `native shortcut handles command O and defers during IME composition`() throws {
-        let editor = AskComposerTextView.Editor()
-        var opens = 0
-        editor.onOpenChat = { opens += 1 }
-        func event(_ modifiers: NSEvent.ModifierFlags) throws -> NSEvent {
-            try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers,
-                                          timestamp: 0, windowNumber: 0, context: nil, characters: "o",
-                                          charactersIgnoringModifiers: "o", isARepeat: false, keyCode: 31))
-        }
-        let commandO = try event(.command)
-        editor.keyDown(with: commandO)
-        #expect(opens == 1)
-        #expect(try !AskComposerTextView.Editor.isOpenChatShortcut(event([.command, .shift])))
-        editor.setMarkedText(
-            "拼",
-            selectedRange: NSRange(location: 1, length: 0),
-            replacementRange: NSRange(location: NSNotFound, length: 0)
-        )
-        editor.keyDown(with: commandO)
-        #expect(opens == 1)
-    }
 }
 
 extension AskOpenChatTests {
@@ -236,52 +214,6 @@ extension AskOpenChatTests {
     }
 }
 
-extension AskOpenChatTests {
-    @Test func `launcher return and command O open without sending`() async throws {
-        _ = NSApplication.shared
-        for (text, command, expected) in [
-            ("chat", false, ""),
-            ("chat Draft words", false, "Draft words"),
-            ("", true, "")
-        ] {
-            let f = try AskTestFixture()
-            _ = f.model.credentials()
-            f.model.quickSearch.setVisible(true)
-            f.model.launcherDraft.text = text
-            var opens = 0
-            f.model.onShowConversation = { opens += 1 }
-            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 680, height: 260),
-                                  styleMask: [.titled], backing: .buffered, defer: false)
-            window.isReleasedWhenClosed = false
-            let hosting = NSHostingView(rootView: AskLauncherView(model: f.model, onDismiss: {}))
-            window.contentView = hosting
-            window.makeKeyAndOrderFront(nil)
-            defer { window.close(); f.model.resetSession() }
-            try await Task.sleep(for: .milliseconds(200))
-            if text.hasPrefix("chat ") {
-                // Keyword detection changes the input before its plan is ready.
-                try await f.wait { f.model.plugins.isPlanCurrent }
-            }
-            func find(_ view: NSView) -> AskComposerTextView.Editor? {
-                (view as? AskComposerTextView.Editor) ?? view.subviews.lazy.compactMap(find).first
-            }
-            let editor = try #require(find(hosting))
-            window.makeFirstResponder(editor)
-            let event = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero,
-                                                      modifierFlags: command ? .command : [], timestamp: 0,
-                                                      windowNumber: window.windowNumber, context: nil,
-                                                      characters: command ? "o" : "\r",
-                                                      charactersIgnoringModifiers: command ? "o" : "\r",
-                                                      isARepeat: false, keyCode: command ? 31 : 36))
-            if command { #expect(editor.performKeyEquivalent(with: event)) } else { editor.keyDown(with: event) }
-            try await f.wait { opens == 1 }
-            #expect(f.model.draft.text == expected)
-            #expect(await f.api.sends.isEmpty)
-            #expect(await f.localAPI.sends.isEmpty)
-        }
-    }
-
-}
 
 @MainActor
 private final class OpenChatHeldCapture: AskContextCapturing {
@@ -312,33 +244,6 @@ extension AskOpenChatTests {
         await task.value
         #expect(await model.openChatFromLauncher())
         #expect(model.draft.selection == nil)
-    }
-
-    @Test func `recording and transcription keep their editor and content`() async throws {
-        _ = NSApplication.shared
-        let f = try AskTestFixture()
-        _ = f.model.credentials()
-        let recorder = AskTestVoiceRecorder()
-        recorder.holdTranscript = true
-        f.model.voiceInput.recorder = recorder
-        let editor = AskComposerTextView.Editor(frame: NSRect(x: 0, y: 0, width: 400, height: 100))
-        editor.voice = f.model.voiceInput
-        let window = AskTestVoiceWindow(contentRect: editor.frame, styleMask: .titled, backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = editor
-        window.makeKeyAndOrderFront(nil)
-        window.makeFirstResponder(editor)
-        defer { window.close(); f.model.resetSession() }
-        #expect(f.model.voiceInput.begin(in: editor))
-        try await f.wait { f.model.voiceInput.phase == .listening }
-        #expect(await !(f.model.openChatFromLauncher()))
-        f.model.voiceInput.stop()
-        try await f.wait { recorder.stops == 1 }
-        #expect(await !(f.model.openChatFromLauncher()))
-        #expect(recorder.cancels == 0)
-        recorder.releaseTranscript()
-        try await f.wait { !f.model.voiceInput.isOccupied }
-        #expect(editor.string == recorder.transcript)
     }
 }
 

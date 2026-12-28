@@ -18,19 +18,8 @@ final class ImageTextRecognizerTests: XCTestCase {
 
     /// White 900 × 400 px with "TYPEFLUX" near the top edge.
     private func textNearTopImage() throws -> CGImage {
-        let rep = try XCTUnwrap(NSBitmapImageRep(
-            bitmapDataPlanes: nil, pixelsWide: 900, pixelsHigh: 400, bitsPerSample: 8, samplesPerPixel: 4,
-            hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
-        ))
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-        NSColor.white.setFill()
-        NSRect(x: 0, y: 0, width: 900, height: 400).fill()
-        ("TYPEFLUX" as NSString).draw(at: NSPoint(x: 20, y: 300), withAttributes: [
-            .font: NSFont.systemFont(ofSize: 60, weight: .bold), .foregroundColor: NSColor.black
-        ])
-        NSGraphicsContext.restoreGraphicsState()
-        return try XCTUnwrap(rep.cgImage)
+        ClipboardTestSupport.image(width: 900, height: 400, text: "TYPEFLUX",
+                                   origin: CGPoint(x: 20, y: 300), fontSize: 60)
     }
 
     func testRecognizesTextInCGImagesWithTopLeftBounds() async throws {
@@ -64,7 +53,7 @@ final class ImageTextRecognizerTests: XCTestCase {
 
     func testBlankImagesHaveNoText() async throws {
         let data = ClipboardTestSupport.imageData(width: 200, height: 200)
-        let image = try XCTUnwrap(NSBitmapImageRep(data: data)?.cgImage)
+        let image = try XCTUnwrap(AskAttachmentFixture.decodeImage(data))
         let result = try await recognizer.recognizeText(in: .image(image))
         XCTAssertTrue(result.lines.isEmpty)
         XCTAssertNil(result.string)

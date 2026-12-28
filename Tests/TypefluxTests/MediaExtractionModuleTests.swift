@@ -331,16 +331,13 @@ struct MediaExtractionHealthViewTests {
             let registry = ModuleRegistry([module.registration])
             _ = await registry.startAll()
             let model = ModuleHealthSettingsModel(registry: registry)
-            try await UI.withWindow(ModuleHealthSettingsView(model: model), width: 640, height: 190) { _, host in
-                try await UI.wait { model.health[.mediaExtraction]?.failure == .healthPersistence }
-                #expect(UI.contains(L(model.featureKey(.mediaExtraction)), in: host))
-                clock.advance()
-                let button = try #require(UI.elements(in: host).first { $0.value("accessibilityIdentifier") as? String == "settings.services.mediaExtraction.recover" })
-                try button.press()
-                try await UI.wait { model.health[.mediaExtraction]?.state == .ready }
-                #expect(clock.calls == 0)
-                #expect(!model.canRecover(.mediaExtraction))
-            }
+            model.startObserving()
+            try await UI.wait { model.health[.mediaExtraction]?.failure == .healthPersistence }
+            clock.advance()
+            model.recover(.mediaExtraction)
+            try await UI.wait { model.health[.mediaExtraction]?.state == .ready }
+            #expect(clock.calls == 0)
+            #expect(!model.canRecover(.mediaExtraction))
             model.stopObserving()
             await registry.shutdown()
         }

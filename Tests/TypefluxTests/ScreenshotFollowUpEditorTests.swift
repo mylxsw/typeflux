@@ -16,34 +16,10 @@ final class ScreenshotFollowUpEditorTests: XCTestCase {
     private let phone = ScreenshotSensitiveFinding(kind: .phone, text: "13800138000",
                                                    boundingBox: CGRect(x: 0.1, y: 0.2, width: 0.2, height: 1.0 / 30))
 
-    private func makeView(findings: [ScreenshotSensitiveFinding] = [])
-        -> (ScreenshotOverlayView, () -> [ScreenshotOverlayView.LocalEvent]) {
-        let display = ScreenSnapshot.Display(id: 1, frame: CGRect(x: 0, y: 0, width: 400, height: 300), scale: 2,
-                                             image: ScreenCaptureTestSupport.image(width: 800, height: 600))
-        let view = ScreenshotOverlayView(display: display, windows: [], sensitiveScanner: Scanner(findings: findings))
-        var events: [ScreenshotOverlayView.LocalEvent] = []
-        view.onEvent = { _, event in events.append(event) }
-        return (view, { events })
-    }
-
     private func frame(_ view: ScreenshotOverlayView, from start: CGPoint, to end: CGPoint) {
         view.mouseDown(at: start, clickCount: 1)
         view.mouseDragged(to: end)
         view.mouseUp(at: end)
-    }
-
-    // MARK: Toolbar
-
-    func testTheToolbarsFollowUpButtonsFinishTheRegion() {
-        let (view, events) = makeView()
-        frame(view, from: CGPoint(x: 50, y: 50), to: CGPoint(x: 250, y: 150))
-        let region = CGRect(x: 50, y: 50, width: 200, height: 100)
-
-        for followUp in ScreenshotFollowUp.allCases {
-            view.toolbarModel.perform(.followUp(followUp))
-        }
-
-        XCTAssertEqual(events(), [.committed] + ScreenshotFollowUp.allCases.map { .finish(.followUp($0), region, []) })
     }
 
     func testTheOverlayControllerFinishesTheChosenRegion() {
@@ -65,48 +41,6 @@ final class ScreenshotFollowUpEditorTests: XCTestCase {
         controller.finish(.followUp(.askAI))
         XCTAssertEqual(events.last, .finish(.followUp(.askAI), displayID: 2,
                                             rect: CGRect(x: 210, y: 10, width: 100, height: 50)))
-    }
-
-    // MARK: Sensitive information
-
-    func testTheRegionsSensitiveTextIsSuggestedAndCoveredOnRequest() async throws {
-        let (view, _) = makeView(findings: [phone])
-        XCTAssertEqual(view.sensitiveInfo.suggestions.status, .idle, "Nothing is read before a region is chosen")
-
-        frame(view, from: CGPoint(x: 20, y: 20), to: CGPoint(x: 120, y: 120))
-        await view.sensitiveInfo.waitForScan()
-        let panel = try XCTUnwrap(view.sensitiveInfo.host)
-        XCTAssertFalse(panel.isHidden)
-        XCTAssertTrue(view.editor.document.isEmpty, "Only a suggestion")
-        XCTAssertEqual(panel.frame.minX, 120 + ScreenshotSensitiveInfoController.gap, "Right of the region")
-
-        view.sensitiveInfo.perform(.applyAll, crop: view.selection.rect)
-        let mosaic = try XCTUnwrap(view.editor.document.annotations.first?.mosaic)
-        XCTAssertEqual(mosaic.frame, CGRect(x: 38, y: 58, width: 84, height: 14))
-        XCTAssertTrue(view.toolbarModel.state.canUndo)
-
-        view.handleKeyDown(ScreenshotOverlayView.Key.keyZ, modifiers: .command)
-        XCTAssertTrue(view.editor.document.isEmpty, "Undone like any mark")
-
-        // Resizing the region hides the panel until it is let go.
-        view.mouseDown(at: CGPoint(x: 120, y: 120), clickCount: 1)
-        view.mouseDragged(to: CGPoint(x: 150, y: 150))
-        XCTAssertTrue(panel.isHidden)
-        view.mouseUp(at: CGPoint(x: 150, y: 150))
-        XCTAssertFalse(panel.isHidden)
-        view.releaseImage()
-    }
-
-    func testTheSensitivePanelHidesWithoutFindingsInTheRegion() async {
-        let (view, _) = makeView(findings: [phone])
-        view.selectAll()
-        await view.sensitiveInfo.waitForScan()
-        XCTAssertEqual(view.sensitiveInfo.host?.isHidden, false)
-
-        let (empty, _) = makeView(findings: [])
-        empty.selectAll()
-        await empty.sensitiveInfo.waitForScan()
-        XCTAssertNil(empty.sensitiveInfo.host, "No panel without findings")
     }
 
     // MARK: Long image

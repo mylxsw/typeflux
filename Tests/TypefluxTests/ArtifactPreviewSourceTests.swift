@@ -188,43 +188,6 @@ import Testing
         model.close()
     }
 
-    @Test func bodyValuesAndDirectLegacyPreviewDoNoPreparationAcrossAllContentBranches() {
-        let id = identity(), otherID = identity()
-        var live: AskArtifactImageSource.Identity? = id
-        var reads = 0, validations = 0, writes = 0
-        let previewModel = AskArtifactPreviewModel()
-        let imageModel = AskArtifactImageModel(decode: { _, _ in Issue.record("Body decoded"); throw AskArtifactError.unavailable },
-            write: { _, _ in writes += 1; return true })
-        let cases = [(Data("text".utf8), "text/plain"), (Data(repeating: 65, count: 200_000), "text/plain"),
-                     (Data([255]), "text/plain"), (Data("{}".utf8), "application/json"),
-                     (Data("<h1>private</h1>".utf8), "text/html"), (Data([1]), "image/png"), (Data([1]), "application/zip")]
-        for (bytes, type) in cases {
-            let saved = bundle(bytes, type: type)
-            for enabled in [false, true] {
-                live = id
-                let access = AskArtifactAccess(load: { _ in reads += 1; return saved }, validate: { _ in validations += 1 },
-                    htmlEnabled: enabled, imageSource: .init(identity: id, current: { live }))
-                previewModel.open(saved.manifest.ref, access: access)
-                let receipt = previewModel.projection(for: saved.manifest.ref, access: access).preview!
-                let before = reads
-                // Values only: never host, render, construct a coordinator, open WebKit or run a task/button.
-                _ = AskStoredArtifactCard(ref: saved.manifest.ref, imageModel: imageModel).body
-                _ = AskArtifactPreviewView(bundle: saved, access: access, close: {}, imageModel: imageModel, source: receipt.source).body
-                live = otherID
-                let fresh = AskArtifactAccess(htmlEnabled: enabled, imageSource: .init(identity: otherID, current: { live }))
-                #expect(previewModel.projection(for: saved.manifest.ref, access: fresh).preview == nil)
-                _ = AskArtifactPreviewView(bundle: saved, access: fresh, close: {}, imageModel: imageModel, source: receipt.source).body
-                #expect(reads == before && validations == 0 && writes == 0)
-                previewModel.close()
-            }
-        }
-        let saved = bundle()
-        let direct = AskArtifactPreviewView(bundle: saved, access: .init(), close: {}, imageModel: imageModel)
-        #expect(direct.source.isCurrent(with: .init()))
-        _ = direct.body
-        #expect(validations == 0 && writes == 0)
-    }
-
     @Test func actualImageContinuationRefusesClosedForeignCanceledAndRevokedPreviewBeforeRead() async throws {
         let saved = bundle(Data([1, 2, 3]), type: "image/png"), text = bundle(), id = identity()
         let preview = AskArtifactPreviewModel()

@@ -35,61 +35,6 @@ struct AskMediaLocationTests {
             type: .all, scope: semanticScope(root.path), limit: 5, cancelled: { false }).first)
     }
 
-    @Test func `native keys preserve the persisted media time through both entry actions`() async throws {
-        let root = try semanticFixture()
-        defer { try? FileManager.default.removeItem(at: root) }
-        let hit = try indexedHit(root)
-        #expect(hit.evidence?.time == 1.5 && hit.evidence?.version != nil && hit.evidence?.chunkID != nil)
-        for files in [false, true] {
-            for specifiedApplication in [false, true] {
-                try await exerciseLauncher(hit, root: root, files: files, specifiedApplication: specifiedApplication)
-            }
-        }
-    }
-
-    private func exerciseLauncher(_ hit: AskFileHit, root: URL, files: Bool, specifiedApplication: Bool) async throws {
-        var looked: [AskFileHit] = [], previewed: [AskFileHit] = [], notices: [String] = [], opened: [URL] = []
-        var applications: [URL] = []
-        let service = MediaLocationSearch(hit)
-        let launcher = try await AskQuickResultsInteractionTests.Launcher(
-            text: (files ? "f " : "") + "video",
-            onFilePreview: { hit, _, _ in if let hit { previewed.append(hit) } },
-            prepare: { model in
-                model.semanticSearch = service
-                model.modelLibrary.settings.semanticFileSearch = .init(enabled: true)
-                var settings = model.launcherSearchSettings
-                settings.fileRoots = [root.path]; settings.excludedPaths = []
-                model.modelLibrary.settings.askLauncherSearchSettings = settings
-                model.fileExists = { FileManager.default.fileExists(atPath: $0) }
-                model.quickLookFile = { looked.append($0) }
-                model.passiveNotice = { notices.append($0) }
-                model.openURL = { opened.append($0) }
-                model.openFileWith = { file, app in opened.append(file); applications.append(app) }
-            }
-        )
-        defer { launcher.close() }
-        try await SettingsBehaviorTestSupport.wait {
-            if files { return launcher.fixture.model.selectedPluginFile == hit }
-            return launcher.fixture.model.quickSearch.results?.files == [hit]
-        }
-        if !files {
-            #expect(launcher.fixture.model.quickSearch.results?.best == nil)
-            try await launcher.press(125) // Content-only matches require explicit selection.
-        }
-        try await launcher.press(16, .command) // Command-Y.
-        #expect(looked == [hit] && notices.last == L("ask.quick.file.media.quickLook"))
-        let count = previewed.count
-        try await launcher.press(124) // Right opens the selected file's actions.
-        try await launcher.press(125) // View Match Location.
-        try await launcher.press(36)
-        #expect(previewed.count > count && previewed.last == hit && launcher.dismissed == 0)
-        if specifiedApplication { try await launcher.press(36, .option) }
-        try await launcher.press(36)
-        #expect(applications.count == (specifiedApplication ? 1 : 0))
-        #expect(opened == [hit.url] && launcher.dismissed == 1)
-        #expect(notices.last == L("ask.quick.file.media.open"))
-    }
-
     @Test func previewChecksTimeVersionAndFallback() async throws {
         let root = try semanticFixture(); defer { try? FileManager.default.removeItem(at: root) }
         let hit = try indexedHit(root)

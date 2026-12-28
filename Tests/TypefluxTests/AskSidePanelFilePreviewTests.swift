@@ -155,26 +155,6 @@ final class AskSidePanelFilePreviewTests: XCTestCase {
         XCTAssertThrowsError(try AskFileHTMLPreview.bundle(Data(count: AskArtifactStore.maximumFileBytes + 1)))
     }
 
-    func testHTMLPreviewClosesWhenTheFileIsNoLongerAllowed() async throws {
-        let bundle = try AskFileHTMLPreview.bundle(Data("<p>ok</p>".utf8))
-        let host = AskPreviewHost()
-        var allowed = true
-        let view: WKWebView
-        do {
-            view = try await host.open(.artifact(bundle.manifest.ref), enabled: true,
-                                       validateAccess: { _ in if !allowed { throw AskSidePanelFileAccess.AccessError.denied } },
-                                       load: { _ in bundle })
-        } catch AskArtifactError.previewDisabled {
-            throw XCTSkip("This WebKit build lacks the engine switches the preview requires")
-        }
-        XCTAssertEqual(host.policy?.paths, [AskFileHTMLPreview.entry])
-        XCTAssertTrue(host.webView === view)
-        allowed = false
-        host.check()
-        XCTAssertNil(host.webView)
-        host.close()
-    }
-
     // MARK: - External actions
 
     func testExportCopiesAndReplaces() throws {

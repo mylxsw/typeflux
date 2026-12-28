@@ -24,11 +24,6 @@ struct AskLocalModeUITests {
         return try AskTestFixture(localOnly: true, modelLibrary: library)
     }
 
-    private func fits<V: View>(_ view: V, width: CGFloat? = nil) -> CGSize {
-        let hosting = NSHostingView(rootView: view.frame(width: width))
-        hosting.layoutSubtreeIfNeeded()
-        return hosting.fittingSize
-    }
 
     // MARK: - Vision switch
 

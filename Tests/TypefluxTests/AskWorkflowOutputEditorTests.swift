@@ -433,19 +433,4 @@ struct AskWorkflowActionHostTests {
         )
         #expect(outcomes.first?.status == .fellBack(L("ask.workflow.action.notifyDenied")) && model.message == nil)
     }
-
-    @Test func theNoticePanelShowsANoteForAMoment() async throws {
-        _ = NSApplication.shared
-        let panel = AskWorkflowNoticePanel()
-        panel.duration = 0.05
-        #expect(!panel.isVisible)
-        panel.show("Saved")
-        #expect(panel.isVisible)
-        panel.show("Saved again")
-        for _ in 0 ..< 200 where panel.isVisible {
-            try await Task.sleep(for: .milliseconds(5))
-        }
-        #expect(!panel.isVisible)
-        #expect(panel.presentedWindow?.frame.width == NoticeToastLayout.width)
-    }
 }

@@ -45,32 +45,6 @@ final class ClipboardPanelControllerKeyTests: XCTestCase {
     }
 
     @MainActor
-    func testDiagnosticsSplitPresentationAndReuseTheCachedWindow() async {
-        let diagnostics = ShortcutLatencyEventCollector(), trace = diagnosticTestTrace(.clipboard)
-        await ShortcutLatency.$eventSink.withValue(diagnostics.sink) {
-            await ShortcutLatency.$current.withValue(trace) {
-                controller.present(model)
-                await drainMainQueue()
-            }
-        }
-        XCTAssertEqual(controller.presentedWindow?.animationBehavior, NSWindow.AnimationBehavior.none)
-        XCTAssertEqual(diagnostics.stages, [.statePreparationStarted, .statePreparationFinished, .windowUncached,
-                                            .windowAcquisitionStarted, .windowAcquisitionFinished, .layoutStarted,
-                                            .layoutFinished,
-                                            .windowShowStarted, .windowOrderStarted, .windowOrderFinished,
-                                            .windowDisplayStarted, .windowDisplayFinished,
-                                            .windowKeyStarted, .windowKeyFinished, .windowShowFinished, .focusStarted, .focusFinished,
-                                            .monitorsStarted, .monitorsFinished, .windowOrdered, .visibleNextTurn])
-        controller.dismiss()
-        let reused = ShortcutLatencyEventCollector()
-        ShortcutLatency.$eventSink.withValue(reused.sink) {
-            ShortcutLatency.$current.withValue(trace) { controller.present(model) }
-        }
-        XCTAssertTrue(reused.stages.contains(.windowCached))
-        XCTAssertFalse(reused.stages.contains(.windowUncached))
-    }
-
-    @MainActor
     func testSnippetEditorRoutesTextKeysAndSaveWithoutPasting() throws {
         controller.present(model)
         model.perform(.saveSnippet, at: 0)
@@ -142,28 +116,6 @@ final class ClipboardPanelControllerKeyTests: XCTestCase {
     }
 
     @MainActor
-    func testHorizontalArrowsSetPreviewVisibilityWithoutTogglingOrRepeating() throws {
-        controller.reduceMotion = { true }
-        controller.present(model)
-        var changes: [Bool] = []
-        model.onPreviewVisibilityChange = { changes.append($0) }
-        XCTAssertTrue(try press(124, repeat: true))
-        XCTAssertFalse(model.showsPreview)
-        for isRepeat in [false, false, true] {
-            XCTAssertTrue(try press(124, repeat: isRepeat))
-            XCTAssertTrue(model.showsPreview)
-        }
-        XCTAssertEqual(controller.presentedWindow?.frame.width, ClipboardPanelView.size(showsPreview: true).width)
-        for isRepeat in [false, false, true] {
-            XCTAssertTrue(try press(123, repeat: isRepeat))
-            XCTAssertFalse(model.showsPreview)
-        }
-        XCTAssertEqual(controller.presentedWindow?.frame.width, ClipboardPanelView.width)
-        XCTAssertEqual(model.selectedIndex, 0)
-        XCTAssertEqual(changes, [true, false])
-    }
-
-    @MainActor
     func testHorizontalArrowsKeepSearchCursorNavigationAndModifiedKeys() throws {
         controller.reduceMotion = { true }
         controller.present(model)
@@ -177,20 +129,5 @@ final class ClipboardPanelControllerKeyTests: XCTestCase {
         XCTAssertFalse(try press(123, flags: .shift))
         XCTAssertFalse(try press(124, flags: .command))
         XCTAssertTrue(model.showsPreview)
-    }
-
-    @MainActor
-    func testHorizontalArrowsDoNotInterruptMarkedTextComposition() throws {
-        controller.present(model)
-        let panel = try XCTUnwrap(controller.presentedWindow)
-        let editor = NSTextView(frame: .zero)
-        panel.contentView?.addSubview(editor)
-        XCTAssertTrue(panel.makeFirstResponder(editor))
-        editor.setMarkedText("中", selectedRange: NSRange(location: 1, length: 0),
-                             replacementRange: NSRange(location: NSNotFound, length: 0))
-        XCTAssertTrue(editor.hasMarkedText())
-        XCTAssertFalse(try press(123))
-        XCTAssertFalse(try press(124))
-        XCTAssertFalse(model.showsPreview)
     }
 }

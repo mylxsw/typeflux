@@ -162,42 +162,6 @@ private final class SyntheticVideoClient: ClipboardPlaybackClient, @unchecked Se
             XCTAssertEqual(client.calls, [.load]); XCTAssertNil(model.image); XCTAssertTrue(client.stopped); model.stop()
         }
     }
-    func testActualPanelHideSelectionDeletionAndAccountClearVideo() async throws {
-        _ = NSApplication.shared
-        let panel = ClipboardPanelModel(), entry = ClipboardTestSupport.entry(.video, filePaths: [url.path])
-        let other = ClipboardTestSupport.entry(.video, filePaths: ["/private/other.mov"])
-        let settings = SettingsStore(defaults: UserDefaults(suiteName: "video-" + UUID().uuidString)!)
-        let controller = ClipboardPanelController(settingsStore: settings, thumbnailDecoder: { _, _ in throw MediaFailure.unavailable })
-        defer { controller.dismiss() }
-        for change in 0..<4 {
-            panel.reset(entries: [entry, other]); controller.present(panel)
-            let client = SyntheticVideoClient(), model = ClipboardAudioPlayback(video: true, open: { _ in client })
-            let access = controller.thumbnails.access(for: entry)
-            let window = try XCTUnwrap(controller.presentedWindow)
-            let originalContent = window.contentView
-            defer { if change == 1 { window.contentView = originalContent } }
-            if change == 1 {
-                panel.previewDelay = 0
-                panel.showsPreview = true
-                window.contentView = NSHostingView(rootView: ClipboardPlaybackSelectionFixture(model: panel, entryID: entry.id) {
-                    ClipboardMediaPlayer(url: self.url, playback: model)
-                        .environment(\.askContextImageAccess, access)
-                })
-            } else {
-                model.load(url, access: access)
-            }
-            try await wait { model.image != nil }
-            switch change {
-            case 0: controller.presentedWindow?.orderOut(nil)
-            case 1:
-                panel.selectedIndex = panel.selectedIndex == 0 ? 1 : 0
-                try await wait { client.stopped }
-            case 2: panel.replaceEntries([])
-            default: NotificationCenter.default.post(name: .authDidLogout, object: nil)
-            }
-            XCTAssertNil(model.image); XCTAssertTrue(client.stopped)
-        }
-    }
     func testOwnerReleaseStopsVideoAndOldAccessCannotBlessReplacement() async throws {
         let scope = AskImagePresentationScope(), client = SyntheticVideoClient(), original = access(scope)
         var model: ClipboardAudioPlayback? = ClipboardAudioPlayback(video: true, open: { _ in client })

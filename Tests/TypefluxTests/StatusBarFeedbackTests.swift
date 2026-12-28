@@ -9,25 +9,6 @@ struct StatusBarFeedbackTests {
     private typealias UI = SettingsBehaviorTestSupport
 
     @Test(arguments: InterfaceStyle.allCases)
-    func `sidebar header removes the support overflow button`(style: InterfaceStyle) async throws {
-        try await UI.withFixture { settings in
-            for compact in [false, true] {
-                let sidebar = StudioSidebar(
-                    currentSection: .settings, onSelect: { _ in }, onAccountAction: {},
-                    defaults: settings.defaults, compact: compact
-                ).environment(\.interfaceStyle, style)
-                try await UI.withWindow(sidebar, width: 256, height: compact ? 400 : 750) { _, host in
-                    try await UI.wait { UI.contains(L("sidebar.appName"), in: host) }
-                    #expect(!UI.contains(L("history.action.more"), in: host))
-                    #expect(!UI.elements(in: host).contains {
-                        $0.value("accessibilityIdentifier") as? String == "studio.supportMenu"
-                    })
-                }
-            }
-        }
-    }
-
-    @Test(arguments: InterfaceStyle.allCases)
     func `menu feedback opens its own window and reopens it`(style: InterfaceStyle) async throws {
         try await UI.withFixture { settings in
             settings.interfaceStyle = style

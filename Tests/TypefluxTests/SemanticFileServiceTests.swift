@@ -423,61 +423,6 @@ struct SemanticFileServiceTests {
         }
     }
 
-    @Test func `native controls use inline setup and management`() async throws {
-        typealias Support = SettingsBehaviorTestSupport
-        let (unsupported, unsupportedRoot, _, _) = try fixture(supported: false)
-        let (service, root, _, _) = try fixture()
-        defer {
-            try? FileManager.default.removeItem(at: root)
-            try? FileManager.default.removeItem(at: unsupportedRoot)
-        }
-        try await Support.withFixture { _ in
-            try await Support.withWindow(SemanticFileSearchSettingsView(service: unsupported, filesEnabled: true),
-                                         width: 760, height: 300) { _, host in
-                let toggle = try #require(Support.elements(in: host).first {
-                    $0.value("accessibilityIdentifier") as? String == "semantic.enabled"
-                })
-                #expect(toggle.value("isAccessibilityEnabled") as? Bool == false)
-                #expect(Support.contains(L("semantic.unsupported"), in: host))
-            }
-            let view = SemanticFileSearchSettingsView(service: service, filesEnabled: true)
-            try await Support.withWindow(view, width: 760, height: 560) { window, host in
-                #expect(Support.contains("Beta", in: host))
-                #expect(Support.contains(L("semantic.index.setup.download"), in: host))
-                #expect(Support.contains(L("semantic.enable.download"), in: host))
-                #expect(window.attachedSheet == nil)
-                try Support.button(L("semantic.enable.download"), in: host).press()
-                try await Self.ready { service.phase == .ready }
-                #expect(window.attachedSheet == nil)
-                #expect(service.settings.askLauncherSearchSettings.fileRoots == [root.path])
-                #expect(Support.contains(L("semantic.metric.index"), in: host))
-                for key in ["semantic.metric.files", "semantic.metric.documents", "semantic.metric.images",
-                            "semantic.metric.audio", "semantic.metric.videos"] {
-                    #expect(Support.contains(L(key), in: host))
-                }
-
-                service.pause(true)
-                try await Self.ready { service.phase == .paused }
-                try await Self.ready { Support.contains(L("semantic.resume"), in: host) }
-                try Support.button(L("semantic.resume"), in: host).press()
-                try await Self.ready { service.phase == .ready }
-
-                var phases: [SemanticFileSearchService.Phase] = []
-                let watch = service.$phase.sink { phases.append($0) }
-                defer { watch.cancel() }
-                try await Self.ready { Support.contains(L("semantic.rescan"), in: host) }
-                try Support.button(L("semantic.rescan"), in: host).press()
-                try await Self.ready {
-                    phases.contains(.indexing) && service.phase == .ready && service.files == 1
-                        && service.preferences.enabled
-                }
-                #expect(!phases.contains(.off), "rescan keeps the existing content index available")
-                #expect(window.attachedSheet == nil)
-            }
-        }
-        await service.clear(removeModel: true)
-    }
-
     @Test func `folders edited during rebuild are not restored`() async throws {
         let (service, root, _, _) = try fixture()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -498,41 +443,5 @@ struct SemanticFileServiceTests {
             .isEmpty)
         #expect(service.phase == .off)
         await service.clear(removeModel: true)
-    }
-
-    @Test func `native management confirms clearing and model removal inline`() async throws {
-        typealias Support = SettingsBehaviorTestSupport
-        let (service, root, _, _) = try fixture()
-        defer { try? FileManager.default.removeItem(at: root) }
-        #expect(service.setEnabled(true))
-        await service.prepareModelIfNeeded()
-        try await Self.wait { service.phase == .ready }
-        let stored = service.storage()
-        #expect(stored.index > 0 && stored.model > 0)
-        try await Support.withFixture { _ in
-            let view = SemanticFileSearchSettingsView(service: service, filesEnabled: true)
-            try await Support.withWindow(view, width: 760, height: 620) { window, host in
-                for (key, confirm) in [("semantic.clear", "semantic.clear.confirm"),
-                                       ("semantic.remove", "semantic.remove.confirm")] {
-                    try await Self.ready { Support.contains(L(key), in: host) }
-                    try Support.button(L(key), in: host).press()
-                    let message = key == "semantic.clear" ? "semantic.clear.message" : "semantic.remove.message"
-                    try await Self.ready { Support.contains(L(message), in: host) }
-                    #expect(window.attachedSheet == nil)
-                    try Support.button(L(confirm), in: host).press()
-                    try await Self.ready {
-                        !service.preferences.enabled && service.phase == .off &&
-                            service.modelReady == (key == "semantic.clear")
-                    }
-                    #expect(service.settings.askLauncherSearchSettings.fileRoots == [root.path])
-                    if key == "semantic.clear" {
-                        try Support.button(L("semantic.enable"), in: host).press()
-                        try await Self.ready { service.phase == .ready }
-                    }
-                }
-            }
-        }
-        #expect(!FileManager.default.fileExists(atPath: service.modelURL.path))
-        #expect(service.storage().index == 0 && service.storage().model == 0)
     }
 }

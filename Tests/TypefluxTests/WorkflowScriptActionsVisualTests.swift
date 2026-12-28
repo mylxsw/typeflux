@@ -1,4 +1,5 @@
 import AppKit
+import UniformTypeIdentifiers
 import CoreImage
 import Foundation
 import SwiftUI
@@ -41,8 +42,8 @@ struct WorkflowScriptActionsVisualTests {
         let filter = try #require(CIFilter(name: "CIQRCodeGenerator"))
         filter.setValue(Data(text.utf8), forKey: "inputMessage")
         let image = try #require(filter.outputImage).transformed(by: CGAffineTransform(scaleX: 6, y: 6))
-        let rep = NSBitmapImageRep(ciImage: image)
-        return try #require(rep.representation(using: .png, properties: [:]))
+        let raster = try #require(CIContext().createCGImage(image, from: image.extent))
+        return AskAttachmentFixture.encode(raster, type: .png)
     }
 
     private func editor(_ fixture: AskWorkflowFixture, manifest: [String: Any], files: [String: String],

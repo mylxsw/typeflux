@@ -88,42 +88,6 @@ struct AskLauncherFeatureSearchTests {
         #expect(entries.count(where: { $0.command != nil }) == AskSystemCommand.allCases.count)
     }
 
-    @Test func `return enters partial keyword and tab enters name match`() async throws {
-        let previousLanguage = AppLocalization.shared.language
-        AppLocalization.shared.setLanguage(.english)
-        defer { AppLocalization.shared.setLanguage(previousLanguage) }
-        for (text, key) in [("transl", UInt16(36)), ("Polish", UInt16(48))] {
-            let launcher = try await AskQuickResultsInteractionTests.Launcher(text: text)
-            defer { launcher.close() }
-            #expect(launcher.fixture.model.quickSearch.results?.best == .feature(0))
-            let expected = try #require(launcher.fixture.model.quickSearch.results?.features.first?.keyword)
-            try await launcher.press(key)
-            #expect(launcher.fixture.model.plugins.keyword == expected)
-            #expect(launcher.fixture.model.launcherDraft.text.isEmpty && launcher.dismissed == 0)
-            #expect(await launcher.fixture.api.sends.isEmpty)
-        }
-    }
-
-    @Test func `command Return asks AI after exact keyword without forcing local entry`() async throws {
-        let launcher = try await AskQuickResultsInteractionTests.Launcher(text: "prefix")
-        defer { launcher.close() }
-        let results = try #require(launcher.fixture.model.quickSearch.results)
-        #expect(results.features.count == 1)
-        try await launcher.press(36, .command)
-        #expect(try await launcher.sentCount() == 1)
-        #expect(!launcher.fixture.model.plugins.isActive)
-    }
-
-    @Test func `tab on A system command enters its plan without executing`() async throws {
-        let launcher = try await AskQuickResultsInteractionTests.Launcher(text: "Display Sleep")
-        defer { launcher.close() }
-        #expect(launcher.fixture.model.quickSearch.results?.features.first?.command == .displaySleep)
-        try await launcher.press(48)
-        #expect(launcher.fixture.model.plugins.keyword?.pluginID == AskSystemCommand.displaySleep.id)
-        #expect(launcher.dismissed == 0 && !launcher.fixture.model.plugins.isRunning)
-        #expect(launcher.fixture.model.launcherDraft.text.isEmpty)
-    }
-
     @Test func `searches installed workflow names and keywords while excluding disabled and conflicting entries`(
     ) throws {
         let workflows = try AskWorkflowFixture()

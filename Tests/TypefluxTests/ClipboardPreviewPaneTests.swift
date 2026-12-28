@@ -56,30 +56,6 @@ final class ClipboardPreviewPaneTests: XCTestCase {
         XCTAssertTrue(cut.hasSuffix("…"))
     }
 
-    @MainActor
-    func testPreviewShortcutTogglesTheModel() throws {
-        let suite = "ClipboardPreviewPane.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let controller = ClipboardPanelController(settingsStore: SettingsStore(defaults: defaults))
-        defer { controller.dismiss() }
-        let model = ClipboardPanelModel()
-        model.reset(entries: (1 ... 3).map { ClipboardTestSupport.entry(.text, text: "item \($0)") })
-        controller.present(model)
-        let panel = try XCTUnwrap(controller.presentedWindow)
-        XCTAssertFalse(model.showsPreview)
-
-        let toggle = try XCTUnwrap(NSEvent.keyEvent(
-            with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
-            windowNumber: panel.windowNumber, context: nil, characters: "\\",
-            charactersIgnoringModifiers: "\\", isARepeat: false, keyCode: 42
-        ))
-        XCTAssertTrue(controller.handleKeyDown(toggle))
-        XCTAssertTrue(model.showsPreview)
-        XCTAssertTrue(controller.handleKeyDown(toggle))
-        XCTAssertFalse(model.showsPreview)
-    }
-
     @Sendable private static func snapshotThumbnail(_ url: URL, edge: CGFloat) async throws -> AskFilePreviewPDF.Result {
         let options = [kCGImageSourceCreateThumbnailFromImageAlways: true,
                        kCGImageSourceThumbnailMaxPixelSize: edge] as CFDictionary

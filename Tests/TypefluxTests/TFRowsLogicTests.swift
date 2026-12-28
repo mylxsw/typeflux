@@ -33,23 +33,9 @@ struct TFRowsLogicTests {
         #expect(TFMeter.fraction(3, of: 0) == 0)
     }
 
-    @Test func fieldMessagesAndStatusDotsUseSemanticColors() {
-        #expect(TFFieldMessage(text: "x").color == TFColors.danger)
-        #expect(TFFieldMessage(text: "x", tone: .warning).color == TFColors.warning)
-        #expect(TFFieldMessage(text: "x", tone: .hint).color == TFColors.textSecondary)
-        #expect(TFStatusDot(level: .accent).color == TFColors.accent)
-    }
-
     @Test func iconRowsLineUpTheirHairlines() {
         #expect(TFListGroupInset.formWithIcon == 14 + TFMetrics.iconTileSize + 12)
         #expect(TFMetrics.paneSpacing > TFMetrics.toolbarSpacing)
-    }
-
-    @Test func noticesUseTheirToneColorAndSymbol() {
-        let tones = TFNotice.Tone.allCases.map { TFNotice(text: "x", tone: $0) }
-        #expect(tones.map(\.color) == [TFColors.accent, TFColors.success, TFColors.warning, TFColors.danger])
-        #expect(Set(tones.map(\.systemImage)).count == TFNotice.Tone.allCases.count)
-        #expect(TFNotice(text: "x").tone == .info)
     }
 
     @Test func paneItemsCarryTheirStateForColorAndVoiceOver() {

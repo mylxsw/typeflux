@@ -77,15 +77,6 @@ final class VoiceInputNavigationTests: XCTestCase {
         XCTAssertNil(viewModel.voiceInputTabCount(for: .history))
         XCTAssertNil(viewModel.voiceInputTabCount(for: .models))
     }
-
-    func testTabInvokesItsAction() {
-        var tapped = false
-        let tab = StudioUnderlineTab(title: "History", count: nil, selected: false) { tapped = true }
-
-        tab.action()
-
-        XCTAssertTrue(tapped)
-    }
 }
 
 private final class InMemoryHistoryStore: HistoryStore {

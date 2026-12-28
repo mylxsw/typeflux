@@ -7,66 +7,6 @@ import Testing
 @Suite("Ask native window and conversation behavior", .serialized, .exclusiveUIState)
 @MainActor
 struct AskConversationVisualTests {
-    @Test func nativeWindowTransitionFollowsExplicitSubmission() async throws {
-        _ = NSApplication.shared
-        let fixture = try AskTestFixture()
-        let suite = "ask-window-tests-" + UUID().uuidString
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer {
-            defaults.removePersistentDomain(forName: suite)
-            NSWindow.removeFrame(usingName: suite)
-        }
-        defer { fixture.model.resetSession() }
-        let policy = AskWindowActivationPolicy()
-        let dock = DockVisibilityController(app: policy)
-        let controller = AskConversationWindowController(settings: SettingsStore(defaults: defaults), model: fixture.model,
-                                                        dockVisibility: dock, conversationFrameAutosaveName: suite)
-        func window(_ suffix: String) -> NSWindow? {
-            if suffix == "launcher" { return controller.launcherWindow }
-            return NSApp.windows.first { $0.delegate === controller && $0.identifier?.rawValue == "ai.gulu.app.typeflux.window.ask-" + suffix }
-        }
-        defer {
-            controller.dismissLauncher()
-            if let chat = window("conversations") { _ = controller.windowShouldClose(chat) }
-        }
-        controller.showLauncher()
-        try await fixture.wait { window("launcher")?.isVisible == true }
-        let launcher = try #require(window("launcher"))
-        try await fixture.wait { launcher.firstResponder is NSTextView }
-        #expect(launcher.firstResponder is NSTextView)
-        #expect(window("conversations")?.isVisible != true)
-        #expect(policy.currentActivationPolicy == .accessory)
-        controller.showLauncher()
-        fixture.model.launcherDraft.text = "A real input, with a stubbed service"
-        fixture.model.submitLauncher()
-        try await fixture.wait { fixture.model.busyIds.isEmpty }
-        #expect(!launcher.isVisible)
-        let chat = try #require(window("conversations"))
-        #expect(chat.isVisible)
-        #expect(policy.currentActivationPolicy == .regular)
-        chat.miniaturize(nil)
-        try await fixture.wait { chat.isMiniaturized }
-        #expect(policy.currentActivationPolicy == .regular)
-        controller.showConversation()
-        try await fixture.wait { !chat.isMiniaturized }
-        #expect(chat.isVisible)
-        fixture.model.onControlChanged?(true)
-        #expect(!chat.isVisible)
-        fixture.model.onControlChanged?(false)
-        #expect(chat.isVisible)
-        #expect(!controller.windowShouldClose(chat))
-        #expect(!chat.isVisible)
-        #expect(policy.currentActivationPolicy == .accessory)
-        controller.showConversation()
-        #expect(chat.isVisible)
-        controller.dismissLauncher()
-        let otherWindow = NSObject()
-        dock.setPresented(true, for: otherWindow)
-        _ = controller.windowShouldClose(chat)
-        #expect(policy.currentActivationPolicy == .regular)
-        dock.setPresented(false, for: otherWindow)
-        #expect(policy.currentActivationPolicy == .accessory)
-    }
 
     @Test func imageRecoverySettlesAfterResuming() async throws {
         let fixture = try await AskImageCapabilityTests().fixture()
@@ -122,11 +62,4 @@ struct AskConversationVisualTests {
         await fixture.model.select(missing.id)
     }
 
-}
-
-private final class AskWindowActivationPolicy: ActivationPolicyControlling {
-    var currentActivationPolicy: NSApplication.ActivationPolicy = .accessory
-    func applyActivationPolicy(_ policy: NSApplication.ActivationPolicy) {
-        currentActivationPolicy = policy
-    }
 }

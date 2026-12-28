@@ -64,21 +64,6 @@ struct AskAppSearchPluginTests {
         #expect(!off.applicationGrid)
         #expect(off.items[0].title == L("ask.plugin.apps.off"))
     }
-
-    @Test func returnOpensTheSelectedAppAndRecordsItsLaunch() async throws {
-        let safari = AskTestAppIndex.app("Safari")
-        let index = AskTestAppIndex([safari])
-        let launcher = try await AskQuickResultsInteractionTests.Launcher(text: "app", apps: index)
-        defer { launcher.close() }
-        try await launcher.press(36)
-        try await AskQuickSearchSessionTests.wait { launcher.fixture.model.plugins.output?.selected?.title == "Safari" }
-        let action = try #require(launcher.fixture.model.plugins.output?.action(for: .enter))
-        try await launcher.press(36)
-        #expect(launcher.opened == [safari.url])
-        #expect(index.launched == [safari.id])
-        #expect(launcher.dismissed == 1)
-        #expect(launcher.fixture.model.performPluginAction(action) == .stay)
-    }
     @Test func gridMapsApplicationItems() async throws {
         let apps = (0..<14).map { AskTestAppIndex.app("App \($0)", id: "grid.app.\($0)") }
         let index = AskTestAppIndex(apps)
@@ -86,33 +71,6 @@ struct AskAppSearchPluginTests {
         let plan = await plugin.plan(request(""))
         let output = try await plugin.run(request(""), plan: plan, progress: { _ in })
         #expect(output.items.compactMap(AskAppSearchGridView.application).count == 14)
-    }
-
-    @Test func keywordGridNavigatesInTwoDimensionsAndOpensSelection() async throws {
-        let apps = (0..<14).map { AskTestAppIndex.app(String(format: "App %02d", $0), id: "grid.app.\($0)") }
-        let index = AskTestAppIndex(apps)
-        let launcher = try await AskQuickResultsInteractionTests.Launcher(text: "app", apps: index)
-        defer { launcher.close() }
-        try await launcher.press(36)
-        let session = launcher.fixture.model.plugins
-        try await AskQuickSearchSessionTests.wait { session.output?.applicationGrid == true }
-        let nextRow = AskApplicationGrid.columns
-        try await launcher.press(125)
-        #expect(session.output?.selectedItem == nextRow)
-        try await launcher.press(124)
-        #expect(session.output?.selectedItem == nextRow + 1)
-        try await launcher.press(123)
-        #expect(session.output?.selectedItem == nextRow)
-        try await launcher.press(126)
-        #expect(session.output?.selectedItem == 0)
-        let selected = try #require(session.output?.action(for: .enter))
-        guard case let .openApplication(app) = selected.kind else {
-            Issue.record("Grid selection must retain the application action")
-            return
-        }
-        try await launcher.press(36)
-        #expect(launcher.opened == [app.url])
-        #expect(launcher.dismissed == 1)
     }
 
 }

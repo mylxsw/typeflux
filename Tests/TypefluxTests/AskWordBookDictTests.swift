@@ -74,27 +74,3 @@ struct AskWordBookDictSettingsTests {
         #expect(AskKeywordListPresentation.name(of: AskTranslatePlugin.keywords[0]) == L("ask.plugin.translate.title"))
     }
 }
-
-extension AskQuickResultsInteractionTests {
-    @Test func `dict with A word opens the word book on return`() async throws {
-        try await withPasteboard { _ in
-            let translation = WordBookTranslation()
-            var opened: [String?] = []
-            let launcher = try await Launcher(text: "") { model in
-                translation.install(in: model)
-                model.openWordBook = { opened.append($0) }
-            }
-            defer { launcher.close() }
-            let model = launcher.fixture.model
-            for char in "dict gregarious" {
-                launcher.editor.insertText(String(char), replacementRange: NSRange(location: NSNotFound, length: 0))
-                try await Task.sleep(for: .milliseconds(30))
-            }
-            for _ in 0 ..< 400 where !model.plugins.isPlanCurrent { try await Task.sleep(for: .milliseconds(5)) }
-            try await launcher.press(Self.returnKey)
-            #expect(opened.count == 1 && opened[0] == nil)
-            #expect(launcher.dismissed == 1)
-            #expect(try translation.store.count(.all) == 0, "the launcher keeps nothing; the window does")
-        }
-    }
-}

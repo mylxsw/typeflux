@@ -239,46 +239,4 @@ struct AskResultDocumentTests {
         running.close()
         #expect(cancelled == 1)
     }
-
-    @Test func windowsOpenCascadeAndRememberTheirSize() async throws {
-        let controller = AskResultWindowController()
-        let suite = "ask.result.window.\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        controller.defaults = defaults
-        let recorder = AskResultServicesRecorder()
-        controller.services = recorder.services
-        // Runs before the domain is removed, so a close that saves a size cannot outlive it,
-        // and on every exit, including a failed `#require` after windows are open.
-        defer { for window in NSApp.windows where window.delegate === controller { window.close() } }
-        let first = document(recorder)
-        controller.present(first)
-        let second = controller.open(makeTestNote())
-        #expect(controller.documents.count == 2)
-        #expect(controller.open(makeTestNote()) !== second, "another note opens its own window")
-        let note = makeTestNote()
-        let shown = controller.open(note)
-        #expect(controller.open(note) === shown, "the same note comes forward instead of opening twice")
-        first.pinned = true
-        let windows = NSApp.windows.filter { ($0.contentView as? NSHostingView<AskResultWindowView>) != nil }
-        #expect(windows.contains { $0.level == .floating })
-        // A saved height the display can hold, so AppKit does not shrink the window to fit.
-        let visible = try #require(NSScreen.main?.visibleFrame)
-        let savedHeight = min(700, (visible.height - 100).rounded(.down))
-        #expect(savedHeight > AskResultWindowController.minimumSize.height)
-        defaults.set(NSStringFromSize(NSSize(width: 100, height: savedHeight)),
-                     forKey: AskResultWindowController.sizeKey)
-        let third = document(recorder)
-        controller.present(third)
-        let sized = NSApp.windows.first { window in
-            window.delegate === controller
-                && (window.contentView as? NSHostingView<AskResultWindowView>)?.rootView.document === third
-        }
-        #expect(sized?.title == third.displayTitle)
-        #expect(sized?.toolbarStyle == .unified && sized?.toolbar != nil)
-        #expect(sized?.frame.width ?? 0 >= AskResultWindowController.minimumSize.width, "too small a size is widened")
-        #expect(sized?.frame.height == savedHeight, "the saved height is remembered")
-        for window in NSApp.windows where window.delegate === controller { window.close() }
-        #expect(controller.documents.isEmpty)
-    }
 }

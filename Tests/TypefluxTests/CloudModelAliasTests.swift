@@ -1,3 +1,4 @@
+import TypefluxChat
 @testable import Typeflux
 import XCTest
 
@@ -29,10 +30,11 @@ final class CloudModelAliasTests: XCTestCase {
         let deepSeek = provider.models.filter { $0.name.hasPrefix("DeepSeek") }
         XCTAssertEqual(deepSeek.map(\.name), ["DeepSeek Flash", "DeepSeek Pro"])
         for model in deepSeek {
-            let icon = ModelIcon(model: model, provider: provider)
-            XCTAssertEqual(icon.descriptor.resourceKey, "deepseek")
+            let descriptor = ModelIconResolver.resolve(modelID: model.id, displayName: model.name,
+                                                       providerID: provider.remote?.rawValue ?? provider.id)
+            XCTAssertEqual(descriptor.resourceKey, "deepseek")
             for dark in [false, true] {
-                XCTAssertNotNil(ModelIcon.image(for: icon.descriptor, dark: dark))
+                XCTAssertNotNil(ModelIcon.image(for: descriptor, dark: dark))
             }
         }
     }
@@ -46,7 +48,8 @@ final class CloudModelAliasTests: XCTestCase {
         XCTAssertEqual(library.cloud, CloudModelAliasFixture.models)
         XCTAssertEqual(library.presentationReference(for: "cloud:deployment-flash"), "cloud:deployment-flash")
         let (provider, model) = try XCTUnwrap(library.registry.resolve(displayed))
-        XCTAssertEqual(ModelIcon(model: model, provider: provider).descriptor.resourceKey, "deepseek")
+        XCTAssertEqual(ModelIconResolver.resolve(modelID: model.id, displayName: model.name,
+                                                providerID: provider.remote?.rawValue ?? provider.id).resourceKey, "deepseek")
         XCTAssertNil(library.selectionReason(model, provider: provider, hasImage: false, loggedIn: true))
         XCTAssertFalse(AskModelChoices.offersMakeDefault(showsDefaultAction: true, selectionAvailable: true,
                                                         reference: displayed,
@@ -123,7 +126,8 @@ final class CloudModelAliasTests: XCTestCase {
         XCTAssertEqual(restored.presentationReference(for: "cloud:default", scenario: "rewrite"), flash.reference)
         let (provider, model) = try XCTUnwrap(restored.presentationModel(for: "cloud:default", scenario: "rewrite"))
         XCTAssertEqual(model.reference, flash.reference)
-        XCTAssertEqual(ModelIcon(model: model, provider: provider).descriptor.resourceKey, "deepseek")
+        XCTAssertEqual(ModelIconResolver.resolve(modelID: model.id, displayName: model.name,
+                                                providerID: provider.remote?.rawValue ?? provider.id).resourceKey, "deepseek")
         XCTAssertNil(restored.selectionReason(model, provider: provider, hasImage: false, loggedIn: true, scenario: "rewrite"))
         XCTAssertEqual(restored.presentationReference(for: "cloud:default"), "cloud:deployment-pro")
         XCTAssertEqual(restored.rewriteCloud?.first?.id, "default")

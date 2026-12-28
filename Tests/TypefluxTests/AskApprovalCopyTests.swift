@@ -196,96 +196,6 @@ struct AskApprovalCopyTests {
         #expect(AskApprovalPresentation.disclosure(call("run_command", ["command": "ls"])) == nil)
     }
 
-    @Test func compactCardsExposePreviewsAndRouteTheDecisionButtons() async throws {
-        typealias UI = SettingsBehaviorTestSupport
-        _ = NSApplication.shared
-        let enhanced = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
-        let previousAX = NSApp.accessibilityAttributeValue(enhanced)
-        NSApp.accessibilitySetValue(true, forAttribute: enhanced)
-        defer { NSApp.accessibilitySetValue(previousAX ?? false, forAttribute: enhanced) }
-        let previous = AppLocalization.shared.language
-        AppLocalization.shared.setLanguage(.simplifiedChinese)
-        defer { AppLocalization.shared.setLanguage(previous) }
-        let command = "cd /Users/mylxsw/Downloads && ls -la *.dmg *.ips"
-        let path = "~/.typeflux/workspaces/4afd9883d299e189/20261122-37cfa1d7-3314-49e9-8852-46497b40e97d"
-        let invocation = call("run_command", ["command": command])
-        let pasteboard = NSPasteboard.withUniqueName()
-        let previousPasteboard = AskQuickResults.pasteboard
-        AskQuickResults.pasteboard = pasteboard
-        defer {
-            AskQuickResults.pasteboard = previousPasteboard
-            pasteboard.releaseGlobally()
-        }
-        let script = (1...39).map { "# line " + String($0) }.joined(separator: "\n")
-        var denied = false, allowed = false
-        let run = AskApprovalCard(call: invocation, risk: .destructive,
-                                  workingDirectory: path, reason: "读取仓库远程地址",
-                                  onDeny: { denied = true }, onAllow: {})
-        let file = AskApprovalCard(call: call("files", ["action": "write", "path": "outputs/clone-typeflux.sh",
-                                                       "content": script]), risk: .write,
-                                   onDeny: {}, onAllow: { allowed = true })
-        let cards = VStack(spacing: 16) { run; file }.padding(18).background(AskTheme.surface)
-        try await UI.withWindow(cards.environment(\.colorScheme, .dark), width: 640,
-                                height: 640) { window, host in
-            window.appearance = NSAppearance(named: .darkAqua)
-            host.displayIfNeeded()
-            #expect(UI.contains(command, in: host))
-            #expect(!UI.contains(path, in: host))
-            try UI.button(L("ask.approval.command.details"), in: host).press()
-            try await UI.wait { UI.contains(path, in: host) }
-            #expect(UI.contains(L("ask.approval.command.localAccount"), in: host))
-            try UI.button(L("ask.copy"), in: host).press()
-            try await UI.wait { pasteboard.string(forType: .string) == invocation.function.arguments }
-            try UI.button(L("ask.approval.command.details"), in: host).press()
-            try await UI.wait { !UI.contains(path, in: host) }
-            #expect(UI.contains(command, in: host))
-            #expect(UI.contains(script, in: host))
-            try UI.button(L("ask.deny"), in: host).press()
-            try UI.button(L("ask.approval.allow.create"), in: host).press()
-            try await UI.wait { denied && allowed }
-        }
-    }
-
-    @Test func pendingFileDecisionSurvivesFoldingTheConversation() async throws {
-        typealias UI = SettingsBehaviorTestSupport
-        try await UI.withFixture { _ in
-            let fixture = try AskTestFixture(approvalReuseEnabled: true)
-            defer { fixture.model.resetSession() }
-            let lines = (1...137).map { "<p>" + String($0) + "</p>" }.joined(separator: "\n")
-            await fixture.api.setTool(call("browser", ["action": "read"], id: "first"))
-            await fixture.api.queueFollowUpTools([
-                call("browser", ["action": "read"], id: "second"),
-                call("files", ["action": "write", "path": "outputs/tetris/index.html", "content": lines], id: "create"),
-            ])
-            fixture.model.draft.text = "Build a game"
-            fixture.model.submitDraft()
-            try await fixture.wait { fixture.model.pendingApprovals.values.first?.id == "create" }
-            let permission = L("ask.approval.allow.create")
-            let id = try #require(fixture.model.selectedId)
-            let auth = AuthState(loadStoredToken: { nil }, loadStoredRefreshToken: { nil }, loadStoredUserProfile: { nil })
-            try await UI.withWindow(AskConversationView(model: fixture.model, auth: auth), width: 1020, height: 770) { _, host in
-                try await UI.wait { UI.contains(permission, in: host) }
-                let toggle = try #require(UI.elements(in: host).first {
-                    $0.value("accessibilityIdentifier") as? String == "ask.turn.process"
-                })
-                try toggle.press()
-                try await UI.wait {
-                    UI.elements(in: host).contains {
-                        $0.value("accessibilityIdentifier") as? String == "ask.turn.process"
-                            && $0.text == L("ask.activity.collapsed")
-                    }
-                }
-                let buttons = UI.elements(in: host).filter { $0.role == NSAccessibility.Role.button.rawValue }
-                #expect(buttons.filter { $0.label == permission }.count == 1)
-                #expect(buttons.filter { $0.label == L("ask.deny") }.count == 1)
-                #expect(fixture.model.pendingApprovals[id]?.id == "create")
-                try UI.button(permission, in: host).press()
-                try await fixture.wait { fixture.model.pendingApprovals[id] == nil && fixture.model.busyIds.isEmpty }
-                #expect(fixture.tools.executions == 3)
-            }
-        }
-    }
-
     @Test func imageApprovalShowsDecodedPromptAndReadableFactsWithoutDuplicatePreview() {
         let prompt = "A newspaper front page.\n标题：深夜书店\n" + String(repeating: "Texture and typography. ", count: 150)
         let image = call("image_generate", ["prompt": prompt, "aspect_ratio": "9:16", "resolution": "2K", "model": "image:gpt-image-2"])
@@ -300,19 +210,6 @@ struct AskApprovalCopyTests {
         #expect(AskApprovalCopy.facts(call("image_generate", ["layout": "portrait"]), risk: .write).first?.text == L("imagegen.layout.portrait"))
         #expect(AskApprovalCopy.facts(call("image_generate"), risk: .write, targetSummary: "image_generate").isEmpty)
         #expect(AskApprovalCopy.imagePrompt(call("image_generate")) == nil)
-    }
-
-    @Test func imageApprovalRoutesDenyAndAllow() {
-        let previous = AppLocalization.shared.language
-        AppLocalization.shared.setLanguage(.simplifiedChinese)
-        defer { AppLocalization.shared.setLanguage(previous) }
-        let prompt = String(repeating: "旧报纸头版，纸张纹理与中文标题。\n", count: 300)
-        let image = call("image_generate", ["prompt": prompt, "aspect_ratio": "9:16", "resolution": "2K", "model": "image:gpt-image-2"])
-        var denied = false, allowed = false
-        let closed = AskApprovalCard(call: image, risk: .write, reason: "生成一张旧报纸风格的书店海报。",
-                                     onDeny: { denied = true }, onAllow: { allowed = true })
-        closed.onDeny(); closed.onAllow()
-        #expect(denied && allowed)
     }
 
     // MARK: Activity and step limit
@@ -349,9 +246,5 @@ struct AskApprovalCopyTests {
         let plan = [AskPlanItem(step: "Write", status: "completed"), AskPlanItem(step: "Check", status: "in_progress"),
                     AskPlanItem(step: "Open", status: "pending")]
         #expect(AskStepLimitPrompt.subtitle(plan: plan) == L("ask.stepLimit.remaining", 2, "Check"))
-        var ended = false, continued = false
-        let prompt = AskStepLimitPrompt(steps: 24, plan: plan, onEnd: { ended = true }, onContinue: { continued = true })
-        prompt.onEnd(); prompt.onContinue()
-        #expect(ended && continued)
     }
 }

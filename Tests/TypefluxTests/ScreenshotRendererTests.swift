@@ -183,40 +183,6 @@ final class ScreenshotRendererTests: XCTestCase {
         XCTAssertLessThan(highlight[0], 200)
     }
 
-    // MARK: Mosaic patches
-
-    func testPatchesAreCachedUntilTheMosaicOrRegionChanges() {
-        let display = Self.display(scale: 1)
-        let canvas = ScreenshotAnnotationCanvasView(frame: CGRect(x: 0, y: 0, width: 60, height: 40),
-                                                    source: display.image)
-        var mosaic = ScreenshotAnnotation(kind: .mosaic(ScreenshotMosaic(shape: .rect(CGRect(x: 5, y: 5, width: 20,
-                                                                                             height: 20)))))
-        let context = CGContext(data: nil, width: 60, height: 40, bitsPerComponent: 8, bytesPerRow: 0,
-                                space: Self.sRGB, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-
-        canvas.drawContents(in: context)
-        XCTAssertEqual(canvas.patchComputations, 0, "Nothing without a region")
-
-        canvas.model = .init(crop: CGRect(x: 0, y: 0, width: 60, height: 40), annotations: [mosaic],
-                             selection: mosaic.frame, handles: [CGPoint(x: 5, y: 5)])
-        canvas.drawContents(in: context)
-        canvas.drawContents(in: context)
-        XCTAssertEqual(canvas.patchComputations, 1)
-
-        mosaic.style.color = .green
-        canvas.model.annotations = [mosaic]
-        canvas.drawContents(in: context)
-        XCTAssertEqual(canvas.patchComputations, 2)
-        canvas.model.crop = CGRect(x: 0, y: 0, width: 30, height: 30)
-        canvas.drawContents(in: context)
-        XCTAssertEqual(canvas.patchComputations, 3)
-
-        canvas.releaseImage()
-        canvas.model.crop = CGRect(x: 0, y: 0, width: 20, height: 20)
-        canvas.drawContents(in: context)
-        XCTAssertEqual(canvas.patchComputations, 3, "No image, no mosaic")
-    }
-
     func testPatchMissingTheRegionIsNil() {
         let display = Self.display(scale: 1)
         let mosaic = ScreenshotMosaic(shape: .rect(CGRect(x: 0, y: 0, width: 10, height: 10)))

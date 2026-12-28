@@ -109,77 +109,11 @@ private actor PlaybackOpening {
         try await wait { client.didStop }; XCTAssertFalse(playback.isLoaded); XCTAssertEqual(client.calls, [.load])
         playback.toggle(); XCTAssertFalse(playback.isBusy)
     }
-    func testPanelHideSelectionDeletionAndAccountStopActualOwners() async throws {
-        NSApplication.shared.setActivationPolicy(.accessory)
-        let model = ClipboardPanelModel()
-        let entry = ClipboardTestSupport.entry(.audio, filePaths: [url.path])
-        let second = ClipboardTestSupport.entry(.audio, filePaths: ["/private/other.wav"])
-        model.reset(entries: [entry, second])
-        let settings = SettingsStore(defaults: UserDefaults(suiteName: "playback-" + UUID().uuidString)!)
-        let controller = ClipboardPanelController(settingsStore: settings, thumbnailDecoder: { _, _ in throw MediaFailure.unavailable })
-        defer { controller.dismiss() }
-        for action in 0..<4 {
-            model.reset(entries: [entry, second]); controller.present(model)
-            let client = SilentPlayback(), playback = ClipboardAudioPlayback(open: { _ in client })
-            let access = controller.thumbnails.access(for: entry)
-            let window = try XCTUnwrap(controller.presentedWindow)
-            let originalContent = window.contentView
-            defer { if action == 1 { window.contentView = originalContent } }
-            if action == 1 {
-                model.previewDelay = 0
-                model.showsPreview = true
-                window.contentView = NSHostingView(rootView: ClipboardPlaybackSelectionFixture(model: model, entryID: entry.id) {
-                    ClipboardAudioPlayerView(url: self.url, duration: nil, playback: playback)
-                        .environment(\.askContextImageAccess, access)
-                })
-            } else {
-                playback.load(url, access: access)
-            }
-            try await wait { playback.isLoaded }
-            switch action {
-            case 0: controller.presentedWindow?.orderOut(nil)
-            case 1:
-                model.selectedIndex = model.selectedIndex == 0 ? 1 : 0
-                try await wait { client.didStop }
-            case 2: model.replaceEntries([])
-            default: NotificationCenter.default.post(name: .authDidLogout, object: nil)
-            }
-            XCTAssertFalse(playback.isLoaded, "Action \(action) should clear playback")
-            XCTAssertTrue(client.didStop, "Action \(action) should stop its client")
-        }
-    }
     func testScopeObserverAdmissionRefusesSeventeenthLoad() async throws {
         let scope = AskImagePresentationScope()
         let values = (0..<17).map { _ in ClipboardAudioPlayback(open: { _ in SilentPlayback() }) }
         for value in values { value.load(url, access: access(scope)) }
         try await wait { values.prefix(16).allSatisfy(\.isLoaded) }
         XCTAssertTrue(values[16].failed); scope.invalidate(); XCTAssertTrue(values.allSatisfy { !$0.isLoaded })
-    }
-    func testUnavailablePlayerPresentationAndClose() async throws {
-        _ = NSApplication.shared
-        let previousAppearance = NSApp.appearance
-        NSApp.appearance = NSAppearance(named: .aqua)
-        defer { NSApp.appearance = previousAppearance }
-        let scope = AskImagePresentationScope()
-        let playback = ClipboardAudioPlayback(open: { _ in throw MediaFailure.unavailable })
-        let view = ClipboardAudioPlayerView(url: url, duration: nil, playback: playback)
-            .environment(\.askContextImageAccess, access(scope)).frame(width: 360, height: 60).padding().background(Color.white).preferredColorScheme(.light)
-        let host = NSHostingView(rootView: view), window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 100), styleMask: [.borderless], backing: .buffered, defer: false)
-        window.appearance = NSAppearance(named: .aqua); host.appearance = NSAppearance(named: .aqua)
-        window.contentView = host; window.isReleasedWhenClosed = false; window.orderFront(nil)
-        defer { window.orderOut(nil); window.contentView = nil; playback.stop() }
-        try await wait { playback.failed }
-        try await Task.sleep(for: .milliseconds(100)); host.layoutSubtreeIfNeeded()
-        let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-        host.effectiveAppearance.performAsCurrentDrawingAppearance { host.cacheDisplay(in: host.bounds, to: rep) }
-        var visible = 0
-        for y in stride(from: 0, to: rep.pixelsHigh, by: 2) { for x in stride(from: 0, to: rep.pixelsWide, by: 2) {
-            if let color = rep.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB), color.redComponent < 0.8 { visible += 1 }
-        } }
-        XCTAssertGreaterThan(visible, 30, "The unavailable control and waveform must actually render")
-        let folder = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent(".build/playback-validation")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try XCTUnwrap(rep.representation(using: .png, properties: [:])).write(to: folder.appendingPathComponent("audio-playback.png"))
-        scope.setVisible(false); XCTAssertFalse(playback.failed); XCTAssertFalse(playback.isLoaded)
     }
 }

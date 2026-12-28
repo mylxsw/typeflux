@@ -66,7 +66,7 @@ struct SemanticOCRPreviewTests {
                                                                 pixels: .init(width: 720, height: 900), info: info,
                                                                 worker: worker)
         #expect(content.imageTextLocated == true)
-        let displayed = try #require(content.images.first?.cgImage(forProposedRect: nil, context: nil, hints: nil))
+        let displayed = try #require(content.images.first?.tiffRepresentation.flatMap(AskAttachmentFixture.decodeImage))
         #expect(displayed.width == 720 && displayed.height == 360)
         var needle = hit.evidence
         needle?.text = "ERR-739204"

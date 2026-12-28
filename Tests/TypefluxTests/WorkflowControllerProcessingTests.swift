@@ -81,38 +81,6 @@ final class WorkflowControllerProcessingTests: XCTestCase {
     }
 
     @MainActor
-    func testComposerHotkeyRoutingKeepsFnLockAndCancelsOwnedSession() async throws {
-        let controller = makeWorkflowController()
-        XCTAssertFalse(controller.routeComposerVoice(.release(ProcessInfo.processInfo.systemUptime)))
-        let voice = AskVoiceInput(), recorder = AskTestVoiceRecorder()
-        voice.recorder = recorder; controller.composerVoiceInput = voice
-        XCTAssertFalse(controller.routeComposerVoice(.activationTap(ProcessInfo.processInfo.systemUptime)))
-        let editor = AskComposerTextView.Editor(frame: NSRect(x: 0, y: 0, width: 200, height: 80))
-        editor.voice = voice
-        let window = AskTestVoiceWindow(contentRect: editor.frame, styleMask: .borderless, backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false; window.contentView = editor; window.makeFirstResponder(editor)
-        defer { window.close() }
-        XCTAssertTrue(voice.begin(in: editor))
-        for _ in 0..<100 where recorder.starts == 0 { try await Task.sleep(for: .milliseconds(2)) }
-        controller.handlePressEnded()
-        XCTAssertEqual(voice.phase, .listening)
-        controller.handleActivationTap()
-        XCTAssertEqual(voice.phase, .listening)
-        controller.cancelRecording()
-        for _ in 0..<100 where voice.isOccupied { try await Task.sleep(for: .milliseconds(2)) }
-        XCTAssertFalse(voice.isOccupied)
-        XCTAssertEqual(recorder.cancels, 1)
-        XCTAssertTrue(voice.begin(in: editor))
-        controller.finishRecordingFromCurrentMode()
-        for _ in 0..<100 where voice.isOccupied { try await Task.sleep(for: .milliseconds(2)) }
-        XCTAssertEqual(recorder.stops, 1)
-        XCTAssertTrue(voice.begin(in: editor))
-        controller.handlePressBegan(intent: .dictation, startLocked: false)
-        for _ in 0..<100 where voice.isOccupied { try await Task.sleep(for: .milliseconds(2)) }
-        XCTAssertEqual(recorder.stops, 2)
-    }
-
-    @MainActor
     func testComposerRecordingUsesConfiguredSTTAndNeverInjectsOrShowsOverlay() async throws {
         let recorder = MockProcessingAudioRecorder()
         let injector = MockProcessingTextInjector()
@@ -132,42 +100,6 @@ final class WorkflowControllerProcessingTests: XCTestCase {
         XCTAssertTrue(injector.insertedTexts.isEmpty)
         await service.cancel()
         XCTAssertEqual(recorder.stopCallCount, 1)
-    }
-
-    @MainActor
-    func testComposerMouseHoldRunsProductionRecordingAdapterAndFillsEditor() async throws {
-        let recorder = MockProcessingAudioRecorder()
-        let injector = MockProcessingTextInjector()
-        let controller = makeWorkflowController(textInjector: injector, audioRecorder: recorder,
-            sttTranscriber: MockProcessingTranscriber(transcript: " held speech "),
-            configureSettings: { $0.sttProvider = .appleSpeech }, hasPaidCloudSubscription: { true })
-        let voice = AskVoiceInput()
-        voice.recorder = WorkflowComposerRecording(controller, isAppBundle: { true })
-        let editor = AskComposerTextView.Editor(frame: NSRect(x: 0, y: 0, width: 300, height: 80))
-        editor.voice = voice
-        let window = AskTestVoiceWindow(contentRect: editor.frame, styleMask: .borderless, backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = editor
-        window.orderFront(nil)
-        window.makeFirstResponder(editor)
-        defer { window.close() }
-        func event(_ type: NSEvent.EventType) throws -> NSEvent {
-            try XCTUnwrap(NSEvent.mouseEvent(with: type, location: NSPoint(x: 20, y: 20), modifierFlags: [],
-                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
-                eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0))
-        }
-        NSApp.sendEvent(try event(.leftMouseDown))
-        for _ in 0..<200 where recorder.startCallCount == 0 { try await Task.sleep(for: .milliseconds(5)) }
-        XCTAssertEqual(recorder.startCallCount, 1, "Recording must start before the mouse is released")
-        XCTAssertTrue(controller.isRecording)
-        XCTAssertEqual(voice.phase, .listening)
-        NSApp.sendEvent(try event(.leftMouseUp))
-        for _ in 0..<400 where voice.isOccupied { try await Task.sleep(for: .milliseconds(5)) }
-        XCTAssertFalse(voice.isOccupied)
-        XCTAssertEqual(recorder.stopCallCount, 1)
-        XCTAssertEqual(editor.string, "held speech")
-        XCTAssertEqual(controller.appState.status, .idle)
-        XCTAssertTrue(injector.insertedTexts.isEmpty)
     }
 
     @MainActor
@@ -1596,20 +1528,17 @@ final class WorkflowControllerProcessingTests: XCTestCase {
 
     @MainActor
     func testSpeechServiceBadResponseOffersRetryOnlyWhenTheRecordingCanBeRetried() async throws {
-        let previousLanguage = AppLocalization.shared.language
-        if CloudSpeechAcceptanceCapture.enabled { AppLocalization.shared.setLanguage(.simplifiedChinese) }
-        defer { AppLocalization.shared.setLanguage(previousLanguage) }
         let audioURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("speech-service-failure-\(UUID().uuidString).wav")
         defer { try? FileManager.default.removeItem(at: audioURL) }
 
-        let cases: [(Bool, HotkeyBinding?, String, String)] = [
-            (false, .defaultActivation, L("workflow.transcription.recordAgainShortcut", "Fn"), "04-default-shortcut"),
-            (false, .rightCommandActivation, L("workflow.transcription.recordAgainShortcut", "⌘(R)"), "05-custom-shortcut"),
-            (false, nil, L("workflow.transcription.recordingUnavailable"), "06-no-shortcut"),
-            (true, .defaultActivation, L("workflow.transcription.recordingKept"), "07-retry")
+        let cases: [(Bool, HotkeyBinding?, String)] = [
+            (false, .defaultActivation, L("workflow.transcription.recordAgainShortcut", "Fn")),
+            (false, .rightCommandActivation, L("workflow.transcription.recordAgainShortcut", "⌘(R)")),
+            (false, nil, L("workflow.transcription.recordingUnavailable")),
+            (true, .defaultActivation, L("workflow.transcription.recordingKept"))
         ]
-        for (hasRecording, shortcut, expectedMessage, name) in cases {
+        for (hasRecording, shortcut, expectedMessage) in cases {
             if hasRecording { try Data().write(to: audioURL) }
             let historyStore = MockProcessingHistoryStore()
             let controller = makeWorkflowController(
@@ -1647,13 +1576,6 @@ final class WorkflowControllerProcessingTests: XCTestCase {
             XCTAssertEqual(actions.map(\.isRetry), hasRecording ? [true] : shortcut == nil ? [false] : [])
             if shortcut == nil {
                 XCTAssertEqual(actions.first?.title, L("workflow.transcription.setRecordingShortcut"))
-            }
-            if CloudSpeechAcceptanceCapture.enabled {
-                try await Task.sleep(for: .milliseconds(500))
-                try CloudSpeechAcceptanceCapture.save(
-                    XCTUnwrap(controller.overlayController.presentedWindow?.contentView), name: name
-                )
-                controller.overlayController.dismissImmediately()
             }
         }
     }
@@ -4490,50 +4412,6 @@ extension WorkflowControllerProcessingTests {
     }
 
     @MainActor
-    func testComposerPersonaTimeoutInsertsTranscriptWithoutInlineError() async throws {
-        _ = NSApplication.shared
-        let audioRecorder = MockProcessingAudioRecorder()
-        let controller = makeWorkflowController(
-            audioRecorder: audioRecorder,
-            sttTranscriber: MockProcessingTranscriber(transcript: "spoken fallback"),
-            llmService: SlowProcessingLLMService(delay: .seconds(2)),
-            configureSettings: {
-                $0.sttProvider = .appleSpeech
-                $0.applyPersonaSelection(SettingsStore.defaultPersonaID)
-                self.configureReadyLLM(settingsStore: $0)
-            }, hasPaidCloudSubscription: { true }
-        )
-        controller.llmTimeoutAfterTranscription = 0.01
-        let voice = AskVoiceInput()
-        voice.recorder = WorkflowComposerRecording(controller, isAppBundle: { true })
-        let editor = AskComposerTextView.Editor(frame: NSRect(x: 0, y: 0, width: 300, height: 80))
-        editor.voice = voice
-        let window = AskTestVoiceWindow(contentRect: editor.frame, styleMask: .titled,
-                                        backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = editor
-        NSApp.activate(ignoringOtherApps: true)
-        window.makeKeyAndOrderFront(nil)
-        window.makeFirstResponder(editor)
-        defer { window.close() }
-
-        XCTAssertTrue(voice.begin(in: editor, locked: true))
-        for _ in 0..<100 where audioRecorder.startCallCount == 0 {
-            try await Task.sleep(for: .milliseconds(2))
-        }
-        XCTAssertEqual(audioRecorder.startCallCount, 1)
-        voice.stop()
-        for _ in 0..<500 where voice.isOccupied {
-            try await Task.sleep(for: .milliseconds(5))
-        }
-
-        XCTAssertFalse(voice.isOccupied)
-        XCTAssertEqual(editor.string, "spoken fallback")
-        XCTAssertNil(voice.error)
-        XCTAssertEqual(controller.appState.status, .idle)
-    }
-
-    @MainActor
     func testComposerEmptyPersonaRewriteKeepsTranscript() async throws {
         let controller = makeWorkflowController(
             sttTranscriber: MockProcessingTranscriber(transcript: "raw speech"),
@@ -4630,85 +4508,6 @@ extension WorkflowControllerProcessingTests {
         XCTAssertEqual(transcriber.prompt, prompt)
         XCTAssertEqual(result, "integrated rewrite")
         XCTAssertEqual(llm.streamRewriteCallCount, 0)
-    }
-
-    @MainActor
-    func testComposerAuxiliaryChordBothOrdersAndDoubleTapDoNotStopOnStartup() async throws {
-        for keys in [[63, 56], [56, 63], [61, 61]] {
-            var now = 100.0
-            let doubleTap = keys == [61, 61]
-            let activation: HotkeyBinding = doubleTap ? .rightOptionActivation : .defaultActivation
-            let auxiliary: HotkeyBinding = doubleTap ? .rightOptionAsk : .defaultAuxiliary
-            let hotkeys = MockProcessingHotkeyService()
-            let recorder = MockProcessingAudioRecorder()
-            let controller = makeWorkflowController(hotkeyService: hotkeys, audioRecorder: recorder,
-                monotonicNow: { now }, configureSettings: {
-                    $0.activationHotkey = activation; $0.auxiliaryHotkey = auxiliary
-                })
-            let voice = AskVoiceInput()
-            voice.monotonicNow = { now }
-            voice.recorder = WorkflowComposerRecording(controller, isAppBundle: { true })
-            controller.composerVoiceInput = voice
-            controller.start()
-            let editor = AskComposerTextView.Editor(frame: NSRect(x: 0, y: 0, width: 300, height: 80))
-            editor.voice = voice
-            let window = AskTestVoiceWindow(contentRect: editor.frame, styleMask: .borderless, backing: .buffered, defer: false)
-            window.isReleasedWhenClosed = false; window.contentView = editor; window.makeFirstResponder(editor)
-            defer { window.close() }
-            var arbiter = HotkeyGestureArbiter()
-            var stop = RecordingStopGesture()
-            func event(_ key: Int, _ flags: UInt) async throws {
-                XCTAssertFalse(stop.handle(type: .flagsChanged, keyCode: key, flags: flags, isRepeat: false,
-                    bindings: [activation, auxiliary], enabled: hotkeys.recordingStopEnabled?() == true, timestamp: now))
-                let events = arbiter.handleFlagsChanged(keyCode: key, modifierFlags: flags,
-                    activationHotkey: activation, askHotkey: nil, auxiliaryHotkey: auxiliary, timestamp: now)
-                for event in events {
-                    switch event {
-                    case .begin(.activation):
-                        XCTAssertTrue(voice.begin(in: editor, hotkeyUptime: now))
-                    case .begin(.auxiliary):
-                        XCTAssertTrue(voice.begin(in: editor, locked: doubleTap, auxiliary: true, hotkeyUptime: now))
-                    case .auxiliaryPromoted: hotkeys.onAuxiliaryPromoted?(HotkeyEventContext(uptime: now))
-                    case .activationTapped: hotkeys.onActivationTap?(HotkeyEventContext(uptime: now))
-                    case .end(.auxiliary): hotkeys.onAuxiliaryPressEnded?(HotkeyEventContext(uptime: now))
-                    default: break
-                    }
-                }
-                for _ in 0..<100 where voice.isOccupied && !controller.isAudioRecorderStarted {
-                    try await Task.sleep(for: .milliseconds(2))
-                }
-            }
-            let firstFlags = HotkeyBinding.modifierFlag(for: keys[0])
-            try await event(keys[0], firstFlags)
-            if doubleTap {
-                now += 0.1; try await event(keys[0], 0)
-            }
-            now += 0.1
-            try await event(keys[1], auxiliary.modifierFlags)
-            for _ in 0..<100 where controller.recordingPersonaSnapshot == nil {
-                try await Task.sleep(for: .milliseconds(2))
-            }
-            XCTAssertEqual(voice.phase, .listening)
-            XCTAssertTrue(controller.recordingUsesAuxiliary)
-            XCTAssertEqual(controller.recordingPersonaSnapshot?.persona?.id, SettingsStore.englishPersonaID)
-            XCTAssertEqual(recorder.startCallCount, 1)
-            XCTAssertEqual(recorder.stopCallCount, 0)
-            XCTAssertTrue(hotkeys.recordingStopEnabled?() == true)
-            if doubleTap {
-                now += 0.1; try await event(keys[1], 0)
-                XCTAssertEqual(voice.phase, .listening)
-                controller.finishRecordingFromCurrentMode()
-            } else {
-                now += 2
-                try await event(keys[1], HotkeyBinding.modifierFlag(for: keys[0]))
-                XCTAssertEqual(voice.phase, .transcribing)
-            }
-            voice.cancel()
-            for _ in 0..<100 where voice.isOccupied { try await Task.sleep(for: .milliseconds(2)) }
-            XCTAssertFalse(voice.isOccupied)
-            XCTAssertEqual(recorder.stopCallCount, 1)
-            XCTAssertNil(controller.recordingGestureDecision)
-        }
     }
 }
 

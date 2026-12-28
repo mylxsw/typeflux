@@ -1,3 +1,4 @@
+import UniformTypeIdentifiers
 import AppKit
 import ImageIO
 import SwiftUI
@@ -52,11 +53,7 @@ struct AskBrowserFaviconTests {
     }
 
     private func png() throws -> Data {
-        let bitmap = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 128, pixelsHigh: 128,
-                                                   bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
-                                                   isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0,
-                                                   bitsPerPixel: 0))
-        return try #require(bitmap.representation(using: .png, properties: [:]))
+        AskAttachmentFixture.encode(AskAttachmentFixture.image(width: 128, height: 128), type: .png)
     }
 
     @Test func `origins exclude paths queries credentials and non web tabs`() throws {

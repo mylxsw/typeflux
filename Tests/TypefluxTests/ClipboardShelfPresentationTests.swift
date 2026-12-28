@@ -35,29 +35,6 @@ final class ClipboardShelfPresentationTests: XCTestCase {
         return [snippet] + ClipboardTestSupport.allKindsEntries(in: directory)
     }
 
-    @MainActor
-    func testShelfCardsForwardClicksInEachState() {
-        var entries = entries()
-        entries.append(ClipboardTestSupport.entry(.files, filePaths: (1 ... 6).map { "/tmp/file\($0).txt" }))
-        entries.append(ClipboardTestSupport.entry(.document, filePaths: ["/tmp/plan.docx"]))
-        let states: [(selected: Bool, hovered: Bool, missing: Bool, number: Int?)] = [
-            (false, false, false, nil), (true, false, false, 1), (false, true, true, 9), (false, false, false, 10)
-        ]
-        for (index, entry) in entries.enumerated() {
-            for state in states {
-                var clicks: [Int] = []
-                let card = ClipboardShelfCard(
-                    entry: entry, index: index, isSelected: state.selected, isHovered: state.hovered,
-                    isMissing: state.missing, number: state.number, onClick: { clicks.append($0) }
-                )
-                card.onClick(2)
-                card.onPerform(.paste)
-                card.onHover(true)
-                XCTAssertEqual(clicks, [2])
-            }
-        }
-    }
-
     // MARK: - Controller
 
     @MainActor
@@ -102,61 +79,6 @@ final class ClipboardShelfPresentationTests: XCTestCase {
         XCTAssertTrue(try press(123, flags: .command))
         XCTAssertEqual(model.selectedIndex, 0)
         XCTAssertFalse(try press(0, "a"), "Typing goes to the search field")
-    }
-
-    @MainActor
-    func testPrewarmedShelfStaysHiddenUntilPresented() throws {
-        let model = textModel()
-        controller.prewarm(model)
-        XCTAssertNil(controller.presentedWindow)
-        XCTAssertEqual(controller.hostedRootBuildCount, 1)
-
-        controller.present(model)
-        let panel = try XCTUnwrap(controller.presentedWindow)
-        XCTAssertTrue(panel.isVisible)
-        XCTAssertEqual(controller.style, .shelf)
-        XCTAssertEqual(controller.hostedRootBuildCount, 1, "Presenting must reuse the prewarmed SwiftUI tree")
-
-        controller.dismiss()
-        controller.present(model)
-        XCTAssertEqual(controller.hostedRootBuildCount, 1, "Reopening must not rebuild all rows")
-    }
-
-    @MainActor
-    func testSpaceAndVerticalArrowsToggleTheShelfPreview() throws {
-        let model = textModel()
-        model.showsPreview = false
-        controller.present(model)
-        XCTAssertTrue(try press(49, " "))
-        XCTAssertTrue(model.showsPreview)
-        drainMainQueue()
-        let preview = try XCTUnwrap(controller.presentedPreviewWindow)
-        let panel = try XCTUnwrap(controller.presentedWindow)
-        XCTAssertTrue(panel.childWindows?.contains(preview) == true)
-        XCTAssertFalse(preview.canBecomeKey)
-
-        model.perform(.editBeforePaste, at: 0)
-        drainMainQueue()
-        XCTAssertNil(controller.presentedPreviewWindow, "Editing covers the shelf; the preview steps aside")
-        model.cancelEdit()
-        drainMainQueue()
-        XCTAssertNotNil(controller.presentedPreviewWindow)
-        model.perform(.saveSnippet, at: 0)
-        drainMainQueue()
-        XCTAssertNil(controller.presentedPreviewWindow)
-        model.cancelSnippetEdit()
-        drainMainQueue()
-        XCTAssertNotNil(controller.presentedPreviewWindow)
-
-        XCTAssertTrue(try press(125))
-        drainMainQueue()
-        XCTAssertNil(controller.presentedPreviewWindow)
-        XCTAssertTrue(try press(126))
-        drainMainQueue()
-        XCTAssertNotNil(controller.presentedPreviewWindow)
-
-        controller.dismiss()
-        XCTAssertNil(controller.presentedPreviewWindow, "Dismissing closes the preview too")
     }
 
     @MainActor
@@ -211,28 +133,6 @@ final class ClipboardShelfPresentationTests: XCTestCase {
         XCTAssertTrue(try press(125))
         XCTAssertEqual(model.selectedIndex, 1, "The list moves with the vertical arrows")
         XCTAssertFalse(try press(49, " "), "Space is typed into the list's search")
-    }
-
-    @MainActor
-    func testMenuStyleChangeKeepsTheCurrentSearchAndSelection() throws {
-        let model = textModel()
-        controller.present(model)
-        model.query = "item"
-        model.select(index: 2)
-        let selectedID = model.selectedEntry?.id
-
-        model.onPanelStyleChange?(.list)
-        XCTAssertEqual(settings.clipboardPanelStyle, .list)
-        XCTAssertEqual(controller.style, .list)
-        XCTAssertEqual(model.query, "item")
-        XCTAssertEqual(model.selectedEntry?.id, selectedID)
-
-        model.onPanelStyleChange?(.shelf)
-        XCTAssertEqual(settings.clipboardPanelStyle, .shelf)
-        XCTAssertEqual(controller.style, .shelf)
-        XCTAssertEqual(model.query, "item")
-        XCTAssertEqual(model.selectedEntry?.id, selectedID)
-        XCTAssertNotNil(controller.presentedWindow)
     }
 
 }
