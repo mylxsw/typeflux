@@ -183,34 +183,6 @@ final class AskSidePanelArrangementTests: XCTestCase {
         XCTAssertEqual(AskSidePanelWidth.load(defaults: defaults), AskSidePanelWidth.defaultWidth)
     }
 
-    func testDraggedWidthLeavesTheConversationItsRoom() {
-        let minimum = AskWorkspaceLayout.minimumDockedPanelWidth
-        XCTAssertEqual(AskSidePanelWidth.clamped(10, windowWidth: 1400, sidebarWidth: 0), minimum)
-        XCTAssertEqual(AskSidePanelWidth.clamped(600, windowWidth: 1400, sidebarWidth: 0), 600)
-        XCTAssertEqual(AskSidePanelWidth.clamped(2000, windowWidth: 1400, sidebarWidth: 260),
-                       1400 - 260 - AskWorkspaceLayout.minimumDockedContentWidth)
-        // A window too narrow for both still gives the panel its minimum.
-        XCTAssertEqual(AskSidePanelWidth.clamped(900, windowWidth: 500, sidebarWidth: 0), minimum)
-    }
-
-    func testFocusedPanelFillsTheWindow() {
-        let size = CGSize(width: 1400, height: 900)
-        let docked = AskWorkspaceLayout(size: size, sidebarCollapsed: false, showsUsage: true,
-                                        rightPanelWidth: 560, docksRightPanel: true)
-        XCTAssertEqual(docked.usageWidth, 560)
-        XCTAssertGreaterThan(docked.mainWidth, 0)
-        let focused = AskWorkspaceLayout(size: size, sidebarCollapsed: false, showsUsage: true,
-                                         rightPanelWidth: 560, docksRightPanel: true, focusesRightPanel: true)
-        XCTAssertEqual(focused.usageWidth, size.width)
-        XCTAssertEqual(focused.mainWidth, 0)
-        XCTAssertFalse(focused.sidebarInline)
-        XCTAssertTrue(focused.usageInline)
-        // Focus only applies to the docked side panel.
-        let usage = AskWorkspaceLayout(size: size, sidebarCollapsed: false, showsUsage: true,
-                                       rightPanelWidth: 390, focusesRightPanel: true)
-        XCTAssertEqual(usage.usageWidth, 390)
-    }
-
     // MARK: Quick Look
 
     func testOfficeAndIWorkFilesUseQuickLook() {

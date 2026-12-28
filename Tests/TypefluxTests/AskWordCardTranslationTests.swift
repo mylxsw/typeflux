@@ -152,10 +152,5 @@ struct AskWordCardTranslationViewTests {
         host.cacheDisplay(in: host.bounds, to: bitmap)
         let png = try #require(bitmap.representation(using: .png, properties: [:]))
         #expect(png.count > 4000)
-        if let directory = ProcessInfo.processInfo.environment["TYPEFLUX_ASK_SNAPSHOTS"] {
-            let root = URL(fileURLWithPath: directory)
-            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-            try png.write(to: root.appendingPathComponent("word-card-zh-to-en.png"))
-        }
     }
 }

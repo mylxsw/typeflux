@@ -291,10 +291,5 @@ extension SettingsBehaviorTestSupport {
         let exported = try #require(context.makeImage())
         let png = try #require(NSBitmapImageRep(cgImage: exported).representation(using: .png, properties: [:]))
         #expect(png.count > 3000)
-        if let path = ProcessInfo.processInfo.environment["TYPEFLUX_GUL303_SNAPSHOTS"] {
-            let directory = URL(fileURLWithPath: path)
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            try png.write(to: directory.appendingPathComponent(name + ".png"))
-        }
     }
 }

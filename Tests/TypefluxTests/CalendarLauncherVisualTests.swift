@@ -78,12 +78,6 @@ struct CalendarLauncherVisualTests {
             #expect(bitmap.pixelsWide >= 680 && bitmap.pixelsHigh >= 500)
             #expect(calendar.query == CalendarQueryParser(today: CalendarFixtures.date(), dates: CalendarFixtures.dates)
                 .parse(text))
-            if let directory = ProcessInfo.processInfo.environment["TYPEFLUX_CALENDAR_SNAPSHOTS"] {
-                let url = URL(fileURLWithPath: directory)
-                try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-                try #require(bitmap.representation(using: .png, properties: [:]))
-                    .write(to: url.appendingPathComponent(scene + ".png"))
-            }
         }
     }
 }

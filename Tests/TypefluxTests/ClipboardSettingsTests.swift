@@ -213,11 +213,6 @@ final class ClipboardSettingsTests: XCTestCase {
             host.layoutSubtreeIfNeeded()
             let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
             host.cacheDisplay(in: host.bounds, to: rep)
-            if let output = ProcessInfo.processInfo.environment["TYPEFLUX_CLIPBOARD_SNAPSHOT_DIR"] {
-                let png = try XCTUnwrap(rep.representation(using: .png, properties: [:]))
-                try png.write(to: URL(fileURLWithPath: output)
-                    .appendingPathComponent("clipboard-settings-\(appearance == .aqua ? "light" : "dark").png"))
-            }
         }
     }
 

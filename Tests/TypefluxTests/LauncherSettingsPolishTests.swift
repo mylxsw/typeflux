@@ -28,11 +28,6 @@ struct LauncherSettingsPolishTests {
         let bitmap = try #require(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
         hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
         #expect(bitmap.pixelsWide > 0)
-        if let directory = ProcessInfo.processInfo.environment["TYPEFLUX_SETTINGS_SNAPSHOTS"] {
-            try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
-            try #require(bitmap.representation(using: .png, properties: [:]))
-                .write(to: URL(fileURLWithPath: directory).appendingPathComponent(name + ".png"))
-        }
     }
 
     private func fixture() throws -> AskWorkflowFixture {

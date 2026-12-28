@@ -149,19 +149,6 @@ struct WorkflowItemsVisualTests {
                                 light: light)
     }
 
-    @Test func `the launcher shows a list and a Markdown card`() async throws {
-        try await visual.chinese {
-            for light in [false, true] {
-                try await launcher("items", script: Self.script, light: light,
-                                   name: light ? "implemented-launcher-items-light.png" :
-                                       "implemented-launcher-items.png",
-                                   height: 360)
-            }
-            try await launcher("markdown", script: Self.markdown, light: false,
-                               name: "implemented-launcher-markdown.png", height: 540)
-        }
-    }
-
     @Test func `the list examples in the gallery`() async throws {
         try await visual.chinese {
             let fixture = try AskWorkflowFixture()

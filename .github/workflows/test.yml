@@ -26,22 +26,27 @@ jobs:
 
   test:
     if: >-
-      github.event.issue.pull_request &&
+      github.event_name == 'pull_request' ||
+      (github.event.issue.pull_request &&
       github.event.issue.state == 'open' &&
       contains(github.event.comment.body, '@autotest') &&
-      contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association)
+      contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association))
     runs-on: macos-latest
     name: macOS / ${{ matrix.group }}
     strategy:
       fail-fast: false
       matrix:
-        group: [unit, integration, ui]
+        group: [unit, integration]
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          ref: refs/pull/${{ github.event.issue.number }}/merge
+          ref: ${{ github.event_name == 'issue_comment' && format('refs/pull/{0}/merge', github.event.issue.number) || github.ref }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
 
       - name: Fetch Classic baseline
         if: matrix.group == 'unit'

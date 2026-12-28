@@ -253,22 +253,6 @@ extension AskSidePanelFilePreviewTests {
         XCTAssertEqual(AskFileExternalActions.application(URL(fileURLWithPath: "/Applications/Tool")).name, "Tool")
     }
 
-    func testMenuItemsRenderForHTMLAndOtherFiles() throws {
-        let recorder = SystemRecorder()
-        for name in ["page.html", "notes.txt"] {
-            for shortcuts in [true, false] {
-                let view = VStack {
-                    AskFileOpenMenuItems(file: base.appendingPathComponent(name),
-                                         actions: AskFileExternalActions(system: recorder.system()),
-                                         showsShortcuts: shortcuts)
-                }
-                let hosting = NSHostingView(rootView: view)
-                hosting.frame = NSRect(x: 0, y: 0, width: 320, height: 400)
-                hosting.layoutSubtreeIfNeeded()
-                XCTAssertGreaterThan(hosting.fittingSize.height, 0)
-            }
-        }
-    }
 }
 
 extension AskSidePanelFilePreviewTests {

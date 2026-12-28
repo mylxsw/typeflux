@@ -91,10 +91,6 @@ struct AskQuickResultsScrollTests {
             let bitmap = try #require(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
             hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
             let png = try #require(bitmap.representation(using: .png, properties: [:]))
-            if let path = ProcessInfo.processInfo.environment["TYPEFLUX_ASK_RESULT_SNAPSHOTS"] {
-                try FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true)
-                try png.write(to: URL(fileURLWithPath: path + "/" + appearance.rawValue + "-" + name + ".png"))
-            }
             return png
         }
         func lookup(_ identifier: String) -> NSRect? {

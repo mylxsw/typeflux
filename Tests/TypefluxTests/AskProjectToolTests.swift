@@ -195,14 +195,6 @@ struct AskProjectToolTests {
             view.frame.size = view.fittingSize
             view.layoutSubtreeIfNeeded()
             #expect(view.frame.height > 100)
-            if let directory = ProcessInfo.processInfo.environment["TYPEFLUX_ASK_SNAPSHOTS"] {
-                let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-                view.cacheDisplay(in: view.bounds, to: bitmap)
-                let data = try #require(bitmap.representation(using: .png, properties: [:]))
-                try data
-                    .write(to: URL(fileURLWithPath: directory)
-                        .appendingPathComponent("project-review-\(appearance == .aqua ? "light" : "dark").png"))
-            }
         }
     }
 }

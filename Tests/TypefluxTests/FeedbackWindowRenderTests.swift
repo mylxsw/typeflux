@@ -72,10 +72,5 @@ struct FeedbackWindowRenderTests {
         view.cacheDisplay(in: view.bounds, to: bitmap)
         let data = try #require(bitmap.representation(using: .png, properties: [:]))
         #expect(data.count > 10000, "\(name) rendered blank")
-        if let path = ProcessInfo.processInfo.environment["TYPEFLUX_FEEDBACK_SNAPSHOTS"] {
-            let url = URL(fileURLWithPath: path)
-            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-            try data.write(to: url.appendingPathComponent("\(name).png"))
-        }
     }
 }

@@ -80,24 +80,6 @@ import Testing
             #expect(panel.minY < code.minY)
             #expect(panel.maxY > code.maxY)
             #expect(after.minY - panel.maxY >= 10)
-            if let root = ProcessInfo.processInfo.environment["TYPEFLUX_CODE_SNAPSHOTS"] {
-                editor.frame.size.height = ceil(layout.usedRect(for: container).height) + 20
-                editor.drawsBackground = true
-                editor.backgroundColor = .textBackgroundColor
-                for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
-                    editor.appearance = NSAppearance(named: appearance)
-                    var snapshot: Result<Void, Error>?
-                    editor.effectiveAppearance.performAsCurrentDrawingAppearance {
-                        snapshot = Result {
-                            let bitmap = try #require(editor.bitmapImageRepForCachingDisplay(in: editor.bounds))
-                            editor.cacheDisplay(in: editor.bounds, to: bitmap)
-                            let png = try #require(bitmap.representation(using: .png, properties: [:]))
-                            try png.write(to: URL(fileURLWithPath: root).appendingPathComponent("code-\(Int(width))-\(name).png"))
-                        }
-                    }
-                    try snapshot?.get()
-                }
-            }
         }
     }
 }

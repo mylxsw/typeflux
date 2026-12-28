@@ -246,10 +246,6 @@ final class ClipboardSnippetTests: XCTestCase {
             host.layoutSubtreeIfNeeded()
             let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
             host.cacheDisplay(in: host.bounds, to: rep)
-            if let path = ProcessInfo.processInfo.environment["TYPEFLUX_SNIPPET_SNAPSHOT_DIR"] {
-                let png = try XCTUnwrap(rep.representation(using: .png, properties: [:]))
-                try png.write(to: URL(fileURLWithPath: path).appendingPathComponent("snippet-\(state).png"))
-            }
         }
     }
 }

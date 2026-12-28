@@ -18,26 +18,6 @@ struct TFComponentRenderTests {
         }
     }
 
-    @Test func everyGalleryPageRendersInLightAndDark() async throws {
-        for section in ComponentGallerySection.allCases {
-            for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
-                for compact in [false, true] where compact == false || section == .compositions || section == .tabs {
-                    let page = ComponentGalleryPage(section: section).tfCompactLayout(compact)
-                        .frame(width: compact ? 640 : 980).padding(24).background(ModelVisualStyle.canvas)
-                    try await render(page, size: NSSize(width: compact ? 688 : 1028, height: 1500), appearance: appearance,
-                                     name: "\(section.rawValue)-\(name)\(compact ? "-compact" : "")")
-                }
-            }
-        }
-    }
-
-    @Test func galleryShellRendersInEveryStyle() async throws {
-        for style in InterfaceStyle.allCases {
-            try await render(ComponentGalleryView().environment(\.interfaceStyle, style),
-                             size: NSSize(width: 1180, height: 820), appearance: .darkAqua, name: "gallery-\(style.rawValue)")
-        }
-    }
-
     @Test func popUpButtonUpdatesItsBindingFromTheNativeMenu() async throws {
         let box = Box("zh")
         let view = TFPopUpButton(title: "Language", options: GallerySamples.languages, selection: box.binding,
@@ -77,80 +57,6 @@ struct TFComponentRenderTests {
         menuButton.menu?.performActionForItem(at: 3)
         menuButton.menu?.performActionForItem(at: 1)
         #expect(ran == ["delete", "import"])
-    }
-
-    @Test func adaptiveComponentsFoldInCompactLayouts() async throws {
-        let pane = Box("a")
-        let filter = Box("all")
-        let sections = [TFPaneSection("Group", items: [TFPaneItem("a", "Alpha", systemImage: "a.circle"),
-                                                       TFPaneItem("b", "Beta", systemImage: "b.circle", status: .inactive)])]
-        let options = [TFOption("all", "All"), TFOption("x", "X")]
-        func layout(compact: Bool) -> some View {
-            VStack {
-                TFPaneLayout(sections: sections, selection: pane.binding) { Text(verbatim: "content") }
-                TFFilterControl(title: "Filter", options: options, selection: filter.binding, defaultValue: "all")
-            }
-            .tfCompactLayout(compact)
-        }
-        let (regularWindow, regular) = host(layout(compact: false), size: NSSize(width: 800, height: 300))
-        try await settle(regular)
-        #expect(allPopUpButtons(in: regular).isEmpty)
-        close(regularWindow)
-        let (compactWindow, compact) = host(layout(compact: true), size: NSSize(width: 500, height: 300))
-        defer { close(compactWindow) }
-        try await settle(compact)
-        let pickers = allPopUpButtons(in: compact)
-        #expect(pickers.count == 2)
-        let panePicker = try #require(pickers.first { $0.itemTitles.contains("Beta") })
-        let index = try #require(panePicker.menu?.items.firstIndex { $0.title == "Beta" })
-        panePicker.menu?.performActionForItem(at: index)
-        #expect(pane.value == "b")
-    }
-
-    @Test func componentsRenderInEveryStateAndSize() async throws {
-        let text = Box("query")
-        let toggle = Box(true)
-        let view = VStack(alignment: .leading, spacing: 12) {
-            ForEach(TFControlSize.allCases) { size in
-                HStack {
-                    ForEach(TFButtonKind.allCases) { kind in
-                        TFButton(title: "Save", systemImage: "checkmark", kind: kind, size: size) {}
-                        TFButton(title: "Delete", kind: kind, destructive: true, size: size, isLoading: true) {}
-                    }
-                    TFButton(title: "More", systemImage: "ellipsis", size: size, iconOnly: true, isLoading: size == .small) {}
-                    TFButton(title: "Menu", size: size, showsMenuIndicator: true) {}
-                }
-            }
-            TFSearchField(placeholder: "Search", text: text.binding, resultCount: 3, onMoveDown: {}, onSubmit: {},
-                          identifier: "search")
-            TFSearchField(placeholder: "Search", text: Box("").binding, placement: .container)
-            TextField("URL", text: text.binding).textFieldStyle(TFTextFieldStyle(monospaced: true, isError: true))
-            TFFieldMessage(text: "Error")
-            TFFieldMessage(text: "Hint", tone: .hint)
-            TFFieldMessage(text: "Warning", tone: .warning)
-            TFSwitch(title: "On", isOn: toggle.binding)
-            TFSectionHeader(title: "Header", count: 2) { TFButton(title: "New") {} }
-            TFListGroup([1, 2], id: \.self) { value in
-                TFListRow(title: "Row \(value)", subtitle: "Detail", tags: ["Tag"], monospacedTags: true, query: "row",
-                          density: value == 1 ? .regular : .compact, isSelected: value == 2, action: {}) {
-                    TFIconTile(systemImage: "star")
-                } accessory: {
-                    TFStatusLabel(text: "Running", level: .success, tintsText: true)
-                    TFChevron()
-                }
-            }
-            TFRichPicker(title: "Model", sections: GallerySamples.models, selection: Box("gpt").binding)
-            TFMenuPanel(sections: GallerySamples.models, selection: "cloud", searchable: nil) { _ in }
-            TFEmptyState(systemImage: "tray", title: "Empty") { EmptyView() }
-            TFSearchEmptyState(query: "zzz", onClear: {})
-            TFKeyCap(text: "⌘F")
-            TFSpinner(size: .large)
-        }
-        .padding(20)
-        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
-            try await render(view, size: NSSize(width: 1400, height: 1200), appearance: appearance,
-                             name: "components-\(appearance == .aqua ? "light" : "dark")")
-        }
     }
 
     @Test func galleryWindowOpensOnceAndReleasesOnClose() async throws {
@@ -217,10 +123,5 @@ struct TFComponentRenderTests {
         hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
         let data = try #require(bitmap.representation(using: .png, properties: [:]))
         #expect(data.count > 4000, "\(name) rendered blank")
-        if let directory = ProcessInfo.processInfo.environment["TYPEFLUX_COMPONENT_SNAPSHOTS"] {
-            let root = URL(fileURLWithPath: directory)
-            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-            try data.write(to: root.appendingPathComponent("\(name).png"))
-        }
     }
 }

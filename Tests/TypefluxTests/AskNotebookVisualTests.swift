@@ -68,20 +68,6 @@ struct AskNotebookVisualTests {
         return chat.id
     }
 
-    private func capture(_ window: NSWindow, _ name: String) async throws {
-        window.displayIfNeeded()
-        try await Task.sleep(for: .milliseconds(450))
-        guard let directory = ProcessInfo.processInfo.environment["TYPEFLUX_NOTEBOOK_SNAPSHOTS"] else { return }
-        let root = URL(fileURLWithPath: directory)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-        process.arguments = ["-x", "-o", "-l", String(window.windowNumber), root.appendingPathComponent(name).path]
-        try process.run()
-        process.waitUntilExit()
-        #expect(process.terminationStatus == 0)
-    }
-
     @Test(arguments: [InterfaceStyle.liquidGlass, .classic])
     func theWindowDrawsItsStates(style: InterfaceStyle) async throws {
         _ = NSApplication.shared
@@ -103,45 +89,44 @@ struct AskNotebookVisualTests {
         let model = try #require(controller.model)
         defer { window.close() }
         window.setFrame(NSRect(x: 80, y: 80, width: 1320, height: 800), display: true)
-        let prefix = style == .liquidGlass ? "glass" : "classic"
-        try await capture(window, "\(prefix)-1-read-dark.png")
+
         #expect(model.selected?.id == chat && model.mode == .read)
         #expect(model.notes.first { $0.source == .manual }?.excerpt.contains("[x]") == false, "task boxes stay out of excerpts")
 
         dark = false
         window.appearance = NSAppearance(named: .aqua)
-        try await capture(window, "\(prefix)-2-read-light.png")
+
         window.appearance = NSAppearance(named: .darkAqua)
 
         await model.setMode(.edit)
-        try await capture(window, "\(prefix)-3-edit.png")
+
         await model.setMode(.split)
-        try await capture(window, "\(prefix)-4-split.png")
+
         await model.setMode(.read)
 
         model.searchText = "HNSW"
         await model.waitForNavigation()
-        try await capture(window, "\(prefix)-5-search.png")
+
         model.searchText = ""
         await model.waitForNavigation()
 
         await model.setSelecting(true)
         await model.pickAll()
-        try await capture(window, "\(prefix)-6-select.png")
+
         await model.setSelecting(false)
 
         await model.deleteSelected()
-        try await capture(window, "\(prefix)-7-deleted.png")
+
         model.scope = .trash
         await model.waitForNavigation()
-        try await capture(window, "\(prefix)-8-trash.png")
+
         #expect(model.notes.count == 1)
         model.scope = .all
         await model.waitForNavigation()
 
         await model.createNote(title: "读书笔记 · 设计数据密集型应用")
         model.draftBody = "## 第 5 章 复制\n\n- **单主复制**：写入只走主库\n- [ ] 读己之写\n\n> 复制延迟不可避免。"
-        try await capture(window, "\(prefix)-9-new.png")
+
         await model.setMode(.read)
 
         let empty = AskNotesWindowController()
@@ -150,7 +135,7 @@ struct AskNotebookVisualTests {
         let emptyWindow = try #require(empty.window)
         defer { emptyWindow.close() }
         emptyWindow.setFrame(NSRect(x: 120, y: 120, width: 1100, height: 700), display: true)
-        try await capture(emptyWindow, "\(prefix)-10-empty-light.png")
+
         #expect(empty.model?.notes.isEmpty == true)
     }
 
@@ -178,8 +163,7 @@ struct AskNotebookVisualTests {
         let model = try #require(controller.model)
         defer { window.close() }
         window.setContentSize(AskNotesWindowController.minimumSize)
-        let prefix = style == .liquidGlass ? "glass" : "classic"
-        try await capture(window, "\(prefix)-11-minimum-read.png")
+
         try checkReadControls(window)
         let source = try accessibilityButton(L("ask.notes.openConversation"), in: window)
         #expect(accessibilityFrame(source).height <= 28, "the source action stays on one line")
@@ -198,7 +182,7 @@ struct AskNotebookVisualTests {
         try click(accessibilityFrame(split), in: window)
         try await waitForUI { model.mode == .split }
         #expect(model.mode == .split, "the mode picker remains clickable")
-        try await capture(window, "\(prefix)-12-minimum-split.png")
+
         try await checkSplitControls(window, model: model)
     }
 
@@ -225,7 +209,7 @@ struct AskNotebookVisualTests {
         defer { window.close() }
         for width in [1320, 1100, 1090, 940, 780, 680, 940, 1320] {
             window.setContentSize(NSSize(width: width, height: 620))
-            try await capture(window, "resize-\(style.rawValue)-\(width)-read.png")
+
             try checkReadControls(window)
             let row = try #require(accessibilityElement("ask.notes.row", in: window))
             let content = try #require(window.contentView)
@@ -245,7 +229,7 @@ struct AskNotebookVisualTests {
         model.draftBody = draft
         for width in [1320, 940, 680, 1320] {
             window.setContentSize(NSSize(width: width, height: 620))
-            try await capture(window, "resize-\(style.rawValue)-\(width)-split.png")
+
             let content = try #require(window.contentView)
             let views = descendants(content)
             let editor = try #require(views.compactMap { $0 as? AskMarkdownEditor.EditorView }.first)
@@ -284,7 +268,7 @@ struct AskNotebookVisualTests {
         defer { window.close() }
         for width in [900, 580, 480, 360, 580] {
             window.setContentSize(NSSize(width: width, height: 420))
-            try await capture(window, "result-resize-\(style.rawValue)-\(width).png")
+
             let close = try #require(window.standardWindowButton(.closeButton))
             let pin = try #require(accessibilityElement("ask.result.pin", in: window))
             let closeFrame = screenFrame(close, in: window)
@@ -314,7 +298,7 @@ struct AskNotebookVisualTests {
         try await waitForUI { !recorder.asked.isEmpty }
         #expect(!recorder.asked.isEmpty, "the last action remains clickable")
         window.appearance = NSAppearance(named: .aqua)
-        try await capture(window, "result-titlebar-\(style.rawValue)-light.png")
+
         settings.interfaceStyle = style == .classic ? .liquidGlass : .classic
         #expect(controller.interfaceStyle?.style == settings.interfaceStyle,
                 "an open result window follows the app-wide interface setting")
@@ -333,7 +317,7 @@ struct AskNotebookVisualTests {
         noteWindow.setContentSize(NSSize(width: 580, height: 420))
         for dark in [true, false] {
             noteWindow.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-            try await capture(noteWindow, "note-titlebar-\(style.rawValue)-\(dark ? "dark" : "light").png")
+
         }
     }
 

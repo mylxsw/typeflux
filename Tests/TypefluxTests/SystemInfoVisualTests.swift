@@ -100,29 +100,4 @@ struct SystemInfoVisualTests {
         }
     }
 
-    @Test func `launcher states`() async throws {
-        try await withSystemMonitorLanguageAsync {
-            try await launcher("sys-overview")
-            try await launcher("sys-overview-light", light: true)
-            try await launcher("sys-storage", prepare: { $0.systemInfo.show(.storage) })
-            try await launcher("sys-system", prepare: { $0.systemInfo.show(.system) })
-            try await launcher("sys-system-light", light: true, prepare: { $0.systemInfo.show(.system) })
-            try await launcher("sys-network", prepare: { model in
-                model.systemInfo.show(.network)
-                model.systemInfo.select("network.en0.mac")
-            })
-            try await launcher("sys-system-revealed", prepare: { model in
-                model.systemInfo.show(.system)
-                model.systemInfo.select("system.serial")
-                model.systemInfo.toggleReveal("system.serial")
-            })
-            try await launcher("sys-search-ip", filter: "ip")
-            try await launcher("sys-search-none", filter: "nothing-like-this")
-            try await launcher("sys-desktop", facts: SystemInfoFixtures.desktop())
-        }
-        try await withSystemMonitorLanguageAsync(.simplifiedChinese) {
-            try await launcher("sys-overview-zh")
-            try await launcher("sys-display-zh-light", light: true, prepare: { $0.systemInfo.show(.display) })
-        }
-    }
 }

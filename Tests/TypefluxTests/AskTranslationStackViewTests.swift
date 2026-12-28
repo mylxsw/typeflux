@@ -202,19 +202,5 @@ struct AskTranslationStackViewTests {
         host.cacheDisplay(in: host.bounds, to: bitmap)
         let png = try #require(bitmap.representation(using: .png, properties: [:]))
         #expect(png.count > 1000)
-        if let directory = ProcessInfo.processInfo.environment["TYPEFLUX_TRANSLATION_SNAPSHOTS"] {
-            let root = URL(fileURLWithPath: directory)
-            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-            try png.write(to: root.appendingPathComponent(name + ".png"))
-            if name.hasPrefix("settings-"), ProcessInfo.processInfo.environment["TYPEFLUX_TRANSLATION_NATIVE"] == "1" {
-                let capture = Process()
-                capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-                capture.arguments = ["-x", "-o", "-l", String(window.windowNumber),
-                                     root.appendingPathComponent("native-" + name + ".png").path]
-                try capture.run()
-                capture.waitUntilExit()
-                #expect(capture.terminationStatus == 0)
-            }
-        }
     }
 }

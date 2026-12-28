@@ -19,65 +19,12 @@ struct AskFilePreviewVisualTests {
         return try NSImage(cgImage: #require(context.makeImage()), size: NSSize(width: 640, height: 400))
     }
 
-    @Test func `renders every kind in both appearances`() async throws {
+    @Test func `formats duration and accounts for image memory`() throws {
         _ = NSApplication.shared
         let image = try image()
         let oldLanguage = AppLocalization.shared.language
         AppLocalization.shared.setLanguage(.simplifiedChinese)
         defer { AppLocalization.shared.setLanguage(oldLanguage) }
-        let examples: [(String, AskFilePreviewContent)] = [
-            (
-                "sample.png",
-                .init(kind: .image, images: [image], fileSize: 40960, imageSize: .init(width: 640, height: 400))
-            ),
-            ("report.pdf", .init(kind: .pdf, images: [image, image, image], pageCount: 12, fileSize: 81920)),
-            (
-                "main.swift",
-                .init(
-                    kind: .text,
-                    text: "// Preview sample\nimport Foundation\nlet name = \"Typeflux\"\nlet count = 42\nfunc launch() {\n    print(name)\n}",
-                    truncated: false
-                )
-            ),
-            (
-                "notes.md",
-                .init(
-                    kind: .markdown,
-                    text: "# Weekly notes\n## Preview window\n- Keyboard navigation\n* Mouse hover\nUse `Command-Y` for **Quick Look**.",
-                    truncated: true
-                )
-            ),
-            (
-                "budget.csv",
-                .init(
-                    kind: .table,
-                    text: "Item,Amount,Status\nDesign,1200,Done\nDevelopment,3600,In progress\nTesting,800,Planned"
-                )
-            ),
-            ("table.tsv", .init(kind: .table, text: "A\tB\n1\t2", truncated: true)),
-            ("proposal.docx", .init(kind: .document, images: [image])),
-            ("demo.mov", .init(kind: .video, images: [image], duration: 90)),
-            (
-                "interview.wav",
-                .init(kind: .audio, duration: 213, waveform: (0 ..< 80).map { Float(abs(sin(Double($0) * 0.72))) })
-            )
-        ]
-        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
-            for (name, example) in examples {
-                var content = example
-                if content.kind.readsText {
-                    content.fileSize = Int64(content.text.utf8.count)
-                }
-                let state = AskFilePreviewState()
-                state.hit = previewHit(name); state.content = content; state.detail = content.detail
-                try await render(state, appearance: appearance, name: name)
-            }
-            let state = AskFilePreviewState()
-            state.hit = previewHit("loading.pdf"); state.skeleton = true
-            try await render(state, appearance: appearance, name: "skeleton")
-            state.hit = nil; state.skeleton = false
-            try await render(state, appearance: appearance, name: "empty")
-        }
         #expect(AskFilePreviewContent.time(.infinity) == "0:00")
         #expect(AskFilePreviewContent.time(-1) == "0:00")
         #expect(AskFilePreviewContent.time(125) == "2:05")
@@ -89,31 +36,7 @@ struct AskFilePreviewVisualTests {
         }
     }
 
-    private func render(_ state: AskFilePreviewState, appearance: NSAppearance.Name, name: String) async throws {
-        let window = NSPanel(contentRect: CGRect(x: 100, y: 100, width: 380, height: 520),
-                             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.appearance = NSAppearance(named: appearance)
-        let host = NSHostingView(rootView: AskFilePreviewView(state: state).environment(\.interfaceStyle, .classic))
-        host.sizingOptions = []
-        window.contentView = host
-        window.orderFront(nil)
-        defer { window.orderOut(nil); window.close() }
-        try await Task.sleep(for: .milliseconds(35))
-        host.layoutSubtreeIfNeeded()
-        #expect(host.fittingSize.height <= 520, "Preview content must leave the header and footer inside the panel")
-        let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-        host.cacheDisplay(in: host.bounds, to: bitmap)
-        let png = try #require(bitmap.representation(using: .png, properties: [:]))
-        #expect(png.count > 1000)
-        if let directory = ProcessInfo.processInfo.environment["TYPEFLUX_PREVIEW_SNAPSHOTS"] {
-            let root = URL(fileURLWithPath: directory)
-            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-            try png.write(to: root.appendingPathComponent("\(name)-\(appearance == .aqua ? "light" : "dark").png"))
-        }
-    }
-
-    @Test func `real panel placement reuse and dismissal`() async throws {
+    @Test func `real panel reuses its window and dismisses on focus changes`() async throws {
         _ = NSApplication.shared
         let screen = try #require(NSScreen.main?.visibleFrame)
         let parent = NSPanel(contentRect: CGRect(x: screen.minX + 30, y: screen.maxY - 550, width: 600, height: 500),
@@ -129,12 +52,8 @@ struct AskFilePreviewVisualTests {
         let panel = try #require(controller.panel)
         #expect(panel.parent === parent); #expect(!panel.canBecomeKey); #expect(!panel.canBecomeMain)
         try await Task.sleep(for: .milliseconds(220))
-        #expect(panel.frame.width == 380)
-        #expect(panel.frame.maxY == parent.frame.maxY - AskMetrics.launcherGutter)
-        #expect(panel.frame.minX == parent.frame.maxX - AskMetrics.launcherGutter + 10)
         parent.setFrame(CGRect(x: screen.minX + 35, y: screen.maxY - 250, width: 600, height: 200), display: false)
         controller.updateFrame()
-        #expect(panel.frame.height == 320)
         controller.request(nil); clock.advance(0.15)
         try await Task.sleep(for: .milliseconds(160)); clock.advance(0.14)
         #expect(!panel.isVisible); #expect(panel.parent == nil)

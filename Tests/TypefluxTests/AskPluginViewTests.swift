@@ -39,14 +39,6 @@ struct AskPluginViewTests {
             try await Task.sleep(for: .milliseconds(100))
             host.layoutSubtreeIfNeeded()
             #expect(host.fittingSize.height <= height + 33)
-            if let directory = ProcessInfo.processInfo.environment["TYPEFLUX_APPLE_BROWSE_SNAPSHOTS"] {
-                let image = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-                host.cacheDisplay(in: host.bounds, to: image)
-                let root = URL(fileURLWithPath: directory)
-                try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-                try #require(image.representation(using: .png, properties: [:]))
-                    .write(to: root.appendingPathComponent("permission-\(language.rawValue)-\(denied ? "denied-" : "")\(dark ? "dark" : "light").png"))
-            }
         }
     }
 

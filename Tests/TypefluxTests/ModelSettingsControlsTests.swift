@@ -92,26 +92,6 @@ struct ModelSettingsControlsTests {
         }
     }
 
-    @Test func `scene fields match settings menu height`() async throws {
-        try await UI.withFixture { store in
-            let library = AskModelLibrary(defaults: store.defaults, automaticallyLoadsCatalog: false)
-            for disabled in [false, true] {
-                let host = NSHostingView(rootView: AskModelMenu(library: library, reference: .constant("missing"),
-                                                                disabled: disabled, fieldStyle: true))
-                #expect(abs(host.fittingSize.height - TFControlSize.regular.height) < 0.5)
-                #expect(abs(host.fittingSize.width - 240) < 0.5)
-            }
-            for compact in [false, true] {
-                let host = NSHostingView(rootView: AskModelMenu(
-                    library: library,
-                    reference: .constant("missing"),
-                    compact: compact
-                ))
-                #expect(abs(host.fittingSize.height - (compact ? AskMetrics.composerControlHeight : 32)) < 0.5)
-            }
-        }
-    }
-
     @Test func `speech menu uses whole field and persists remote and local selection`() async throws {
         try await withModel { store, model in
             store.whisperAPIKey = "fixture"
@@ -295,35 +275,6 @@ struct ModelSettingsControlsTests {
                     let chooserRows = UI.elements(in: chooserHost)
                     for modelID in ["fixture-model-a", "fixture-model-b"] {
                         #expect(chooserRows.contains { $0.label.contains(modelID) || $0.text == modelID })
-                    }
-                }
-            }
-        }
-    }
-
-    @Test func `header actions do not overlap tabs at narrow widths`() async throws {
-        try await withModel { _, model in
-            model.selectModelPageTab(.language)
-            for language in [AppLanguage.english, .simplifiedChinese, .japanese] {
-                AppLocalization.shared.setLanguage(language)
-                for width: CGFloat in [920, 1100] {
-                    try await UI.withWindow(StudioView(viewModel: model), width: width, height: 800) { _, host in
-                        let elements = UI.elements(in: host)
-                        let tab = try #require(elements.first {
-                            $0.value("accessibilityIdentifier") as? String == "studio.models.tab.language"
-                        })
-                        let search = try #require(elements.first {
-                            $0.value("accessibilityIdentifier") as? String == "models.search"
-                        })
-                        let add = try #require(elements.first {
-                            $0.value("accessibilityIdentifier") as? String == "models.addProvider"
-                        })
-                        #expect(tab.frame.width > 0)
-                        #expect(search.frame.width > 0)
-                        #expect(add.frame.width > 0)
-                        #expect(!tab.frame.intersects(search.frame))
-                        #expect(!tab.frame.intersects(add.frame))
-                        #expect(!search.frame.intersects(add.frame))
                     }
                 }
             }

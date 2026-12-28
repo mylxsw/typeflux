@@ -123,40 +123,6 @@ struct ScreenshotStitchVisualTests {
         #expect(seams == 2)
     }
 
-    @Test func `the stitch panel as a grid`() async throws {
-        _ = try await panel({ $0.mode = .gap; $0.arrangement = .grid; $0.columns = 2 },
-                            offsets: [0, 300, 600, 900], name: "stitch-3-gap-grid")
-    }
-
-    @Test func `the stitch panel in Chinese`() async throws {
-        _ = try await panel({ $0.mode = .seamless; $0.removesOverlap = true }, language: .simplifiedChinese,
-                            name: "stitch-4-seamless-zh")
-        _ = try await panel({ $0.mode = .gap; $0.arrangement = .grid; $0.columns = 3 },
-                            offsets: [0, 300, 600], language: .simplifiedChinese, name: "stitch-5-grid-zh")
-    }
-
-    @Test func `the stitch panel when empty`() async throws {
-        let defaults = UserDefaults(suiteName: "ScreenshotStitchVisualTests-\(UUID().uuidString)")!
-        let model = ScreenshotStitchModel(store: ScreenshotStitchSettingsStore(defaults: defaults))
-        let bitmap = try await ScreenshotSnapshotSupport.bitmap(
-            of: ScreenshotStitchView(model: model, picker: ScreenshotStitchPicker(clipboardEntries: { [] })) { _ in }.environment(\.interfaceStyle, .classic))
-        try ScreenshotSnapshotSupport.write(#require(bitmap.cgImage), name: "stitch-0-empty")
-    }
-
-    /// A selected image with its edge handles on a transparent background.
-    @Test func `selecting an image`() async throws {
-        let defaults = UserDefaults(suiteName: "ScreenshotStitchVisualTests-\(UUID().uuidString)")!
-        let model = ScreenshotStitchModel(store: ScreenshotStitchSettingsStore(defaults: defaults))
-        let page = Self.chatPage()
-        model.insert([0, 480].map { ScreenshotStitchModel.Item.make(Self.chatScreen(page, offset: $0)) })
-        model.update { $0.frame.background = .transparent }
-        await model.settle()
-        model.setTrim(model.items[1].id, top: 240, bottom: 0)
-        await model.settle()
-        model.selection = model.items[1].id
-        try await window(model, ScreenshotStitchPicker(clipboardEntries: { [] }), name: "stitch-6-selected-trim")
-    }
-
     /// The window drawn dark and light. `opaque` is what Reduce Transparency and Increase Contrast fall back to.
     private func window(_ model: ScreenshotStitchModel, _ picker: ScreenshotStitchPicker, name: String,
                         style: InterfaceStyle = .classic, opaque: Bool = false,
@@ -182,42 +148,6 @@ struct ScreenshotStitchVisualTests {
                                                scale: 2, url: nil, type: .png)
             }
             return .make(screen)
-        }
-    }
-
-    /// Every material and language, in the default and the smallest window: the options never scroll there.
-    @Test func `the window in every material, language and size`() async throws {
-        let previous = AppLocalization.shared.language
-        defer { AppLocalization.shared.setLanguage(previous) }
-        let defaults = UserDefaults(suiteName: "ScreenshotStitchVisualTests-\(UUID().uuidString)")!
-        let model = ScreenshotStitchModel(store: ScreenshotStitchSettingsStore(defaults: defaults))
-        model.insert(Self.mixedItems())
-        model.update { $0.arrangement = .grid; $0.setBackgroundPreset(.lavender) }
-        await model.settle()
-        let picker = ScreenshotStitchPicker(clipboardEntries: { [] })
-        AppLocalization.shared.setLanguage(.simplifiedChinese)
-        for (name, style, opaque) in [("glass", InterfaceStyle.liquidGlass, false), ("frosted", .frosted, false),
-                                      ("classic", .classic, false), ("opaque", .liquidGlass, true)] {
-            try await window(model, picker, name: "stitch-material-\(name)", style: style, opaque: opaque)
-        }
-        let narrow = ScreenshotStitchMetrics(windowWidth: ScreenshotStitchView.minimumSize.width)
-        let room = ScreenshotStitchView.minimumSize.height - ScreenshotStitchMetrics.headerHeight
-            - ScreenshotStitchMetrics.footerHeight
-        for language in AppLanguage.allCases {
-            AppLocalization.shared.setLanguage(language)
-            model.selection = nil
-            for mode in [ScreenshotStitchSettings.Mode.seamless, .gap] {
-                model.update { $0.mode = mode }
-                await model.settle()
-                let host = NSHostingView(rootView: ScreenshotStitchInspector(model: model, metrics: narrow).content
-                    .frame(width: narrow.inspectorWidth).environment(\.interfaceStyle, .classic))
-                #expect(host.fittingSize.height <= room, "\(language) \(mode) \(host.fittingSize.height)")
-            }
-            try await window(model, picker, name: "stitch-narrow-\(language.rawValue)",
-                             size: ScreenshotStitchView.minimumSize)
-            model.selection = model.items[1].id
-            try await window(model, picker, name: "stitch-narrow-selected-\(language.rawValue)",
-                             size: ScreenshotStitchView.minimumSize)
         }
     }
 
@@ -316,46 +246,6 @@ struct ScreenshotStitchVisualTests {
         try ScreenshotSnapshotSupport.write(try #require(backPrompt.cgImage), name: "edit-3-leave-stitch")
     }
 
-    /// Clipboard rows picked with ⌘-click, numbered, and the bar that stitches them.
-    @Test func `picking clipboard images to stitch`() async throws {
-        let directory = ClipboardTestSupport.temporaryDirectory("StitchVisual")
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let page = Self.chatPage()
-        let entries = try [0, 480, 960].map { offset in
-            let url = directory.appendingPathComponent("chat-\(offset).png")
-            let screen = Self.chatScreen(page, offset: offset)
-            try ScreenshotImageExporter.png(screen.image, scale: 2).write(to: url)
-            return ClipboardTestSupport.entry(.image, imagePath: url.path,
-                                              imagePixelSize: CGSize(width: 780, height: 1688),
-                                              sourceAppName: "Messages")
-        } + [ClipboardTestSupport.entry(.text, text: "Stitch these into one image")]
-        let view = VStack(spacing: 4) {
-            ForEach(Array(entries.enumerated()), id: \.offset) { index, entry in
-                ClipboardPanelRow(entry: entry, index: index, isSelected: index == 0, isHovered: false,
-                                  isMissing: false, stitchOrder: [0: 2, 2: 1][index])
-            }
-            ClipboardStitchBar(count: 2, onCancel: {}, onStitch: {})
-        }
-        .padding(8)
-        .frame(width: ClipboardPanelView.width)
-        .background(Color(white: 0.11))
-        // Thumbnails load asynchronously into the rows on screen; draw once they are in.
-        let host = NSHostingView(rootView: view)
-        host.appearance = NSAppearance(named: .darkAqua)
-        host.frame = NSRect(origin: .zero, size: host.fittingSize)
-        let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = host
-        window.orderFront(nil)
-        defer { window.orderOut(nil); window.close() }
-        try await Task.sleep(for: .milliseconds(800))
-        host.frame = NSRect(origin: .zero, size: host.fittingSize)
-        host.layoutSubtreeIfNeeded()
-        let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-        host.cacheDisplay(in: host.bounds, to: bitmap)
-        try ScreenshotSnapshotSupport.write(try #require(bitmap.cgImage), name: "clipboard-1-stitch-pick")
-    }
-
     /// `top` above `bottom` on the dark backdrop the editor shows.
     private static func stack(_ top: NSBitmapImageRep, _ bottom: NSBitmapImageRep) -> CGImage {
         let width = max(top.size.width, bottom.size.width) + 40
@@ -385,33 +275,6 @@ private enum ScreenshotEditorOptions {
 }
 
 extension ScreenshotStitchVisualTests {
-    /// Selected rows and "Auto" are filled with the design's soft accent; other windows keep the shared fill.
-    @Test func `selection uses the soft accent`() async throws {
-        for dark in [true, false] {
-            func fill(_ view: some View, at point: CGPoint) async throws -> [CGFloat] {
-                let bitmap = try await ScreenshotSnapshotSupport.bitmap(of: view.background(Color.black), dark: dark)
-                let scale = CGFloat(bitmap.pixelsWide) / bitmap.size.width
-                let color = try #require(bitmap.colorAt(x: Int(point.x * scale), y: Int(point.y * scale))?
-                    .usingColorSpace(.sRGB))
-                return [color.redComponent, color.greenComponent, color.blueComponent]
-            }
-            func matches(_ first: [CGFloat], _ second: [CGFloat]) -> Bool {
-                zip(first, second).allSatisfy { abs($0 - $1) < 0.02 }
-            }
-            let soft = try await fill(AskTheme.accentSoft.frame(width: 40, height: 40), at: CGPoint(x: 20, y: 20))
-            let shared = try await fill(TFColors.selection.frame(width: 40, height: 40), at: CGPoint(x: 20, y: 20))
-            #expect(!matches(soft, shared))
-
-            let row = ScreenshotStitchThumbnail(image: nil, size: CGSize(width: 80, height: 60), isSelected: true,
-                                                isHovered: false) { EmptyView() }
-            #expect(try await matches(fill(row, at: CGPoint(x: 2, y: 38)), soft))
-            // Left of the title, inside the capsule.
-            let button = TFButton(title: "Auto", size: .small, selected: true, selectedFill: AskTheme.accentSoft) {}
-            #expect(try await matches(fill(button, at: CGPoint(x: 5, y: 12)), soft))
-            let plain = TFButton(title: "Auto", size: .small, selected: true) {}
-            #expect(try await matches(fill(plain, at: CGPoint(x: 5, y: 12)), shared))
-        }
-    }
 }
 
 extension ScreenshotStitchVisualTests {

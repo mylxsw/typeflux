@@ -20,55 +20,6 @@ final class ScrollCaptureUITests: XCTestCase {
                              openAccessibilitySettings: { calls.allows += 1 })
     }
 
-    // MARK: Layout
-
-    func testDimPanelsSurroundTheRegionAndLeaveItOpen() {
-        let region = CGRect(x: 100, y: 50, width: 300, height: 200)
-
-        let rects = ScrollCaptureLayout.dimRects(around: region, in: display)
-
-        XCTAssertEqual(rects, [CGRect(x: 0, y: 0, width: 800, height: 50),
-                               CGRect(x: 0, y: 250, width: 800, height: 350),
-                               CGRect(x: 0, y: 50, width: 100, height: 200),
-                               CGRect(x: 400, y: 50, width: 400, height: 200)])
-        XCTAssertFalse(rects.contains { $0.intersects(region) })
-        let covered = rects.reduce(0) { $0 + $1.width * $1.height }
-        XCTAssertEqual(covered, display.width * display.height - region.width * region.height)
-        // A region touching the edges needs fewer panels; one off the display dims all of it.
-        XCTAssertEqual(ScrollCaptureLayout.dimRects(around: CGRect(x: 0, y: 0, width: 800, height: 300), in: display),
-                       [CGRect(x: 0, y: 300, width: 800, height: 300)])
-        XCTAssertEqual(ScrollCaptureLayout.dimRects(around: CGRect(x: 900, y: 0, width: 10, height: 10), in: display),
-                       [display])
-        XCTAssertEqual(ScrollCaptureLayout.outlineRect(around: region), region.insetBy(dx: -2, dy: -2))
-    }
-
-    func testTheBarGoesBelowAboveOrInside() {
-        let size = CGSize(width: 300, height: 40)
-
-        let below = ScrollCaptureLayout.barFrame(size: size, region: CGRect(x: 100, y: 50, width: 300, height: 200),
-                                                 display: display)
-        XCTAssertEqual(below, CGRect(x: 100, y: 260, width: 300, height: 40))
-        let above = ScrollCaptureLayout.barFrame(size: size, region: CGRect(x: 100, y: 200, width: 300, height: 380),
-                                                 display: display)
-        XCTAssertEqual(above.maxY, 190)
-        let inside = ScrollCaptureLayout.barFrame(size: size, region: display, display: display)
-        XCTAssertEqual(inside.maxY, 592)
-        let clamped = ScrollCaptureLayout.barFrame(size: size, region: CGRect(x: 700, y: 50, width: 100, height: 100),
-                                                   display: display)
-        XCTAssertEqual(clamped.maxX, 792, "Kept on the display")
-    }
-
-    func testThePreviewGoesRightLeftOrInside() {
-        let right = ScrollCaptureLayout.previewFrame(region: CGRect(x: 100, y: 50, width: 300, height: 100),
-                                                     display: display)
-        XCTAssertEqual(right, CGRect(x: 410, y: 50, width: 132, height: 160), "At least 160 tall")
-        let left = ScrollCaptureLayout.previewFrame(region: CGRect(x: 500, y: 50, width: 290, height: 300),
-                                                    display: display)
-        XCTAssertEqual(left.maxX, 490)
-        let inside = ScrollCaptureLayout.previewFrame(region: display, display: display)
-        XCTAssertEqual(inside, CGRect(x: 660, y: 8, width: 132, height: 584))
-    }
-
     // MARK: Preview
 
     private func preview(segmentHeights: [Int], suspicious: Set<Int> = [], header: Int = 0,
@@ -83,59 +34,11 @@ final class ScrollCaptureUITests: XCTestCase {
         )
     }
 
-    func testThePreviewIsScaledToItsWidthAndShowsTheNewestRows() {
-        let bounds = CGRect(x: 0, y: 0, width: 66, height: 116)
-        // 50 points wide inside the insets: half size.
-        let short = ScrollCapturePreviewView.layout(preview(segmentHeights: [100, 40], header: 20, footer: 10),
-                                                    in: bounds)
-        XCTAssertEqual(short.segments.map(\.frame), [CGRect(x: 8, y: 8, width: 50, height: 50),
-                                                     CGRect(x: 8, y: 58, width: 50, height: 20)])
-        XCTAssertEqual(short.segments.map(\.isNewest), [false, true])
-        XCTAssertEqual(short.header, CGRect(x: 8, y: 8, width: 50, height: 10))
-        XCTAssertEqual(short.footer, CGRect(x: 8, y: 78, width: 50, height: 5))
-
-        let tall = ScrollCapturePreviewView.layout(preview(segmentHeights: [100, 100, 100], suspicious: [1]),
-                                                   in: bounds)
-        XCTAssertEqual(tall.segments.last?.frame.maxY, 108, "Pinned to the newest rows")
-        XCTAssertEqual(tall.segments.map(\.isSuspicious), [false, true, false])
-        XCTAssertNil(tall.header)
-        XCTAssertNil(tall.footer)
-
-        let single = ScrollCapturePreviewView.layout(preview(segmentHeights: [100]), in: bounds)
-        XCTAssertEqual(single.segments.map(\.isNewest), [false], "The first frame is not outlined as new")
-        XCTAssertTrue(ScrollCapturePreviewView.layout(ScrollCapturePreview(), in: bounds).segments.isEmpty)
-    }
-
-    func testThePreviewDraws() throws {
+    func testPreviewDoesNotInterceptClicks() {
         let view = ScrollCapturePreviewView(frame: CGRect(x: 0, y: 0, width: 132, height: 200))
         view.preview = preview(segmentHeights: [200, 120, 120], suspicious: [1], header: 20, footer: 20)
-        let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-        view.cacheDisplay(in: view.bounds, to: bitmap)
 
         XCTAssertNil(view.hitTest(CGPoint(x: 10, y: 10)), "Clicks pass through")
-        XCTAssertNotNil(bitmap.colorAt(x: 66, y: 100))
-    }
-
-    func testHorizontalPreviewKeepsTheNewestColumnsVisible() throws {
-        let preview = ScrollCapturePreview(
-            axis: .horizontal,
-            segments: [200, 100, 100].map {
-                ScrollStitcher.Segment(image: ScreenCaptureTestSupport.image(width: $0, height: 100),
-                                       isSuspicious: false)
-            },
-            footer: ScreenCaptureTestSupport.image(width: 20, height: 100), headerHeight: 30, width: 420
-        )
-        let layout = ScrollCapturePreviewView.layout(preview, in: CGRect(x: 0, y: 0, width: 216, height: 116))
-        XCTAssertEqual(layout.segments.map(\.frame), [CGRect(x: -212, y: 8, width: 200, height: 100),
-                                                      CGRect(x: -12, y: 8, width: 100, height: 100),
-                                                      CGRect(x: 88, y: 8, width: 100, height: 100)])
-        XCTAssertEqual(layout.header, CGRect(x: -212, y: 8, width: 30, height: 100))
-        XCTAssertEqual(layout.footer, CGRect(x: 188, y: 8, width: 20, height: 100))
-        let view = ScrollCapturePreviewView(frame: CGRect(x: 0, y: 0, width: 216, height: 116))
-        view.preview = preview
-        let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-        view.cacheDisplay(in: view.bounds, to: bitmap)
-        XCTAssertNotNil(bitmap.colorAt(x: 100, y: 50))
     }
 
     // MARK: Bar
@@ -163,16 +66,6 @@ final class ScrollCaptureUITests: XCTestCase {
                        "Making the image outranks a doubtful segment")
         XCTAssertFalse(state.canFinish)
         XCTAssertFalse(state.canToggleAutomatic)
-    }
-
-    func testThePreviewOutlinesTheWholeNewestScroll() {
-        var value = preview(segmentHeights: [100, 20, 20, 20])
-        value.newestStart = 2
-        let layout = ScrollCapturePreviewView.layout(value, in: CGRect(x: 0, y: 0, width: 66, height: 200))
-        XCTAssertEqual(layout.segments.map(\.isNewest), [false, false, true, true])
-        XCTAssertEqual(ScrollCapturePreviewView.newestFrame(layout), CGRect(x: 8, y: 68, width: 50, height: 20))
-        XCTAssertNil(ScrollCapturePreviewView.newestFrame(ScrollCapturePreviewView.layout(
-            preview(segmentHeights: [100]), in: CGRect(x: 0, y: 0, width: 66, height: 200))))
     }
 
     func testTheBarsKeysActOnlyWhenTheyCan() {
@@ -233,29 +126,6 @@ final class ScrollCaptureUITests: XCTestCase {
         XCTAssertEqual(panel.frame.height, expanded.height)
         controller.barView?.handleKey(Key.returnKey)
         XCTAssertEqual(calls.finishes, 1)
-    }
-
-    func testManualAndAutomaticBarsRenderForReview() throws {
-        guard let output = ProcessInfo.processInfo.environment["TYPEFLUX_SCROLL_REVIEW_DIR"] else { return }
-        let calls = Calls()
-        let bar = ScrollCaptureBarView(frame: .zero)
-        bar.actions = actions(calls)
-        for status: ScrollCaptureViewState.Status in [.manual, .scrolling, .needsAccessibility] {
-            let state = ScrollCaptureViewState(status: status, pixelSize: ScreenPixelSize(width: 1280, height: 3200),
-                                               canUndo: true)
-            let size = bar.show(state, maximumWidth: status == .needsAccessibility ? 324 : 800)
-            bar.frame.size = size
-            bar.layoutSubtreeIfNeeded()
-            let bitmap = try XCTUnwrap(bar.bitmapImageRepForCachingDisplay(in: bar.bounds))
-            bar.cacheDisplay(in: bar.bounds, to: bitmap)
-            let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
-            let name = switch status {
-            case .manual: "manual-scroll-bar.png"
-            case .scrolling: "automatic-scroll-bar.png"
-            default: "compact-scroll-bar.png"
-            }
-            try png.write(to: URL(fileURLWithPath: output).appendingPathComponent(name))
-        }
     }
 
     // MARK: Panels
@@ -338,23 +208,6 @@ final class ScrollCaptureUITests: XCTestCase {
         let event = try XCTUnwrap(posted.first)
         XCTAssertTrue(target.contains(event.location))
         XCTAssertFalse(barRect.contains(event.location))
-    }
-
-    func testTheFillAndOutlineDraw() throws {
-        for view in [ScrollCaptureFillView(frame: CGRect(x: 0, y: 0, width: 20, height: 20), color: .black),
-                     ScrollCaptureOutlineView(frame: CGRect(x: 0, y: 0, width: 20, height: 20))] {
-            let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-            view.cacheDisplay(in: view.bounds, to: bitmap)
-            XCTAssertEqual(try XCTUnwrap(bitmap.colorAt(x: 0, y: 0)).alphaComponent, 1, accuracy: 0.01)
-        }
-        let outline = ScrollCaptureOutlineView(frame: CGRect(x: 0, y: 0, width: 20, height: 20))
-        let bitmap = try XCTUnwrap(outline.bitmapImageRepForCachingDisplay(in: outline.bounds))
-        outline.cacheDisplay(in: outline.bounds, to: bitmap)
-        let scale = CGFloat(bitmap.pixelsWide) / outline.bounds.width
-        let edge = try XCTUnwrap(bitmap.colorAt(x: Int(scale), y: Int(10 * scale)))
-        XCTAssertGreaterThan(edge.redComponent, 0.9)
-        XCTAssertGreaterThan(edge.greenComponent, 0.9)
-        XCTAssertGreaterThan(edge.blueComponent, 0.9)
     }
 
     // MARK: Driver

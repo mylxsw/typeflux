@@ -134,10 +134,5 @@ struct CaptureSettingsTests {
         hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
         let data = try #require(bitmap.representation(using: .png, properties: [:]))
         #expect(data.count > 20000, "\(name) rendered blank")
-        if let directory = ProcessInfo.processInfo.environment["TYPEFLUX_LAUNCHER_SNAPSHOTS"] {
-            let url = URL(fileURLWithPath: directory)
-            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-            try data.write(to: url.appendingPathComponent("\(name).png"))
-        }
     }
 }

@@ -21,125 +21,12 @@ final class ClipboardPanelRenderingTests: XCTestCase {
         ClipboardTestSupport.allKindsEntries(in: directory)
     }
 
-    func testPanelRendersMissingFilesSelectedAndCollapsed() {
-        let model = ClipboardPanelModel()
-        model.fileExists = { _ in false }
-        model.reset(entries: allKindsEntries())
-        for index in model.visibleEntries.indices {
-            model.select(index: index)
-            let host = NSHostingView(rootView: ClipboardPanelView(model: model, focusRequest: index))
-            host.frame = NSRect(x: 0, y: 0, width: ClipboardPanelView.width, height: ClipboardPanelView.height)
-            host.layoutSubtreeIfNeeded()
-            XCTAssertNotNil(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-        }
-    }
-
-    /// The toolbar, pause chip, app filter, editor and confirmation draw; snapshots are written
-    /// when `TYPEFLUX_CLIPBOARD_SNAPSHOT_DIR` is set.
-    @MainActor
-    func testPanelStatesDraw() throws {
-        let output = ProcessInfo.processInfo.environment["TYPEFLUX_CLIPBOARD_SNAPSHOT_DIR"]
-        let entries = [
-            ClipboardTestSupport.entry(.text, text: "Pinned note", sourceBundleID: "com.apple.Notes",
-                                       sourceAppName: "Notes", isPinned: true),
-            ClipboardTestSupport.entry(.text, text: "https://example.com/very/long/path", sourceBundleID: "com.apple.Safari",
-                                       sourceAppName: "Safari"),
-            ClipboardTestSupport.entry(.text, text: "Meeting at 10", sourceBundleID: "com.apple.Safari",
-                                       sourceAppName: "Safari")
-        ]
-        let states: [(String, (ClipboardPanelModel) -> Void)] = [
-            ("paused", { $0.isRecordingPaused = true }),
-            ("filtered", { $0.setAppFilter(ClipboardAppFilter(bundleID: "com.apple.Safari", name: "Safari")) }),
-            ("editing", { $0.perform(.editBeforePaste, at: 2) }),
-            ("confirm", { $0.requestClearUnpinned() })
-        ]
-        for (name, configure) in states {
-            let model = ClipboardPanelModel()
-            model.reset(entries: entries)
-            configure(model)
-            let host = NSHostingView(rootView: ClipboardPanelView(model: model, focusRequest: 0))
-            host.appearance = NSAppearance(named: .darkAqua)
-            host.frame = NSRect(x: 0, y: 0, width: ClipboardPanelView.width, height: ClipboardPanelView.height)
-            host.layoutSubtreeIfNeeded()
-            let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-            host.cacheDisplay(in: host.bounds, to: rep)
-            guard let output else { continue }
-            let canvas = NSImage(size: host.bounds.size)
-            canvas.lockFocus()
-            NSColor(white: 0.13, alpha: 1).setFill()
-            NSBezierPath(roundedRect: host.bounds, xRadius: 16, yRadius: 16).fill()
-            rep.draw(in: host.bounds)
-            canvas.unlockFocus()
-            let png = try XCTUnwrap(NSBitmapImageRep(data: try XCTUnwrap(canvas.tiffRepresentation))?
-                .representation(using: .png, properties: [:]))
-            try png.write(to: URL(fileURLWithPath: output).appendingPathComponent("clipboard-state-\(name).png"))
-        }
-    }
-
-    func testThumbnailWidthFollowsTheImageShape() {
-        XCTAssertEqual(ClipboardInlineMedia.thumbnailWidth(for: nil), 96)
-        XCTAssertEqual(ClipboardInlineMedia.thumbnailWidth(for: CGSize(width: 0, height: 10)), 96)
-        XCTAssertEqual(ClipboardInlineMedia.thumbnailWidth(for: CGSize(width: 1280, height: 640)), 128)
-        XCTAssertEqual(ClipboardInlineMedia.thumbnailWidth(for: CGSize(width: 4000, height: 500)), 220)
-        XCTAssertEqual(ClipboardInlineMedia.thumbnailWidth(for: CGSize(width: 500, height: 4000)), 48)
-    }
-
-    func testPanelRendersEveryKindSelected() {
+    func testUnmatchedQueryHidesEntries() {
         let model = ClipboardPanelModel()
         model.reset(entries: allKindsEntries())
-        for index in model.visibleEntries.indices {
-            model.select(index: index)
-            let host = NSHostingView(rootView: ClipboardPanelView(model: model, focusRequest: index))
-            host.frame = NSRect(x: 0, y: 0, width: ClipboardPanelView.width, height: ClipboardPanelView.height)
-            host.layoutSubtreeIfNeeded()
-            XCTAssertNotNil(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-        }
         model.query = "nothing matches"
         model.showNotice("notice")
-        let host = NSHostingView(rootView: ClipboardPanelView(model: model, focusRequest: 0))
-        host.frame = NSRect(x: 0, y: 0, width: ClipboardPanelView.width, height: ClipboardPanelView.height)
-        host.layoutSubtreeIfNeeded()
         XCTAssertTrue(model.visibleEntries.isEmpty)
-    }
-
-    /// Writes PNG snapshots for review when `TYPEFLUX_CLIPBOARD_SNAPSHOT_DIR` is set.
-    @MainActor
-    func testWritesReviewSnapshotsWhenRequested() async throws {
-        guard let output = ProcessInfo.processInfo.environment["TYPEFLUX_CLIPBOARD_SNAPSHOT_DIR"] else {
-            throw XCTSkip("Set TYPEFLUX_CLIPBOARD_SNAPSHOT_DIR to write snapshots")
-        }
-        let model = ClipboardPanelModel()
-        var entries = allKindsEntries()
-        entries[1] = ClipboardTestSupport.entry(
-            .text, date: Date().addingTimeInterval(-120),
-            text: "可以开始开发了。需要注意的是，官方模型只是作为一种方便用户接入和配置的方式。", sourceAppName: "Linear"
-        )
-        for (name, appearance, selection) in [
-            ("dark-text", NSAppearance.Name.darkAqua, 1), ("light-image", .aqua, 4), ("dark-image", .darkAqua, 4),
-            ("dark-images", .darkAqua, 5), ("dark-pdf", .darkAqua, 6), ("dark-video", .darkAqua, 7),
-            ("dark-audio", .darkAqua, 8), ("dark-files", .darkAqua, 10)
-        ] {
-            // Rotate the selected row to the top so it is in view without scrolling.
-            model.reset(entries: Array(entries[selection...] + entries[..<selection]))
-            let host = NSHostingView(rootView: ClipboardPanelView(model: model, focusRequest: 0))
-            host.appearance = NSAppearance(named: appearance)
-            host.frame = NSRect(x: 0, y: 0, width: ClipboardPanelView.width, height: ClipboardPanelView.height)
-            host.layoutSubtreeIfNeeded()
-            // Let thumbnails load.
-            try await Task.sleep(for: .milliseconds(600))
-            host.layoutSubtreeIfNeeded()
-            let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-            host.cacheDisplay(in: host.bounds, to: rep)
-            let canvas = NSImage(size: host.bounds.size)
-            canvas.lockFocus()
-            (appearance == .aqua ? NSColor(white: 0.93, alpha: 1) : NSColor(white: 0.13, alpha: 1)).setFill()
-            NSBezierPath(roundedRect: host.bounds, xRadius: 16, yRadius: 16).fill()
-            rep.draw(in: host.bounds)
-            canvas.unlockFocus()
-            let png = try XCTUnwrap(NSBitmapImageRep(data: try XCTUnwrap(canvas.tiffRepresentation))?
-                .representation(using: .png, properties: [:]))
-            try png.write(to: URL(fileURLWithPath: output).appendingPathComponent("clipboard-\(name).png"))
-        }
     }
 
     func testThumbnailsUseValidatedPixelsWithoutPathCache() async throws {

@@ -141,25 +141,6 @@ struct OnboardingComponentTests {
         }
     }
 
-    @Test func `native window captures include the actual traffic lights`() async throws {
-        try await UI.withFixture { settings in
-            for language in [AppLanguage.english, .simplifiedChinese] {
-                settings.appLanguage = language
-                AppLocalization.shared.setLanguage(language)
-                for appearance in [AppearanceMode.light, .dark] {
-                    settings.appearanceMode = appearance
-                    let controller = OnboardingWindowController()
-                    controller.show(settingsStore: settings, onComplete: {})
-                    let window = try #require(controller.window)
-                    defer { window.close() }
-                    let frame = try #require(window.contentView?.superview)
-                    try await Task.sleep(for: .milliseconds(200))
-                    #expect(window.standardWindowButton(.closeButton)?.isHidden == false)
-                    try UI.snapshot(frame, name: "native-window-\(language.rawValue)-\(appearance.rawValue)")
-                }
-            }
-        }
-    }
 }
 
 extension OnboardingComponentTests {

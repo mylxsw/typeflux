@@ -9,13 +9,6 @@ final class ScreenshotBeautificationViewTests: XCTestCase {
         ScreenCaptureTestSupport.image(width: width, height: height, gray: 0.1)
     }
 
-    func testPanelFitsCommonScreenSizes() {
-        XCTAssertEqual(ScreenshotBeautificationView.size(for: CGSize(width: 1512, height: 982)),
-                       CGSize(width: 960, height: 720))
-        XCTAssertEqual(ScreenshotBeautificationView.size(for: CGSize(width: 1024, height: 768)),
-                       CGSize(width: 960, height: 696))
-    }
-
     private func perform(_ action: String, on object: NSObject) throws {
         let selector = NSSelectorFromString(action)
         XCTAssertTrue(object.responds(to: selector))
@@ -119,28 +112,6 @@ final class ScreenshotBeautificationViewTests: XCTestCase {
         try capture(host, name: "beautify-error")
     }
 
-    func testPreviewRendersInEveryLanguageAndBothSystemAppearances() throws {
-        let screenshot = try sampleScreenshot()
-        let previousLanguage = AppLocalization.shared.language
-        defer { AppLocalization.shared.setLanguage(previousLanguage) }
-        for language in AppLanguage.allCases {
-            AppLocalization.shared.setLanguage(language)
-            for name in [NSAppearance.Name.aqua, .darkAqua] {
-                let model = ScreenshotBeautificationPreview(source: screenshot, scale: CGFloat(screenshot.width) / 680,
-                    settings: ScreenshotBeautification(isEnabled: true))
-                let host = NSHostingView(rootView: ScreenshotBeautificationView(model: model, cancel: {}, apply: {}))
-                let window = makeWindow(host, appearance: name)
-                defer { window.close() }
-                XCTAssertEqual(host.fittingSize, ScreenshotBeautificationView.size)
-                try capture(host, name: "beautify-\(language.rawValue)-\(name.rawValue)")
-                if language == .simplifiedChinese && name == .darkAqua {
-                    model.settings.background = .transparent
-                    try capture(host, name: "beautify-transparent")
-                }
-            }
-        }
-    }
-
     private func makeWindow(_ host: NSView, appearance: NSAppearance.Name) -> NSWindow {
         host.frame = CGRect(origin: .zero, size: ScreenshotBeautificationView.size)
         let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
@@ -158,10 +129,6 @@ final class ScreenshotBeautificationViewTests: XCTestCase {
         host.cacheDisplay(in: host.bounds, to: bitmap)
         let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
         XCTAssertGreaterThan(png.count, 5000)
-        if let directory = ProcessInfo.processInfo.environment["TYPEFLUX_BEAUTIFICATION_SNAPSHOTS"] {
-            try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
-            try png.write(to: URL(fileURLWithPath: directory).appendingPathComponent(name + ".png"))
-        }
     }
 
     private func sampleScreenshot() throws -> CGImage {

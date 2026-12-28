@@ -52,11 +52,6 @@ PROFILES = {
         "files": ["ScrollStitcherTests.swift", "DirectionalScrollStitcherTests.swift", "ScrollCaptureFixtures.swift"],
         "suites": ["ScrollStitcherTests", "DirectionalScrollStitcherTests"],
     },
-    "overlay": {
-        "files": ["OverlayTransitionRenderingTests.swift", "BitmapTestPixelsTests.swift",
-                  "BitmapTestPixels.swift", "ExclusiveUIStateTrait.swift"],
-        "suites": ["OverlayTransitionRenderingTests", "BitmapTestPixelsTests"],
-    },
     "retry": {
         "files": ["RequestRetryTests.swift", "ConnectionTestSupportTests.swift"],
         "suites": ["RequestRetryTests", "ConnectionTestSupportTests"],

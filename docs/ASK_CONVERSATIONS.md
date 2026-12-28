@@ -624,18 +624,15 @@ The ⌥Space launcher's suggestion list was added in the fidelity pass below.
 
 Pure logic lives in `AskPaletteState`, `AskRunTone`, `AskSendControl`,
 `AskPresentation.historyTimeLabel` and `AskAttachmentStrip` and is covered by
-`AskLiquidGlassRedesignTests`; `renderSearchPalette` captures the palette.
+`AskLiquidGlassRedesignTests`.
 Snapshots: `docs/images/ask-liquid-glass-*.png` (captured with the opaque
 fallback material, since system glass cannot be cached offscreen).
 
 ### Fidelity pass (GUL-159, round 2)
 
 Every surface was compared against the design board rendered at the same
-1180 × 760 window size, using real on-screen captures with system Liquid Glass
-(`AskLivePreviewHarness`, opt-in with `TYPEFLUX_ASK_LIVE_PREVIEW=<seconds>`;
-scenes `chat`, `chat-top`, `empty`, `palette`, `approval`, `model-menu`,
-`reason-menu`, `launcher`; `TYPEFLUX_ASK_LIVE_APPEARANCE=light`). Side-by-side
-sheets: `docs/images/ask-liquid-glass-compare-*.png`.
+1180 × 760 window size using real on-screen Liquid Glass captures. The
+side-by-side sheets are in `docs/images/ask-liquid-glass-compare-*.png`.
 
 - Window: frosted glass over the desktop (`AskWindowBackdrop`: behind-window
   blur under the app's own tint at 78% dark / 72% light); the board's colourful

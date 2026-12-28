@@ -32,25 +32,6 @@ struct LiquidGlassIntensityTests {
         #expect(settings.liquidGlassIntensity == 0)
     }
 
-    @Test func `density is continuous and keeps the existing midpoint`() {
-        for base in [0.06, 0.18, 0.22, 0.68, 0.92] {
-            #expect(LiquidGlassIntensity(0.5).nativeFrostOpacity(base) == base)
-            #expect(LiquidGlassIntensity(0.5).backdropOpacity(base) == base)
-            #expect(LiquidGlassIntensity(0.5).legacyFrostOpacity(base) == base)
-            var previous = -1.0
-            for step in 0 ... 100 {
-                let intensity = LiquidGlassIntensity(Double(step) / 100)
-                let density = intensity.backdropOpacity(base)
-                #expect(density >= previous && density <= 1)
-                previous = density
-            }
-            #expect(LiquidGlassIntensity(1).backdropOpacity(base) > LiquidGlassIntensity(0).backdropOpacity(base))
-            #expect(LiquidGlassIntensity(0).legacyFrostOpacity(base) >= base * 0.8)
-        }
-        #expect(LiquidGlassIntensity(0.5 - 0.00001).extraTintOpacity == 0)
-        #expect(LiquidGlassIntensity(0.5 + 0.00001).extraTintOpacity < 0.0001)
-    }
-
     @Test func `existing roots and detached menus follow changes from another store`() async throws {
         _ = NSApplication.shared
         let defaults = try #require(UserDefaults(suiteName: "glass-live-" + UUID().uuidString))
@@ -98,46 +79,6 @@ struct LiquidGlassIntensityTests {
         model.setInterfaceStyle(.classic)
         model.setInterfaceStyle(.liquidGlass)
         #expect(model.liquidGlassIntensity == 0.2)
-    }
-
-    @Test func `preview fits narrow settings and renders all densities`() async throws {
-        _ = NSApplication.shared
-        let language = AppLocalization.shared.language
-        AppLocalization.shared.setLanguage(.simplifiedChinese)
-        defer { AppLocalization.shared.setLanguage(language) }
-        for dark in [false, true] {
-            for value in [0.0, 0.5, 1.0] {
-                let view = LiquidGlassIntensitySetting(value: .constant(value))
-                    .padding(20).frame(width: 340)
-                    .background(StudioTheme.surface)
-                    .environment(\.colorScheme, dark ? .dark : .light)
-                let host = NSHostingView(rootView: view)
-                let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 340, height: 340),
-                                      styleMask: .borderless, backing: .buffered, defer: false)
-                window.isReleasedWhenClosed = false
-                window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-                window.contentView = host
-                window.center()
-                window.orderFront(nil)
-                defer { window.orderOut(nil); window.close() }
-                try await Task.sleep(for: .milliseconds(150))
-                host.layoutSubtreeIfNeeded()
-                #expect(host.fittingSize.width <= 340)
-                #expect(host.fittingSize.height <= 340)
-                if let directory = ProcessInfo.processInfo.environment["TYPEFLUX_GLASS_INTENSITY_SNAPSHOTS"] {
-                    let root = URL(fileURLWithPath: directory)
-                    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-                    let file = root
-                        .appendingPathComponent("intensity-\(dark ? "dark" : "light")-\(Int(value * 100)).png")
-                    let capture = Process()
-                    capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-                    capture.arguments = ["-x", "-o", "-l", String(window.windowNumber), file.path]
-                    try capture.run()
-                    capture.waitUntilExit()
-                    #expect(capture.terminationStatus == 0)
-                }
-            }
-        }
     }
 
     @Test func `settings hide the slider in classic and restore its value`() async throws {

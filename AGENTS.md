@@ -11,10 +11,10 @@ Use the package manifest in `Package.swift` as the source of truth.
 - `swift build`: compile the app target.
 - `make test SUITE="LLMRouterTests"` or `make test FILTER="LLMRouterTests/testMethod"`: run an explicit focused scope at final validation.
 - `make test-plan SUITE="LLMRouterTests"`: build/discover and preview the scope without executing tests.
-- `make test-unit`, `make test-integration`, or `make test-ui`: explicitly select a broader resource group when the change warrants it; see `docs/TESTING.md`.
+- `make test-unit` or `make test-integration`: explicitly select a broader resource group when the change warrants it; see `docs/TESTING.md`.
 - `make test-full REASON="..."`: explicitly request full validation after announcing why it is needed. Never run unfiltered `swift test` proactively.
 - `make test-groups`: audit discovery and inspect group membership. `make test-scripts` validates Python development scripts.
-- `make test-screen-capture`: opt in to real desktop capture, with screen recording permission. Run it when changing native capture behavior; ordinary UI tests cover synthetic window policies.
+- `make test-screen-capture`: opt in to real desktop capture, with screen recording permission. Run it when changing native capture behavior; the integration group covers synthetic window policies.
 - `scripts/setup_dev_cert.sh` **(run once)**: create a local self-signed code-signing identity ("Typeflux Dev") in a dedicated passwordless keychain. Required for stable macOS privacy permission grants (microphone, accessibility) across rebuilds.
 - `make run`: build, bundle, and launch `~/Applications/Typeflux Dev.app`.
 - `make dev`: launch the dev app with terminal logs attached.
@@ -44,13 +44,13 @@ Measure from task start, including queue and build time. At the checkpoint or ea
 Apply these execution rules whenever tests are required, across the entire requested task:
 
 - Finish all requested implementation and self-review first, then perform one focused validation pass. Do not execute tests after each edit or subtask. Builds, discovery and `--plan` do not execute tests. A requested performance investigation may use a declared before/after comparison of the same focused scope.
-- Choose suites/methods for every changed behavior, its directly affected callers and shared dependencies. Explain that mapping in the delivery. Resource groups are inventory aids, not automatic change-impact analysis; do not choose all UI tests for a single UI change.
+- Choose suites/methods for every changed behavior, its directly affected callers and shared dependencies. Explain that mapping in the delivery. Resource groups are inventory aids, not automatic change-impact analysis; choose only the suites relevant to the changed behavior.
 - Use `make test SUITE="SuiteA SuiteB"`, `make test FILTER="regex"`, or repeated `--suite`/`--filter` options on `scripts/test_groups.py`. An empty or unmatched scope is an error, never a fallback to all tests.
 - Do not proactively run full tests, full coverage or full UI/iOS validation. If full validation is warranted by a cross-cutting change or requested by the user, state the reason and scope before execution, then use `make test-full REASON="..."` or `make coverage-full REASON="..."`. A passing focused scope is sufficient for an ordinary PR; full validation is not a default PR gate.
 - If validation fails, fix the cause and retry only failed methods or the smallest containing suite. For build/runner failures, retry the same focused command. Never retry the full suite to fix a failure.
 - Coverage replaces the plain test pass for the same scope; do not run both. Report changed-code coverage separately from project-wide coverage.
 - Use audited parallel phases from the runner. Unknown suites and shared UI/localization tests remain serial. Do not launch simultaneous local SwiftPM/UI runs against the same build directory or desktop. Review isolation when adding or changing a registered parallel suite, including its helpers and called production code.
-- Use the normal runner first: it verifies reusable build/discovery metadata, never cached passing results. Known calculator, scroll, overlay and retry suites automatically use reviewed compact source closures. For method retries, retain the original `--profile`; use `--rebuild` to refresh metadata or `--swiftpm` for compatibility. Update a profile when its fixture dependencies change.
+- Use the normal runner first: it verifies reusable build/discovery metadata, never cached passing results. Known calculator, scroll and retry suites automatically use reviewed compact source closures. For method retries, retain the original `--profile`; use `--rebuild` to refresh metadata or `--swiftpm` for compatibility. Update a profile when its fixture dependencies change.
 - Report total command wall time, including preparation, discovery, runner startup and execution; phase timings alone are insufficient. Separate first use/rebuild from verified cache hits, and report failed-test retries and unverified behavior honestly.
 
 ## Commit & Pull Request Guidelines

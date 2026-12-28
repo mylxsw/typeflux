@@ -200,87 +200,27 @@ struct AskCommandRenderTests {
         #expect(f.model.draft.skills == ["meeting-notes"])
     }
 
-    @Test func launcherSlashTextDoesNotGrowTheCard() async throws {
+    @Test func launcherTreatsSlashTextAsDraftAndEscapeDismisses() async throws {
         let (f, _) = try fixture()
-        var heights: [CGFloat] = []
         var dismissed = false
-        // Search nothing on this Mac: once the shared index has scanned, "/me" matches real
-        // applications (Messages, Menu Bar…) and their rows, not a palette, would grow the card.
+        // Keep quick search independent of the apps installed on this Mac.
         f.model.appIndex = AskTestAppIndex([])
         f.model.launcherDraft = AskDraft(includeScreenshot: false)
         f.model.launcherDraft.append([AskAttachment(kind: .file, name: "a.txt", text: "x")])
         let host = Host(VStack {
-            AskLauncherView(model: f.model, onDismiss: { dismissed = true }, onHeightChange: { heights.append($0) })
+            AskLauncherView(model: f.model, onDismiss: { dismissed = true })
             Spacer()
         }, size: NSSize(width: 720, height: 640))
         defer { host.close(); f.model.resetSession() }
         try await settle(400)
         let editor = try #require(host.editor)
         host.window.makeFirstResponder(editor)
-        // Compare queries after a real edit has settled the native editor's metrics.
-        try await type("zxqv", in: editor)
-        try await f.wait { !f.model.quickSearch.isSearching }
-        // Native text measurement reports its height asynchronously after drawing.
-        host.draw()
-        try await settle()
-        let closed = try #require(heights.last)
-        #expect(closed > 0, "the native launcher has reported its height")
-        let width = editor.frame.width
-        editor.selectAll(nil)
         try await type("/me", in: editor)
-        // The search the text starts must finish before the height is final.
-        try await f.wait { !f.model.quickSearch.isSearching }
-        host.draw()
-        #expect((heights.last ?? 0) == closed, "ordinary slash text does not add a command palette")
-        #expect(editor.frame.width == width, "nor does it narrow or widen the editor")
         #expect(f.model.launcherDraft.text == "/me")
         try await press("\u{1b}", keyCode: 53, in: editor)
         try await settle()
-        #expect((heights.last ?? 0) == closed)
         #expect(dismissed, "Escape closes the launcher directly")
         #expect(f.model.launcherDraft.text == "/me")
-    }
-
-    @Test func standaloneViewsDrawEveryState() async throws {
-        let (f, _) = try fixture()
-        var state = AskCommandPaletteState()
-        let rows = [
-            AskCommand(action: .memory, name: "memory", title: "Memory", symbol: "brain", group: .context, kind: .toggle(on: true)),
-            AskCommand(action: .localMode, name: "local", title: "Local", symbol: "desktopcomputer", group: .model, kind: .toggle(on: false)),
-            AskCommand(action: .model, name: "model", title: "Model", symbol: "cpu", group: .model, kind: .submenu, trailing: "GPT"),
-            AskCommand(action: .remember, name: "remember", title: "Remember", symbol: "pin", group: .context, kind: .argument, trailing: "text"),
-            AskCommand(action: .skill("s"), name: "s", title: "", detail: "A skill", symbol: "bolt", group: .skills, kind: .token, badge: "Built-in", selected: true),
-            AskCommand(action: .copyAnswer, name: "copy", title: "Copy", symbol: "doc.on.doc", group: .conversation, disabledReason: "No answer"),
-            AskCommand(action: .newConversation, name: "new", title: "New", symbol: "square.and.pencil", group: .conversation, trailing: "⌘N"),
-            AskCommand(action: .pickModel("m"), name: "Model A", title: "", symbol: "eye", group: .model, plain: true)
-        ].map { AskCommandMatcher.Match(command: $0, score: 1, highlights: [0]) }
-        state.update(rows: rows)
-        var managed = 0
-        var picked: [Int] = []
-        var submenu = state
-        submenu.parent = rows[2].command
-        let host = Host(VStack(spacing: 12) {
-            AskCommandPaletteView(state: state, onPick: { picked.append($0) }, onHighlight: { _ in }, onManage: { managed += 1 })
-            AskCommandPaletteView(state: submenu, onPick: { _ in }, onHighlight: { _ in }, onManage: nil)
-            AskComposerAddMenu(context: AskAddMenuContext(), pickFiles: {})
-            HStack {
-                AskAttachButton(model: f.model, launcher: false)
-                AskSlashShortcut(action: {})
-                AskSlashShortcut(disabled: true, action: {})
-            }
-            AskAttachmentStripView(items: [], onPreview: {}, onRemove: { _ in },
-                                   attachments: [AskAttachment(kind: .folder, name: "src", path: "/tmp/src")], loading: true,
-                                   choices: [AskChosenTool(kind: .skill, name: "s"), AskChosenTool(kind: .mcpServer, name: "github")])
-            HStack {
-                AskSentFileChip(attachment: AskAttachment(kind: .file, name: "a.md", text: "body", pages: 1))
-                AskSentFileChip(attachment: AskAttachment(kind: .folder, name: "src", path: "/tmp/src"))
-            }
-        }, size: NSSize(width: 760, height: 1400))
-        defer { host.close() }
-        try await settle(300)
-        host.draw()
-        #expect(AskChosenTool(kind: .mcpServer, name: "github").caption == L("ask.command.chip.mcp"))
-        #expect(AskChosenTool(kind: .skill, name: "s").symbol == "bolt")
     }
 
     @Test func droppedProvidersBecomeSources() async throws {

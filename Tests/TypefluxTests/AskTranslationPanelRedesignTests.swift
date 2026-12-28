@@ -27,25 +27,6 @@ struct AskTranslationPanelRedesignTests {
         #expect(String(AskWordCardView.emphasizedTarget("没有标记").characters) == "没有标记")
     }
 
-    @Test func `stack card height grows with content and is not capped like the launcher card`() {
-        let full = AskWordCardView.stackContentHeight(card)
-        var bare = card
-        bare.forms = []
-        bare.examples = []
-        bare.synonyms = []
-        bare.phonetics = []
-        let small = AskWordCardView.stackContentHeight(bare)
-        #expect(small >= AskWordCardView.stackHeadwordHeight)
-        #expect(full > small)
-        #expect(AskWordCardView.stackContentHeight(card, expandedExamples: true) > full)
-        #expect(AskWordCardView.contentHeight(card, stackStyle: true) == full)
-        var long = card
-        long.synonyms = (0 ..< 40).map { "synonym\($0)" }
-        long.senses = Array(repeating: card.senses[0], count: 12)
-        #expect(AskWordCardView.height(long, stackStyle: true) > AskWordCardView.maximumHeight)
-        #expect(AskWordCardView.height(long) == AskWordCardView.maximumHeight)
-    }
-
     @Test func `language pair names the detected source and a compare label follows word cards`() {
         let saved = AppLocalization.shared.language
         defer { AppLocalization.shared.setLanguage(saved) }

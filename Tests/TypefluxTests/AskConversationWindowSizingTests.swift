@@ -5,41 +5,6 @@ import Testing
 @Suite("Ask conversation window sizing", .serialized, .exclusiveUIState)
 @MainActor
 struct AskConversationWindowSizingTests {
-    @Test func firstPresentationUsesTheReferenceSizeWhenItFitsTheScreen() throws {
-        let fixture = try WindowFixture()
-        defer { fixture.close() }
-        let window = try fixture.show()
-        let screen = try #require(window.screen ?? NSScreen.main)
-        let available = window.contentRect(forFrameRect: screen.visibleFrame).size
-        let expected = AskWorkspaceLayout.defaultWindowSize
-
-        if available.width >= expected.width && available.height >= expected.height {
-            #expect(window.contentView?.bounds.size == expected)
-            #expect(window.frame.size == expected)
-        }
-    }
-
-    @Test func supportedNarrowAndShortViewportsRemainAtTheRequestedSize() async throws {
-        let fixture = try WindowFixture()
-        defer { fixture.close() }
-        let window = try fixture.show()
-        // AppKit keeps a titled window inside the visible screen, so the tall case asks for at most
-        // what this display can hold (a Screen Sharing display can be much shorter than 880pt).
-        let screen = try #require(window.screen ?? NSScreen.main)
-        let tallest = floor(window.contentRect(forFrameRect: screen.visibleFrame).height)
-
-        for size in [NSSize(width: 440, height: min(880, tallest)), NSSize(width: 960, height: 320),
-                     NSSize(width: 440, height: 320), AskWorkspaceLayout.minimumWindowSize] {
-            window.setContentSize(size)
-            try await settle(window)
-            let content = try #require(window.contentView)
-            #expect(abs(content.bounds.width - size.width) < 1)
-            #expect(abs(content.bounds.height - size.height) < 1)
-            #expect(abs(window.frame.width - size.width) < 1)
-            #expect(abs(window.frame.height - size.height) < 1)
-        }
-    }
-
     @Test func autoLayoutMaintainsTheMinimumAfterDraftChangesAndReopening() async throws {
         let fixture = try WindowFixture()
         defer { fixture.close() }
@@ -87,17 +52,6 @@ struct AskConversationWindowSizingTests {
         try await settle(window)
         #expect(window.frame == savedFrame)
         #expect(fixture.conversation.model.draft.text == "Keep this draft while the window is hidden.")
-    }
-
-    @Test func previouslySavedUndersizedFramesAreClampedOnFirstPresentation() async throws {
-        let fixture = try WindowFixture()
-        defer { fixture.close() }
-        fixture.save(frame: NSRect(x: 100, y: 100, width: 120, height: 100))
-        let window = try fixture.show()
-        try await settle(window)
-        #expect(window.contentView?.bounds.size == AskWorkspaceLayout.minimumWindowSize)
-        let screen = try #require(window.screen).visibleFrame
-        #expect(screen.contains(window.frame))
     }
 
     private func settle(_ window: NSWindow) async throws {

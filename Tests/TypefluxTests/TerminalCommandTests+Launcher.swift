@@ -683,11 +683,6 @@ extension TerminalCommandTests {
             hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
             let png = try #require(bitmap.representation(using: .png, properties: [:]))
             #expect(png.count > 5000)
-            if let path = ProcessInfo.processInfo.environment["TYPEFLUX_TERMINAL_SNAPSHOTS"] {
-                let folder = URL(fileURLWithPath: path)
-                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                try png.write(to: folder.appendingPathComponent("terminal-settings-\(dark ? "dark" : "light").png"))
-            }
         }
     }
 }

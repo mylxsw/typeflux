@@ -193,13 +193,6 @@ struct AskReferenceChipTests {
                 let bitmap = try await render(view, appearance: appearance)
                 #expect(bitmap.pixelsWide > 0)
                 #expect(bitmap.pixelsHigh > 0)
-                if let directory = ProcessInfo.processInfo.environment["TYPEFLUX_REFERENCE_SNAPSHOTS"] {
-                    let root = URL(fileURLWithPath: directory)
-                    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-                    let png = try #require(bitmap.representation(using: .png, properties: [:]))
-                    try png.write(to: root
-                        .appendingPathComponent("reference-pills-\(count)-\(appearance.rawValue).png"))
-                }
             }
         }
     }

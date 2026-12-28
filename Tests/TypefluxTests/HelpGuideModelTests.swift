@@ -407,14 +407,6 @@ struct HelpGuideModelTests {
                 try await ui.wait { ui.contains(HelpCoreAction.launcher.steps[0].title, in: host) }
                 try ui.button(HelpCoreAction.launcher.tryTitle, in: host).press()
                 #expect(kit.recorder.launcherOpens == 1 && kit.recorder.closes == 0)
-                if let directory = ProcessInfo.processInfo.environment["TYPEFLUX_HELP_RENDER_SNAPSHOT"] {
-                    host.layoutSubtreeIfNeeded()
-                    let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-                    host.cacheDisplay(in: host.bounds, to: bitmap)
-                    try #require(bitmap.representation(using: .png, properties: [:])).write(
-                        to: URL(fileURLWithPath: directory).appendingPathComponent(style.rawValue + "-start.png")
-                    )
-                }
             }
         }
     }
@@ -590,11 +582,6 @@ struct HelpGuideModelTests {
             host.layoutSubtreeIfNeeded()
             let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
             host.cacheDisplay(in: host.bounds, to: bitmap)
-            if let directory = ProcessInfo.processInfo.environment["TYPEFLUX_HELP_SNAPSHOT"], !lit.isEmpty {
-                try #require(bitmap.representation(using: .png, properties: [:])).write(
-                    to: URL(fileURLWithPath: directory).appendingPathComponent("keyboard-lit.png")
-                )
-            }
             return try #require(bitmap.tiffRepresentation)
         }
         #expect(try pixels([]) != pixels(HelpKeyboardMap.keyIDs(for: ["⌘", "Space"])))

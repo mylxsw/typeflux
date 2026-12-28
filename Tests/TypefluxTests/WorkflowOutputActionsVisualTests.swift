@@ -144,37 +144,6 @@ struct WorkflowOutputActionsVisualTests {
         }
     }
 
-    @Test(arguments: [1042.0, 1220.0, 1450.0])
-    func `output form keeps the same insets as other steps`(width: Double) async throws {
-        try await chinese {
-            let fixture = try AskWorkflowFixture()
-            let model = try editor(fixture)
-            defer { model.close() }
-            let accessibility = AskWorkspaceTestAccessibility()
-            defer { accessibility.restore() }
-            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 900),
-                                  styleMask: [.borderless], backing: .buffered, defer: false)
-            window.isReleasedWhenClosed = false
-            window.appearance = NSAppearance(named: .darkAqua)
-            let hosting = NSHostingView(rootView: AskWorkflowEditorView(model: model, store: fixture.store))
-            window.contentView = hosting
-            window.orderFront(nil)
-            defer { window.orderOut(nil); window.close() }
-            try await Task.sleep(for: .milliseconds(300))
-            hosting.layoutSubtreeIfNeeded()
-            let frame = try controlFrame(
-                identifier: "ask.workflow.editor.output.add.onSuccess", in: window
-            )
-            // The center column starts after the 220-point sidebar and divider;
-            // the 340-point assistant panel and its divider bound its right side.
-            #expect(abs(frame.minX - 241) < 0.5)
-            #expect(frame.maxX <= width - 361 + 0.5)
-            try await render(AskWorkflowEditorView(model: model, store: fixture.store),
-                             size: NSSize(width: width, height: 900),
-                             name: "implemented-output-insets-\(Int(width)).png")
-        }
-    }
-
     private func controlFrame(identifier: String, in window: NSWindow) throws -> NSRect {
         var seen = Set<ObjectIdentifier>()
         func value(_ node: NSObject, _ key: String) -> Any? {

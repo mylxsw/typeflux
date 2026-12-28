@@ -18,13 +18,13 @@ from test_profiles import PROFILES, selected_profile_files
 
 
 ROOT = Path(__file__).resolve().parents[1]
-GROUPS = ("unit", "integration", "ui", "benchmark")
+GROUPS = ("unit", "integration", "benchmark")
 # Group at file granularity: mixed files and extensions take the strongest isolation.
 DECLARATION = re.compile(
     r"^(?:@MainActor\s+)?(?:(?:private|fileprivate|internal|public|final)\s+)*"
     r"(?:struct|class|enum|actor|extension)\s+([A-Za-z_]\w*)", re.MULTILINE,
 )
-UI_STATE = re.compile(
+SHARED_STATE = re.compile(
     r"@MainActor|\.exclusiveUIState\b|\bAppLocalization\b|\bL\s*\("
     r"|\bNSApp\b|\bNSApplication\b|\bNSWindow\b|\bNSPanel\b|\bNSPasteboard\b"
 )
@@ -52,9 +52,7 @@ def source_groups(directory):
         source = path.read_text(encoding="utf-8")
         if path.name.endswith("BenchmarkTests.swift"):
             group = "benchmark"
-        elif UI_STATE.search(source):
-            group = "ui"
-        elif INTEGRATION.search(source):
+        elif SHARED_STATE.search(source) or INTEGRATION.search(source):
             group = "integration"
         else:
             group = "unit"

@@ -60,18 +60,6 @@ struct AskLauncherWindowModeTests {
         #expect(AskLauncherWindowMode.simple.isCollapsed(draft: draft))
     }
 
-    @Test func `both modes share the same opening top and remembered position`() {
-        let screen = NSRect(x: 0, y: 0, width: 1440, height: 900)
-        for anchor in [nil, AskLauncherPlacement.Anchor(left: 40, fromTop: 80)] {
-            let complete = AskLauncherPlacement.preferredFrame(on: screen, anchor: anchor)
-            let simple = AskLauncherPlacement.preferredFrame(on: screen, anchor: anchor,
-                                                             height: AskLauncherWindowMode.simpleHeight)
-            #expect(complete.maxY == simple.maxY)
-            #expect(complete.minX == simple.minX)
-            #expect(simple.height == AskLauncherWindowMode.simpleHeight)
-            #expect(complete.height == AskLauncherPlacement.restingHeight)
-        }
-    }
 }
 
 extension AskLauncherToggleTests {

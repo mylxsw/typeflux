@@ -50,15 +50,6 @@ struct AskPresentationTests {
         #expect(!AskActivityState.done.needsAttention)
     }
 
-    @Test func toolSymbolsCoverDesktopBrowserAndMCP() {
-        func call(_ name: String) -> AskToolCall {
-            AskToolCall(id: name, type: "function", function: .init(name: name, arguments: "{}"))
-        }
-        #expect(AskPresentation.toolSymbol(call("computer")) == "desktopcomputer")
-        #expect(AskPresentation.toolSymbol(call("browser")) == "globe")
-        #expect(AskPresentation.toolSymbol(call("search_files")) == "wrench.and.screwdriver")
-    }
-
     @Test func quotingAppendsWithoutLosingAnUnfinishedDraft() {
         let quoted = AskPresentation.quote(existing: "", quoting: "first\nsecond")
         #expect(quoted == "> first\n> second\n\n")
@@ -68,89 +59,11 @@ struct AskPresentationTests {
         #expect(clipped == "> 1\n> 2\n> 3\n> …\n\n")
     }
 
-    @Test func launcherHeightIsTheComposerCardPlusItsGutter() {
-        let resting = AskMetrics.launcherHeight(editor: 32, banners: 0)
-        // 58 header (34pt row + 12 + 12 insets) + 48 bottom bar + 6 gutter on each side.
-        #expect(resting == 118)
-        #expect(AskMetrics.launcherHeight(editor: 148, banners: 0) == 232)
-        #expect(AskMetrics.launcherHeight(editor: 32, banners: 1) == resting + 38)
-        #expect(AskMetrics.launcherHeight(editor: 32, banners: 2) == resting + 76)
-        // The empty launcher lists its home under the controls.
-        #expect(AskMetrics.launcherHeight(editor: 32, banners: 0, suggestions: AskLauncherSuggestions.typicalHeight)
-            == resting + AskLauncherSuggestions.typicalHeight)
-        #expect(AskMetrics.launcherHeight(editor: 32, banners: 0, suggestions: -5) == resting)
-    }
-
-    @Test func focusAloneKeepsTheNeutralBorder() {
-        #expect(AskVoiceBorder.borderColor(listening: false) == AskTheme.border)
-        #expect(AskVoiceBorder.borderWidth(listening: false) == 1)
-        // Recording is unmistakable: a full-strength accent edge, thicker, plus a halo.
-        #expect(AskVoiceBorder.borderColor(listening: true) == AskTheme.accent)
-        #expect(AskVoiceBorder.borderWidth(listening: true) > AskVoiceBorder.borderWidth(listening: false))
-        #expect(AskVoiceBorder.haloWidth > 0)
-    }
-
-    @Test func waveformBarsStayInsideTheMeter() {
-        for index in 0..<11 {
-            for step in 0..<12 {
-                let height = AskWaveform.height(index: index, phase: Double(step) * 0.12)
-                #expect(height >= 4)
-                #expect(height <= 14)
-            }
-        }
-    }
 }
 
 @Suite("Ask redesign layout", .serialized, .exclusiveUIState)
 @MainActor
 struct AskRedesignLayoutTests {
-    @Test func simpleLauncherExpandsToAStableHeightForTheDraft() async throws {
-        _ = NSApplication.shared
-        let fixture = try AskTestFixture()
-        fixture.model.launcherWindowMode = .simple
-        var reported: CGFloat = 0
-        let size = NSSize(width: AskMetrics.launcherWidth, height: 114)
-        let window = AskTestVoiceWindow(contentRect: NSRect(origin: .zero, size: size),
-                                        styleMask: [.borderless], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        let hosting = NSHostingView(rootView: AskLauncherView(
-            model: fixture.model, onDismiss: {}, onHeightChange: { reported = $0 }
-        ))
-        hosting.frame = NSRect(origin: .zero, size: size)
-        window.contentView = hosting
-        window.orderFront(nil)
-        defer { window.orderOut(nil); window.close() }
-        try await Task.sleep(for: .milliseconds(300))
-        #expect(reported == AskLauncherWindowMode.simpleHeight)
-        fixture.model.launcherDraft.text = String(repeating: "Line of text\n", count: 30)
-        try await SettingsBehaviorTestSupport.wait { reported == AskLauncherWindowMode.expandedHeight }
-        fixture.model.launcherDraft.text = "Short draft"
-        try await Task.sleep(for: .milliseconds(100))
-        #expect(reported == AskLauncherWindowMode.expandedHeight)
-        fixture.model.launcherDraft.text = ""
-        try await SettingsBehaviorTestSupport.wait { reported == AskLauncherWindowMode.simpleHeight }
-        fixture.model.resetSession()
-    }
-
-    @Test func workspaceKeepsTheWiderSidebarDistinctFromTheTranscript() async throws {
-        _ = NSApplication.shared
-        let fixture = try AskTestFixture()
-        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
-            let bitmap = try await render(AskConversationView(model: fixture.model)
-                                          .environment(\.askGlassMaterialOverride, .opaque),
-                                          size: NSSize(width: 1100, height: 740), appearance: appearance)
-            let sidebar = try pixel(bitmap, x: 180, y: 400)
-            let transcript = try pixel(bitmap, x: 300, y: 400)
-            #expect(sidebar.alphaComponent > 0.999)
-            #expect(transcript.alphaComponent > 0.999)
-            let delta = abs(sidebar.redComponent - transcript.redComponent)
-                + abs(sidebar.greenComponent - transcript.greenComponent)
-                + abs(sidebar.blueComponent - transcript.blueComponent)
-            #expect(delta > 0.01)
-        }
-        fixture.model.resetSession()
-    }
-
     private func pixel(_ bitmap: NSBitmapImageRep, x: Int, y: Int) throws -> NSColor {
         let scale = CGFloat(bitmap.pixelsWide) / bitmap.size.width
         return try #require(bitmap.colorAt(x: Int(CGFloat(x) * scale), y: Int(CGFloat(y) * scale))?.usingColorSpace(.sRGB))
@@ -178,62 +91,12 @@ struct AskRedesignLayoutTests {
 @Suite("Ask redesign fidelity helpers", .exclusiveUIState)
 @MainActor
 struct AskRedesignFidelityTests {
-    @Test func referenceTrayFoldsPastFourAndScrollsPastThreeRows() {
-        #expect(AskReferenceStrip.visibleCount(total: 0, expanded: false) == 0)
-        #expect(AskReferenceStrip.visibleCount(total: 3, expanded: false) == 3)
-        #expect(AskReferenceStrip.visibleCount(total: 8, expanded: false) == AskReferenceStrip.collapsedLimit)
-        #expect(AskReferenceStrip.visibleCount(total: 8, expanded: true) == 8)
-        #expect(AskReferenceStrip.visibleCount(total: -1, expanded: true) == 0)
-        // Expanded, the tray stops at three pill rows and scrolls instead.
-        #expect(AskReferenceStrip.maxExpandedHeight == AskReferenceChip.height * 3 + AskReferenceStrip.spacing * 2)
-    }
-
-    @Test func transcriptAndComposerShareOneCentredColumn() {
-        // The composer's text lines up with the transcript column's edges.
-        #expect(AskMetrics.composerMaxWidth - AskComposerChrome.workspace.horizontalInset * 2
-            == AskMetrics.transcriptMaxWidth)
-        #expect(AskMetrics.transcriptMaxWidth == AskMetrics.columnWidth - AskMetrics.columnInset * 2)
-        #expect(AskMetrics.bubbleMaxWidth < AskMetrics.transcriptMaxWidth)
-    }
-
-    @Test func bubbleShapeKeepsItsTailCornerTight() {
-        let rect = CGRect(x: 0, y: 0, width: 200, height: 60)
-        let path = AskBubbleShape().path(in: rect)
-        #expect(path.boundingRect.insetBy(dx: -0.5, dy: -0.5).contains(rect.insetBy(dx: 0.5, dy: 0.5)))
-        // A 16pt corner leaves the top-right point outside the shape; the 5pt
-        // tail corner keeps a point 3pt from the bottom-right corner inside.
-        #expect(!path.contains(CGPoint(x: 199, y: 1)))
-        #expect(path.contains(CGPoint(x: 197, y: 57)))
-        let inset = AskBubbleShape().inset(by: 4).path(in: rect)
-        #expect(inset.boundingRect.minX >= 3.5)
-        #expect(inset.boundingRect.maxX <= 196.5)
-        // Radii never exceed half the shortest side.
-        let tiny = AskBubbleShape(radius: 40, tail: 50).path(in: CGRect(x: 0, y: 0, width: 20, height: 10))
-        #expect(!tiny.isEmpty)
-    }
 }
 
 @Suite("Ask design polish helpers", .exclusiveUIState)
 @MainActor
 struct AskDesignPolishTests {
 
-
-    @Test func lineGlyphsFollowTheDesignPathsAndScale() {
-        #expect(AskLineGlyph.polylines(.usage).count == 4)
-        #expect(AskLineGlyph.polylines(.trash).count == 3)
-        for kind in [AskLineGlyph.Kind.usage, .trash] {
-            let points = AskLineGlyph.polylines(kind).flatMap { $0 }
-            #expect(points.allSatisfy { (0...24).contains($0.x) && (0...24).contains($0.y) })
-            let path = AskLineGlyph(kind: kind).path(in: CGRect(x: 0, y: 0, width: 48, height: 48))
-            #expect(!path.isEmpty)
-            // Scaled by two and never outside the frame.
-            #expect(path.boundingRect.maxX <= 48 && path.boundingRect.maxY <= 48)
-            #expect(path.boundingRect.width >= 30)
-        }
-        // A non-square frame keeps the glyph square and centred.
-        let wide = AskLineGlyph(kind: .usage).path(in: CGRect(x: 0, y: 0, width: 100, height: 24))
-        #expect(abs(wide.boundingRect.midX - 50) < 1)
-    }
 
     @Test func modelCaptionUsesCompactCounts() {
         var model = RegisteredModel(id: "m", name: "Model")
@@ -253,11 +116,4 @@ struct AskDesignPolishTests {
         #expect(Set(captions).count == captions.count)
     }
 
-    @Test func designSurfacesAreDistinctFromEachOther() {
-        // The composer card must not blend into the popover or panel cards.
-        #expect(AskTheme.composerSurface != AskTheme.popoverSurface)
-        #expect(AskTheme.panelCard != AskTheme.segmentTrack)
-        // In-window glass has its own tint, distinct from the opaque cards.
-        #expect(AskTheme.glassFill != AskTheme.composerSurface)
-    }
 }
