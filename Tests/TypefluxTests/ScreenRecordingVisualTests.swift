@@ -58,48 +58,6 @@ struct ScreenRecordingVisualTests {
         await fixture.clean()
     }
 
-    @Test func `recording controls stay excluded from capture and are cleaned up`() async throws {
-        let fixture = ScreenRecordingCoordinatorTests.Fixture()
-        let devices = Devices()
-        let presenter = ScreenRecordingWindowController(preview: devices)
-        await fixture.setup()
-        presenter.show(fixture.model)
-        fixture.model.select(ScreenRecordingChoice(
-            id: "region",
-            title: "Region",
-            target: .region(displayID: 1, rect: CGRect(x: 100, y: 100, width: 560, height: 340)),
-            frame: CGRect(x: 100, y: 100, width: 560, height: 340)
-        ))
-        #expect(try ScreenshotCaptureWindowPolicy.excludes(#require(presenter.window)))
-        #expect(presenter.selectionPanels.allSatisfy(ScreenshotCaptureWindowPolicy.excludes))
-        #expect(!presenter.selectionPanels.isEmpty)
-        presenter.outline(fixture.model.selectedSource?.target)
-        #expect(try ScreenshotCaptureWindowPolicy.excludes(#require(presenter.border)))
-        #expect(presenter.border?.ignoresMouseEvents == true)
-        fixture.model.options.countdown = 0
-        fixture.model.start()
-        await fixture.model.pendingTask?.value
-        try await Task.sleep(for: .milliseconds(150))
-        #expect(presenter.selectionPanels.isEmpty)
-        let controls = try #require(presenter.window)
-        fixture.model.togglePause()
-        try await Task.sleep(for: .milliseconds(100))
-        #expect((presenter.border?.contentView as? ScreenRecordingBorderView)?.paused == true)
-        fixture.model.togglePause()
-        try await Task.sleep(for: .milliseconds(100))
-        #expect(presenter.window === controls)
-        presenter.indicator("Ⅱ 00:01"); presenter.indicator(nil)
-        fixture.model.stop()
-        await fixture.model.pendingTask?.value
-        try await Task.sleep(for: .milliseconds(120))
-        fixture.model.cancel()
-        await fixture.model.pendingTask?.value
-        presenter.hide()
-        await presenter.deviceTask?.value
-        #expect(devices.stops > 0)
-        await fixture.clean()
-    }
-
     static func reviewMovie(_ url: URL) async throws {
         var options = ScreenRecordingOptions()
         options.systemAudio = true

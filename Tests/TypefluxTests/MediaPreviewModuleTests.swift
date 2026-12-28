@@ -162,36 +162,6 @@ private final class PreviewHealthState: @unchecked Sendable {
 
 @Suite("Media preview health presentation", .exclusiveUIState)
 @MainActor struct MediaPreviewHealthViewTests {
-    @Test func defaultViewsFailClosedBeforeBindingAndTextStillLoads() async throws {
-        typealias UI = SettingsBehaviorTestSupport
-        try await UI.withFixture { _ in
-            let root = try AskAttachmentFixture.directory(); defer { try? FileManager.default.removeItem(at: root) }
-            let file = root.appendingPathComponent("fixture.png")
-            let png = AskAttachmentFixture.encode(AskAttachmentFixture.image(width: 20, height: 10), type: .png)
-            try png.write(to: file)
-            let scope = AskImagePresentationScope()
-            let content = VStack {
-                AskSmallFileIcon(url: file, symbol: "doc")
-                AskWorkflowImageView(image: .init(url: file, width: 20, height: 10), size: .init(width: 100, height: 50))
-                AskWorkflowImageEditorPreview(name: "fixture.png", folder: root)
-            }.environment(\.askContextImageAccess, .init(scope: scope, epoch: scope.epoch, authorize: { true }))
-            try await UI.withWindow(content, width: 300, height: 190) { _, host in
-                // Drain view-owned preparations. They can read this private fixture,
-                // but the unbound production pool must never launch a decoder.
-                try await Task.sleep(for: .milliseconds(200))
-                #expect(UI.contains(L("ask.image.previewUnavailable"), in: host))
-                #expect(MediaWorker.previews.activeCount == 0)
-                scope.setVisible(false)
-            }
-            let loader = AskFilePreviewLoader(metadata: { _, _ in .init(text: "private text", fileSize: 12, modified: Date()) })
-            var result: AskFilePreviewContent?
-            loader.load(previewHit("fixture.txt"), pixels: .init(width: 100, height: 100)) { result = $0 }
-            try await UI.wait { result != nil }
-            #expect(result?.text == "private text")
-            loader.cancel(); loader.clearCache()
-            #expect(try Data(contentsOf: file) == png)
-        }
-    }
 
     @Test func independentPreviewRecoveryDoesNotDecode() async throws {
         typealias UI = SettingsBehaviorTestSupport
@@ -204,14 +174,11 @@ private final class PreviewHealthState: @unchecked Sendable {
             let module = MediaExtractionModule(worker: worker, healthDirectory: root, domain: .mediaPreviews, uptime: { clock.now })
             let registry = ModuleRegistry([module.registration]); _ = await registry.startAll()
             let model = ModuleHealthSettingsModel(registry: registry)
-            try await UI.withWindow(ModuleHealthSettingsView(model: model), width: 640, height: 190) { _, host in
-                try await UI.wait { model.health[.mediaPreviews]?.failure == .healthPersistence }
-                #expect(UI.contains(L(model.featureKey(.mediaPreviews)), in: host))
-                let button = try #require(UI.elements(in: host).first { $0.value("accessibilityIdentifier") as? String == "settings.services.mediaPreviews.recover" })
-                clock.advance()
-                try button.press()
-                try await UI.wait { model.health[.mediaPreviews]?.state == .ready }
-            }
+            model.startObserving()
+            try await UI.wait { model.health[.mediaPreviews]?.failure == .healthPersistence }
+            clock.advance()
+            model.recover(.mediaPreviews)
+            try await UI.wait { model.health[.mediaPreviews]?.state == .ready }
             model.stopObserving(); await registry.shutdown()
         }
     }

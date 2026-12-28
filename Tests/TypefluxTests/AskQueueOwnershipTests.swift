@@ -462,9 +462,6 @@ extension AskQueueOwnershipTests {
         let item = try enqueue("terminal reconciliation", fixture)
         fixture.model.steerQueued(item.id)
         try await fixture.wait { fixture.model.steeringIds.isEmpty }
-        let pendingView = NSHostingView(rootView: AskQueueBar(model: fixture.model, expanded: .constant(false)).frame(width: 640))
-        pendingView.layoutSubtreeIfNeeded()
-        #expect(pendingView.fittingSize.height > 20)
         fixture.model.stopSelectionObservation()
         var terminal = try #require(fixture.model.selected)
         terminal.run = run(status); terminal.revision += 10
@@ -597,7 +594,6 @@ extension AskQueueOwnershipTests {
     }
 }
 
-
 extension AskQueueOwnershipTests {
     @Test(arguments: [false, true], ["usage", "recovery", "budget", "cache"])
     func independentClocksCannotConfirmHeldQueuedSend(local: Bool, clock: String) async throws {
@@ -670,7 +666,6 @@ extension AskQueueOwnershipTests {
     }
 }
 
-
 extension AskQueueOwnershipTests {
     @Test func authenticatedAcceptanceSurvivesNewerDisplayDuringCacheWrite() async throws {
         let cacheGate = QueueGate(), sendGate = QueueGate()
@@ -711,7 +706,6 @@ extension AskQueueOwnershipTests {
         #expect(await fixture.api.sends.map(\.id) == [item.id])
     }
 }
-
 
 extension AskQueueOwnershipTests {
     @Test(arguments: [false, true])

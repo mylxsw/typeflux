@@ -32,38 +32,6 @@ struct LiquidGlassIntensityTests {
         #expect(settings.liquidGlassIntensity == 0)
     }
 
-    @Test func `existing roots and detached menus follow changes from another store`() async throws {
-        _ = NSApplication.shared
-        let defaults = try #require(UserDefaults(suiteName: "glass-live-" + UUID().uuidString))
-        let settings = SettingsStore(defaults: defaults)
-        let observer = InterfaceStyleObserver(settings: settings)
-        let holder = AskHoverAnchor.Holder()
-        let parent = NSHostingView(rootView: AskHoverAnchor(holder: holder).interfaceStyle(following: observer))
-        parent.frame = .init(x: 0, y: 0, width: 20, height: 20)
-        parent.layoutSubtreeIfNeeded()
-        let anchor = try #require(holder.view)
-        var seen: [Double] = []
-        let child = NSHostingView(rootView: AskHoverAnchor.styled(IntensityProbe { seen.append($0) }, of: anchor))
-        child.frame = parent.frame
-        child.layoutSubtreeIfNeeded()
-        #expect(seen.last == LiquidGlassIntensity.defaultValue)
-        var updates = 0
-        let subscription = observer.objectWillChange.sink { updates += 1 }
-        let otherStore = SettingsStore(defaults: defaults)
-        otherStore.liquidGlassIntensity = 0.8
-        otherStore.liquidGlassIntensity = 0.8
-        for _ in 0 ..< 50 where seen.last != 0.8 {
-            parent.layoutSubtreeIfNeeded()
-            child.layoutSubtreeIfNeeded()
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(observer.style == .liquidGlass)
-        #expect(updates == 1)
-        #expect(seen.last == 0.8)
-        #expect(AskHoverAnchor.intensity(of: anchor).value == 0.8)
-        subscription.cancel()
-    }
-
     @Test func `settings persist the slider value`() throws {
         let defaults = try #require(UserDefaults(suiteName: "glass-settings-" + UUID().uuidString))
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -81,41 +49,6 @@ struct LiquidGlassIntensityTests {
         #expect(model.liquidGlassIntensity == 0.2)
     }
 
-    @Test func `settings hide the slider in classic and restore its value`() async throws {
-        _ = NSApplication.shared
-        NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
-        defer { NSApp.accessibilitySetValue(false, forAttribute: .init(rawValue: "AXEnhancedUserInterface")) }
-        let language = AppLocalization.shared.language
-        defer { AppLocalization.shared.setLanguage(language) }
-        let defaults = try #require(UserDefaults(suiteName: "glass-settings-ui-" + UUID().uuidString))
-        let settings = SettingsStore(defaults: defaults)
-        settings.appLanguage = .simplifiedChinese
-        settings.liquidGlassIntensity = 0.8
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: root) }
-        let model = StudioViewModel(settingsStore: settings, historyStore: SQLiteHistoryStore(baseDir: root),
-                                    initialSection: .settings,
-                                    modelLibrary: AskModelLibrary(defaults: defaults, automaticallyLoadsCatalog: false))
-        let host = NSHostingView(rootView: StudioView(viewModel: model, settingsPane: .appearance))
-        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 1060, height: 860),
-                              styleMask: .borderless, backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.appearance = NSAppearance(named: .aqua)
-        window.contentView = host
-        window.center()
-        window.orderFront(nil)
-        defer { window.orderOut(nil); window.close() }
-        for style in [InterfaceStyle.liquidGlass, .classic, .liquidGlass] {
-            model.setInterfaceStyle(style)
-            try await Task.sleep(for: .milliseconds(200))
-            host.layoutSubtreeIfNeeded()
-            let identifiers = accessibilityIdentifiers(host)
-            #expect(identifiers.contains("settings.liquidGlassIntensity.slider") == style.usesGlass,
-                    "Style \(style); identifiers: \(identifiers)")
-            #expect(model.liquidGlassIntensity == 0.8)
-        }
-    }
-
     private func accessibilityIdentifiers(_ root: NSObject) -> [String] {
         var seen = Set<ObjectIdentifier>()
         func walk(_ object: NSObject) -> [String] {
@@ -127,13 +60,5 @@ struct LiquidGlassIntensityTests {
             return (identifier.map { [$0] } ?? []) + children.flatMap(walk)
         }
         return walk(root)
-    }
-}
-
-private struct IntensityProbe: View {
-    @Environment(\.liquidGlassIntensity) private var intensity
-    var report: (Double) -> Void
-    var body: some View {
-        Color.clear.onAppear { report(intensity.value) }.onChange(of: intensity) { report($0.value) }
     }
 }

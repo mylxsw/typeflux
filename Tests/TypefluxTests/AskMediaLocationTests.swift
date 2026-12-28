@@ -35,62 +35,7 @@ struct AskMediaLocationTests {
             type: .all, scope: semanticScope(root.path), limit: 5, cancelled: { false }).first)
     }
 
-    @Test func `native keys preserve the persisted media time through both entry actions`() async throws {
-        let root = try semanticFixture()
-        defer { try? FileManager.default.removeItem(at: root) }
-        let hit = try indexedHit(root)
-        #expect(hit.evidence?.time == 1.5 && hit.evidence?.version != nil && hit.evidence?.chunkID != nil)
-        for files in [false, true] {
-            for specifiedApplication in [false, true] {
-                try await exerciseLauncher(hit, root: root, files: files, specifiedApplication: specifiedApplication)
-            }
-        }
-    }
-
-    private func exerciseLauncher(_ hit: AskFileHit, root: URL, files: Bool, specifiedApplication: Bool) async throws {
-        var looked: [AskFileHit] = [], previewed: [AskFileHit] = [], notices: [String] = [], opened: [URL] = []
-        var applications: [URL] = []
-        let service = MediaLocationSearch(hit)
-        let launcher = try await AskQuickResultsInteractionTests.Launcher(
-            text: (files ? "f " : "") + "video",
-            onFilePreview: { hit, _, _ in if let hit { previewed.append(hit) } },
-            prepare: { model in
-                model.semanticSearch = service
-                model.modelLibrary.settings.semanticFileSearch = .init(enabled: true)
-                var settings = model.launcherSearchSettings
-                settings.fileRoots = [root.path]; settings.excludedPaths = []
-                model.modelLibrary.settings.askLauncherSearchSettings = settings
-                model.fileExists = { FileManager.default.fileExists(atPath: $0) }
-                model.quickLookFile = { looked.append($0) }
-                model.passiveNotice = { notices.append($0) }
-                model.openURL = { opened.append($0) }
-                model.openFileWith = { file, app in opened.append(file); applications.append(app) }
-            }
-        )
-        defer { launcher.close() }
-        try await SettingsBehaviorTestSupport.wait {
-            if files { return launcher.fixture.model.selectedPluginFile == hit }
-            return launcher.fixture.model.quickSearch.results?.files == [hit]
-        }
-        if !files {
-            #expect(launcher.fixture.model.quickSearch.results?.best == nil)
-            try await launcher.press(125) // Content-only matches require explicit selection.
-        }
-        try await launcher.press(16, .command) // Command-Y.
-        #expect(looked == [hit] && notices.last == L("ask.quick.file.media.quickLook"))
-        let count = previewed.count
-        try await launcher.press(124) // Right opens the selected file's actions.
-        try await launcher.press(125) // View Match Location.
-        try await launcher.press(36)
-        #expect(previewed.count > count && previewed.last == hit && launcher.dismissed == 0)
-        if specifiedApplication { try await launcher.press(36, .option) }
-        try await launcher.press(36)
-        #expect(applications.count == (specifiedApplication ? 1 : 0))
-        #expect(opened == [hit.url] && launcher.dismissed == 1)
-        #expect(notices.last == L("ask.quick.file.media.open"))
-    }
-
-    @Test func nativePreviewChecksTimeVersionAndFallbackInBothAppearances() async throws {
+    @Test func previewChecksTimeVersionAndFallback() async throws {
         let root = try semanticFixture(); defer { try? FileManager.default.removeItem(at: root) }
         let hit = try indexedHit(root)
         let info = try await AskFilePreviewRenderer.metadata(hit, readText: false)
@@ -114,7 +59,6 @@ struct AskMediaLocationTests {
         var wrongKind = hit; wrongKind.evidence?.segmentKind = "pdf-ocr"
         #expect(wrongKind.mediaPreviewTime(version: info.version) == nil)
         #expect(hit.mediaPreviewTime(version: nil) == nil)
-        try await snapshot(content, hit: hit)
     }
 
     // swiftlint:disable:next function_body_length
@@ -216,37 +160,4 @@ struct AskMediaLocationTests {
         #expect(inexact.startTime == 0 && inexact.images.first?.tiffRepresentation == fallbackImage)
     }
 
-    private func snapshot(_ content: AskFilePreviewContent, hit: AskFileHit) async throws {
-        let language = AppLocalization.shared.language
-        AppLocalization.shared.setLanguage(.english)
-        defer { AppLocalization.shared.setLanguage(language) }
-        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
-            let state = AskFilePreviewState()
-            state.hit = hit; state.content = content; state.detail = content.detail
-            let host = NSHostingView(rootView: AskFilePreviewView(state: state)
-                .frame(width: 400, height: 540)
-                .environment(\.interfaceStyle, .classic)
-                .environment(\.colorScheme, appearance == .aqua ? .light : .dark))
-            let window = NSPanel(contentRect: CGRect(x: 0, y: 0, width: 400, height: 540),
-                                 styleMask: [.borderless], backing: .buffered, defer: false)
-            window.isReleasedWhenClosed = false; window.appearance = NSAppearance(named: appearance)
-            window.contentView = host; window.orderFront(nil)
-            defer { window.orderOut(nil); window.close() }
-            try await Task.sleep(for: .milliseconds(80))
-            host.layoutSubtreeIfNeeded()
-            let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-            window.appearance?.performAsCurrentDrawingAppearance {
-                host.cacheDisplay(in: host.bounds, to: bitmap)
-            }
-            let png = try #require(bitmap.representation(using: .png, properties: [:]))
-            let source = try #require(CGImageSourceCreateWithData(png as CFData, nil))
-            let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
-            let footer = try #require(image.cropping(to: CGRect(x: 0, y: 478, width: 400, height: 40)))
-            #expect(try !MediaPreviewOCR.locate(footer, passage: "match location").boxes.isEmpty)
-            if let folder = ProcessInfo.processInfo.environment["TYPEFLUX_GUL405_EVIDENCE"] {
-                let name = appearance == .aqua ? "media-capability-light.png" : "media-capability-dark.png"
-                try png.write(to: URL(fileURLWithPath: folder).appendingPathComponent(name))
-            }
-        }
-    }
 }

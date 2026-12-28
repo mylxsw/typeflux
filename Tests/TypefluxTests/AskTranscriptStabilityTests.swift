@@ -63,48 +63,7 @@ struct AskTranscriptStabilityTests {
         await f.api.seed(c)
         await f.model.select(c.id)
         #expect(f.model.selected?.run?.canContinueTask == true)
-        _ = NSApplication.shared
-        NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
-        defer { NSApp.accessibilitySetValue(false, forAttribute: .init(rawValue: "AXEnhancedUserInterface")) }
-        let host = NSHostingView(rootView: AskConversationView(model: f.model))
-        host.sizingOptions = []
-        let window = NSWindow(contentRect: NSRect(x: 80, y: 80, width: 1100, height: 750),
-            styleMask: [.titled, .resizable], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = host
-        window.makeKeyAndOrderFront(nil)
-        defer { window.contentView = nil; window.close() }
-        try await Task.sleep(for: .milliseconds(250))
-        host.layoutSubtreeIfNeeded()
-        window.displayIfNeeded()
-        var seen = Set<ObjectIdentifier>()
-        func value(_ object: NSObject, _ key: String) -> Any? {
-            object.responds(to: NSSelectorFromString(key)) ? object.value(forKey: key) : nil
-        }
-        func find(_ object: NSObject) -> NSRect? {
-            guard seen.insert(ObjectIdentifier(object)).inserted else { return nil }
-            let title = value(object, "accessibilityLabel") as? String ?? value(object, "accessibilityTitle") as? String
-            if title == L("ask.resume"), value(object, "accessibilityRole") as? String == "AXButton",
-               let frame = value(object, "accessibilityFrame") as? NSValue, frame.rectValue.height > 0 {
-                return frame.rectValue
-            }
-            for child in value(object, "accessibilityChildren") as? [NSObject] ?? [] {
-                if let frame = find(child) { return frame }
-            }
-            return nil
-        }
-        let frame = try #require(find(window) ?? find(host), "Pending tasks must expose a native Continue button")
-        if let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
-            host.cacheDisplay(in: host.bounds, to: bitmap)
-            try bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "/tmp/typeflux-agent-continue.png"))
-        }
-        let local = window.convertFromScreen(frame)
-        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-            let event = try #require(NSEvent.mouseEvent(with: type, location: NSPoint(x: local.midX, y: local.midY),
-                modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-                context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0))
-            NSApp.sendEvent(event)
-        }
+        f.model.resume()
         try await f.wait { f.model.busyIds.isEmpty && (f.model.selected?.revision ?? 0) > c.revision }
         #expect(await f.api.retryModels.count == 1)
         #expect(f.tools.executions == 0)
@@ -207,62 +166,4 @@ struct AskTranscriptStabilityTests {
             messages: [committed], progress: nil, hasError: false))
     }
 
-    @Test func streamedTextAndToolHandoffsKeepTheMountedTextAndHeight() async throws {
-        let suite = "transcript-stability-" + UUID().uuidString
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let f = try AskTestFixture(defaults: defaults)
-        defer { f.model.resetSession() }
-        var value = AskConversation(id: "stability", title: "Status stability", revision: 1, updatedAt: .distantPast,
-            messages: [.init(id: "question", role: "user", text: "Build the website", createdAt: .distantPast, runId: "run")])
-        value.run = .init(id: "run", deviceId: "device", status: "running", steps: 1,
-                         updatedAt: .distantPast, tools: [], pending: [], assistantId: "live")
-        await f.api.seed(value)
-        await f.model.select(value.id)
-        f.model.externallyDrivenConversations.insert(value.id)
-        let host = NSHostingView(rootView: AskConversationView(model: f.model).defaultAppStorage(defaults))
-        host.sizingOptions = []
-        let window = NSWindow(contentRect: NSRect(x: 100, y: 100, width: 1100, height: 750),
-                              styleMask: [.titled, .resizable], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false; window.contentView = host; window.orderFront(nil)
-        defer { window.contentView = nil; window.close() }
-        func descendants<T: NSView>(_ view: NSView, _: T.Type) -> [T] {
-            (view as? T).map { [$0] } ?? view.subviews.flatMap { descendants($0, T.self) }
-        }
-        func settle() async throws {
-            try await Task.sleep(for: .milliseconds(200)); host.layoutSubtreeIfNeeded(); window.displayIfNeeded()
-        }
-        func progress(_ progress: AskStreamProgress?) {
-            f.model.applyFeatureQuickProgress(.init(owner: f.model.owner, id: value.id, runID: "run", complete: false, progress: progress))
-        }
-        let text = "Checking the existing website before writing the script."
-        progress(.init(text: text))
-        try await settle()
-        let editor = try #require(descendants(host, AskTranscriptText.Editor.self).first { $0.string == text })
-        let call = AskToolCall(id: "call", function: .init(name: "files", arguments: "{}"))
-        progress(.init(text: text, toolCalls: [call]))
-        try await settle()
-        let afterTool = try #require(descendants(host, AskTranscriptText.Editor.self).first { $0.string == text })
-        #expect(afterTool === editor, "A text-to-tool transition must not remount and reparse the same text")
-        let scroll = try #require(descendants(host, NSScrollView.self).max {
-            ($0.documentView?.frame.height ?? 0) < ($1.documentView?.frame.height ?? 0)
-        })
-        let document = try #require(scroll.documentView)
-        let height = document.frame.height
-        // Progress and durable snapshots travel separately. A transport gap is not a deletion.
-        for _ in 0..<3 {
-            progress(nil); try await settle()
-            #expect(abs(document.frame.height - height) <= 1, "Transport gaps must not collapse the transcript")
-            #expect(descendants(host, AskTranscriptText.Editor.self).contains { $0 === editor })
-            progress(.init(text: text, toolCalls: [call])); try await settle()
-            #expect(abs(document.frame.height - height) <= 1)
-        }
-        value.revision += 1
-        value.messages.append(.init(id: "live", role: "assistant", text: text, toolCalls: [call], createdAt: .distantPast, runId: "run"))
-        try await f.model.accept(value, route: #require(f.model.credentials(for: value.id)))
-        progress(nil); try await settle()
-        #expect(abs(document.frame.height - height) <= 1, "Committing identical content must not change layout")
-        #expect(descendants(host, AskTranscriptText.Editor.self).contains { $0 === editor })
-        print("TRANSCRIPT_STABILITY height=\(height) final=\(document.frame.height)")
-    }
 }

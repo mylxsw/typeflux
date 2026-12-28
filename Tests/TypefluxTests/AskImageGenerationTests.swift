@@ -1,3 +1,4 @@
+import UniformTypeIdentifiers
 import AppKit
 @testable import Typeflux
 import XCTest
@@ -19,12 +20,10 @@ actor ImageTransportStub: AskImageTransport {
 
 @MainActor
 final class AskImageGenerationTests: XCTestCase {
-    static func picture(_ type: NSBitmapImageRep.FileType = .png) throws -> Data {
-        let bitmap = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 8, pixelsHigh: 6,
-                                                    bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
-                                                    isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0,
-                                                    bitsPerPixel: 0))
-        return try XCTUnwrap(bitmap.representation(using: type, properties: [:]))
+
+    static func picture(_ type: UTType = .png) throws -> Data {
+        let image = AskAttachmentFixture.image(width: 8, height: 6, alpha: type == .png)
+        return AskAttachmentFixture.encode(image, type: type)
     }
 
     private func input(_ layout: String = "auto") throws -> AskImageRequest {

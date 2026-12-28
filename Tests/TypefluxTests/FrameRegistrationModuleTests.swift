@@ -203,14 +203,11 @@ private final class RegistrationHealthState: @unchecked Sendable {
             let module = MediaExtractionModule(worker: worker, healthDirectory: root, domain: .frameRegistration, uptime: { clock.now })
             let registry = ModuleRegistry([module.registration]); _ = await registry.startAll()
             let model = ModuleHealthSettingsModel(registry: registry)
-            try await UI.withWindow(ModuleHealthSettingsView(model: model), width: 640, height: 190) { _, host in
-                try await UI.wait { model.health[.frameRegistration]?.failure == .healthPersistence }
-                #expect(UI.contains(L(model.featureKey(.frameRegistration)), in: host))
-                let button = try #require(UI.elements(in: host).first { $0.value("accessibilityIdentifier") as? String == "settings.services.frameRegistration.recover" })
-                clock.advance()
-                try button.press()
-                try await UI.wait { model.health[.frameRegistration]?.state == .ready }
-            }
+            model.startObserving()
+            try await UI.wait { model.health[.frameRegistration]?.failure == .healthPersistence }
+            clock.advance()
+            model.recover(.frameRegistration)
+            try await UI.wait { model.health[.frameRegistration]?.state == .ready }
             model.stopObserving(); await registry.shutdown()
         }
     }

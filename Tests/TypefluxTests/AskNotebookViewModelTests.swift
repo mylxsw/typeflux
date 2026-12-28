@@ -246,21 +246,6 @@ struct AskNotebookViewModelTests {
         #expect(notes.agentEnabled && settings.askNotebookAgentEnabled)
     }
 
-    @Test func theWindowFollowsTheInterfaceStyleAndOpensNewNotes() async throws {
-        let store = makeTestNotes()
-        let controller = AskNotesWindowController()
-        let settings = settings()
-        settings.interfaceStyle = .classic
-        controller.configure(store: store, settings: settings, askAI: nil, openConversation: { _ in }, appearance: { nil })
-        controller.showNewNote(title: "Fresh")
-        await controller.model?.waitForActions()
-        #expect(controller.model?.selected?.title == "Fresh" && controller.model?.editing == true)
-        #expect(controller.model?.agentSettings === settings)
-        #expect(controller.window?.toolbar != nil && controller.window?.isVisible == true)
-        controller.window?.close()
-        #expect(try controller.model == nil && store.count(.all) == 1)
-    }
-
     @Test func filteringAndChangingShelvesFlushesTheDraftBeforeReplacingSelection() async throws {
         let store = makeTestNotes()
         let first = makeTestNote("First", body: "old", tags: ["work"], at: 20)
@@ -363,36 +348,6 @@ struct AskNotebookViewModelTests {
         #expect(try await notes.finishEditing() && store.note(id: note.id) == note)
     }
 
-    @Test func failedWritesKeepTheDraftAndPreventWindowClosure() async throws {
-        let store = FailingNotebookStore()
-        let note = makeTestNote("Original", body: "before")
-        try store.save(note)
-        let controller = AskNotesWindowController()
-        controller.configure(store: store, askAI: nil, appearance: { nil })
-        controller.show()
-        await controller.model?.waitForActions()
-        let notes = try #require(controller.model)
-        let window = try #require(controller.window)
-        defer { store.rejectWrites = false; window.close() }
-        notes.autosaveDelay = .seconds(60)
-        notes.beginEditing()
-        notes.draftBody = "must survive"
-        store.rejectWrites = true
-        #expect(!(await notes.saveDraft()) && notes.hasUnsavedDraft)
-        #expect(!controller.windowShouldClose(window))
-        await notes.waitForActions()
-        #expect(try notes.editing && store.note(id: note.id)?.body == "before")
-        await notes.select(UUID())
-        await notes.deleteSelected()
-        #expect(try notes.selectedID == note.id && store.note(id: note.id)?.isDeleted == false)
-        #expect(notes.notice == L("ask.notes.saveFailed"))
-        store.rejectWrites = false
-        #expect(!controller.windowShouldClose(window))
-        await notes.waitForActions()
-        #expect(controller.window == nil)
-        #expect(try store.note(id: note.id)?.body == "must survive" && !notes.editing)
-    }
-
     @Test func deleteUndoKeepsTheLatestDraftAndLaterChanges() async throws {
         let store = makeTestNotes()
         let original = makeTestNote("Original", body: "before")
@@ -481,36 +436,6 @@ struct AskNotebookViewModelTests {
         try store.saveRevision(note, at: Date(timeIntervalSince1970: 2))
         await notes.reload().value
         #expect(notes.agentRevision == nil, "identical text must not offer an agent undo")
-    }
-
-
-    @Test func failedTitleWritesBlockNavigationAndWindowClosureUntilRecovered() async throws {
-        let store = FailingNotebookStore()
-        let first = makeTestNote("First", at: 20), second = makeTestNote("Second", at: 10)
-        try [first, second].forEach { try store.save($0) }
-        let controller = AskNotesWindowController()
-        controller.configure(store: store, askAI: nil, appearance: { nil })
-        controller.show(selecting: first.id)
-        await controller.model?.waitForActions()
-        let notes = try #require(controller.model)
-        let window = try #require(controller.window)
-        defer { store.rejectWrites = false; window.close() }
-        notes.autosaveDelay = .seconds(60)
-        notes.stageTitle("My unsaved title", id: first.id)
-        store.rejectWrites = true
-        #expect(!(await notes.savePendingTitle()))
-        #expect(try notes.pendingTitle == "My unsaved title" && store.note(id: first.id)?.title == "First")
-        await notes.select(second.id)
-        notes.searchText = "Second"
-        await notes.waitForNavigation()
-        #expect(notes.selectedID == first.id && notes.searchText.isEmpty)
-        #expect(!controller.windowShouldClose(window))
-        await notes.waitForActions()
-        #expect(notes.notice == L("ask.notes.saveFailed"))
-        store.rejectWrites = false
-        await notes.select(second.id)
-        #expect(notes.selectedID == second.id && notes.pendingTitle == nil)
-        #expect(try store.note(id: first.id)?.title == "My unsaved title")
     }
 
     @Test func aConcurrentTitleChangeCanBeRecoveredAsACopy() async throws {

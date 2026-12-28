@@ -1,4 +1,5 @@
 import AppKit
+import UniformTypeIdentifiers
 import AVFoundation
 import SQLite3
 import Testing
@@ -60,9 +61,8 @@ struct SemanticResourceBudgetTests {
                                                                                                      .white
                                                                                              ])
         image.unlockFocus()
-        let tiff = try #require(image.tiffRepresentation)
-        let representation = try #require(NSBitmapImageRep(data: tiff))
-        try #require(representation.representation(using: .png, properties: [:]))
+        let raster = try #require(image.tiffRepresentation.flatMap(AskAttachmentFixture.decodeImage))
+        try AskAttachmentFixture.encode(raster, type: .png)
             .write(to: folder.appendingPathComponent("image.png"))
         try process(
             "/usr/bin/say",
@@ -95,7 +95,7 @@ struct SemanticResourceBudgetTests {
                                                  bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(value),
                                                  space: CGColorSpaceCreateDeviceRGB(),
                                                  bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue))
-            try context.draw(#require(representation.cgImage), in: CGRect(x: 0, y: 0, width: 640, height: 360))
+            context.draw(raster, in: CGRect(x: 0, y: 0, width: 640, height: 360))
             CVPixelBufferUnlockBaseAddress(value, [])
             try #require(adaptor.append(value, withPresentationTime: CMTime(value: Int64(frame), timescale: 10)))
         }

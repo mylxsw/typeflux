@@ -1,3 +1,4 @@
+import UniformTypeIdentifiers
 import AppKit
 @testable import Typeflux
 import XCTest
@@ -191,8 +192,8 @@ final class AskMCPToolsTests: XCTestCase {
         let dataURL = try XCTUnwrap(image.image)
         XCTAssertTrue(dataURL.hasPrefix("data:image/jpeg;base64,"))
         let jpeg = try XCTUnwrap(Data(base64Encoded: String(dataURL.dropFirst("data:image/jpeg;base64,".count))))
-        let rep = try XCTUnwrap(NSBitmapImageRep(data: jpeg))
-        XCTAssertEqual(max(rep.pixelsWide, rep.pixelsHigh), 1600)
+        let rep = try XCTUnwrap(AskAttachmentFixture.decodeImage(jpeg))
+        XCTAssertEqual(max(rep.width, rep.height), 1600)
         XCTAssertEqual(image.outcome?.content?.count, 3)
         XCTAssertTrue(image.content.contains("Multiple images retained"))
         XCTAssertTrue(image.isError)
@@ -364,9 +365,7 @@ final class AskMCPToolsTests: XCTestCase {
     }
 
     private static func pngBase64(width: Int, height: Int) throws -> String {
-        let rep = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8,
-                                                 samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
-                                                 bytesPerRow: 0, bitsPerPixel: 0))
-        return try XCTUnwrap(rep.representation(using: .png, properties: [:])).base64EncodedString()
+        let image = AskAttachmentFixture.image(width: width, height: height, alpha: true)
+        return AskAttachmentFixture.encode(image, type: .png).base64EncodedString()
     }
 }

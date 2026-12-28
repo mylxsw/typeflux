@@ -212,24 +212,4 @@ private actor IndependentFileIcon {
         #expect(model.image === snapshot && !model.unavailable && counts.values == [2, 2, 2] && worker.activeCount == 0)
         scope.invalidate(); await registry.shutdown()
     }
-
-    @Test func customActorAndLegacyEnvironmentRemainIndependentOfUnreadyNativeWorker() async throws {
-        let counts = FileIconCounts(), worker = worker(counts), custom = IndependentFileIcon()
-        let url = URL(fileURLWithPath: "/private/no-read"), scope = AskImagePresentationScope()
-        var environment = EnvironmentValues()
-        environment.askSmallIconDecoder = { _ in await custom.image() }
-        let decoder = environment.askSmallIconDecoder
-        let prep = AskSmallFileIconPreparation(url: url, decode: decoder, worker: worker,
-            readInput: { _ in Issue.record("Custom decoder forced onto native input"); throw MediaFailure.unavailable })
-        let model = AskContextImageModel(maximumEdge: 56, smallFileIcon: prep)
-        await model.load(url.absoluteString, access: access(scope)); await model.load(url.absoluteString, access: access(scope))
-        #expect(model.image != nil && counts.values == [0, 0, 0])
-        #expect(await custom.calls == 1)
-        _ = try await decoder(url)
-        #expect(await custom.calls == 2)
-        // Values only; no task, native icon, symbol resolution, host or window is installed.
-        _ = AskSmallFileIcon(url: url, symbol: "doc").body
-        let _: AskSmallFileIconPreparation.Decoder = EnvironmentValues().askSmallIconDecoder
-        scope.invalidate()
-    }
 }

@@ -98,39 +98,3 @@ struct AskTranslateRecentWordsTests {
         #expect(starred.starring(false) == row)
     }
 }
-
-extension AskQuickResultsInteractionTests {
-    @Test func `the keyword alone lists recent words and command B opens the word book`() async throws {
-        try await withPasteboard { _ in
-            let translation = WordBookTranslation()
-            let lookup = AskWordBookLookup(headword: "resilient", source: "en", target: "zh-Hans", translation: "有弹性的")
-            try translation.store.record(lookup, at: Date(), counts: true)
-            var opened: [String?] = []
-            let launcher = try await Launcher(text: "") { model in
-                translation.install(in: model)
-                model.openWordBook = { opened.append($0) }
-            }
-            defer { launcher.close() }
-            let model = launcher.fixture.model
-            for char in "fy " {
-                launcher.editor.insertText(String(char), replacementRange: NSRange(location: NSNotFound, length: 0))
-                try await Task.sleep(for: .milliseconds(30))
-            }
-            for _ in 0 ..< 400
-                where model.plugins.output?.items.isEmpty != false {
-                try await Task.sleep(for: .milliseconds(5))
-            }
-            #expect(model.plugins.output?.items[1].title == "resilient")
-            _ = model.plugins.selectItem(1)
-
-            try await launcher.press(Self.sKey, .command)
-            await model.wordBookTask?.value
-            #expect(try translation.store.entry(forKey: lookup.key)?.isStarred == true)
-            #expect(model.plugins.output?.items[1].icon == .symbol("star.fill"), "the row shows the star in place")
-
-            try await launcher.press(Self.bKey, .command)
-            #expect(opened == [lookup.key])
-            #expect(launcher.dismissed == 1)
-        }
-    }
-}

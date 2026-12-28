@@ -2,14 +2,13 @@
 import AppKit
 import Foundation
 import Testing
+import UniformTypeIdentifiers
 @testable import Typeflux
 
 /// A PNG of `width` × `height` pixels, for image results.
 func askWorkflowTestPNG(width: Int = 40, height: Int = 20) throws -> Data {
-    let rep = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height,
-                                            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-                                            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
-    return try #require(rep.representation(using: .png, properties: [:]))
+    let image = AskAttachmentFixture.image(width: width, height: height)
+    return AskAttachmentFixture.encode(image, type: .png)
 }
 
 @Suite("Ask workflow script actions")

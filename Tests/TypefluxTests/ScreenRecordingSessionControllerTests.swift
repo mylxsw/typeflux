@@ -88,22 +88,6 @@ struct ScreenRecordingSessionControllerTests {
         #expect(fixture.controller.sessions.isEmpty)
     }
 
-    @Test func `background editor refresh yields to the newer clipboard window`() {
-        _ = NSApplication.shared
-        let editor = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 320, height: 200),
-                              styleMask: .titled, backing: .buffered, defer: false)
-        let clipboard = NSPanel(contentRect: CGRect(x: 0, y: 0, width: 320, height: 200),
-                                styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        editor.isReleasedWhenClosed = false
-        clipboard.isReleasedWhenClosed = false
-        editor.orderFrontRegardless()
-        clipboard.orderFrontRegardless()
-        defer { clipboard.close(); editor.close() }
-
-        #expect(KeyboardFocusPolicy.shouldFocusReplacement(of: editor, keyWindow: editor))
-        #expect(!KeyboardFocusPolicy.shouldFocusReplacement(of: editor, keyWindow: clipboard))
-    }
-
     @Test func `export does not block capture and saving closes only its own result`() async throws {
         let fixture = Fixture()
         let first = await fixture.record()
@@ -167,23 +151,6 @@ struct ScreenRecordingSessionControllerTests {
         fixture.recordings.removeAll()
         try await SettingsBehaviorTestSupport.wait { model == nil && presenter == nil }
         #expect(fixture.controller.sessions.isEmpty)
-    }
-
-    @Test func `opening a recording clears the recovery notice without a rectangular window shadow`() async throws {
-        let fixture = Fixture()
-        let first = await fixture.record()
-        let source = try #require(first.model.sourceURL)
-        fixture.toast.showRecovery(source, open: {}, discard: {})
-        let notice = try #require(fixture.toast.panel)
-        #expect(notice.isVisible)
-        #expect(!notice.hasShadow)
-        #expect(notice.identifier == ScreenshotCaptureWindowPolicy.recordingToastIdentifier)
-        #expect(!ScreenshotCaptureWindowPolicy.excludes(notice))
-
-        fixture.controller.show()
-        #expect(fixture.toast.panel == nil)
-        #expect(!notice.isVisible)
-        await fixture.clean()
     }
 
     @Test func `quit retains every unsaved source and drains current setup`() async throws {

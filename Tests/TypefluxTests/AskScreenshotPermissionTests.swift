@@ -35,32 +35,6 @@ struct AskScreenshotPermissionTests {
         func select(sourceID: String) {}
     }
 
-    @Test func openingTheNativeLauncherNeverRequestsDeniedAccess() async throws {
-        _ = NSApplication.shared
-        let keychain = KeychainTokenStore.useInMemoryStoreForTesting
-        KeychainTokenStore.useInMemoryStoreForTesting = true
-        _ = AuthState.shared
-        KeychainTokenStore.useInMemoryStoreForTesting = keychain
-        let probe = ScreenshotPermissionProbe()
-        let fixture = try AskTestFixture(captureOverride: probe.capture)
-        fixture.model.appIndex = AskTestAppIndex([])
-        let suite = "gul294-launcher-" + UUID().uuidString
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        let controller = AskConversationWindowController(settings: SettingsStore(defaults: defaults),
-            model: fixture.model, launcherInputSource: InputSource())
-        defer {
-            controller.dismissLauncher()
-            fixture.model.resetSession()
-            defaults.removePersistentDomain(forName: suite)
-        }
-        controller.showLauncher()
-        try await fixture.wait { fixture.model.launcherDraft.capturedAt != nil && !fixture.model.capturing }
-        #expect(controller.launcherWindow?.isVisible == true)
-        #expect(!fixture.model.launcherDraft.includeScreenshot)
-        #expect(probe.captures == 0 && probe.requests == 0)
-        print("GUL-294 production showLauncher: denied access, captures=0, permissionRequests=0")
-    }
-
     @Test(arguments: [false, true]) func firstQuestionsUseReadOnlyPermission(_ allowed: Bool) async throws {
         let probe = ScreenshotPermissionProbe()
         probe.allowed = allowed

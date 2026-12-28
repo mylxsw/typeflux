@@ -100,11 +100,10 @@ struct AskLauncherInputHistoryTests {
         let store = AskLauncherInputHistoryStore(settings: settings)
         for index in 0..<110 { store.record("Input \(index)", destination: .askAI) }
         #expect(store.history.entries.count == 100)
-        let view = LauncherSettingsView(settings: settings)
-        view.setInputHistoryLimit(50)
+        settings.askLauncherInputHistoryLimit = 50
         for _ in 0..<10 { await Task.yield() }
         #expect(store.history.entries.count == 50)
-        view.setInputHistoryEnabled(false)
+        settings.askLauncherInputHistoryEnabled = false
         for _ in 0..<10 { await Task.yield() }
         #expect(store.history.entries.count == 50)
         settings.clearLauncherInputHistory()

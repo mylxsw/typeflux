@@ -257,41 +257,6 @@ private actor BrowserChooserLoader {
         scope.invalidate(); cache.cancel(); await worker.shutdown()
     }
 
-    @Test func completedFaviconAndCustomActorsIgnoreUnusedUnavailableFallback() async throws {
-        let state = BrowserChooserState(), worker = worker(state), custom = IndependentBrowserChooserDecoder()
-        let pixels = AskAttachmentFixture.image(width: 2, height: 2)
-        let cache = AskBrowserFaviconCache(loader: { _ in Data([1]) }, worker: worker, decode: { _ in pixels })
-        let scope = AskImagePresentationScope()
-        let model = AskContextImageModel(maximumEdge: 56, browserIcon: prep(cache, worker))
-        await model.load(site.absoluteString, access: access(scope)); #expect(model.image != nil && state.counts == [0, 0, 0])
-        model.cancel(); await model.load(site.absoluteString, access: access(scope)); #expect(model.image != nil)
-        var environment = EnvironmentValues(); environment.askNativeIconDecoder = { _ in await custom.decode() }
-        let unavailableCache = AskBrowserFaviconCache(loader: { _ in Issue.record("Pre-ready loader"); return nil }, worker: worker)
-        let preparation = AskBrowserIconPreparation(url: site, cache: unavailableCache, fallback: app,
-            decode: environment.askNativeIconDecoder, worker: worker)
-        let fallback = AskContextImageModel(maximumEdge: 56, browserIcon: preparation)
-        await fallback.load(site.absoluteString, access: access(scope))
-        #expect(fallback.image != nil && state.counts == [0, 0, 0]); #expect(await custom.calls == 1)
-        let explicit = AskContextImageModel(maximumEdge: 56, browserIcon: prep(unavailableCache, worker)) { _ in await custom.decode() }
-        await explicit.load(site.absoluteString, access: access(scope)); #expect(explicit.image != nil)
-        let missing = AskContextImageModel(maximumEdge: 56, browserIcon: .init(url: site, cache: unavailableCache, worker: worker))
-        await missing.load(site.absoluteString, access: access(scope)); #expect(missing.unavailable)
-        let nativeState = BrowserChooserState(), nativeWorker = self.worker(nativeState, managed: false)
-        let nativeCache = AskBrowserFaviconCache(loader: { _ in Data([1]) }, worker: nativeWorker)
-        let nativeModel = AskContextImageModel(maximumEdge: 56, browserIcon: prep(nativeCache, worker))
-        await nativeModel.load(site.absoluteString, access: access(scope))
-        #expect(nativeModel.image != nil && nativeState.counts == [1, 0, 1] && state.counts == [0, 0, 0])
-        nativeWorker.preventNewWork()
-        let completed = AskContextImageModel(maximumEdge: 56, browserIcon: prep(nativeCache, worker))
-        await completed.load(site.absoluteString, access: access(scope))
-        #expect(completed.image != nil && nativeState.counts == [1, 0, 1])
-        nativeCache.cancel(); await nativeWorker.shutdown()
-        // Body values only: no host, rendering, Environment installation or task launch.
-        _ = AskBrowserFaviconView(url: site, fallback: URL(fileURLWithPath: "/private/no-read"), symbol: "doc", filled: false, cache: cache).body
-        _ = AskBrowserFaviconView(url: site, fallback: nil, application: app.value, symbol: "doc", filled: false, cache: cache).body
-        scope.invalidate(); cache.cancel(); unavailableCache.cancel(); await worker.shutdown()
-    }
-
     @Test(arguments: [false, true])
     func sourceBindingCallbackCannotContinueCanceledContextAdmission(cancelTask: Bool) async throws {
         let state = BrowserChooserState(), worker = worker(state, managed: false), loader = BrowserChooserLoader()

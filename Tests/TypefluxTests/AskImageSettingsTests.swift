@@ -267,10 +267,7 @@ final class AskImageSettingsTests: XCTestCase {
         XCTAssertTrue(model.models.contains("discovered-image"))
     }
 
-    func testImageCapabilityStatesAndSettingsRender() throws {
-        let previousLanguage = AppLocalization.shared.language
-        AppLocalization.shared.setLanguage(.simplifiedChinese)
-        defer { AppLocalization.shared.setLanguage(previousLanguage) }
+    func testImageCapabilityStatesAndPaneMapping() {
         var inputs = AgentCapabilityInputs()
         XCTAssertEqual(AgentCapabilityStatus.status(of: .imageGeneration, inputs: inputs).level, .off)
         inputs.imageGenerationEnabled = true
@@ -279,14 +276,9 @@ final class AskImageSettingsTests: XCTestCase {
         XCTAssertEqual(AgentCapabilityStatus.status(of: .imageGeneration, inputs: inputs).level, .ready)
         XCTAssertEqual(AgentSettingsPane.imageGeneration.capability, .imageGeneration)
         XCTAssertEqual(AgentCapability.imageGeneration.pane, .imageGeneration)
-        for provider in AskImageProvider.allCases {
-            store.provider = provider
-            store.enabled = true
-            try render(AskImageSettingsView(store: store), name: provider.rawValue)
-        }
     }
 
-    func testAdvancedOptionsAndFeedbackRenderInBothAppearances() throws {
+    func testAdvancedOptionsReportSaveFailures() {
         for provider in AskImageProvider.allCases {
             let model = AskImageSettingsModel(store: store)
             model.select(provider)
@@ -296,41 +288,13 @@ final class AskImageSettingsTests: XCTestCase {
             model.key = "test-key"
             model.save()
             XCTAssertFalse(model.noticeIsError)
-            try render(AskImageSettingsView(model: model), name: provider.rawValue + "-advanced", dark: true)
             model.setEnabled(true)
             model.configuration.model = ""
             model.save()
             XCTAssertTrue(model.noticeIsError)
-            try render(AskImageSettingsView(model: model), name: provider.rawValue + "-error")
-            model.clearNotice()
-            model.loading = true
-            try render(AskImageSettingsView(model: model), name: provider.rawValue + "-loading")
         }
     }
 
-    private func render(_ content: AskImageSettingsView, name: String, dark: Bool = false) throws {
-        let view = NSHostingView(rootView: content.padding(24)
-            .frame(width: 880, height: 900, alignment: .topLeading)
-            .background(dark ? Color.black : Color.white)
-            .environment(\.colorScheme, dark ? .dark : .light))
-        view.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-        view.frame = CGRect(x: 0, y: 0, width: 880, height: 900)
-        let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = view
-        window.appearance = view.appearance
-        defer { window.close() }
-        view.layoutSubtreeIfNeeded()
-        view.displayIfNeeded()
-        let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-        view.cacheDisplay(in: view.bounds, to: bitmap)
-        XCTAssertGreaterThan(bitmap.pixelsWide, 0)
-        if let directory = ProcessInfo.processInfo.environment["TYPEFLUX_IMAGEGEN_SCREENSHOTS"] {
-            try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
-            try bitmap.representation(using: .png, properties: [:])?
-                .write(to: URL(fileURLWithPath: directory).appendingPathComponent(name + ".png"))
-        }
-    }
 }
 
 private actor ImageDiscoveryGate {

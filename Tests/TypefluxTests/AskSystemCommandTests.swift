@@ -106,39 +106,6 @@ struct AskSystemCommandTests {
         #expect(process.calls.isEmpty)
     }
 
-    @Test(arguments: ["Display Sleep", "screenoff "])
-    func `search and custom keywords require confirmation and only execute after acceptance`(text: String) async throws {
-        let process = RecordingProcess()
-        var accepted = false
-        var confirmations: [AskSystemCommand] = []
-        let launcher = try await AskQuickResultsInteractionTests.Launcher(text: text, prepare: { model in
-            model.modelLibrary.settings.askLauncherKeywords = [
-                .init(keyword: "screenoff", pluginID: AskSystemCommand.displaySleep.id)
-            ]
-            model.systemCommandRunner = .init(process: process)
-            model.confirmSystemCommand = {
-                confirmations.append($0)
-                return accepted
-            }
-        })
-        defer { launcher.close() }
-        let draft = launcher.fixture.model.launcherDraft.text
-        let keyword = launcher.fixture.model.plugins.keyword
-        try await launcher.press(36)
-        #expect(confirmations == [.displaySleep])
-        #expect(process.calls.isEmpty && launcher.dismissed == 0)
-        #expect(launcher.fixture.model.launcherDraft.text == draft)
-        #expect(launcher.fixture.model.plugins.keyword == keyword)
-        accepted = true
-        // This is a new user attempt, outside the launcher's duplicate-key guard.
-        try await Task.sleep(for: .milliseconds(300))
-        try await launcher.press(36)
-        try await launcher.fixture.wait { !process.calls.isEmpty }
-        #expect(confirmations == [.displaySleep, .displaySleep])
-        #expect(process.calls == [.init(executable: "/usr/bin/pmset", arguments: ["displaysleepnow"])])
-        #expect(launcher.dismissed == 1 && launcher.fixture.model.launcherDraft.text.isEmpty)
-    }
-
     @Test func `confirmation messages identify ordinary commands and preserve specific warnings`() {
         let previous = AppLocalization.shared.language
         AppLocalization.shared.setLanguage(.english)

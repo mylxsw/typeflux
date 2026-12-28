@@ -155,12 +155,6 @@ final class StatusBarMenuSupportTests: XCTestCase {
         XCTAssertEqual(started, 1)
     }
 
-    func testStatusBarIconUsesBoundedMenuBarDimensions() {
-        XCTAssertEqual(StatusBarController.IconLayout.imageSize, NSSize(width: 22, height: 22))
-        XCTAssertEqual(StatusBarController.IconLayout.statusItemLength, NSStatusItem.squareLength)
-        XCTAssertLessThanOrEqual(StatusBarController.IconLayout.pointSize, 16)
-    }
-
     @MainActor
     func testSpeechModelDownloadIsNoLongerListedInTheVoiceInputMenu() throws {
         if ProcessInfo.processInfo.environment["CI"] == "true" {

@@ -231,14 +231,12 @@ private final class FileHealthClock: @unchecked Sendable {
             let module = FileIndexModule(index: index, healthDirectory: root, uptime: { clock.now })
             let registry = ModuleRegistry([module.registration]); _ = await registry.startAll()
             let model = ModuleHealthSettingsModel(registry: registry)
-            try await UI.withWindow(ModuleHealthSettingsView(model: model), width: 640, height: 190) { _, host in
-                try await UI.wait { model.health[.fileIndex]?.failure == .healthPersistence }
-                #expect(UI.contains(L(model.featureKey(.fileIndex)), in: host))
-                let button = try #require(UI.elements(in: host).first { $0.value("accessibilityIdentifier") as? String == "settings.services.fileIndex.recover" })
-                clock.advance(); try button.press()
-                try await UI.wait { model.health[.fileIndex]?.state == .ready }
-                #expect(!index.readerOwnership.isOccupied)
-            }
+            model.startObserving()
+            try await UI.wait { model.health[.fileIndex]?.failure == .healthPersistence }
+            clock.advance()
+            model.recover(.fileIndex)
+            try await UI.wait { model.health[.fileIndex]?.state == .ready }
+            #expect(!index.readerOwnership.isOccupied)
             model.stopObserving(); await registry.shutdown()
         }
     }

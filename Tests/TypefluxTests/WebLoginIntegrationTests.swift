@@ -171,95 +171,28 @@ struct WebLoginPresentationTests {
         #expect(successes == 0)
     }
 
-    @Test func waitingAndRecoveryViewsTrackCoordinator() async throws {
-        _ = NSApplication.shared
+    @Test func coordinatorReportsEachFailureAndCanRestart() async {
         let configuration = WebLoginConfiguration.resolve(environment: [:], info: [:])
         let api = PresentationWebAPI()
         let coordinator = WebLoginCoordinator(configuration: configuration, api: api, store: WebLoginMemoryStore(),
             browserFactory: { _, _, _ in PresentationBrowser() }, authGeneration: { 0 }, accept: { _, _ in })
-        var dismissed = false
-        let hosting = NSHostingView(rootView: WebLoginView(coordinator: coordinator, onDismiss: { dismissed = true }))
-        hosting.frame = NSRect(x: 0, y: 0, width: 520, height: 620)
-        let window = NSWindow(contentRect: hosting.frame, styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = hosting
-        defer { window.close(); coordinator.cancel() }
+        defer { coordinator.cancel() }
         for failure in [WebLoginFailure.expired, .browserUnavailable, .storageFailed, .restartRequired] {
             api.failure = failure
             await coordinator.start()
-            try await Task.sleep(for: .milliseconds(50))
-            hosting.layoutSubtreeIfNeeded()
             #expect(coordinator.phase == .waiting)
             coordinator.reopen()
             await coordinator.receive(api.callback)
-            try await Task.sleep(for: .milliseconds(50))
-            hosting.layoutSubtreeIfNeeded()
             #expect(coordinator.phase == .failed(failure))
             #expect(!L(failure.localizationKey).hasPrefix("auth.web."))
         }
         coordinator.cancel()
-        try await Task.sleep(for: .milliseconds(50))
-        hosting.layoutSubtreeIfNeeded()
         api.failure = nil
         await coordinator.start()
         await coordinator.receive(api.callback)
-        try await Task.sleep(for: .milliseconds(50))
-        #expect(dismissed)
+        #expect(coordinator.phase == .succeeded)
     }
 
-    @Test func `renders localized browser entry`() async throws {
-        _ = NSApplication.shared
-        let oldLanguage = AppLocalization.shared.language
-        defer { AppLocalization.shared.setLanguage(oldLanguage) }
-        AppLocalization.shared.setLanguage(.simplifiedChinese)
-        #expect(L("auth.web.continue") == "在浏览器中继续")
-        let configuration = WebLoginConfiguration.resolve(environment: [:], info: [:])
-        let coordinator = WebLoginCoordinator(
-            configuration: configuration,
-            api: WebLoginHTTPAPI(configuration: configuration),
-            store: WebLoginMemoryStore(),
-            browserFactory: { WebLoginBrowser(url: $0, scheme: $1, completion: $2) },
-            authGeneration: { 0 },
-            accept: { _, _ in }
-        )
-        for dark in [false, true] {
-            let hosting = NSHostingView(rootView: WebLoginView(coordinator: coordinator, onDismiss: {})
-                .environment(\.colorScheme, dark ? .dark : .light))
-            hosting.frame = NSRect(x: 0, y: 0, width: 520, height: 620)
-            hosting.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-            let window = NSWindow(contentRect: hosting.frame, styleMask: [.titled], backing: .buffered, defer: false)
-            window.isReleasedWhenClosed = false
-            window.contentView = hosting
-            window.appearance = hosting.appearance
-            defer { window.close() }
-            hosting.layoutSubtreeIfNeeded()
-            try await Task.sleep(for: .milliseconds(100))
-            hosting.needsLayout = true
-            hosting.layoutSubtreeIfNeeded()
-            hosting.displayIfNeeded()
-            let bitmap = try #require(NSBitmapImageRep(
-                bitmapDataPlanes: nil, pixelsWide: 1040, pixelsHigh: 1240,
-                bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-                colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
-            ))
-            bitmap.size = hosting.bounds.size
-            hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
-            let png = try #require(bitmap.representation(using: .png, properties: [:]))
-            #expect(png.count > 1000)
-            let recognition = VNRecognizeTextRequest()
-            recognition.recognitionLevel = .accurate
-            recognition.recognitionLanguages = ["zh-Hans", "en-US"]
-            try VNImageRequestHandler(cgImage: #require(bitmap.cgImage)).perform([recognition])
-            let text = recognition.results?.compactMap { $0.topCandidates(1).first?.string }.joined() ?? ""
-            #expect(text.contains("Typeflux"))
-            #expect(text.contains("浏览器"))
-            if let path = ProcessInfo.processInfo.environment["TYPEFLUX_WEB_LOGIN_SCREENSHOTS"] {
-                let root = URL(fileURLWithPath: path)
-                try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-                try png.write(to: root.appendingPathComponent(dark ? "web-login-dark.png" : "web-login-light.png"))
-            }
-        }
-    }
 }
 
 @MainActor

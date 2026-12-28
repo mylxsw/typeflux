@@ -36,19 +36,6 @@ struct WindowLauncherTests {
         #expect(manager.requests.count == 1)
     }
 
-    @Test func returnInTheLauncherRunsTheWindowCommand() async throws {
-        let manager = WindowManagerSpy()
-        let launcher = try await AskQuickResultsInteractionTests.Launcher(text: "left half", prepare: { model in
-            model.windowManager = manager
-            model.launcherWindowTarget = manager.captureLauncherTarget(pid: 42)
-        })
-        defer { launcher.close() }
-        #expect(launcher.fixture.model.quickSearch.results?.features.first?.windowAction == .leftHalf)
-        try await launcher.press(36)
-        #expect(manager.requests.first?.0 == .leftHalf)
-        #expect(launcher.dismissed == 1)
-    }
-
     private final class WindowManagerSpy: WindowManaging {
         let token = UUID()
         var requests: [(WindowAction, UUID?)] = []

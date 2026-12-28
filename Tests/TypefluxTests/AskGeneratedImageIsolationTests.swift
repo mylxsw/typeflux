@@ -1,3 +1,4 @@
+import UniformTypeIdentifiers
 import AppKit
 import Darwin
 import TypefluxMediaProtocol
@@ -175,7 +176,7 @@ final class AskGeneratedImageIsolationTests: XCTestCase {
 
     func testRealHelperValidatesOriginalPNGJPEGAndRejectsMalformedGIFAndDimensions() async throws {
         let validator = AskGeneratedImageValidator(worker: MediaWorker(timeout: 3))
-        for type in [NSBitmapImageRep.FileType.png, .jpeg] {
+        for type in [UTType.png, .jpeg] {
             let data = try AskImageGenerationTests.picture(type)
             let result = try await validator.validate(data)
             XCTAssertEqual(result.data, data); XCTAssertEqual(result.width, 8); XCTAssertEqual(result.height, 6)

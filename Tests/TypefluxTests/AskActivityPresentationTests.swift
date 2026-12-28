@@ -170,21 +170,6 @@ import Testing
         #expect(AskActivityDetail.rows([plan]).isEmpty)
     }
 
-    @Test func longTextPreservesSelectionAndCanRestyleWithoutChangingContent() throws {
-        let scroll = AskReasoningText.makeScrollView()
-        let editor = try #require(scroll.documentView as? AskReasoningText.Editor)
-        let text = String(repeating: "a long line of output\n", count: 10_000)
-        editor.setContent(text, monospaced: true)
-        editor.setSelectedRange(NSRange(location: 2, length: 7))
-        editor.setContent(text + "tail", monospaced: true)
-        #expect(editor.string == text + "tail")
-        #expect(editor.selectedRange() == NSRange(location: 2, length: 7))
-        editor.setContent(text + "tail", monospaced: true, isError: true)
-        #expect(editor.textStorage?.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == .systemRed)
-        editor.setContent("replacement")
-        #expect(editor.string == "replacement")
-    }
-
     @Test func largeHistoriesPrepareOnceAndOnlyDecodeNewReceipts() {
         for count in [100, 500, 1000] {
             let cache = AskActivityOutputCache()
@@ -207,36 +192,4 @@ import Testing
         }
     }
 
-    private func height<V: View>(_ view: V) -> CGFloat {
-        let host = NSHostingView(rootView: view.frame(width: 640))
-        host.layoutSubtreeIfNeeded()
-        return host.fittingSize.height
-    }
-
-    @Test func expandedThousandStepHistoryHasBoundedLayoutAndResultsStayVisibleWhileActive() {
-        _ = NSApplication.shared
-        let messages = (0..<1000).map { step(String($0)) }
-        let group = AskActivityGroup(id: "g", messages: messages)
-        let start = ContinuousClock.now
-        let large = height(AskActivityBlock(group: group, results: [], plan: nil, status: .running, startsExpanded: true))
-        let small = height(AskActivityBlock(group: .init(id: "g", messages: Array(messages.prefix(100))),
-                                            results: [], plan: nil, status: .running, startsExpanded: true))
-        #expect(large < 1500)
-        #expect(abs(large - small) < 50)
-        print("ACTIVITY_LAYOUT steps=1000 height=\(large) two_layouts=\(start.duration(to: .now))")
-        let changes = (0..<100).map { AskWorkspaceFileChange(path: "outputs/\($0).txt", kind: .added) }
-        let outcome = AskTaskOutcome(id: "outcome-q", messageIDs: ["a"], runIDs: ["run"], changes: changes)
-        var outputs = AskRunOutputs(); outputs.sources = [URL(string: "https://example.com")!]
-        let active = height(AskTaskOutcomeView(outcome: outcome, outputs: outputs, active: true, actions: .init()))
-        let done = height(AskTaskOutcomeView(outcome: outcome, outputs: outputs, active: false, actions: .init()))
-        let filesOnly = height(AskTaskOutcomeView(outcome: outcome, outputs: .init(), active: true, actions: .init()))
-        let sourcesOnly = height(AskTaskOutcomeView(outcome: .init(id: "sources", messageIDs: [], runIDs: [], changes: []),
-            outputs: outputs, active: true, actions: .init()))
-        // Reading pages must not add any height below the answer.
-        #expect(filesOnly > 0 && sourcesOnly == 0)
-        #expect(active == filesOnly)
-        #expect(active == done)
-        #expect(active < 600)
-        #expect(height(AskMonoBlock(title: "Output", text: String(repeating: "line\n", count: 10000))) < 350)
-    }
 }

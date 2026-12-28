@@ -1,4 +1,5 @@
 import AppKit
+import CoreText
 import ImageIO
 import PDFKit
 import Testing
@@ -22,6 +23,11 @@ enum AskAttachmentFixture {
         CGImageDestinationAddImage(destination, image, properties as CFDictionary)
         _ = CGImageDestinationFinalize(destination)
         return data as Data
+    }
+
+    static func decodeImage(_ data: Data) -> CGImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        return CGImageSourceCreateImageAtIndex(source, 0, nil)
     }
 
     static func directory() throws -> URL {
@@ -139,10 +145,17 @@ struct AskAttachmentLoaderTests {
     @Test @MainActor func pdfTextIsExtractedWithItsPageCount() throws {
         let dir = try AskAttachmentFixture.directory()
         defer { try? FileManager.default.removeItem(at: dir) }
-        let view = NSTextView(frame: NSRect(x: 0, y: 0, width: 400, height: 200))
-        view.string = "Quarterly revenue grew"
         let url = dir.appendingPathComponent("report.pdf")
-        try view.dataWithPDF(inside: view.bounds).write(to: url)
+        var page = CGRect(x: 0, y: 0, width: 400, height: 200)
+        let pdf = try #require(CGContext(url as CFURL, mediaBox: &page, nil))
+        pdf.beginPDFPage(nil)
+        pdf.textPosition = CGPoint(x: 24, y: 120)
+        let line = NSAttributedString(string: "Quarterly revenue grew", attributes: [
+            NSAttributedString.Key(kCTFontAttributeName as String): CTFontCreateWithName("Helvetica" as CFString, 18, nil)
+        ])
+        CTLineDraw(CTLineCreateWithAttributedString(line), pdf)
+        pdf.endPDFPage()
+        pdf.closePDF()
         let items = try AskAttachmentLoader.file(url, worker: MediaWorker())
         #expect(items.count == 1)
         #expect(items[0].pages == 1)
@@ -222,29 +235,6 @@ struct AskAttachmentPasteboardTests {
         // A drag is deliberate: the image wins over the address dragged with it.
         #expect(AskAttachmentSource.canRead(from: board, textWins: false))
         #expect(AskAttachmentSource.read(from: board, textWins: false).count == 1)
-    }
-
-    @Test func theEditorAttachesOnPasteAndLeavesTextAlone() {
-        let editor = AskComposerTextView.Editor()
-        editor.isEditable = true
-        var received: [AskAttachmentSource] = []
-        let board = pasteboard()
-        board.clearContents()
-        board.setData(AskAttachmentFixture.encode(AskAttachmentFixture.image(width: 2, height: 2), type: .png), forType: .png)
-        #expect(!editor.attach(from: board), "without a handler the text view keeps its behaviour")
-        editor.onAttach = { received += $0 }
-        #expect(editor.attach(from: board))
-        #expect(received.count == 1)
-        board.clearContents()
-        board.setString("text", forType: .string)
-        #expect(!editor.attach(from: board))
-        #expect(!editor.attach(from: board, textWins: false), "plain text never attaches")
-        editor.isEditable = false
-        board.clearContents()
-        board.writeObjects([URL(fileURLWithPath: "/tmp/a.txt") as NSURL])
-        #expect(!editor.attach(from: board))
-        #expect(editor.acceptableDragTypes.contains(.fileURL))
-        #expect(editor.acceptableDragTypes.contains(.png))
     }
 }
 

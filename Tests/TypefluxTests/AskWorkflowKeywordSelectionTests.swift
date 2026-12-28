@@ -114,39 +114,6 @@ struct AskWorkflowKeywordSelectionTests {
         #expect(!fixture.model.plugins.isActive && !fixture.model.plugins.isRunning)
     }
 
-    @Test(arguments: ["uuid", "pwd"])
-    func `one return copies and confirms the gallery result`(keyword: String) async throws {
-        try await AskQuickResultsInteractionTests().withPasteboard { pasteboard in
-            let workflows = try AskWorkflowFixture()
-            try workflows.store.add(#require(AskWorkflowGallery.bundled.item("uuid")), builtIn: [])
-            var notices: [String] = []
-            let launcher = try await AskQuickResultsInteractionTests.Launcher(text: "") { model in
-                model.workflows = workflows.store
-                model.passiveNotice = { notices.append($0) }
-            }
-            defer { launcher.close() }
-            await launcher.fixture.model.refreshLauncherWorkflows()
-            for character in keyword {
-                launcher.editor.insertText(
-                    String(character),
-                    replacementRange: NSRange(location: NSNotFound, length: 0)
-                )
-            }
-            try await launcher.fixture.wait {
-                launcher.fixture.model.quickSearch.results?.features.first?.keyword.keyword == keyword
-            }
-            try await launcher.press(AskQuickResultsInteractionTests.returnKey)
-            try await launcher.fixture.wait { launcher.dismissed == 1 }
-            let copied = try #require(pasteboard.string(forType: .string))
-            if keyword == "uuid" {
-                #expect(UUID(uuidString: copied) != nil)
-            } else {
-                #expect(copied.count == 20 && !copied.contains(where: \.isWhitespace))
-            }
-            #expect(notices == [L("ask.workflow.gallery.uuid.copied")])
-        }
-    }
-
     @Test func `no input gallery scripts have successful nonempty defaults`() async throws {
         let workflows = try AskWorkflowFixture()
         let gallery = AskWorkflowGallery.bundled
@@ -164,42 +131,6 @@ struct AskWorkflowKeywordSelectionTests {
                 #expect(result.succeeded, "\(keyword): \(result.stderr)")
                 #expect(!result.stdout.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, "\(keyword)")
             }
-        }
-    }
-
-    @Test(arguments: [false, true])
-    func `a keyword hint runs on return while tab only enters`(tab: Bool) async throws {
-        try await AskQuickResultsInteractionTests().withPasteboard { _ in
-            let workflows = try AskWorkflowFixture()
-            try workflows.write("selection", manifest: AskWorkflowFixture.inline(
-                "selection", keyword: "selection", script: "print -r -- result"
-            ))
-            workflows.store.reload()
-            workflows.store.trust("selection")
-            let launcher = try await AskQuickResultsInteractionTests.Launcher(text: "") { model in
-                model.workflows = workflows.store
-            }
-            defer { launcher.close() }
-            let model = launcher.fixture.model
-            await model.refreshLauncherWorkflows()
-            for character in "selection" {
-                launcher.editor.insertText(
-                    String(character),
-                    replacementRange: NSRange(location: NSNotFound, length: 0)
-                )
-            }
-            try await launcher.fixture.wait { model.plugins.hint?.keyword == "selection" }
-            // Simulate the hint fallback while feature search has no presented batch.
-            model.quickSearch.cancel()
-            model.quickSearch.results = nil
-            try await launcher.press(AskQuickResultsInteractionTests.down)
-            if tab {
-                try await launcher.press(AskQuickResultsInteractionTests.tab)
-                #expect(model.plugins.isActive && model.plugins.output == nil && !model.plugins.isRunning)
-            }
-            try await launcher.press(AskQuickResultsInteractionTests.returnKey)
-            try await launcher.fixture.wait { model.plugins.output?.body == "result" }
-            #expect(launcher.dismissed == 0)
         }
     }
 

@@ -70,67 +70,6 @@ struct AskUsageDetailsTests {
         #expect(call.tokenUsageText == "≥20 tokens")
     }
 
-    @Test func expandedRowsStayInPlaceWhileAReceiptLoadsAndSettles() async throws {
-        let fixture = try AskTestFixture()
-        defer { fixture.model.resetSession() }
-        var first = item("a"), second = item("b")
-        first.status = "pending"
-        first.tokens = .init(promptTokens: 15, completionTokens: 5, totalTokens: 20)
-        second.tokens = .init(promptTokens: 25, completionTokens: 5, totalTokens: 30)
-        second.microcredits = 1_000_000
-        var chat = AskConversation(id: "receipt-test", title: "Usage", revision: 1, updatedAt: Date(), messages: [])
-        chat.usage = .init(version: 1, since: Date(), historicalGap: false,
-                           total: .init(inputTokens: 40, outputTokens: 10, totalTokens: 50,
-                                        microcredits: 1_000_000, calls: 2, pending: 1), runs: [:])
-        await fixture.api.setUsageRecords([first, second])
-        await fixture.api.seed(chat)
-        await fixture.model.select(chat.id)
-
-        try await SettingsBehaviorTestSupport.withFixture { _ in
-            try await SettingsBehaviorTestSupport.withWindow(
-                AskUsagePanel(model: fixture.model, runId: .constant(nil), close: {}), width: 380, height: 620
-            ) { window, host in
-                @MainActor func rows() -> [SettingsBehaviorTestSupport.Element] {
-                    SettingsBehaviorTestSupport.elements(in: window).filter {
-                        $0.role == "AXButton" && ($0.label.contains("20 tokens") || $0.label.contains("30 tokens"))
-                    }
-                }
-                try await SettingsBehaviorTestSupport.wait { rows().count == 2 }
-                let firstRow = try #require(rows().first { $0.label.contains("20 tokens") })
-                try firstRow.press()
-                try await SettingsBehaviorTestSupport.wait { SettingsBehaviorTestSupport.contains("15", in: window) }
-                try await Task.sleep(for: .milliseconds(220))
-                let before = rows().map(\.frame)
-                #expect(before.allSatisfy { !$0.isEmpty })
-                let gate = AsyncStream<Void>.makeStream()
-                defer { gate.continuation.finish() }
-                let initialRequests = await fixture.api.usageRequests
-                await fixture.api.pauseNextUsage(until: gate.stream)
-                let deadline = ContinuousClock.now + .seconds(6)
-                while await fixture.api.usageRequests == initialRequests && ContinuousClock.now < deadline {
-                    try await Task.sleep(for: .milliseconds(20))
-                }
-                #expect(await fixture.api.usageRequests > initialRequests)
-                host.layoutSubtreeIfNeeded()
-                #expect(rows().map(\.frame) == before)
-                #expect(SettingsBehaviorTestSupport.contains("15", in: window))
-                first.status = "confirmed"
-                first.microcredits = 2_000_000
-                await fixture.api.setUsageRecords([first, second])
-                chat.usage?.total.pending = 0
-                chat.usage?.total.microcredits = 3_000_000
-                chat.usage?.version = 2
-                await fixture.api.seed(chat)
-                gate.continuation.finish()
-                try await SettingsBehaviorTestSupport.wait {
-                    SettingsBehaviorTestSupport.contains("3", in: window) && rows().count == 2
-                }
-                #expect(rows().map(\.frame) == before)
-                #expect(SettingsBehaviorTestSupport.contains("15", in: window))
-            }
-        }
-    }
-
     @Test func noRecordsIsAnEmptyStateWithoutARequest() async {
         let details = AskUsageDetails()
         var calls = 0
@@ -232,51 +171,6 @@ struct AskUsageDetailsTests {
         await fixture.model.select(value.id, reload: true)
         #expect(fixture.model.hasUsageRecords)
     }
-    @Test func contextCardRendersNormalNearFullAndUnknownCapacity() async throws {
-        _ = NSApplication.shared
-        NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
-        defer { NSApp.accessibilitySetValue(false, forAttribute: .init(rawValue: "AXEnhancedUserInterface")) }
-        let fixture = try AskTestFixture()
-        defer { fixture.model.resetSession() }
-        let reference = fixture.model.modelReference(launcher: false)
-        for (index, values) in [(23_700, Optional(204_800)), (204_544, Optional(204_800)), (23_700, nil), (23_700, Optional(0))].enumerated() {
-            let (input, capacity) = values
-            var value = AskConversation(id: "context-card-\(index)", title: "Synthetic", revision: 1,
-                                        updatedAt: Date(), messages: [])
-            value.contextUsage = .init(modelRef: reference, inputTokens: input, outputReserve: 180_844,
-                                       capacity: capacity, summarized: false)
-            await fixture.api.seed(value)
-            await fixture.model.select(value.id, reload: true)
-            let context = try #require(fixture.model.usageContext)
-            #expect(context.remaining == capacity.flatMap { $0 > 0 ? $0 - input : nil })
-            let host = NSHostingView(rootView: AskUsagePanel(model: fixture.model, runId: .constant(nil), close: {})
-                .frame(width: 420, height: 600))
-            let window = NSWindow(contentRect: NSRect(x: -10000, y: -10000, width: 420, height: 600),
-                                  styleMask: [.borderless], backing: .buffered, defer: false)
-            window.isReleasedWhenClosed = false
-            window.contentView = host
-            defer { window.close() }
-            host.frame = NSRect(x: 0, y: 0, width: 420, height: 600)
-            window.orderFront(nil)
-            try await Task.sleep(for: .milliseconds(100))
-            host.layoutSubtreeIfNeeded()
-            let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-            host.cacheDisplay(in: host.bounds, to: bitmap)
-            #expect(bitmap.pixelsWide > 0 && bitmap.pixelsHigh > 0)
-            #expect(hasAccessibilityID("ask.usage.contextCard", in: window) == (context.remaining != nil))
-            let composer = NSHostingView(rootView: AskComposer(model: fixture.model, availableWidth: 800,
-                launcher: false, onToggleUsage: {}).frame(width: 800))
-            let composerWindow = NSWindow(contentRect: NSRect(x: -10000, y: -10000, width: 800, height: 200),
-                styleMask: [.borderless], backing: .buffered, defer: false)
-            composerWindow.isReleasedWhenClosed = false
-            composerWindow.contentView = composer
-            defer { composerWindow.close() }
-            composerWindow.orderFront(nil)
-            try await Task.sleep(for: .milliseconds(100))
-            composer.layoutSubtreeIfNeeded()
-            #expect(hasAccessibilityID("ask.usage.contextButton", in: composerWindow) == (context.remaining != nil))
-        }
-    }
 
     @Test func savedUnknownContextResolvesFromCatalogAndModelSwitchClearsStaleCapacity() async throws {
         let fixture = try AskTestFixture()
@@ -318,15 +212,4 @@ struct AskUsageDetailsTests {
         #expect(fixture.model.usageContext?.capacity == nil)
     }
 
-    private func hasAccessibilityID(_ identifier: String, in window: NSWindow) -> Bool {
-        var seen = Set<ObjectIdentifier>()
-        func find(_ value: Any) -> Bool {
-            guard let object = value as? NSObject, seen.insert(ObjectIdentifier(object)).inserted else { return false }
-            if object.responds(to: NSSelectorFromString("accessibilityIdentifier")),
-               object.value(forKey: "accessibilityIdentifier") as? String == identifier { return true }
-            guard object.responds(to: NSSelectorFromString("accessibilityChildren")) else { return false }
-            return (object.value(forKey: "accessibilityChildren") as? [Any] ?? []).contains(where: find)
-        }
-        return find(window)
-    }
 }

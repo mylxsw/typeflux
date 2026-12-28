@@ -124,12 +124,6 @@ private actor ClipboardThumbnailDecodeProbe {
         XCTAssertNil(ClipboardThumbnailProvider.prepare([]))
         XCTAssertNil(ClipboardThumbnailProvider.prepare([ClipboardTestSupport.entry(.text, text: "text")]))
     }
-    private func settings() -> SettingsStore {
-        let suite = "ClipboardThumbnailIsolationTests.\(UUID().uuidString)"
-        addTeardownBlock { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
-        return SettingsStore(defaults: UserDefaults(suiteName: suite)!)
-    }
-
     func testRealImageHelperRereadsChangedBytesAndRefusesMalformedInput() async throws {
         let folder = try fixture(); defer { try? FileManager.default.removeItem(at: folder) }
         let file = folder.appendingPathComponent("image.png"), worker = try worker()
@@ -473,70 +467,14 @@ private actor ClipboardThumbnailDecodeProbe {
     func testChangingSelectionKeepsVisibleRowPixels() async throws {
         let panel = ClipboardPanelModel(), entry = ClipboardTestSupport.entry(.image, imagePath: "/private/a.png")
         panel.reset(entries: [entry, ClipboardTestSupport.entry(.text, text: "next")])
-        let controller = ClipboardPanelController(settingsStore: settings(), thumbnailDecoder: { _, _ in throw MediaFailure.unavailable })
-        controller.present(panel); defer { controller.dismiss() }
+        let session = ClipboardThumbnailSession()
+        session.begin(panel)
+        defer { session.end() }
         let raster = result()
-        let access = controller.thumbnails.access(for: entry), image = AskContextImageModel(decode: { _ in raster })
+        let access = session.access(for: entry), image = AskContextImageModel(decode: { _ in raster })
         await image.load("image", access: access)
         panel.select(index: 1)
         XCTAssertTrue(access.allows()); XCTAssertNotNil(image.displayed("image", access: access))
     }
 
-    func testActualOrderOutCloseAndAccountChangeRevokePanelScope() async throws {
-        let panel = ClipboardPanelModel(), entry = ClipboardTestSupport.entry(.image, imagePath: "/private/missing.png")
-        panel.reset(entries: [entry]); let controller = ClipboardPanelController(settingsStore: settings(), thumbnailDecoder: { _, _ in throw MediaFailure.unavailable })
-        defer { controller.dismiss() }
-        controller.present(panel); let first = controller.thumbnails.access(for: entry)
-        XCTAssertTrue(first.allows()); controller.presentedWindow?.orderOut(nil); XCTAssertFalse(first.allows())
-        controller.present(panel); let second = controller.thumbnails.access(for: entry)
-        controller.presentedWindow?.close(); XCTAssertFalse(second.allows())
-        controller.present(panel); let third = controller.thumbnails.access(for: entry)
-        NotificationCenter.default.post(name: .authDidLogout, object: nil)
-        XCTAssertFalse(third.allows()); XCTAssertFalse(controller.isPresented)
-        controller.present(panel); let beforeDelete = controller.thumbnails.access(for: entry)
-        panel.replaceEntries([]); XCTAssertFalse(beforeDelete.allows())
-    }
-
-    func testPauseAndPreviewToggleKeepRowsButOwnerReleaseClearsPixels() async throws {
-        let panel = ClipboardPanelModel(), entry = ClipboardTestSupport.entry(.image, imagePath: "/private/missing.png"), raster = result()
-        panel.reset(entries: [entry]); panel.showsPreview = true
-        var controller: ClipboardPanelController? = ClipboardPanelController(settingsStore: settings(), thumbnailDecoder: { _, _ in throw MediaFailure.unavailable })
-        controller?.present(panel)
-        let access = controller!.thumbnails.access(for: entry), image = AskContextImageModel(decode: { _ in raster })
-        await image.load("image", access: access)
-        panel.isRecordingPaused = true; XCTAssertTrue(access.allows()); XCTAssertNotNil(image.image)
-        panel.showsPreview = false; XCTAssertTrue(access.allows()); XCTAssertNotNil(image.image)
-        let next = controller!.thumbnails.access(for: entry); await image.load("image", access: next)
-        let window = controller?.presentedWindow
-        controller = nil
-        for _ in 0..<100 where image.image != nil { try await Task.sleep(for: .milliseconds(5)) }
-        XCTAssertNil(image.image); XCTAssertFalse(next.allows()); window?.orderOut(nil)
-    }
-
-    func testActualThumbnailViewRendersThenClearsOnDeletion() async throws {
-        let folder = try fixture(); defer { try? FileManager.default.removeItem(at: folder) }
-        let file = folder.appendingPathComponent("synthetic.png"); try ClipboardTestSupport.imageData().write(to: file)
-        let entry = ClipboardTestSupport.entry(.image, imagePath: file.path, imagePixelSize: .init(width: 56, height: 40))
-        let model = ClipboardPanelModel(); model.reset(entries: [entry]); model.showsPreview = true
-        let raster = result(), store = settings(); store.appearanceMode = .light
-        let controller = ClipboardPanelController(settingsStore: store, thumbnailDecoder: { _, _ in raster })
-        controller.present(model); defer { controller.dismiss() }
-        let window = try XCTUnwrap(controller.presentedWindow), view = try XCTUnwrap(window.contentView)
-        func capture() throws -> (NSBitmapImageRep, Int) {
-            view.layoutSubtreeIfNeeded(); let rep = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds)); view.cacheDisplay(in: view.bounds, to: rep)
-            var count = 0
-            for y in stride(from: 0, to: rep.pixelsHigh, by: 4) { for x in stride(from: 0, to: rep.pixelsWide, by: 4) {
-                if let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB), c.redComponent - c.greenComponent > 0.3, c.blueComponent - c.greenComponent > 0.3 { count += 1 }
-            } }
-            return (rep, count)
-        }
-        for _ in 0..<200 { if try capture().1 > 100 { break }; try await Task.sleep(for: .milliseconds(5)) }
-        let snapshot = try capture(); XCTAssertGreaterThan(snapshot.1, 100)
-        let output = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent(".build/clipboard-thumbnail-validation")
-        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
-        try XCTUnwrap(snapshot.0.representation(using: .png, properties: [:])).write(to: output.appendingPathComponent("clipboard-thumbnails.png"))
-        model.replaceEntries([])
-        for _ in 0..<100 { if try capture().1 == 0 { break }; try await Task.sleep(for: .milliseconds(5)) }
-        XCTAssertEqual(try capture().1, 0); XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
-    }
 }

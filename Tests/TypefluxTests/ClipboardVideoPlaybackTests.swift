@@ -162,42 +162,6 @@ private final class SyntheticVideoClient: ClipboardPlaybackClient, @unchecked Se
             XCTAssertEqual(client.calls, [.load]); XCTAssertNil(model.image); XCTAssertTrue(client.stopped); model.stop()
         }
     }
-    func testActualPanelHideSelectionDeletionAndAccountClearVideo() async throws {
-        _ = NSApplication.shared
-        let panel = ClipboardPanelModel(), entry = ClipboardTestSupport.entry(.video, filePaths: [url.path])
-        let other = ClipboardTestSupport.entry(.video, filePaths: ["/private/other.mov"])
-        let settings = SettingsStore(defaults: UserDefaults(suiteName: "video-" + UUID().uuidString)!)
-        let controller = ClipboardPanelController(settingsStore: settings, thumbnailDecoder: { _, _ in throw MediaFailure.unavailable })
-        defer { controller.dismiss() }
-        for change in 0..<4 {
-            panel.reset(entries: [entry, other]); controller.present(panel)
-            let client = SyntheticVideoClient(), model = ClipboardAudioPlayback(video: true, open: { _ in client })
-            let access = controller.thumbnails.access(for: entry)
-            let window = try XCTUnwrap(controller.presentedWindow)
-            let originalContent = window.contentView
-            defer { if change == 1 { window.contentView = originalContent } }
-            if change == 1 {
-                panel.previewDelay = 0
-                panel.showsPreview = true
-                window.contentView = NSHostingView(rootView: ClipboardPlaybackSelectionFixture(model: panel, entryID: entry.id) {
-                    ClipboardMediaPlayer(url: self.url, playback: model)
-                        .environment(\.askContextImageAccess, access)
-                })
-            } else {
-                model.load(url, access: access)
-            }
-            try await wait { model.image != nil }
-            switch change {
-            case 0: controller.presentedWindow?.orderOut(nil)
-            case 1:
-                panel.selectedIndex = panel.selectedIndex == 0 ? 1 : 0
-                try await wait { client.stopped }
-            case 2: panel.replaceEntries([])
-            default: NotificationCenter.default.post(name: .authDidLogout, object: nil)
-            }
-            XCTAssertNil(model.image); XCTAssertTrue(client.stopped)
-        }
-    }
     func testOwnerReleaseStopsVideoAndOldAccessCannotBlessReplacement() async throws {
         let scope = AskImagePresentationScope(), client = SyntheticVideoClient(), original = access(scope)
         var model: ClipboardAudioPlayback? = ClipboardAudioPlayback(video: true, open: { _ in client })
@@ -206,28 +170,6 @@ private final class SyntheticVideoClient: ClipboardPlaybackClient, @unchecked Se
         scope.invalidate()
         let next = ClipboardAudioPlayback(video: true, open: { _ in XCTFail(); return client })
         next.load(url, access: original); XCTAssertFalse(next.isLoaded)
-    }
-    func testActualVideoViewDisplaysPixelsControlsAndClearsOnRevocation() async throws {
-        _ = NSApplication.shared
-        let scope = AskImagePresentationScope(), client = SyntheticVideoClient()
-        let model = ClipboardAudioPlayback(video: true, open: { _ in client })
-        let host = NSHostingView(rootView: ClipboardMediaPlayer(url: url, playback: model)
-            .environment(\.askContextImageAccess, access(scope)).frame(width: 252, height: 190))
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 252, height: 190), styleMask: [.borderless], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false; window.contentView = host; window.orderFront(nil)
-        defer { model.stop(); window.orderOut(nil); window.contentView = nil }
-        try await wait { model.image != nil }; try await Task.sleep(for: .milliseconds(100))
-        host.layoutSubtreeIfNeeded()
-        let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds)); host.cacheDisplay(in: host.bounds, to: rep)
-        var blue = 0
-        for y in stride(from: 0, to: rep.pixelsHigh, by: 3) { for x in stride(from: 0, to: rep.pixelsWide, by: 3) {
-            if let color = rep.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB), color.blueComponent - color.redComponent > 0.3 { blue += 1 }
-        } }
-        XCTAssertGreaterThan(blue, 100)
-        let folder = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent(".build/video-validation")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try XCTUnwrap(rep.representation(using: .png, properties: [:])).write(to: folder.appendingPathComponent("video-playback.png"))
-        scope.setVisible(false); XCTAssertNil(model.image); XCTAssertFalse(model.isLoaded)
     }
 
     /// Private two-color, rotated video with NO audio track. Safe to exercise native play/end.

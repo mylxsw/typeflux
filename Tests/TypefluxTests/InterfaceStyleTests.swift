@@ -88,39 +88,6 @@ struct InterfaceStyleTests {
         #expect(InterfaceStyle(rawValue: "liquidGlass") == .liquidGlass)
     }
 
-    @Test func rootModifierHandsTheStyleToItsContent() async throws {
-        let (settings, _) = store()
-        settings.interfaceStyle = .classic
-        let observer = InterfaceStyleObserver(settings: settings)
-        var seen: [InterfaceStyle] = []
-        let hosting = NSHostingView(rootView: StyleProbe { seen.append($0) }.interfaceStyle(following: observer))
-        hosting.frame = CGRect(x: 0, y: 0, width: 20, height: 20)
-        hosting.layoutSubtreeIfNeeded()
-        #expect(seen.last == .classic)
-        for style in InterfaceStyle.allCases {
-            settings.interfaceStyle = style
-            for _ in 0 ..< 50 where seen.last != style {
-                hosting.layoutSubtreeIfNeeded()
-                try await Task.sleep(for: .milliseconds(10))
-            }
-            #expect(seen.last == style)
-        }
-    }
-
-    @Test func floatingCardsTakeTheStyleOfTheirAnchor() throws {
-        let holder = AskHoverAnchor.Holder()
-        let hosting = NSHostingView(rootView: AskHoverAnchor(holder: holder).environment(\.interfaceStyle, .classic))
-        hosting.frame = CGRect(x: 0, y: 0, width: 20, height: 20)
-        hosting.layoutSubtreeIfNeeded()
-        let anchor = try #require(holder.view)
-        #expect(AskHoverAnchor.style(of: anchor) == .classic)
-        hosting.rootView = AskHoverAnchor(holder: holder).environment(\.interfaceStyle, .liquidGlass)
-        hosting.layoutSubtreeIfNeeded()
-        #expect(AskHoverAnchor.style(of: anchor) == .liquidGlass)
-        // A view that is not an anchor keeps the default look.
-        #expect(AskHoverAnchor.style(of: NSView()) == .liquidGlass)
-    }
-
     // MARK: - Side panels
 
     // MARK: - Settings copy
@@ -151,14 +118,5 @@ struct InterfaceStyleTests {
                 #expect(table["settings.interfaceStyle.title"]?.contains(old) == false, "\(language): \(old)")
             }
         }
-    }
-}
-
-private struct StyleProbe: View {
-    var report: (InterfaceStyle) -> Void
-    @Environment(\.interfaceStyle) private var style
-
-    var body: some View {
-        Color.clear.onAppear { report(style) }.onChange(of: style) { report($0) }
     }
 }

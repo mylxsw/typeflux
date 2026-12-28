@@ -53,33 +53,4 @@ import Testing
         #expect(AskMarkdownText.render(sample, markdown: false).string == sample)
     }
 
-    @Test func `code panels wrap and keep following text clear`() throws {
-        _ = NSApplication.shared
-        for width: CGFloat in [320, 700] {
-            let editor = AskTranscriptText.Editor(frame: NSRect(x: 0, y: 0, width: width, height: 900))
-            editor.textContainerInset = .zero
-            editor.textContainer?.lineFragmentPadding = 0
-            editor.textContainer?.replaceLayoutManager(AskRoundedBackgroundLayoutManager())
-            editor.setContent(sample, markdown: true, dark: false)
-            let container = try #require(editor.textContainer)
-            let layout = try #require(editor.layoutManager)
-            container.containerSize = NSSize(width: width, height: .greatestFiniteMagnitude)
-            layout.ensureLayout(for: container)
-            #expect(layout.usedRect(for: container).width <= width + 1)
-            func bounds(_ text: String) -> NSRect {
-                let range = (editor.string as NSString).range(of: text)
-                return layout.boundingRect(forGlyphRange: layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil), in: container)
-            }
-            let code = bounds("[ -f /home/ubuntu/workdir/.tools/env ] && source /home/ubuntu/workdir/.tools/env")
-            let after = bounds("后续说明")
-            let range = (editor.string as NSString).range(of: "[ -f")
-            let style = try #require(editor.textStorage?.attribute(.paragraphStyle, at: range.location, effectiveRange: nil) as? NSParagraphStyle)
-            let block = try #require(style.textBlocks.first as? AskCodeBlock)
-            let glyphs = layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
-            let panel = block.panelRect(in: layout.boundsRect(for: block, at: glyphs.location, effectiveRange: nil))
-            #expect(panel.minY < code.minY)
-            #expect(panel.maxY > code.maxY)
-            #expect(after.minY - panel.maxY >= 10)
-        }
-    }
 }

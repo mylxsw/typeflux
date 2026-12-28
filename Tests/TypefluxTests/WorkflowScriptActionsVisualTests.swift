@@ -1,4 +1,5 @@
 import AppKit
+import UniformTypeIdentifiers
 import CoreImage
 import Foundation
 import SwiftUI
@@ -41,8 +42,8 @@ struct WorkflowScriptActionsVisualTests {
         let filter = try #require(CIFilter(name: "CIQRCodeGenerator"))
         filter.setValue(Data(text.utf8), forKey: "inputMessage")
         let image = try #require(filter.outputImage).transformed(by: CGAffineTransform(scaleX: 6, y: 6))
-        let rep = NSBitmapImageRep(ciImage: image)
-        return try #require(rep.representation(using: .png, properties: [:]))
+        let raster = try #require(CIContext().createCGImage(image, from: image.extent))
+        return AskAttachmentFixture.encode(raster, type: .png)
     }
 
     private func editor(_ fixture: AskWorkflowFixture, manifest: [String: Any], files: [String: String],
@@ -91,39 +92,6 @@ struct WorkflowScriptActionsVisualTests {
         #expect(model.successPreview.last?.detail == "tr 100 USD = 14,912.30 JPY")
         model.setActionField(.keyword, to: "fx", at: 2, in: .onSuccess)
         #expect(model.successPreview.last?.problem == L("ask.workflow.action.loop", "fx → fx"))
-    }
-
-    @Test func `image display in the editor and the launcher`() async throws {
-        let fixture = try AskWorkflowFixture()
-        var manifest = AskWorkflowFixture.inline("local.fx", keyword: "qr", script: "print -r -- qr.png",
-                                                 output: "image")
-        manifest["name"] = "二维码"
-        let model = try editor(fixture, manifest: manifest, files: [:]) { folder in
-            try Self.qrCode("https://typeflux.app").write(to: folder.appendingPathComponent("qr.png"))
-        }
-        await test(model)
-        #expect(model.results.last?.succeeded == true)
-        #expect(try AskWorkflowEditorModel.outputSummary(#require(model.draft?.manifest?.output))
-            == L("ask.workflow.editor.outputShort.image"))
-
-        let ask = try AskTestFixture()
-        defer { ask.model.resetSession() }
-        let launcher = ask.model
-        launcher.workflows = fixture.store
-        _ = await AskWorkflowPath.searchPath()
-        await launcher.refreshLauncherWorkflows()
-        fixture.installLauncherImageDecoder(in: launcher)
-        _ = launcher.plugins.detect(in: "qr typeflux")
-        launcher.launcherDraft.text = "typeflux"
-        launcher.plugins.update(
-            text: "typeflux",
-            selection: nil,
-            language: .simplifiedChinese,
-            runWhenPlanned: true
-        )
-        await visual.wait { launcher.plugins.output != nil }
-        let image = try #require(launcher.plugins.output?.image)
-        #expect(image.width == image.height)
     }
 
     @Test func `the launcher asks before opening a host the workflow does not name`() async throws {

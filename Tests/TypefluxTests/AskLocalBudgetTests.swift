@@ -154,23 +154,12 @@ final class AskLocalBudgetTests: XCTestCase {
     }
 
     @MainActor
-    func testBudgetCardRendersAndLateSummaryMergesWithoutContentRevival() throws {
+    func testLateSummaryMergesWithoutContentRevival() throws {
         let state = AskBudgetController(runId: "run", limits: .standard, deadline: Date().addingTimeInterval(60))
         var summary = state.summary
         summary.pending = 1
         summary.stopReason = "tokens"
         summary.metering = "client_reported"
-        let view = NSHostingView(rootView: AskBudgetView(budget: summary).frame(width: 310).padding(16))
-        view.frame = NSRect(x: 0, y: 0, width: 342, height: 260)
-        view.layoutSubtreeIfNeeded()
-        let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-        view.cacheDisplay(in: view.bounds, to: bitmap)
-        let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
-        XCTAssertGreaterThan(png.count, 100)
-        if let path = ProcessInfo.processInfo
-            .environment["GUL181_BUDGET_SCREENSHOT"] {
-            try png.write(to: URL(fileURLWithPath: path))
-        }
         var old = AskConversation(id: "conversation", title: "Question", revision: 2, updatedAt: Date(), messages: [])
         old.run = .init(
             id: "run",

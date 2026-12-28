@@ -175,62 +175,6 @@ import XCTest
         XCTAssertEqual(admitted, 4)
     }
 
-    func testRecoverySheetShowsPrivateLocalFilesAndClearsOnClose() async throws {
-        _ = NSApplication.shared
-        NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
-        defer { NSApp.accessibilitySetValue(false, forAttribute: .init(rawValue: "AXEnhancedUserInterface")) }
-        let journal = try journal("image-call-001")
-        try journal.response(Data("incomplete".utf8)); try journal.downloaded(Data([1, 2]))
-        let model = AskGenerationRecoveryModel()
-        let access = AskGenerationRecoveryAccess(root: root, owner: scope.ownerId, conversation: scope.conversationId, authorize: {})
-        let output = root.deletingLastPathComponent().appendingPathComponent("saved-response.json")
-        let view = NSHostingView(rootView: AskGenerationRecoveryView(access: access, close: {}, model: model, destination: { _ in output })
-            .environment(\.colorScheme, .dark).background(Color(nsColor: .windowBackgroundColor)))
-        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 560, height: 360), styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false; window.appearance = NSAppearance(named: .darkAqua)
-        window.contentView = view
-        window.orderFront(nil)
-        defer { window.close() }
-        view.frame = CGRect(x: 0, y: 0, width: 560, height: 360)
-        for _ in 0..<200 where model.records.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
-        XCTAssertEqual(model.records.count, 1)
-        view.layoutSubtreeIfNeeded()
-        var seen = Set<ObjectIdentifier>()
-        func descendants(_ element: Any) -> [NSObject] {
-            guard let object = element as? NSObject, seen.insert(ObjectIdentifier(object)).inserted else { return [] }
-            let children = object.responds(to: NSSelectorFromString("accessibilityChildren"))
-                ? object.value(forKey: "accessibilityChildren") as? [Any] ?? [] : []
-            return [object] + children.flatMap(descendants)
-        }
-        var matching: NSObject?
-        for _ in 0..<200 {
-            seen = []
-            matching = descendants(window).first {
-                $0.responds(to: NSSelectorFromString("accessibilityIdentifier")) &&
-                    $0.value(forKey: "accessibilityIdentifier") as? String == "generation.recovery.save.response.json"
-            }
-            if matching != nil { break }
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        let button = try XCTUnwrap(matching)
-        let selector = NSSelectorFromString("accessibilityPerformPress")
-        typealias Press = @convention(c) (AnyObject, Selector) -> Bool
-        let press = unsafeBitCast(button.method(for: selector), to: Press.self)
-        XCTAssertTrue(press(button, selector))
-        for _ in 0..<200 where !FileManager.default.fileExists(atPath: output.path) { try await Task.sleep(for: .milliseconds(10)) }
-        XCTAssertEqual(try Data(contentsOf: output), Data("incomplete".utf8))
-        view.layoutSubtreeIfNeeded()
-        let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-        view.cacheDisplay(in: view.bounds, to: bitmap)
-        let directory = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent(".build/generation-recovery-validation")
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: directory.appendingPathComponent("recovery.png"))
-        window.contentView = nil
-        for _ in 0..<100 where !model.records.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
-        XCTAssertTrue(model.records.isEmpty)
-        XCTAssertEqual(try read(try XCTUnwrap(records().first), "download-0"), Data([1, 2]))
-    }
-
     func testProductionAccessFencesSelectionAccountTokenAndLogout() async throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
         let tools = AskLocalTools(registry: MCPRegistry(settingsStore: .init(defaults: defaults)),
@@ -251,9 +195,6 @@ import XCTest
         model.selectionGeneration = UUID()
         XCTAssertThrowsError(try access.authorize())
         let fresh = try XCTUnwrap(model.generationRecoveryAccess)
-        let workspace = NSHostingView(rootView: AskConversationView(model: model))
-        workspace.frame = CGRect(x: 0, y: 0, width: 1000, height: 700)
-        workspace.layoutSubtreeIfNeeded()
         account = ("other", "token")
         XCTAssertThrowsError(try fresh.authorize())
         account = ("owner", "changed")

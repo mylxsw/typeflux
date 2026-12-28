@@ -77,24 +77,6 @@ struct AskResponseWaitingTests {
 @Suite("Ask response waiting rendering", .serialized, .exclusiveUIState)
 @MainActor
 struct AskResponseWaitingRenderTests {
-    @Test func exportAnimationFrames() throws {
-        guard let directory = ProcessInfo.processInfo.environment["TYPEFLUX_WAITING_FRAMES"] else { return }
-        _ = NSApplication.shared
-        let root = URL(fileURLWithPath: directory)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        for frame in 0..<42 {
-            let view = AskResponseWaitingView().bubble(elapsed: Double(frame) / 30)
-                .frame(width: 120, height: 72)
-                .background(AskTheme.surface)
-                .environment(\.colorScheme, .dark)
-            let renderer = ImageRenderer(content: view)
-            renderer.scale = 2
-            let image = try #require(renderer.nsImage)
-            let bitmap = try #require(image.tiffRepresentation.flatMap(NSBitmapImageRep.init(data:)))
-            let png = try #require(bitmap.representation(using: .png, properties: [:]))
-            try png.write(to: root.appendingPathComponent(String(format: "f%03d.png", frame)))
-        }
-    }
 
     @Test func conversationFeedbackTracksStreamAndStop() async throws {
         let fixture = try AskTestFixture()

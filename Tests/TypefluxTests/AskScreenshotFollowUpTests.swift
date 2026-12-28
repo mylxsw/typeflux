@@ -350,7 +350,7 @@ struct AskScreenshotFollowUpTests {
         for number in 2026...2030 {
             let expected = "SCREENSHOT OCR \(number)"
             let data = ClipboardTestSupport.imageData(width: 1200, height: 240, text: expected)
-            let cgImage = try #require(NSBitmapImageRep(data: data)?.cgImage)
+            let cgImage = try #require(AskAttachmentFixture.decodeImage(data))
             fixture.model.handle(.recognizeText, image: .init(image: cgImage, scale: 1, isLongImage: false))
             let screenshot = try #require(fixture.model.launcherScreenshot)
             let recognized = try await screenshot.source.recognition.value

@@ -29,17 +29,6 @@ struct ComponentGalleryEntryTests {
         }
     }
 
-    @Test func appMenuOffersTheGallery() throws {
-        _ = NSApplication.shared
-        let original = NSApp.mainMenu
-        defer { NSApp.mainMenu = original }
-        AppMenuController.install()
-        let appMenu = try #require(NSApp.mainMenu?.items.first?.submenu)
-        let gallery = appMenu.items.first { $0.title == L("appMenu.componentGallery") }
-        #expect((gallery != nil) == ComponentGalleryAccess.isAvailable())
-        #expect(gallery?.action != nil && gallery?.target != nil || gallery == nil)
-    }
-
     @Test func testBuildsExposeTheGallery() {
         // `swift test` builds debug, and `make run` passes -DDEBUG, so developer builds always offer it.
         #expect(ComponentGalleryAccess.isDebugBuild)

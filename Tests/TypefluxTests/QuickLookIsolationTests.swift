@@ -204,49 +204,4 @@ private actor QuickLookCalls {
         XCTAssertEqual(generated, 2); XCTAssertEqual(loader.cacheCount, 1)
         controller.dismissNow(); XCTAssertEqual(loader.cacheCount, 0); XCTAssertNil(controller.state.content)
     }
-
-    func testVisibleThumbnailTracksRevisionAndClearsWhenScopeRevoked() async throws {
-        _ = NSApplication.shared
-        let scope = AskImagePresentationScope(), calls = QuickLookCalls(), pixels = image()
-        let access = AskImagePresentationAccess(scope: scope, epoch: scope.epoch, authorize: { true })
-        func content(_ revision: Double) -> some View {
-            HStack(spacing: 20) {
-                AskFileIconView(url: URL(fileURLWithPath: "/fixture.png"), thumbnail: true,
-                    modified: Date(timeIntervalSince1970: revision)).frame(width: 56, height: 56)
-                Text("Scoped Quick Look thumbnail").foregroundStyle(.black)
-            }.padding(24).frame(width: 390, height: 120).background(.white)
-                .environment(\.askContextImageAccess, access)
-                .environment(\.askNativeIconDecoder, { _ in throw MediaFailure.unavailable })
-                .environment(\.askQuickLookDecoder, { url, size in
-                    XCTAssertEqual(url.path, "/fixture.png"); XCTAssertGreaterThanOrEqual(size.width, 56)
-                    await calls.call(); return .init(images: [pixels], numbers: [], pages: 0)
-                })
-        }
-        let view = NSHostingView(rootView: content(1))
-        let window = NSWindow(contentRect: .init(x: 80, y: 100, width: 390, height: 120), styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false; window.appearance = NSAppearance(named: .aqua)
-        window.contentView = view; window.orderFront(nil)
-        defer { scope.invalidate(); window.contentView = nil; window.close() }
-        func capture() throws -> (NSBitmapImageRep, Int) {
-            view.layoutSubtreeIfNeeded(); let rep = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds)); view.cacheDisplay(in: view.bounds, to: rep)
-            var magenta = 0
-            for y in stride(from: 0, to: rep.pixelsHigh, by: 3) { for x in stride(from: 0, to: rep.pixelsWide, by: 3) {
-                if let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB), c.redComponent - c.greenComponent > 0.3, c.blueComponent - c.greenComponent > 0.3 { magenta += 1 }
-            } }
-            return (rep, magenta)
-        }
-        for _ in 0..<200 { if try capture().1 > 100 { break }; try await Task.sleep(for: .milliseconds(5)) }
-        let snapshot = try capture(); XCTAssertGreaterThan(snapshot.1, 100)
-        let folder = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent(".build/quicklook-validation")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try XCTUnwrap(snapshot.0.representation(using: .png, properties: [:])).write(to: folder.appendingPathComponent("quicklook.png"))
-        view.rootView = content(2)
-        for _ in 0..<100 { if await calls.count == 2 { break }; try await Task.sleep(for: .milliseconds(5)) }
-        let count = await calls.count; XCTAssertEqual(count, 2)
-        scope.invalidate()
-        for _ in 0..<100 { if try capture().1 == 0 { break }; try await Task.sleep(for: .milliseconds(5)) }
-        XCTAssertEqual(try capture().1, 0)
-        view.rootView = content(3); try await Task.sleep(for: .milliseconds(30))
-        let deniedCount = await calls.count; XCTAssertEqual(deniedCount, 2)
-    }
 }

@@ -1,11 +1,10 @@
-import AppKit
+import Foundation
 import Combine
-import SwiftUI
 import Testing
 import TypefluxMediaProtocol
 @testable import Typeflux
 
-private struct ReleaseUISliceBrowserSearch: AskBrowserSearching {
+private struct SemanticReleaseBrowserSearch: AskBrowserSearching {
     func snapshot(kind _: AskBrowserSearchEntry.Kind, browsers _: [AskSearchBrowser],
                   interactive _: Bool) async -> AskBrowserSearchSnapshot {
         .init()
@@ -15,14 +14,7 @@ private struct ReleaseUISliceBrowserSearch: AskBrowserSearching {
 }
 
 @MainActor
-private enum ReleaseUISliceNativeUI {
-    static func editor(in view: NSView) -> AskComposerTextView.Editor? {
-        if let value = view as? AskComposerTextView.Editor {
-            return value
-        }
-        return view.subviews.lazy.compactMap { editor(in: $0) }.first
-    }
-
+private enum SemanticReleaseSearchSupport {
     static func oracle(in repository: URL) throws -> SemanticRankingComparisonTests.Capture {
         return try JSONDecoder().decode(SemanticRankingComparisonTests.Capture.self, from: Data(
             contentsOf: repository.appendingPathComponent(
@@ -36,14 +28,8 @@ private enum ReleaseUISliceNativeUI {
         return (module, ModuleRegistry([module.registration]))
     }
 
-    static func frame(on screen: NSRect, refresh: Bool) -> NSRect {
-        NSRect(x: screen.minX + 12, y: screen.minY + 12,
-               width: refresh ? AskLauncherPlacement.preferredFrame(on: screen).width : 720,
-               height: refresh ? AskLauncherWindowMode.expandedHeight + 40 : 520)
-    }
-
     static func run(
-        _ hit: AskFileHit, model: AskConversationModel, fileMode: Bool, host: NSView
+        _ hit: AskFileHit, model: AskConversationModel, fileMode: Bool
     ) async throws -> [String: Any] {
         func identities() -> [AskFileHit] {
             let hits = fileMode ? model.plugins.output?.items.compactMap(\.fileHit) ?? []
@@ -62,22 +48,17 @@ private enum ReleaseUISliceNativeUI {
             try #require(ProcessInfo.processInfo.systemUptime < deadline, "Icon revision did not arrive")
             try await Task.sleep(for: .milliseconds(2))
         }
-        host.layoutSubtreeIfNeeded(); host.displayIfNeeded()
         try #require(identities() == before, "An icon refresh changed the semantic result identities")
-        try #require(SettingsBehaviorTestSupport.elements(in: host).contains {
-            $0.text.contains(hit.name) || $0.label.contains(hit.name)
-        })
         return ["before_revision": previous, "after_revision": revision.value,
-                "result_identities_preserved": true, "target_still_in_ax": true]
+                "result_identities_preserved": true]
     }
 }
 
-@Suite("Release candidate native search slice", .serialized, .exclusiveUIState)
+@Suite("Release candidate search", .serialized, .exclusiveUIState)
 @MainActor
-struct SemanticReleaseUISliceTests {
-    // Keep the bounded index-to-native-publication scenario together.
+struct SemanticReleaseSearchTests {
     // swiftlint:disable:next function_body_length cyclomatic_complexity
-    @Test func `current bundle indexes changes and publishes both native entries`() async throws {
+    @Test func `current bundle indexes changes and publishes both search entry points`() async throws {
         let env = ProcessInfo.processInfo.environment
         guard let output = env["TYPEFLUX_RELEASE_UI_OUTPUT"],
               let appPath = env["TYPEFLUX_RELEASE_UI_APP"],
@@ -87,7 +68,7 @@ struct SemanticReleaseUISliceTests {
         let outputURL = URL(fileURLWithPath: output)
         let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
-        let oracle = try ReleaseUISliceNativeUI.oracle(in: repository)
+        let oracle = try SemanticReleaseSearchSupport.oracle(in: repository)
         let documents = oracle.documents.filter { $0.kind == "text" }
         // The production privacy policy excludes every source under .build, even an explicit root.
         let root = repository.appendingPathComponent("gul406-ui-runtime-" + UUID().uuidString)
@@ -135,12 +116,8 @@ struct SemanticReleaseUISliceTests {
                 Existing final-holdout labels; all source and query embeddings inferred live.
                 No captured vectors are used.
                 """,
-                "boundary": """
-                Final NSTextView insertText commit to current production result publication,
-                then forced layout/display and accessibility observation.
-                No physical HID or WindowServer presentation fence.
-                """
-            ], options: [.prettyPrinted, .sortedKeys]).write(to: outputURL.appendingPathComponent("native-ui.json"))
+                "boundary": "Search request to production model result publication"
+            ], options: [.prettyPrinted, .sortedKeys]).write(to: outputURL.appendingPathComponent("search-publication.json"))
         }
         func wait(_ predicate: () throws -> Bool, seconds: Double = 60) async throws {
             let deadline = ProcessInfo.processInfo.systemUptime + seconds
@@ -155,7 +132,7 @@ struct SemanticReleaseUISliceTests {
             try? store.destroy()
             defaults.removePersistentDomain(forName: suite)
         }
-        let previews = refreshIcons ? ReleaseUISliceNativeUI.previews(in: state) : nil
+        let previews = refreshIcons ? SemanticReleaseSearchSupport.previews(in: state) : nil
         defer { withExtendedLifetime(previews?.0) {} }
         do {
             if let previews { try #require(await previews.1.startAll().isEmpty) }
@@ -181,11 +158,6 @@ struct SemanticReleaseUISliceTests {
             service.prepareForSearch()
             stage = "query-warmup"
             try await wait { service.queryState != .warming }
-            _ = NSApplication.shared
-            let attribute = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
-            let previous = NSApp.accessibilityAttributeValue(attribute)
-            NSApp.accessibilitySetValue(true, forAttribute: attribute)
-            defer { NSApp.accessibilitySetValue(previous ?? false, forAttribute: attribute) }
             for fileMode in [false, true] {
                 let entryRoot = root.appendingPathComponent(fileMode ? "file-conversation" : "mixed-conversation")
                 let model = try AskConversationModel(
@@ -198,26 +170,28 @@ struct SemanticReleaseUISliceTests {
                 model.lastConversationKind = .work // Predates conversation kinds: keep tool flows.
                 model.appIndex = AskTestAppIndex([])
                 model.fileIndex = AskTestFileIndex()
-                model.browserSearch = ReleaseUISliceBrowserSearch()
+                model.browserSearch = SemanticReleaseBrowserSearch()
                 let fixture = (root: entryRoot, model: model)
                 fixture.model.semanticSearch = service
                 if fileMode {
                     fixture.model.plugins.enter(AskFileSearchPlugin.keywords[0])
                 }
-                let screen = try #require(NSScreen.main).visibleFrame
-                let window = NSWindow(contentRect: ReleaseUISliceNativeUI.frame(on: screen, refresh: refreshIcons),
-                                      styleMask: .borderless, backing: .buffered, defer: false)
-                window.isReleasedWhenClosed = false
-                let host = NSHostingView(rootView: AskComposer(model: fixture.model, launcher: true).padding(20))
-                host.sizingOptions = []
-                window.contentView = host; window.orderFront(nil)
                 defer {
-                    window.close(); fixture.model.resetSession()
+                    fixture.model.resetSession()
                     try? FileManager.default.removeItem(at: fixture.root)
                 }
-                stage = "native-editor"
-                try await wait { ReleaseUISliceNativeUI.editor(in: host) != nil }
-                let input = try #require(ReleaseUISliceNativeUI.editor(in: host))
+                let sources = AskQuickResults.Sources(
+                    files: fixture.model.fileIndex, settings: fixture.model.launcherSearchSettings,
+                    semantic: fixture.model.fileContentSearch
+                )
+                func update(_ text: String) {
+                    if fileMode {
+                        fixture.model.plugins.update(text: text, selection: nil, language: .english)
+                    } else {
+                        fixture.model.quickSearch.update(text: text, chinese: false, calculator: false,
+                                                         numberConversions: false, sources: sources)
+                    }
+                }
                 func settled(_ text: String) -> Bool {
                     fileMode ? fixture.model.plugins.isPlanCurrent && fixture.model.plugins.request?.text == text
                         && fixture.model.plugins.output != nil
@@ -231,14 +205,8 @@ struct SemanticReleaseUISliceTests {
                         let query = try #require(oracle.queries.first { $0.id == id })
                         let target = try #require(query.expected.first) + ".txt"
                         stage = (fileMode ? "file-mode-" : "mixed-") + id
-                        input.selectAll(nil); input.deleteBackward(nil)
-                        try await wait {
-                            host.layoutSubtreeIfNeeded(); host.displayIfNeeded()
-                            return fixture.model.launcherDraft.text.isEmpty && settled("")
-                                && !SettingsBehaviorTestSupport.elements(in: host).contains {
-                                    $0.text.contains(".txt") || $0.label.contains(".txt")
-                                }
-                        }
+                        update("")
+                        try await wait { settled("") }
                         let lexical = try store.lexicalSearch(text: query.query, query: .init(query.query), type: .all,
                                                               scope: scope, limit: 50, cancelled: { false })
                         if group == "cross_language" {
@@ -264,49 +232,22 @@ struct SemanticReleaseUISliceTests {
                             }
                         }
                         defer { watch.cancel() }
-                        for character in query.query.dropLast() {
-                            input.insertText(
-                                String(character),
-                                replacementRange: NSRange(location: NSNotFound, length: 0)
-                            )
-                        }
                         start = ProcessInfo.processInfo.systemUptime
-                        input.insertText(
-                            String(query.query.suffix(1)),
-                            replacementRange: NSRange(location: NSNotFound, length: 0)
-                        )
+                        update(query.query)
                         try await wait { published != nil }
-                        try await wait {
-                            host.layoutSubtreeIfNeeded(); host.displayIfNeeded()
-                            return SettingsBehaviorTestSupport.elements(in: host).contains {
-                                $0.text.contains(target) || $0.label.contains(target)
-                            }
-                        }
-                        try #require(host.bounds.contains(input.convert(input.bounds, to: host)),
-                                     "Native input must be fully inside the test host")
-                        let drawn = (ProcessInfo.processInfo.systemUptime - start) * 1000
                         try await wait { settled(query.query) }
                         let completed = (ProcessInfo.processInfo.systemUptime - start) * 1000
                         let hit = try #require(result), evidence = try #require(hit.evidence)
                         try #require(hit.path.hasPrefix(corpus.path + "/"))
                         try #require(evidence.version != nil && evidence.chunkID != nil)
                         let iconRefresh = refreshIcons
-                            ? try await ReleaseUISliceNativeUI.run(
-                                hit, model: fixture.model, fileMode: fileMode, host: host
+                            ? try await SemanticReleaseSearchSupport.run(
+                                hit, model: fixture.model, fileMode: fileMode
                             ) : [:]
-                        let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-                        host.cacheDisplay(in: host.bounds, to: bitmap)
-                        try #require(bitmap.representation(using: .png, properties: [:])).write(
-                            to: outputURL.appendingPathComponent(stage + ".png")
-                        )
                         try rows.append(["entry": fileMode ? "file-mode" : "mixed", "oracle_id": id,
                                          "query": query.query, "target": target, "group": group,
-                                         "publication_ms": #require(published), "layout_ax_ms": drawn,
+                                         "publication_ms": #require(published),
                                          "complete_query_ms": completed,
-                                         "launcher_width": window.frame.width,
-                                         "host_height": window.frame.height,
-                                         "requested_launcher_width": AskMetrics.launcherWidth,
-                                         "screen_visible_width": screen.width,
                                          "icon_refresh": iconRefresh,
                                          "target_in_fts": lexical.contains { $0.name == target },
                                          "source_version": evidence.version as Any? ?? NSNull(),

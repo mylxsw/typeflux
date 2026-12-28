@@ -1,3 +1,4 @@
+import UniformTypeIdentifiers
 import AppKit
 import Foundation
 import Testing
@@ -341,13 +342,8 @@ struct AskPluginListViewTests {
         #expect(AskPluginItemIcon.image(.fileIcon(URL(fileURLWithPath: NSTemporaryDirectory()))) == nil)
         let png = FileManager.default.temporaryDirectory.appendingPathComponent("tf-icon-\(UUID().uuidString).png")
         defer { try? FileManager.default.removeItem(at: png) }
-        let image = NSImage(size: NSSize(width: 4, height: 4))
-        image.lockFocus()
-        NSColor.red.setFill()
-        NSRect(x: 0, y: 0, width: 4, height: 4).fill()
-        image.unlockFocus()
-        let tiff = try #require(image.tiffRepresentation)
-        let data = try #require(NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]))
+        let image = AskAttachmentFixture.image(width: 4, height: 4)
+        let data = AskAttachmentFixture.encode(image, type: .png)
         try data.write(to: png)
         #expect(AskPluginItemIcon.image(.image(png)) == nil, "Synchronous getters never decode originals")
         #expect(try await AskSmallIconDecoder.decode(.file(png), worker: MediaWorker(timeout: 3)).width == 4)

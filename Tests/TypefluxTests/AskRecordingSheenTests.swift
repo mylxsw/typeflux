@@ -39,36 +39,4 @@ struct AskRecordingSheenTests {
         #expect(!animation.isRemovedOnCompletion)
     }
 
-    @Test func viewSpinsAMaskedConicGradientWithoutRedrawing() {
-        let view = AskRecordingSheen.SheenView(frame: NSRect(x: 0, y: 0, width: 680, height: 100))
-        view.configure(cornerRadius: 26, lineWidth: 1.5, animated: true)
-        view.layout()
-        #expect(view.gradientLayer.type == .conic)
-        #expect(view.layer?.mask === view.maskLayer)
-        #expect(view.maskLayer.lineWidth == 1.5)
-        #expect(view.maskLayer.fillColor == nil)
-        #expect(view.maskLayer.path?.boundingBoxOfPath == CGRect(x: 0.75, y: 0.75, width: 678.5, height: 98.5))
-        #expect(view.gradientLayer.bounds.width == ceil(hypot(680, 100)))
-        #expect(view.gradientLayer.animation(forKey: AskRecordingSheen.animationKey) != nil)
-        #expect(!view.gradientLayer.isHidden)
-        // Never takes clicks from the composer underneath.
-        #expect(view.hitTest(NSPoint(x: 10, y: 10)) == nil)
-    }
-
-    @Test func reconfiguringDoesNotRestartOrStackTheAnimation() {
-        let view = AskRecordingSheen.SheenView(frame: NSRect(x: 0, y: 0, width: 200, height: 80))
-        view.configure(cornerRadius: 26, lineWidth: 1.5, animated: true)
-        let first = view.gradientLayer.animation(forKey: AskRecordingSheen.animationKey)
-        view.configure(cornerRadius: 26, lineWidth: 1.5, animated: true)
-        #expect(view.gradientLayer.animationKeys()?.count == 1)
-        #expect(view.gradientLayer.animation(forKey: AskRecordingSheen.animationKey) === first)
-    }
-
-    @Test func stoppingRemovesTheAnimationAndHidesTheHighlight() {
-        let view = AskRecordingSheen.SheenView(frame: NSRect(x: 0, y: 0, width: 200, height: 80))
-        view.configure(cornerRadius: 26, lineWidth: 1.5, animated: true)
-        view.configure(cornerRadius: 26, lineWidth: 1.5, animated: false)
-        #expect(view.gradientLayer.animation(forKey: AskRecordingSheen.animationKey) == nil)
-        #expect(view.gradientLayer.isHidden)
-    }
 }

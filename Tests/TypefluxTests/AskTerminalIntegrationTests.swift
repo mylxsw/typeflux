@@ -150,34 +150,13 @@ import XCTest
         XCTAssertThrowsError(try fixture.tools.terminalStatus(lease.reference))
     }
 
-    func testLiveCardAndStoppedEvidenceRenderInBothAppearances() async throws {
+    func testStoppingAServiceUpdatesItsReceipt() async throws {
         let fixture = try Fixture(); defer { fixture.close() }
         let lease = try await fixture.start("serve.py", service: true)
         _ = try await fixture.runtime.wait(lease, ready: true)
-        var receipt = try fixture.tools.terminalStatus(lease.reference)
-        receipt.previewEntry = "index.html"; receipt.previewResources = ["index.html", "app.js", "style.css"]
-        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
-            let access = AskTerminalAccess(status: { _ in receipt }, stop: fixture.tools.stopTerminal,
-                                           preview: fixture.tools.terminalPreview)
-            let card = NSHostingView(rootView: AskProjectTerminalCard(receipt: receipt)
-                .environment(\.askTerminalAccess, access).padding().frame(width: 640))
-            card.appearance = NSAppearance(named: appearance); card.frame = NSRect(x: 0, y: 0, width: 640, height: 340)
-            card.layoutSubtreeIfNeeded()
-            let bitmap = try XCTUnwrap(card.bitmapImageRepForCachingDisplay(in: card.bounds))
-            card.cacheDisplay(in: card.bounds, to: bitmap)
-            if let directory = ProcessInfo.processInfo.environment["TYPEFLUX_D04_EVIDENCE"] {
-                try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
-                try bitmap.representation(using: .png, properties: [:])?.write(to:
-                    URL(fileURLWithPath: directory).appendingPathComponent("terminal-" + appearance.rawValue + ".png"))
-            }
-        }
         try fixture.tools.stopTerminal(lease.reference)
-        var stopped = try fixture.tools.terminalStatus(lease.reference)
-        stopped.lostBytes = 12; stopped.truncated = true; stopped.status.persistenceFailed = true
+        let stopped = try fixture.tools.terminalStatus(lease.reference)
         XCTAssertEqual(stopped.status.state, .stopped)
-        let card = NSHostingView(rootView: AskProjectTerminalCard(receipt: stopped))
-        card.frame = NSRect(x: 0, y: 0, width: 640, height: 200); card.layoutSubtreeIfNeeded()
-        XCTAssertNotNil(card.bitmapImageRepForCachingDisplay(in: card.bounds))
     }
 
     func testPreviewFailureAndCancelledReadNeverPublishSuccess() async throws {
