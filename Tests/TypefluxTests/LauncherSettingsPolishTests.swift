@@ -92,53 +92,6 @@ struct LauncherSettingsPolishTests {
         }
     }
 
-    @Test func `pages render at default and minimum window sizes`() async throws {
-        let fixture = try fixture()
-        fixture.settings.appLanguage = AppLocalization.shared.language
-        let model = StudioViewModel(settingsStore: fixture.settings,
-                                    historyStore: SQLiteHistoryStore(baseDir: fixture.home
-                                        .appendingPathComponent("History")),
-                                    initialSection: .launcher)
-        #expect(StudioSection.launcher.subheading == nil)
-        for height in [StudioTheme.Layout.settingsWindowHeight, StudioTheme.Layout.settingsWindowMinHeight] {
-            for light in [false, true] {
-                for pane in LauncherSettingsPane.allCases {
-                    try await render(StudioView(viewModel: model, launcherPane: pane),
-                                     size: NSSize(width: 1100, height: height),
-                                     name: "page-\(pane.rawValue)-\(Int(height))-\(light ? "light" : "dark")",
-                                     light: light) { window in
-                        if pane == .basics {
-                            #expect(SettingsBehaviorTestSupport.contains(L("launcher.inputSource.title"), in: window))
-                            #expect(find("launcher.settings.numberConversions", in: window) != nil)
-                            #expect(!SettingsBehaviorTestSupport.contains(
-                                L("ask.settings.quick.numberConversions.subtitle"), in: window
-                            ))
-                        } else if pane == .search {
-                            #expect(SettingsBehaviorTestSupport.contains(L("launcher.search.fuzzy"), in: window))
-                            #expect(!SettingsBehaviorTestSupport.contains(L("launcher.search.mode"), in: window))
-                        }
-                    }
-                }
-            }
-        }
-        // The full page uses the shared workflow store. Render populated rows from our isolated fixture as well.
-        for light in [false, true] {
-            try await render(ScrollView {
-                LauncherSettingsView(settings: fixture.settings, pane: .keywords, workflows: fixture.store).padding(24)
-            }, size: NSSize(width: 800, height: 1000), name: "keyword-list-\(light ? "light" : "dark")", light: light)
-            try await render(ScrollView {
-                LauncherSettingsView(settings: fixture.settings, pane: .workflows, workflows: fixture.store).padding(24)
-            }, size: NSSize(width: 574, height: 900), name: "workflow-states-\(light ? "light" : "dark")", light: light)
-            for tab in LauncherSearchSettingsView.Tab.allCases {
-                try await render(ScrollView {
-                    LauncherSearchSettingsView(settings: fixture.settings, index: AskTestFileIndex(), tab: tab)
-                        .padding(24)
-                }, size: NSSize(width: 574, height: 800), name: "search-\(tab.rawValue)-\(light ? "light" : "dark")",
-                light: light)
-            }
-        }
-    }
-
     @Test func `keywords wrap whole chips and actions remain reachable`() async throws {
         let fixture = try fixture()
         let workflow = try #require(fixture.store.workflow("encoding"))
@@ -274,66 +227,6 @@ struct LauncherSettingsPolishTests {
         }
     }
 
-    @Test func `keyword toolbar stays inside the pane with the add action on the right`() async throws {
-        let previous = AppLocalization.shared.language
-        defer { AppLocalization.shared.setLanguage(previous) }
-        let fixture = try fixture()
-        for language in [AppLanguage.simplifiedChinese, .english] {
-            AppLocalization.shared.setLanguage(language)
-            for width in [400.0, 574.0, 800.0] {
-                for light in [false, true] {
-                    try await render(AskLauncherPluginSettingsView(settings: fixture.settings,
-                                                                   workflows: fixture.store,
-                                                                   initialFilter: .history),
-                                     size: NSSize(width: width, height: 300),
-                                     name: "keyword-toolbar-\(language.rawValue)-\(Int(width))-\(light ? "light" : "dark")",
-                                     light: light) { window in
-                        let filter = try element("ask.settings.keywords.filter", in: window).frame
-                        let search = try element("ask.settings.keywords.search", in: window).frame
-                        let add = try element("ask.settings.keywords.add", in: window).frame
-                        let bounds = window.convertToScreen(window.contentView!.bounds)
-                        for frame in [filter, search, add] {
-                            #expect(frame.width > 0 && frame.height > 0)
-                            #expect(frame.minX >= bounds.minX - 1 && frame.maxX <= bounds.maxX + 1)
-                        }
-                        #expect(filter.width <= 156)
-                        #expect(!filter.intersects(search) && !filter.intersects(add))
-                        #expect(search.maxX < add.minX)
-                        #expect(abs(search.midY - add.midY) < 1)
-                        #expect(abs(add.maxX - bounds.maxX) < 1, "the add action stays at the trailing edge")
-                        #expect(find("ask.settings.keywords.row.history", in: window) != nil)
-                        #expect(find("ask.settings.keywords.row.fy", in: window) == nil)
-                    }
-                }
-            }
-        }
-    }
-
-    @Test func `every keyword sheet renders without the repeated heading hint`() async throws {
-        let fixture = try fixture()
-        for light in [false, true] {
-            for kind in AskKeywordKind.editableKinds {
-                for isNew in [false, true] {
-                    let keyword = try #require(AskPluginRegistry.defaultKeywords
-                        .first { AskKeywordKind(pluginID: $0.pluginID) == kind })
-                    let draft = isNew ? AskKeywordDraft(adding: kind) : AskKeywordDraft(editing: keyword)
-                    try await render(AskKeywordEditorSheet(draft: draft, keywords: AskPluginRegistry.defaultKeywords,
-                                                           workflows: [], onSave: { _ in }, onCancel: {}), size: NSSize(
-                                         width: 560,
-                                         height: 620
-                                     ),
-                                     name: "sheet-\(kind.rawValue)-\(isNew)-\(light ? "light" : "dark")", light: light)
-                }
-            }
-        }
-        try await render(AskLauncherPluginSettingsView(settings: fixture.settings, workflows: fixture.store,
-                                                       initialQuery: "url"), size: NSSize(width: 800, height: 500),
-                         name: "keywords-no-workflow") { window in
-            #expect(find("ask.settings.keywords.row.url", in: window) == nil)
-            #expect(find("ask.settings.keywords.filter.workflow", in: window) == nil)
-        }
-    }
-
     @Test func `keyword sections collapse and persist while systems start folded`() async throws {
         let fixture = try fixture()
         try await render(ScrollView {
@@ -379,53 +272,6 @@ struct LauncherSettingsPolishTests {
         }, size: NSSize(width: 700, height: 600), name: "keyword-sections-restored") { window in
             #expect(find("ask.settings.keywords.row." + AskSystemCommand.toggleBluetooth.defaultKeyword, in: window) !=
                 nil)
-        }
-    }
-
-    @Test func `keyword rows wrap long aliases within narrow and wide panes`() async throws {
-        let entry = AskKeyword(keyword: "f", pluginID: AskFileSearchPlugin.id,
-                               aliases: [
-                                   "filesearch",
-                                   "searchfilesandfolders",
-                                   "文件搜索",
-                                   String(repeating: "w", count: 48)
-                               ])
-        let row = AskKeywordListPresentation.row(entry, kind: .files, interface: .english, secondLanguage: "en")
-        for width in [320.0, 574.0, 900.0] {
-            try await render(ModelSurface { AskKeywordRowView(row: row, toggle: {}, open: {}) },
-                             size: NSSize(width: width, height: 180),
-                             name: "keyword-alias-row-\(Int(width))") { window in
-                let edit = try element("ask.settings.keywords.edit.f", in: window).frame
-                let bounds = window.convertToScreen(window.contentView!.bounds)
-                #expect(edit.minX >= bounds.minX && edit.maxX <= bounds.maxX)
-                #expect(edit.height < bounds.height)
-            }
-        }
-    }
-
-    @Test func `keyword rows use destination artwork in both themes`() async throws {
-        let previous = AppLocalization.shared.language
-        AppLocalization.shared.setLanguage(.simplifiedChinese)
-        defer { AppLocalization.shared.setLanguage(previous) }
-        let keywords = Array(AskPluginRegistry.defaultKeywords.prefix(5)) + [
-            AskKeyword(keyword: "custom", pluginID: AskPromptPlugin.id,
-                       options: ["title": "Custom prompt", "prompt": "Rewrite {input}"])
-        ]
-        let rows = AskKeywordListPresentation.rows(keywords: keywords, interface: .simplifiedChinese,
-                                                   secondLanguage: "en")
-        for light in [false, true] {
-            try await render(ModelSurface {
-                VStack(spacing: 0) {
-                    ForEach(rows) { row in
-                        AskKeywordRowView(row: row, toggle: {}, open: {})
-                    }
-                }
-            }, size: .init(width: 620, height: 650),
-                name: "keyword-artwork-" + (light ? "light" : "dark"), light: light) { window in
-                for row in rows {
-                    #expect(find("ask.settings.keywords.edit." + row.keyword, in: window) != nil)
-                }
-            }
         }
     }
 

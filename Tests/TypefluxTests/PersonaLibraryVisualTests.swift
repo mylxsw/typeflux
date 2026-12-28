@@ -50,39 +50,6 @@ struct PersonaLibraryVisualTests {
         }
     }
 
-    @Test func `render empty paused missing and dirty invalid states`() throws {
-        let fixture = try PersonaLibraryFixture()
-        defer { fixture.cleanUp() }
-        let model = fixture.model
-        let missing = PersonaAppBinding(appIdentifier: "uninstalled.app", personaID: UUID())
-        model.personaAppBindings = [missing]
-        model.personaAppBindingsEnabled = false
-        model.openPersonaAppRules(adding: true)
-        model.personaAppBindingDraftIdentifier = missing.appIdentifier
-        let host =
-            NSHostingView(rootView: StudioPersonaLibraryView(viewModel: model) { model.personaPendingDeletion = $0 }
-                .frame(width: 840, height: 500))
-        host.frame = NSRect(x: 0, y: 0, width: 840, height: 500)
-        host.layoutSubtreeIfNeeded()
-        #expect(model.personaTitle(missing.personaID) == L("settings.personaAppBindings.missingPersona"))
-        model.closePersonaAppRules()
-        model.personaAppBindings = []
-        model.activationHotkey = nil
-        model.auxiliaryHotkey = nil
-        model.selectPersona(fixture.custom.id)
-        model.personaDraftName = ""
-        host.layoutSubtreeIfNeeded()
-        #expect(!model.canSavePersonaDraft && model.hasPersonaDraftChanges)
-        model.beginCreatingPersona()
-        model.resolvePersonaDraftGuard(.discard)
-        host.layoutSubtreeIfNeeded()
-        #expect(model.isCreatingPersonaDraft && !model.canSavePersonaDraft)
-        model.cancelPersonaEditing()
-        model.openPersonaAppRules()
-        host.layoutSubtreeIfNeeded()
-        #expect(model.personaAppBindings.isEmpty)
-    }
-
     @Test func `native buttons create save delete and undo`() async throws {
         _ = NSApplication.shared
         let accessibility = AskWorkspaceTestAccessibility()

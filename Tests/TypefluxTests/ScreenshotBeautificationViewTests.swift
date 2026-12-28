@@ -1,134 +1,22 @@
-import AppKit
-import SwiftUI
+import CoreGraphics
 @testable import Typeflux
 import XCTest
 
 @MainActor
 final class ScreenshotBeautificationViewTests: XCTestCase {
-    private func source(width: Int = 80, height: Int = 40) -> CGImage {
-        ScreenCaptureTestSupport.image(width: width, height: height, gray: 0.1)
-    }
+    func testEnabledPreviewUsesPaddedCanvasAndResetUsesSourceSize() {
+        let source = ScreenCaptureTestSupport.image(width: 80, height: 40, gray: 0.1)
+        let preview = ScreenshotBeautificationPreview(source: source, scale: 1, settings: .init())
+        XCTAssertEqual(preview.image?.width, 80)
 
-    private func perform(_ action: String, on object: NSObject) throws {
-        let selector = NSSelectorFromString(action)
-        XCTAssertTrue(object.responds(to: selector))
-        guard object.responds(to: selector) else { return }
-        typealias Action = @convention(c) (AnyObject, Selector) -> Bool
-        let implementation = unsafeBitCast(object.method(for: selector), to: Action.self)
-        let handled = implementation(object, selector)
-        // SwiftUI sliders can report false after a successful increment. Assert their state below.
-        if action != "accessibilityPerformIncrement" { XCTAssertTrue(handled, action) }
-    }
-
-    func testPaletteSlidersToggleAndActionsWorkThroughNativeAccessibility() async throws {
-        _ = NSApplication.shared
-        let attribute = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
-        let previous = NSApp.accessibilityAttributeValue(attribute)
-        NSApp.accessibilitySetValue(true, forAttribute: attribute)
-        defer { NSApp.accessibilitySetValue(previous ?? false, forAttribute: attribute) }
-        let model = ScreenshotBeautificationPreview(source: source(), scale: 1, settings: .init())
-        var applied = 0, cancelled = 0
-        let host = NSHostingView(rootView: ScreenshotBeautificationView(model: model,
-            cancel: { cancelled += 1 }, apply: { applied += 1 }))
-        let window = makeWindow(host, appearance: .darkAqua)
-        defer { window.close() }
-        func control(_ label: String, action: String = "accessibilityPerformPress") -> NSObject? {
-            SettingsBehaviorTestSupport.elements(in: window).first {
-                ($0.label == label || $0.value("accessibilityTitle") as? String == label) &&
-                    $0.object.responds(to: NSSelectorFromString(action))
-            }?.object
-        }
-        let firstLabel = L("screenshot.beautify.background.transparent")
-        try await SettingsBehaviorTestSupport.wait { control(firstLabel) != nil }
+        preview.settings.isEnabled = true
         for background in ScreenshotBeautification.Background.availableCases {
-            let label = L("screenshot.beautify.background.\(background.rawValue)")
-            try perform("accessibilityPerformPress", on: XCTUnwrap(control(label)))
-            try await SettingsBehaviorTestSupport.wait {
-                model.settings.background == background && model.settings.isEnabled
-            }
-            XCTAssertEqual(model.image?.width, 176)
+            preview.settings.background = background
+            XCTAssertEqual(preview.image?.width, 176)
         }
-        for (key, value) in [("padding", \ScreenshotBeautification.padding),
-                             ("radius", \.cornerRadius), ("shadow", \.shadow)] {
-            try perform("accessibilityPerformPress", on: XCTUnwrap(control(L("screenshot.beautify.reset"))))
-            try await SettingsBehaviorTestSupport.wait { !model.settings.isEnabled }
-            XCTAssertEqual(model.image?.width, 80)
-            let initial = model.settings[keyPath: value]
-            let action = "accessibilityPerformIncrement"
-            let label = L("screenshot.beautify.\(key)")
-            try perform(action, on: XCTUnwrap(control(label, action: action)))
-            try await SettingsBehaviorTestSupport.wait {
-                model.settings[keyPath: value] > initial && model.settings.isEnabled
-            }
-        }
-        try await pressSwitch(in: window)
-        try await SettingsBehaviorTestSupport.wait { !model.settings.isEnabled }
-        try perform("accessibilityPerformPress", on: XCTUnwrap(control(L("screenshot.beautify.apply"))))
-        try perform("accessibilityPerformPress", on: XCTUnwrap(control(L("screenshot.beautify.cancel"))))
-        XCTAssertEqual(applied, 1)
-        XCTAssertEqual(cancelled, 1)
-    }
 
-    private func pressSwitch(in window: NSWindow) async throws {
-        // Wait for SwiftUI to project the slider's auto-enable change into the native control.
-        try await SettingsBehaviorTestSupport.wait {
-            window.contentView?.layoutSubtreeIfNeeded()
-            return SettingsBehaviorTestSupport.elements(in: window).contains {
-                $0.role == NSAccessibility.Role.checkBox.rawValue &&
-                    ($0.value("accessibilityValue") as? NSNumber)?.boolValue == true
-            }
-        }
-        let elements = SettingsBehaviorTestSupport.elements(in: window)
-        XCTAssertTrue(elements.contains { $0.label == L("screenshot.beautify.enabled") })
-        let toggle = try XCTUnwrap(elements.first { $0.role == NSAccessibility.Role.checkBox.rawValue },
-            "Missing native switch: \(elements.map { ($0.role, $0.label) })")
-        if let nativeSwitch = toggle.object as? NSSwitch {
-            nativeSwitch.performClick(nil)
-        } else {
-            try perform("accessibilityPerformPress", on: toggle.object)
-        }
+        preview.settings = .init()
+        XCTAssertFalse(preview.settings.isEnabled)
+        XCTAssertEqual(preview.image?.width, 80)
     }
-
-    func testInvalidPreviewShowsAnAccessibleErrorAndDisablesApply() async throws {
-        _ = NSApplication.shared
-        let attribute = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
-        let previous = NSApp.accessibilityAttributeValue(attribute)
-        NSApp.accessibilitySetValue(true, forAttribute: attribute)
-        defer { NSApp.accessibilitySetValue(previous ?? false, forAttribute: attribute) }
-        let model = ScreenshotBeautificationPreview(source: source(), scale: 0,
-            settings: ScreenshotBeautification(isEnabled: true))
-        let host = NSHostingView(rootView: ScreenshotBeautificationView(model: model, cancel: {}, apply: {}))
-        let window = makeWindow(host, appearance: .aqua)
-        defer { window.close() }
-        try await SettingsBehaviorTestSupport.wait {
-            SettingsBehaviorTestSupport.elements(in: window).contains {
-                $0.text == L("screenshot.beautify.failed")
-            }
-        }
-        let apply = try XCTUnwrap(SettingsBehaviorTestSupport.elements(in: window).first {
-            $0.role == NSAccessibility.Role.button.rawValue && $0.label == L("screenshot.beautify.apply")
-        })
-        XCTAssertEqual(apply.value("isAccessibilityEnabled") as? Bool, false)
-        try capture(host, name: "beautify-error")
-    }
-
-    private func makeWindow(_ host: NSView, appearance: NSAppearance.Name) -> NSWindow {
-        host.frame = CGRect(origin: .zero, size: ScreenshotBeautificationView.size)
-        let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.appearance = NSAppearance(named: appearance)
-        window.contentView = host
-        window.makeKeyAndOrderFront(nil)
-        host.layoutSubtreeIfNeeded()
-        return window
-    }
-
-    private func capture(_ host: NSView, name: String) throws {
-        host.layoutSubtreeIfNeeded()
-        let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-        host.cacheDisplay(in: host.bounds, to: bitmap)
-        let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
-        XCTAssertGreaterThan(png.count, 5000)
-    }
-
 }

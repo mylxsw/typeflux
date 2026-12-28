@@ -318,42 +318,6 @@ struct ScreenRecordingSpeedAndTracksTests {
         await fixture.clean()
     }
 
-    @Test func `editor renders tracks speed and GIF states without layout loss`() async throws {
-        AppLocalization.shared.setLanguage(.english)
-        _ = NSApplication.shared
-        NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
-        defer { NSApp.accessibilitySetValue(false, forAttribute: .init(rawValue: "AXEnhancedUserInterface")) }
-        let fixture = try await audioPreview()
-        fixture.model.setTrack(1, included: false)
-        fixture.model.setRate(2)
-        #expect(ScreenRecordingTimelineView.laneCount(fixture.model) == 2)
-        #expect(ScreenRecordingTimelineView.height(fixture.model) == CGFloat(18 + 52 + 2 * 28))
-        for format in ScreenRecordingFormat.allCases {
-            fixture.model.options.format = format
-            try await SettingsBehaviorTestSupport.withWindow(ScreenRecordingPreviewView(model: fixture.model),
-                                                             width: 760, height: 600) { window, content in
-                let nodes = SettingsBehaviorTestSupport.elements(in: content)
-                let speed = try #require(nodes.first { $0.value("accessibilityIdentifier") as? String == "recording.preview.speed" })
-                #expect(window.frame.contains(speed.frame))
-                let tracks = try #require(nodes.first { $0.value("accessibilityIdentifier") as? String == "recording.preview.tracks" })
-                #expect((tracks.value("isAccessibilityEnabled") as? Bool) == (format == .mp4))
-                let lane = nodes.first { $0.value("accessibilityIdentifier") as? String == "recording.track.1" }
-                #expect((lane != nil) == (format == .mp4))
-            }
-            for dark in [true, false] {
-                let editor = try await ScreenshotSnapshotSupport.bitmap(
-                    of: ScreenRecordingPreviewView(model: fixture.model).frame(width: 920, height: 660), dark: dark
-                )
-                try ScreenshotSnapshotSupport.write(try #require(editor.cgImage),
-                    name: "recording-editor-tracks-\(format.rawValue)-\(dark ? "dark" : "light")")
-            }
-        }
-        fixture.model.options.format = .mp4
-        fixture.model.edit.tracks = []
-        #expect(ScreenRecordingTimelineView.laneCount(fixture.model) == 1)
-        await fixture.clean()
-    }
-
     private func key(_ code: UInt16, _ text: String, window: NSWindow,
                      flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
         try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,

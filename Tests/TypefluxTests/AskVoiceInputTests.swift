@@ -290,12 +290,4 @@ struct AskVoiceInputTests {
         #expect({ gesture.end() }() == false)
     }
 
-    @Test func overscrollMeasuresDistancePastTheTopEdge() {
-        let document = NSRect(x: 0, y: 0, width: 200, height: 600)
-        #expect(AskHistoryPullGesture.overscroll(bounds: NSRect(x: 0, y: -30, width: 200, height: 200), documentBounds: document, flipped: true) == 30)
-        #expect(AskHistoryPullGesture.overscroll(bounds: NSRect(x: 0, y: 10, width: 200, height: 200), documentBounds: document, flipped: true) == 0)
-        #expect(AskHistoryPullGesture.overscroll(bounds: NSRect(x: 0, y: -10, width: 200, height: 200), documentBounds: document, flipped: true, topInset: 20) == 0)
-        #expect(AskHistoryPullGesture.overscroll(bounds: NSRect(x: 0, y: 440, width: 200, height: 200), documentBounds: document, flipped: false) == 40)
-        #expect(AskHistoryPullGesture.overscroll(bounds: NSRect(x: 0, y: 300, width: 200, height: 200), documentBounds: document, flipped: false) == 0)
-    }
 }

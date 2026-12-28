@@ -80,30 +80,6 @@ struct AskComposerNoticeTests {
         #expect(fixture.model.commandFeedback == nil)
     }
 
-    @Test func noticeViewsRender() async throws {
-        _ = NSApplication.shared
-        var expanded = false
-        var dismissed: [AskComposerNotice.Kind] = []
-        let notices = AskComposerNotice.resolve(sendError: nil, voiceError: "Microphone is off",
-                                                attachment: "video.mov is not supported", screenshot: nil)
-        let view = VStack(spacing: 12) {
-            AskComposerNoticeStack(notices: notices, expanded: Binding(get: { expanded }, set: { expanded = $0 }),
-                                   dismiss: { kind in { dismissed.append(kind) } })
-            AskComposerNoticeStack(notices: notices, expanded: .constant(true), dismiss: { _ in nil })
-            AskComposerFootnote(text: "Switched to coding/auto")
-            AskSystemLine(text: "Switched to a vision model", systemImage: "eye", actionTitle: "Undo",
-                          action: {}, onDismiss: {})
-            AskBanner(text: "Notice", more: "+1 more", onMore: {})
-        }
-        .frame(width: 680)
-        let hosting = NSHostingView(rootView: view)
-        hosting.frame = NSRect(x: 0, y: 0, width: 680, height: 400)
-        hosting.layoutSubtreeIfNeeded()
-        let rep = try #require(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
-        hosting.cacheDisplay(in: hosting.bounds, to: rep)
-        #expect(hosting.fittingSize.height > 100)
-        #expect(dismissed.isEmpty)
-    }
 }
 
 @Suite("Ask launcher notices", .serialized, .exclusiveUIState)

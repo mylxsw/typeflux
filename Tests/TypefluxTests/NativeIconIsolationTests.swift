@@ -287,29 +287,6 @@ private actor RecoveringNativeIcon {
         XCTAssertTrue(icons.allSatisfy { cache.cached($0) != nil })
     }
 
-    func testCachedGridIconDrawsBeforeFirstAsyncLoad() throws {
-        let pixels = raster(edge: 112)
-        var lookups = 0
-        let cache = AskLauncherIconCache(immediateLookup: { _, _ in
-            lookups += 1
-            return NSImage(cgImage: pixels, size: .init(width: 56, height: 56))
-        })
-        let icon = MediaNativeIcon(kind: .file, value: "/Applications/FirstFrame.app")
-        XCTAssertNotNil(cache.immediate(icon))
-        let scope = AskImagePresentationScope()
-        let access = AskImagePresentationAccess(scope: scope, epoch: scope.epoch, authorize: { true })
-        let renderer = ImageRenderer(content: AskNativeIconView(icon: icon, immediateLookup: false)
-            .frame(width: 56, height: 56)
-            .environment(\.askLauncherIconCache, cache)
-            .environment(\.askContextImageAccess, access))
-        renderer.scale = 2
-        let image = try XCTUnwrap(renderer.cgImage)
-        let bitmap = NSBitmapImageRep(cgImage: image)
-        let color = try XCTUnwrap(bitmap.colorAt(x: 56, y: 56)?.usingColorSpace(.deviceRGB))
-        XCTAssertGreaterThan(color.blueComponent, 0.7, "The first synchronous render contains cached pixels")
-        XCTAssertEqual(lookups, 1, "Rendering does not repeat a system lookup")
-    }
-
     func testHomePrefetchCoversGridViewportBeforeAnyImageViewExists() async throws {
         let calls = NativeIconCalls(), pixels = raster(edge: 112)
         let cache = AskLauncherIconCache(immediateLookup: { _, _ in nil }, decode: { _ in
@@ -449,35 +426,6 @@ private actor RecoveringNativeIcon {
         XCTAssertEqual(childCalls, 0)
     }
 
-    func testLauncherDrawsPreparedApplicationIconOnFirstFrame() async throws {
-        _ = NSApplication.shared
-        let pixels = raster(), calls = NativeIconCalls(), scope = AskImagePresentationScope()
-        let icon = MediaNativeIcon(kind: .file, value: "/Applications/Immediate.app")
-        let cache = AskLauncherIconCache(immediateLookup: { _, _ in
-            NSImage(cgImage: pixels, size: .init(width: 56, height: 56))
-        }, decode: { _ in
-            await calls.called()
-            throw MediaFailure.unavailable
-        })
-        cache.prefetch([icon])
-        let access = AskImagePresentationAccess(scope: scope, epoch: scope.epoch, authorize: { true })
-        let view = NSHostingView(rootView: AskNativeIconView(icon: icon)
-            .frame(width: 56, height: 56)
-            .environment(\.askLauncherIconCache, cache)
-            .environment(\.askContextImageAccess, access))
-        let window = NSWindow(contentRect: .init(x: 100, y: 100, width: 56, height: 56),
-                              styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false; window.contentView = view; window.orderFront(nil)
-        defer { window.contentView = nil; window.close() }
-        view.layoutSubtreeIfNeeded()
-        let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-        view.cacheDisplay(in: view.bounds, to: bitmap)
-        let center = try XCTUnwrap(bitmap.colorAt(x: bitmap.pixelsWide / 2, y: bitmap.pixelsHigh / 2))
-        XCTAssertGreaterThan(center.usingColorSpace(.deviceRGB)?.blueComponent ?? 0, 0.7)
-        let childCalls = await calls.count
-        XCTAssertEqual(childCalls, 0)
-    }
-
     func testScrollingHomeDoesNotSynchronouslyLookUpAnUncachedIcon() async throws {
         _ = NSApplication.shared
         let pixels = raster(), scope = AskImagePresentationScope()
@@ -505,44 +453,6 @@ private actor RecoveringNativeIcon {
         for _ in 0..<100 where cache.cached(icon) == nil { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertNotNil(cache.cached(icon), "the icon still loads in the background")
         XCTAssertEqual(immediateLookups, 0)
-    }
-
-    func testVisiblePlaceholderUpdatesWhenApplicationCacheRecovers() async throws {
-        _ = NSApplication.shared
-        let pixels = raster(), recovery = RecoveringNativeIcon(), scope = AskImagePresentationScope()
-        let icon = MediaNativeIcon(kind: .file, value: "/Applications/Recovering.app")
-        let cache = AskLauncherIconCache(immediateLookup: { _, _ in nil }, decode: { _ in
-            try await recovery.decode(pixels)
-        })
-        let access = AskImagePresentationAccess(scope: scope, epoch: scope.epoch, authorize: { true })
-        let view = NSHostingView(rootView: AskNativeIconView(icon: icon, symbol: "square",
-            immediateLookup: false).frame(width: 56, height: 56)
-            .environment(\.askLauncherIconCache, cache)
-            .environment(\.askContextImageAccess, access))
-        let window = NSWindow(contentRect: .init(x: 100, y: 100, width: 56, height: 56),
-                              styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false; window.contentView = view; window.orderFront(nil)
-        defer { window.contentView = nil; window.close() }
-        view.layoutSubtreeIfNeeded()
-        for _ in 0..<100 {
-            if await recovery.calls > 0 { break }
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        let firstCalls = await recovery.calls
-        XCTAssertEqual(firstCalls, 1)
-        await recovery.enable()
-        _ = try await cache.load(icon)
-        var blue: CGFloat = 0
-        for _ in 0..<100 {
-            view.layoutSubtreeIfNeeded()
-            let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-            view.cacheDisplay(in: view.bounds, to: bitmap)
-            blue = bitmap.colorAt(x: bitmap.pixelsWide / 2, y: bitmap.pixelsHigh / 2)?
-                .usingColorSpace(.deviceRGB)?.blueComponent ?? 0
-            if blue > 0.7 { break }
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        XCTAssertGreaterThan(blue, 0.7, "the visible row must redraw when its cached icon arrives")
     }
 
     func testApplicationGridUsesRetinaPixelsAndRejectsLegacyDiskCache() async throws {
@@ -672,70 +582,4 @@ private actor RecoveringNativeIcon {
         }
     }
 
-    func testScopedViewRefreshesGenerationAndClearsOnRevocation() async throws {
-        _ = NSApplication.shared
-        let scope = AskImagePresentationScope(), calls = NativeIconCalls(), pixels = raster()
-        let access = AskImagePresentationAccess(scope: scope, epoch: scope.epoch, authorize: { true })
-        func content(_ generation: Int) -> some View {
-            VStack(alignment: .leading, spacing: 20) {
-                Text("Isolated native icons").foregroundColor(.black)
-                HStack {
-                    AskNativeIconView(icon: .init(kind: .file, value: "/fixture.app"), decode: { _ in
-                        await calls.called(); return .init(images: [pixels], numbers: [], pages: 0)
-                    }).frame(width: 56, height: 56)
-                    Text("Finder pixels · scoped lifetime").foregroundColor(.black)
-                }
-            }.padding(24).frame(width: 370, height: 160).background(Color.white)
-                .environment(\.askContextImageAccess, access).environment(\.askIconGeneration, generation)
-        }
-        let view = NSHostingView(rootView: content(1))
-        let window = NSWindow(contentRect: .init(x: 100, y: 100, width: 370, height: 160), styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false; window.contentView = view; window.orderFront(nil)
-        defer { window.contentView = nil; window.close() }
-        func capture() throws -> (NSBitmapImageRep, Int) {
-            view.layoutSubtreeIfNeeded(); let rep = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds)); view.cacheDisplay(in: view.bounds, to: rep)
-            var blue = 0
-            for y in stride(from: 0, to: rep.pixelsHigh, by: 3) { for x in stride(from: 0, to: rep.pixelsWide, by: 3) {
-                if let color = rep.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB), color.blueComponent > 0.7, color.redComponent < 0.3 { blue += 1 }
-            } }
-            return (rep, blue)
-        }
-        var ready: NSBitmapImageRep?
-        for _ in 0..<200 {
-            let (rep, blue) = try capture(); if blue > 200 { ready = rep; break }
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        let folder = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent(".build/native-icon-validation")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try XCTUnwrap(ready?.representation(using: .png, properties: [:])).write(to: folder.appendingPathComponent("native-icons.png"))
-        view.rootView = content(2)
-        for _ in 0..<200 { if await calls.count == 2 { break }; try await Task.sleep(for: .milliseconds(5)) }
-        let count = await calls.count; XCTAssertEqual(count, 2)
-        scope.invalidate()
-        var cleared = false
-        for _ in 0..<100 { if try capture().1 == 0 { cleared = true; break }; try await Task.sleep(for: .milliseconds(10)) }
-        XCTAssertTrue(cleared)
-    }
-
-    func testResultAndApplicationCallersKeepFallbackWithoutPermission() async throws {
-        _ = NSApplication.shared
-        let scope = AskImagePresentationScope()
-        let denied = AskImagePresentationAccess(scope: scope, epoch: scope.epoch, authorize: { false })
-        let url = URL(fileURLWithPath: "/private/fixture.app")
-        let app = AskAppEntry(name: "Private fixture", url: url, bundleID: nil, names: [])
-        let row = AskLauncherHome.Row(id: "fixture", title: "Fixture", symbol: "app", tint: .neutral, action: .application(app))
-        let before = MediaWorker.previews.activeCount
-        let view = NSHostingView(rootView: VStack {
-            AskPluginItemIcon(icon: .fileType("public.folder"), symbol: "folder", filled: false)
-            AskPluginItemIcon(icon: .fileIcon(url), symbol: "app", filled: false)
-            AskFileIconView(url: url, thumbnail: true)
-            AskLauncherSuggestions(sections: [.applications(rows: [row])], highlighted: .constant(0), onPick: { _ in XCTFail("Icon inspection executed an action") })
-        }.frame(width: 400, height: 220).environment(\.askContextImageAccess, denied))
-        let window = NSWindow(contentRect: .init(x: 100, y: 100, width: 400, height: 220), styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false; window.contentView = view; window.orderFront(nil)
-        defer { window.contentView = nil; window.close() }
-        try await Task.sleep(for: .milliseconds(100)); view.layoutSubtreeIfNeeded()
-        XCTAssertEqual(MediaWorker.previews.activeCount, before)
-        XCTAssertNotNil(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-    }
 }

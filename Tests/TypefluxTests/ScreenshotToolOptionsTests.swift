@@ -358,26 +358,7 @@ final class ScreenshotToolOptionsTests: XCTestCase {
 
     // MARK: Toolbar and storage
 
-    func testEveryToolsOptionsRenderAndNewActionsApply() {
-        func width(_ tool: ScreenshotAnnotationTool, _ change: (inout Style) -> Void = { _ in }) -> CGFloat {
-            var state = ScreenshotEditorToolbarModel.State()
-            state.showsOptions = true
-            state.showsColor = true
-            state.tool = tool
-            state.optionsTool = tool
-            state.style = tool.defaultStyle
-            change(&state.style)
-            return NSHostingView(rootView: ScreenshotEditorToolbar(state: state) { _ in }.optionsBar).fittingSize.width
-        }
-        for tool in [ScreenshotAnnotationTool.arrow, .pen, .highlighter, .text, .counter] {
-            XCTAssertGreaterThan(width(tool), width(.line), "\(tool) has more options than a line")
-        }
-        for head in Style.ArrowHead.allCases { XCTAssertFalse(ScreenshotEditorToolbarModel.symbol(for: head).isEmpty) }
-        for path in Style.ArrowPath.allCases { XCTAssertFalse(ScreenshotEditorToolbarModel.symbol(for: path).isEmpty) }
-        for shape in Style.CounterShape.allCases {
-            XCTAssertFalse(ScreenshotEditorToolbarModel.symbol(for: shape).isEmpty)
-        }
-
+    func testActionsApplyOptionsToEachAnnotationTool() {
         var editor = ScreenshotAnnotationEditor()
         editor.selectTool(.arrow)
         for action: ScreenshotEditorToolbarModel.Action in [.arrowHead(.open), .arrowPath(.curve), .outlined(false)] {

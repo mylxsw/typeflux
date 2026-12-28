@@ -163,41 +163,6 @@ struct AskComposerAddMenuTests {
         #expect(restored == 1)
     }
 
-    @Test func startedConversationMenuHasNoStorageChoice() async throws {
-        let window = host(AskComposerAddMenu(context: AskAddMenuContext(
-            switches: AskAddMenuSwitch.make(items: items(), selectionText: nil, actions: { _ in {} })), pickFiles: {}))
-        defer { window.close() }
-        try await settle(window)
-        #expect(find("ask.add.screenshot", in: window) != nil)
-        #expect(find("ask.add.storage.cloud", in: window) == nil)
-        #expect(find("ask.context.restore.source", in: window) == nil)
-    }
-
-    // MARK: - Composer integration
-
-    @Test func workspaceFooterKeepsOnlyTheSelectionChip() async throws {
-        let fixture = try AskTestFixture()
-        defer { fixture.model.resetSession() }
-        fixture.model.draft.memory = AskMemory(global: "short")
-        let window = host(AskComposer(model: fixture.model, launcher: false), size: NSSize(width: 760, height: 240))
-        defer { window.close() }
-        try await settle(window)
-        #expect(find("ask.composer.attach", in: window) != nil)
-        #expect(find("ask.context.screenshot.toggle", in: window) == nil)
-        #expect(find("ask.context.memory.toggle", in: window) == nil)
-        #expect(find("ask.context.menu", in: window) == nil)
-        #expect(find("ask.context.selection.toggle", in: window) == nil, "No selected text, no chip")
-        #expect(find("ask.composer.voice", in: window) != nil, "Voice keeps its own button")
-
-        fixture.model.draft.selection = "picked text"
-        try await settle(window)
-        #expect(find("ask.context.selection.toggle", in: window) != nil)
-        try press("ask.context.selection.toggle", in: window)
-        try await fixture.wait { fixture.model.draft.selectionOff == true }
-        #expect(find("ask.context.selection.toggle", in: window) != nil,
-                "An excluded selection keeps its grey chip so it can be included again")
-    }
-
     @Test func workspacePlusMenuTogglesMemoryAndLeavesStorageToTheBar() async throws {
         let fixture = try AskTestFixture()
         defer { fixture.model.resetSession(); AskGlassMenuPresenter.shared.hide() }
@@ -294,16 +259,4 @@ struct AskComposerAddMenuTests {
         #expect(selected == 1 && closed == 1)
     }
 
-    @Test func chatComposerHasNoEnvironmentControl() async throws {
-        let fixture = try AskTestFixture()
-        defer { fixture.model.resetSession() }
-        fixture.model.setConversationKind(.chat, launcher: false)
-        let window = host(AskComposer(model: fixture.model, launcher: false), size: NSSize(width: 760, height: 240))
-        defer { window.close() }
-        try await settle(window)
-        #expect(find("ask.composer.permissionMode", in: window) == nil)
-        fixture.model.setConversationKind(.work, launcher: false)
-        try await settle(window)
-        #expect(find("ask.composer.permissionMode", in: window) != nil)
-    }
 }

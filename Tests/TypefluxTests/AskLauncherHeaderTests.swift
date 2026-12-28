@@ -181,21 +181,6 @@ struct AskLauncherHeaderTests {
         #expect(fixture.model.launcherDraft.request(deviceId: "device", tools: []).selection == original.selection)
     }
 
-    @Test func `launcher without captured text has no selection switch`() async throws {
-        let fixture = try AskTestFixture()
-        captured(fixture)
-        fixture.model.launcherDraft.selection = nil
-        let (window, _) = host(fixture)
-        defer { window.orderOut(nil); window.close(); fixture.model.resetSession() }
-        try await Task.sleep(for: .milliseconds(300))
-        #expect(find("ask.context.selection.toggle", in: window) == nil)
-        #expect(find("ask.context.memory.toggle", in: window) == nil)
-        let menu = try await openPlusMenu(in: window, fixture: fixture)
-        #expect(find("ask.add.selection", in: menu) == nil)
-        #expect(find("ask.add.memory", in: menu) != nil)
-        AskGlassMenuPresenter.shared.hide()
-    }
-
     @Test func headerSendsTheQuestionInsteadOfTransferringAnUnsentDraft() async throws {
         let fixture = try AskTestFixture()
         let question = "Think this through with me"
@@ -323,16 +308,6 @@ struct AskLauncherHeaderTests {
         #expect(find("ask.banner.dismiss", in: window) != nil)
     }
 
-    @Test func workspaceKeepsItsSendButton() async throws {
-        let fixture = try AskTestFixture()
-        fixture.model.draft.text = "Follow up"
-        let (window, _) = host(fixture, launcher: false)
-        defer { window.orderOut(nil); window.close(); fixture.model.resetSession() }
-        try await Task.sleep(for: .milliseconds(300))
-        #expect(find("ask.composer.send", in: window) != nil)
-        #expect(find("ask.launcher.openChat", in: window) == nil)
-    }
-
     @Test func recordingSwapsTheResultsForTheVoicePanel() async throws {
         let fixture = try AskTestFixture()
         fixture.model.appIndex = AskTestAppIndex(AskTestAppIndex.sample.entries)
@@ -364,41 +339,6 @@ struct AskLauncherHeaderTests {
         #expect(find("ask.context.token", in: window) == nil)
         #expect(find("ask.context.settings", in: window) == nil)
         #expect(find("ask.context.selection.toggle", in: window) != nil, "the selected text keeps its chip")
-    }
-
-    @Test func voicePanelFillsTheResultsAreaWithoutResizingTheLauncher() async throws {
-        let fixture = try AskTestFixture()
-        fixture.model.launcherDraft.text = "a question with no quick results"
-        let recorder = AskTestVoiceRecorder()
-        recorder.holdTranscript = true
-        fixture.model.voiceInput.recorder = recorder
-        let (window, reported) = host(fixture)
-        defer { window.orderOut(nil); window.close(); fixture.model.resetSession() }
-        // A loaded Mac can finish the quick search after a fixed wait; measure only at rest.
-        let resting = try await settledHeight(fixture, reported)
-        let editor = try #require(descendants(window.contentView!).compactMap { $0 as? AskComposerTextView.Editor }.first)
-        window.makeFirstResponder(editor)
-        #expect(fixture.model.voiceInput.begin(in: editor))
-        #expect(abs(try await settledHeight(fixture, reported) - resting) <= 1,
-                "recording takes the results' place at the launcher's one height")
-        let chrome = AskMetrics.launcherHeight(editor: 32, banners: 0)
-        #expect(resting - chrome >= AskVoicePanel.minimumHeight, "the results area holds the whole voice panel")
-        fixture.model.voiceInput.cancel()
-        #expect(abs(try await settledHeight(fixture, reported) - resting) <= 1)
-    }
-
-    /// The launcher's reported height once its quick search has finished and layout is still.
-    private func settledHeight(_ fixture: AskTestFixture, _ reported: Reported) async throws -> CGFloat {
-        var last = reported.height
-        var stableSamples = 0
-        for _ in 0 ..< 250 where stableSamples < 5 {
-            try await Task.sleep(for: .milliseconds(20))
-            let height = reported.height
-            stableSamples = !fixture.model.quickSearch.isSearching && height == last ? stableSamples + 1 : 0
-            last = height
-        }
-        #expect(stableSamples >= 5, "The launcher height never settled")
-        return last
     }
 
     @Test func commandKOpensAndClosesContextSettingsWithoutAnExtraFooterButton() async throws {

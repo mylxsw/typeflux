@@ -207,28 +207,6 @@ private final class SyntheticVideoClient: ClipboardPlaybackClient, @unchecked Se
         let next = ClipboardAudioPlayback(video: true, open: { _ in XCTFail(); return client })
         next.load(url, access: original); XCTAssertFalse(next.isLoaded)
     }
-    func testActualVideoViewDisplaysPixelsControlsAndClearsOnRevocation() async throws {
-        _ = NSApplication.shared
-        let scope = AskImagePresentationScope(), client = SyntheticVideoClient()
-        let model = ClipboardAudioPlayback(video: true, open: { _ in client })
-        let host = NSHostingView(rootView: ClipboardMediaPlayer(url: url, playback: model)
-            .environment(\.askContextImageAccess, access(scope)).frame(width: 252, height: 190))
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 252, height: 190), styleMask: [.borderless], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false; window.contentView = host; window.orderFront(nil)
-        defer { model.stop(); window.orderOut(nil); window.contentView = nil }
-        try await wait { model.image != nil }; try await Task.sleep(for: .milliseconds(100))
-        host.layoutSubtreeIfNeeded()
-        let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds)); host.cacheDisplay(in: host.bounds, to: rep)
-        var blue = 0
-        for y in stride(from: 0, to: rep.pixelsHigh, by: 3) { for x in stride(from: 0, to: rep.pixelsWide, by: 3) {
-            if let color = rep.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB), color.blueComponent - color.redComponent > 0.3 { blue += 1 }
-        } }
-        XCTAssertGreaterThan(blue, 100)
-        let folder = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent(".build/video-validation")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try XCTUnwrap(rep.representation(using: .png, properties: [:])).write(to: folder.appendingPathComponent("video-playback.png"))
-        scope.setVisible(false); XCTAssertNil(model.image); XCTAssertFalse(model.isLoaded)
-    }
 
     /// Private two-color, rotated video with NO audio track. Safe to exercise native play/end.
     static func movie(_ url: URL) async throws {

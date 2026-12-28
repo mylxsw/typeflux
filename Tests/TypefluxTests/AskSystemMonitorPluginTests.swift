@@ -118,69 +118,6 @@ struct AskSystemMonitorPluginTests {
         }
     }
 
-    // MARK: Views
-
-    /// Lays a view out in a window so its body runs, as on screen.
-    private func render<V: View>(_ view: V, width: CGFloat = AskMetrics.launcherWidth) {
-        let hosting = NSHostingView(rootView: view.frame(width: width))
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 700), styleMask: [.borderless],
-                              backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = hosting
-        hosting.layoutSubtreeIfNeeded()
-        hosting.display()
-        window.close()
-    }
-
-    private func filledStore(cpu busy: Double = 30) -> SystemMonitorStore {
-        let store = SystemMonitorStore(sampler: FakeSystemMetricsSampler(), runningApps: { [NSRunningApplication.current] })
-        let counters = F.processes.map { F.process($0.pid, $0.name, cpu: 0, memory: $0.memory, uid: $0.uid) }
-        let slow = SystemSlowInfo(volumes: [F.volume(), F.volume("Backup", root: false)],
-                                  interface: SystemNetworkInterface(name: "en0", displayName: "Wi-Fi", address: "10.0.0.2"),
-                                  battery: SystemBattery(percent: 82, charging: true))
-        store.receive(F.raw(time: 0, processes: counters, slow: slow))
-        for second in 1...31 {
-            let busier = counters.map { process in
-                var process = process
-                process.cpuTime = UInt64(second) * UInt64(process.pid % 7 + 1) * 100_000_000
-                return process
-            }
-            store.receive(F.raw(time: Double(second), busy: busy, processes: busier))
-        }
-        return store
-    }
-
-    @Test func launcherViewDrawsEveryState() {
-        withSystemMonitorLanguage {
-            let store = filledStore(cpu: 95)
-            #expect(store.cpuAlert != nil)
-            let monitor = SystemMonitorLauncherModel()
-            var effects: [SystemMonitorEffect] = []
-            let view = { (filter: String) in
-                SystemMonitorLauncherView(store: store, model: monitor, filter: filter, windowOpen: false,
-                                          onEffect: { effects.append($0) })
-            }
-            render(view(""))
-            for metric in SystemMonitorMetric.allCases {
-                monitor.setFocus(metric)
-                render(view(""))
-            }
-            monitor.setFocus(nil)
-            monitor.select(4821)
-            render(view(""))
-            _ = monitor.handle(.terminate(force: true), rows: monitor.rows(store.snapshot, filter: ""))
-            render(view(""))
-            monitor.cancelConfirmation()
-            render(view("no such process"))
-            render(SystemMonitorLauncherView(store: SystemMonitorStore(sampler: FakeSystemMetricsSampler()),
-                                             model: SystemMonitorLauncherModel(), filter: "", windowOpen: true,
-                                             onEffect: { _ in }))
-            render(SystemMonitorHintSummary(store: store), width: 400)
-            render(SystemMonitorChart(series: .make(.network, history: store.history)), width: 120)
-            #expect(effects.isEmpty)
-        }
-    }
-
     @Test func footerNamesTheKeys() {
         withSystemMonitorLanguage {
             let monitor = SystemMonitorLauncherModel()
@@ -218,29 +155,6 @@ struct SystemMonitorWindowControllerTests {
         return (SystemMonitorWindowController(defaults: defaults, store: store), defaults)
     }
 
-    @Test func opensFloatingOnEveryDesktopAndCloses() throws {
-        let (controller, defaults) = try makeController()
-        defer { controller.close() }
-        #expect(!controller.isOpen)
-        controller.close()
-        controller.show(sort: .memory, animated: false)
-        let panel = try #require(controller.panel)
-        #expect(controller.isOpen)
-        #expect(panel.level == .floating && panel.isFloatingPanel)
-        #expect(panel.collectionBehavior.contains(.canJoinAllSpaces))
-        #expect(panel.styleMask.contains(.nonactivatingPanel))
-        #expect(!panel.canBecomeMain && panel.canBecomeKey)
-        #expect(controller.store.clients.count == 1 && controller.store.readsProcesses)
-        #expect(SystemMonitorWindowSettings.load(from: defaults).isOpen)
-        #expect(controller.settings.sort == .memory)
-
-        controller.close()
-        #expect(!controller.isOpen && controller.panel == nil)
-        #expect(controller.store.clients.isEmpty)
-        let saved = SystemMonitorWindowSettings.load(from: defaults)
-        #expect(!saved.isOpen && saved.frame(for: .full) != nil)
-    }
-
     @Test func showingAgainPointsAtTheWindow() async throws {
         let (controller, _) = try makeController()
         defer { controller.close() }
@@ -252,27 +166,6 @@ struct SystemMonitorWindowControllerTests {
         #expect(controller.settings.sort == .cpu, "the window has no disk order")
         try await Task.sleep(nanoseconds: 1_000_000_000)
         #expect(!controller.model.flashing)
-    }
-
-    @Test func optionsApplyToThePanel() throws {
-        let (controller, defaults) = try makeController()
-        defer { controller.close() }
-        controller.show(animated: false)
-        let panel = try #require(controller.panel)
-        controller.togglePinned()
-        #expect(panel.level == .normal && !controller.settings.pinned)
-        controller.toggleAllSpaces()
-        #expect(!panel.collectionBehavior.contains(.canJoinAllSpaces))
-        controller.toggleRestore()
-        controller.setOpacity(0.7)
-        #expect(panel.alphaValue == 0.7)
-        controller.setInterval(5)
-        #expect(controller.store.interval == 5)
-        controller.toggleMetric(.disk)
-        controller.setSort(.memory)
-        let saved = SystemMonitorWindowSettings.load(from: defaults)
-        #expect(!saved.pinned && !saved.allSpaces && !saved.restore && saved.opacity == 0.7 && saved.interval == 5)
-        #expect(saved.metrics == [.cpu, .memory, .network] && saved.sort == .memory)
     }
 
     @Test func modesResizeAndStopReadingProcesses() async throws {

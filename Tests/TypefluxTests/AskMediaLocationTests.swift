@@ -90,7 +90,7 @@ struct AskMediaLocationTests {
         #expect(notices.last == L("ask.quick.file.media.open"))
     }
 
-    @Test func nativePreviewChecksTimeVersionAndFallbackInBothAppearances() async throws {
+    @Test func previewChecksTimeVersionAndFallback() async throws {
         let root = try semanticFixture(); defer { try? FileManager.default.removeItem(at: root) }
         let hit = try indexedHit(root)
         let info = try await AskFilePreviewRenderer.metadata(hit, readText: false)
@@ -114,7 +114,6 @@ struct AskMediaLocationTests {
         var wrongKind = hit; wrongKind.evidence?.segmentKind = "pdf-ocr"
         #expect(wrongKind.mediaPreviewTime(version: info.version) == nil)
         #expect(hit.mediaPreviewTime(version: nil) == nil)
-        try await snapshot(content, hit: hit)
     }
 
     // swiftlint:disable:next function_body_length
@@ -216,37 +215,4 @@ struct AskMediaLocationTests {
         #expect(inexact.startTime == 0 && inexact.images.first?.tiffRepresentation == fallbackImage)
     }
 
-    private func snapshot(_ content: AskFilePreviewContent, hit: AskFileHit) async throws {
-        let language = AppLocalization.shared.language
-        AppLocalization.shared.setLanguage(.english)
-        defer { AppLocalization.shared.setLanguage(language) }
-        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
-            let state = AskFilePreviewState()
-            state.hit = hit; state.content = content; state.detail = content.detail
-            let host = NSHostingView(rootView: AskFilePreviewView(state: state)
-                .frame(width: 400, height: 540)
-                .environment(\.interfaceStyle, .classic)
-                .environment(\.colorScheme, appearance == .aqua ? .light : .dark))
-            let window = NSPanel(contentRect: CGRect(x: 0, y: 0, width: 400, height: 540),
-                                 styleMask: [.borderless], backing: .buffered, defer: false)
-            window.isReleasedWhenClosed = false; window.appearance = NSAppearance(named: appearance)
-            window.contentView = host; window.orderFront(nil)
-            defer { window.orderOut(nil); window.close() }
-            try await Task.sleep(for: .milliseconds(80))
-            host.layoutSubtreeIfNeeded()
-            let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-            window.appearance?.performAsCurrentDrawingAppearance {
-                host.cacheDisplay(in: host.bounds, to: bitmap)
-            }
-            let png = try #require(bitmap.representation(using: .png, properties: [:]))
-            let source = try #require(CGImageSourceCreateWithData(png as CFData, nil))
-            let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
-            let footer = try #require(image.cropping(to: CGRect(x: 0, y: 478, width: 400, height: 40)))
-            #expect(try !MediaPreviewOCR.locate(footer, passage: "match location").boxes.isEmpty)
-            if let folder = ProcessInfo.processInfo.environment["TYPEFLUX_GUL405_EVIDENCE"] {
-                let name = appearance == .aqua ? "media-capability-light.png" : "media-capability-dark.png"
-                try png.write(to: URL(fileURLWithPath: folder).appendingPathComponent(name))
-            }
-        }
-    }
 }

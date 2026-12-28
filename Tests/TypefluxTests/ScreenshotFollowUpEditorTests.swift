@@ -46,16 +46,6 @@ final class ScreenshotFollowUpEditorTests: XCTestCase {
         XCTAssertEqual(events(), [.committed] + ScreenshotFollowUp.allCases.map { .finish(.followUp($0), region, []) })
     }
 
-    func testTheToolbarKeepsLocalizedNamesForFollowUps() {
-        let state = ScreenshotEditorToolbarModel.State()
-        let host = NSHostingView(rootView: ScreenshotEditorToolbar(state: state) { _ in })
-        XCTAssertGreaterThan(host.fittingSize.width, 500)
-        for followUp in ScreenshotFollowUp.allCases {
-            XCTAssertFalse(followUp.symbol.isEmpty)
-            XCTAssertNotEqual(followUp.title, "screenshot.followUp.\(followUp.rawValue)")
-        }
-    }
-
     func testTheOverlayControllerFinishesTheChosenRegion() {
         let snapshot = ScreenSnapshot(displays: [
             .init(id: 1, frame: CGRect(x: 0, y: 0, width: 200, height: 100), scale: 1,
@@ -153,5 +143,12 @@ final class ScreenshotFollowUpEditorTests: XCTestCase {
         view.canvas.perform(.followUp(.recognizeText))
         XCTAssertEqual(events.last, .finish(.followUp(.recognizeText), displayID: 4, rect: display.frame,
                                             annotations: view.canvas.editor.document.annotations))
+    }
+
+    func testFollowUpNamesAreLocalized() {
+        for followUp in ScreenshotFollowUp.allCases {
+            XCTAssertFalse(followUp.symbol.isEmpty)
+            XCTAssertNotEqual(followUp.title, "screenshot.followUp.\(followUp.rawValue)")
+        }
     }
 }

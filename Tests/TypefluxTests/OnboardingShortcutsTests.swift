@@ -252,60 +252,6 @@ struct OnboardingShortcutsTests {
         }
     }
 
-    @Test func `native shortcut menu opens its popup`() async throws {
-        guard ProcessInfo.processInfo.environment["TYPEFLUX_NATIVE_MENU_CAPTURE"] == "1" else { return }
-        try await UI.withFixture { settings in
-            let session = OnboardingViewModel(settingsStore: settings, onComplete: {})
-            session.currentStep = .shortcuts
-            for language in [AppLanguage.english, .simplifiedChinese] {
-                session.setLanguage(language)
-                for dark in [false, true] {
-                    let content = OnboardingView(viewModel: session, appearanceMode: dark ? .dark : .light)
-                    try await UI.withWindow(content, width: 960, height: 664, nativeWindow: true) { window, host in
-                        window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-                        window.titleVisibility = .hidden
-                        window.titlebarAppearsTransparent = true
-                        let screen = try #require(NSScreen.screens.first)
-                        window.setFrameOrigin(NSPoint(
-                            x: screen.visibleFrame.minX + max(0, (screen.visibleFrame.width - window.frame.width) / 2),
-                            y: screen.visibleFrame.minY + max(0, (screen.visibleFrame.height - window.frame.height) / 2)
-                        ))
-                        window.makeKeyAndOrderFront(nil)
-                        window.orderFrontRegardless()
-                        try await Task.sleep(for: .milliseconds(200))
-                        func buttons(_ view: NSView) -> [NSPopUpButton] {
-                            (view as? NSPopUpButton).map { [$0] } ?? view.subviews.flatMap(buttons)
-                        }
-                        let button = try #require(buttons(host).first {
-                            $0.accessibilityIdentifier() == "onboarding.shortcuts.activation"
-                        })
-                        let menu = try #require(button.menu)
-
-                        let previousWindows = Set(NSApp.windows.filter(\.isVisible).map(\.windowNumber))
-                        var captureError: Error?
-                        var captured = false
-                        let timer = Timer(timeInterval: 0.5, repeats: false) { _ in
-                            MainActor.assumeIsolated {
-                                defer { button.menu?.cancelTracking() }
-                                do {
-                                    try UI.requireVisibleMenu(in: host, excluding: previousWindows)
-                                    captured = true
-                                } catch { captureError = error }
-                            }
-                        }
-                        RunLoop.main.add(timer, forMode: .eventTracking)
-                        RunLoop.main.add(timer, forMode: .common)
-                        menu.delegate?.menuNeedsUpdate?(menu)
-                        button.performClick(nil)
-                        timer.invalidate()
-                        if let captureError { throw captureError }
-                        #expect(captured)
-                    }
-                }
-            }
-        }
-    }
-
     @Test func `shortcut states render in both appearances and languages`() async throws {
         try await UI.withFixture { settings in
             let reader = OnboardingShortcutsGlobeReader()

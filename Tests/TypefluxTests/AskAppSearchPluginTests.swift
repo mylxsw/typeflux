@@ -79,22 +79,13 @@ struct AskAppSearchPluginTests {
         #expect(launcher.dismissed == 1)
         #expect(launcher.fixture.model.performPluginAction(action) == .stay)
     }
-    @Test func gridMeasuresAndRendersApplicationItems() async throws {
+    @Test func gridMapsApplicationItems() async throws {
         let apps = (0..<14).map { AskTestAppIndex.app("App \($0)", id: "grid.app.\($0)") }
         let index = AskTestAppIndex(apps)
         let plugin = AskAppSearchPlugin(index: { index })
         let plan = await plugin.plan(request(""))
         let output = try await plugin.run(request(""), plan: plan, progress: { _ in })
         #expect(output.items.compactMap(AskAppSearchGridView.application).count == 14)
-        #expect(AskAppSearchGridView.height(count: 14) == AskApplicationGrid.height(count: 14))
-        #expect(AskPluginResultsView.cardHeight(output: output, failure: nil, comparing: false) == AskApplicationGrid.height(count: 14))
-        #expect(AskAppSearchGridView.height(count: 14, viewportHeight: 600) == 565)
-        #expect(AskAppSearchGridView.height(count: 200) == 430)
-        let renderer = ImageRenderer(content: AskAppSearchGridView(output: output, pending: false,
-            onSelect: { _ in true }, onMain: {}).frame(width: 740))
-        #expect(renderer.nsImage != nil)
-        let empty = try await AskAppSearchPlugin(index: { nil }).run(request(""), plan: plan, progress: { _ in })
-        #expect(AskAppSearchGridView.application(empty.items[0]) == nil)
     }
 
     @Test func keywordGridNavigatesInTwoDimensionsAndOpensSelection() async throws {

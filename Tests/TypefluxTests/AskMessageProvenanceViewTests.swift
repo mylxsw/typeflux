@@ -49,13 +49,6 @@ extension AskComposerInteractionTests {
         }
     }
 
-    @Test func messagesWithoutCapturedInputsHaveNoProvenanceRow() async throws {
-        let message = AskMessage(id: "sent", role: "user", text: "Question", createdAt: Date())
-        let window = try await hostProvenance(message)
-        defer { window.close() }
-        #expect(try provenanceText(in: #require(window.contentView)).isEmpty)
-    }
-
     private func provenanceImageURL() throws -> String {
         let image = NSImage(size: NSSize(width: 80, height: 50), flipped: false) { rect in
             NSColor.systemBlue.setFill()

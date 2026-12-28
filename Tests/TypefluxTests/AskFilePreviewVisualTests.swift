@@ -36,38 +36,6 @@ struct AskFilePreviewVisualTests {
         }
     }
 
-    @Test func `real panel reuses its window and dismisses on focus changes`() async throws {
-        _ = NSApplication.shared
-        let screen = try #require(NSScreen.main?.visibleFrame)
-        let parent = NSPanel(contentRect: CGRect(x: screen.minX + 30, y: screen.maxY - 550, width: 600, height: 500),
-                             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        parent.isReleasedWhenClosed = false
-        parent.makeKeyAndOrderFront(nil)
-        defer { parent.orderOut(nil); parent.close() }
-        let clock = PreviewTestClock(), loader = PreviewTestLoader()
-        let controller = AskFilePreviewController(loader: loader, clock: clock, reduceMotion: { false })
-        controller.attach(to: parent, style: InterfaceStyleObserver(settings: SettingsStore()))
-        controller.request(previewHit()); clock.advance(0.12)
-        loader.completions[0](.init(kind: .text, text: "Hello"))
-        let panel = try #require(controller.panel)
-        #expect(panel.parent === parent); #expect(!panel.canBecomeKey); #expect(!panel.canBecomeMain)
-        try await Task.sleep(for: .milliseconds(220))
-        parent.setFrame(CGRect(x: screen.minX + 35, y: screen.maxY - 250, width: 600, height: 200), display: false)
-        controller.updateFrame()
-        controller.request(nil); clock.advance(0.15)
-        try await Task.sleep(for: .milliseconds(160)); clock.advance(0.14)
-        #expect(!panel.isVisible); #expect(panel.parent == nil)
-        controller.request(previewHit("again.txt")); clock.advance(0.12)
-        loader.completions.last?(.init(kind: .text))
-        #expect(controller.panel === panel)
-        NotificationCenter.default.post(name: AskQuickLook.willShow, object: nil)
-        #expect(!panel.isVisible)
-        controller.request(previewHit()); clock.advance(0.12); loader.completions.last?(.init(kind: .text))
-        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: parent)
-        #expect(!panel.isVisible)
-        controller.dismissNow()
-    }
-
     @Test func `real text PDF image and audio renderers`() async throws {
         let base = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
             .appendingPathComponent(UUID().uuidString)

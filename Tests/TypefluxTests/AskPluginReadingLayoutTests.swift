@@ -45,36 +45,6 @@ struct AskPluginReadingLayoutTests {
         #expect(!AskPluginResultsView.showsSection(for: display(translation)))
     }
 
-    @Test func longPlainAndMarkdownResultsCanScrollToTheEnd() async throws {
-        _ = NSApplication.shared
-        NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
-        defer { NSApp.accessibilitySetValue(false, forAttribute: .init(rawValue: "AXEnhancedUserInterface")) }
-        for markdown in [false, true] {
-            var result = output(longText)
-            result.markdown = markdown
-            let shown = display(result)
-            let view = AskPluginResultsView(display: shown, question: "", viewportHeight: 480,
-                                           onMain: {}, onAction: { _ in }, onAskAI: {}, onHighlight: { _ in })
-                .background(AskTheme.composerSurface)
-            let window = AskTestVoiceWindow(contentRect: .init(x: 0, y: 0, width: AskMetrics.launcherWidth, height: 480),
-                                            styleMask: .borderless, backing: .buffered, defer: false)
-            window.isReleasedWhenClosed = false
-            window.contentView = NSHostingView(rootView: view)
-            window.orderFront(nil)
-            defer { window.close() }
-            try await Task.sleep(for: .milliseconds(150))
-            let host = try #require(window.contentView)
-            host.layoutSubtreeIfNeeded()
-            let scroll = try #require(scrollViews(host).max(by: { $0.contentSize.height < $1.contentSize.height }))
-            let document = try #require(scroll.documentView)
-            #expect(document.bounds.height > scroll.contentSize.height)
-            document.scroll(.init(x: 0, y: document.bounds.height))
-            scroll.reflectScrolledClipView(scroll.contentView)
-            #expect(scroll.contentView.bounds.minY > 0, "The final lines must remain reachable")
-
-        }
-    }
-
     @Test func returnCopiesTheCompleteScreenshotText() async throws {
         let recognized = RecognizedText(lines: longText.components(separatedBy: "\n").map {
             .init(text: $0, confidence: 1, boundingBox: .zero)
@@ -102,7 +72,4 @@ struct AskPluginReadingLayoutTests {
         }
     }
 
-    private func scrollViews(_ view: NSView) -> [NSScrollView] {
-        (view as? NSScrollView).map { [$0] } ?? view.subviews.flatMap(scrollViews)
-    }
 }

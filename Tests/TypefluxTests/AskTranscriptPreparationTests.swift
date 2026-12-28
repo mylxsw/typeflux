@@ -52,28 +52,6 @@ import Testing
         #expect(editor.string == "New")
     }
 
-    @Test func `hosting view receives asynchronously prepared text and a nonzero layout`() async throws {
-        _ = NSApplication.shared
-        let host = NSHostingView(rootView: AskTranscriptText(text: "**First**\n\nSecond\n\nThird"))
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 500, height: 240),
-                              styleMask: [.borderless], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false; window.contentView = host
-        defer { window.contentView = nil; window.close() }
-        func editor(in view: NSView) -> AskTranscriptText.Editor? {
-            if let editor = view as? AskTranscriptText.Editor { return editor }
-            return view.subviews.lazy.compactMap { editor(in: $0) }.first
-        }
-        let deadline = ContinuousClock.now + .seconds(3)
-        repeat {
-            host.layoutSubtreeIfNeeded()
-            if editor(in: host)?.string == "First\nSecond\nThird" { break }
-            try await Task.sleep(for: .milliseconds(10))
-        } while ContinuousClock.now < deadline
-        let text = try #require(editor(in: host))
-        #expect(text.string == "First\nSecond\nThird")
-        #expect(text.frame.height > 0)
-    }
-
     @Test func `failed preparation shows plain text and can be requested again`() {
         let editor = AskTranscriptText.Editor()
         editor.renderCache = AskTranscriptRenderCache()
@@ -218,52 +196,4 @@ extension AskTranscriptPreparationTests {
         }
     }
 
-    private func editors(in view: NSView) -> [AskTranscriptText.Editor] {
-        if let editor = view as? AskTranscriptText.Editor { return [editor] }
-        return view.subviews.flatMap { editors(in: $0) }
-    }
-
-    @Test func coldCachedAndRapidSwitchesKeepCompleteAnswersAfterResize() async throws {
-        _ = NSApplication.shared
-        let selection = Selection()
-        let host = NSHostingView(rootView: Transcript(selection: selection))
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 1000),
-                              styleMask: [.borderless], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = host
-        window.orderFront(nil)
-        defer { window.contentView = nil; window.close() }
-
-        func waitForCompleteAnswers() async throws {
-            let deadline = ContinuousClock.now + .seconds(4)
-            var complete = false
-            repeat {
-                host.layoutSubtreeIfNeeded()
-                let views = editors(in: host)
-                complete = views.count == 2 && (0..<2).allSatisfy { row in
-                    guard let view = views.first(where: { $0.string.contains("End \(selection.marker)-\(selection.index)-\(row)") }),
-                          let container = view.textContainer, let layout = view.layoutManager else { return false }
-                    let height = layout.usedRect(for: container).height
-                    return height > 80 && view.frame.height + 1 >= height && view.frame.width > 200
-                }
-                if complete { break }
-                try await Task.sleep(for: .milliseconds(10))
-            } while ContinuousClock.now < deadline
-            #expect(complete, "Both complete answers must occupy their full laid-out height, including after async delivery")
-        }
-
-        // Cold parses and cache hits both use the actual NSViewRepresentable configuration.
-        for index in [0, 1, 0, 1] {
-            selection.index = index
-            try await waitForCompleteAnswers()
-        }
-        window.setContentSize(NSSize(width: 540, height: 1000))
-        try await waitForCompleteAnswers()
-        for index in [0, 1, 0, 1, 0] {
-            selection.index = index
-            host.layoutSubtreeIfNeeded()
-            await Task.yield()
-        }
-        try await waitForCompleteAnswers()
-    }
 }

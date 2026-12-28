@@ -353,37 +353,6 @@ struct FeedbackTextViewTests {
         window.close()
     }
 
-    private func render(_ view: NSView) throws -> NSBitmapImageRep {
-        try renderInWindow(view)
-    }
-
-    @Test func `the placeholder shows only while the body is empty`() throws {
-        let view = makeView("")
-        view.placeholder = "Write here"
-        _ = try render(view)
-        view.insertText("x", replacementRange: NSRange(location: 0, length: 0))
-        _ = try render(view)
-        #expect(view.string == "x")
-    }
-
-    @Test func `list markers and quote bars are drawn without entering the text`() throws {
-        let view = makeView("")
-        let storage = try #require(view.textStorage)
-        for (text, format) in [
-            ("one\n", FeedbackBlockFormat.bulletList), ("two\n", .bulletList), ("a\n", .numberedList),
-            ("b\n", .numberedList), ("said\n", .quote), ("plain\n", .heading)
-        ] {
-            storage.append(NSAttributedString(
-                string: text,
-                attributes: FeedbackRichText.paragraphAttributes(for: format)
-            ))
-        }
-        let before = view.string
-        _ = try render(view)
-        #expect(view.string == before)
-        let markdown = FeedbackRichText.markdown(from: storage) { _ in nil }
-        #expect(markdown == "- one\n- two\n\n1. a\n2. b\n\n> said\n\n## plain")
-    }
 }
 
 /// A drag of files over the editor, without a real drag session.

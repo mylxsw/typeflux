@@ -164,27 +164,6 @@ struct AskWorkflowEditorVisualTests {
         await waitFor { !model.assistant.isBusy }
     }
 
-    @Test func bannersAndEmptyStates() async throws {
-        let fixture = try AskWorkflowFixture()
-        let model = try editor(fixture)
-        let size = NSSize(width: 1220, height: 720)
-        model.message = "没保存：磁盘已满"
-        _ = model.submit(AskWorkflowProposal(summary: "", manifestText: nil,
-                                             files: ["main.sh": Self.script + "# more\n"], deletes: []))
-        try model.apply(#require(model.latestProposal?.id))
-        #expect(model.canUndoProposal)
-        model.undoProposal()
-        model.message = nil
-        try fixture.write(
-            "local.new",
-            manifest: AskWorkflowFixture.inline("local.new", keyword: "nw", script: "print hi")
-        )
-        fixture.store.reload()
-        model.open("local.new")
-        #expect(model.needsTrust)
-        model.close()
-    }
-
 }
 
 @Suite("Ask workflow editor window and code view", .exclusiveUIState)

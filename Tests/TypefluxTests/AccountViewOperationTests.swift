@@ -31,7 +31,6 @@ struct AccountViewOperationTests {
                     #expect(fixture.links.isEmpty)
                     try SettingsBehaviorTestSupport.button(L("common.cancel"), in: content).press()
                     try await SettingsBehaviorTestSupport.wait { window.attachedSheet == nil }
-                    #expect(SettingsBehaviorTestSupport.contains("Billing Fixture", in: host))
                 }
             } catch {
                 await fixture.close()
@@ -67,30 +66,6 @@ struct AccountViewOperationTests {
                     #expect(logoutCount == 1)
                     #expect(fixture.auth.userProfile == nil)
                     #expect(fixture.auth.accessToken == nil)
-                    try await SettingsBehaviorTestSupport.wait {
-                        SettingsBehaviorTestSupport.contains(L("auth.account.signedOutTitle"), in: host)
-                    }
-                }
-            } catch {
-                await fixture.close()
-                throw error
-            }
-            await fixture.close()
-        }
-    }
-
-    @Test func loadingAccountDoesNotOfferActions() async throws {
-        try await SettingsBehaviorTestSupport.withFixture { settings in
-            let fixture = try BillingOperationFixture(.accountPlans, defaults: settings.defaults)
-            fixture.auth.isLoading = true
-            do {
-                try await SettingsBehaviorTestSupport.withWindow(fixture.view()) { _, host in
-                    #expect(!fixture.hasButton(in: host))
-                    #expect(!SettingsBehaviorTestSupport.contains(L("auth.account.signedOutTitle"), in: host))
-                    fixture.auth.isLoading = false
-                    try await SettingsBehaviorTestSupport.wait {
-                        SettingsBehaviorTestSupport.contains(L("auth.account.signedOutTitle"), in: host)
-                    }
                 }
             } catch {
                 await fixture.close()

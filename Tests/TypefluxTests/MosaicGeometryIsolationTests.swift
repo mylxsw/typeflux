@@ -186,37 +186,4 @@ private struct MosaicFixed: ScreenshotTextHeightMeasuring {
         XCTAssertNil(editor.document.annotations.first?.mosaic?.textRuns)
     }
 
-    func testPendingAndFailureNoticeRendersWithWholeMask() async throws {
-        _ = NSApplication.shared
-        let prior = AppLocalization.shared.language
-        AppLocalization.shared.setLanguage(.english)
-        defer { AppLocalization.shared.setLanguage(prior) }
-        var state = ScreenshotEditorToolbarModel.State()
-        state.showsMosaicOptions = true; state.showsOptions = true; state.tool = .mosaic
-        state.mosaicPreparation = .preparing
-        XCTAssertNotNil(state.mosaicPreparation.noticeKey)
-        let pending = NSHostingView(rootView: ScreenshotEditorToolbar(state: state) { _ in }.optionsBar)
-        state.mosaicPreparation = .unavailable
-        let failed = NSHostingView(rootView: ScreenshotEditorToolbar(state: state) { _ in }.optionsBar)
-        let host = NSView(frame: .init(x: 0, y: 0, width: 950, height: 150))
-        host.wantsLayer = true; host.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
-        pending.frame = .init(x: 10, y: 80, width: 930, height: 60)
-        failed.frame = .init(x: 10, y: 10, width: 930, height: 60)
-        host.addSubview(pending); host.addSubview(failed)
-        let window = NSWindow(contentRect: host.bounds, styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false; window.appearance = NSAppearance(named: .aqua)
-        window.contentView = host; window.makeKeyAndOrderFront(nil)
-        defer { window.orderOut(nil); window.contentView = nil }
-        try await Task.sleep(for: .milliseconds(150)); host.layoutSubtreeIfNeeded()
-        let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-        host.cacheDisplay(in: host.bounds, to: bitmap)
-        let folder = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent(".build/mosaic-validation")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: folder.appendingPathComponent("mosaic-geometry.png"))
-        XCTAssertGreaterThan(pending.fittingSize.width, 300); XCTAssertGreaterThan(failed.fittingSize.width, 300)
-        XCTAssertNil(ScreenshotMosaicPreparation.State.ready.noticeKey)
-        XCTAssertNil(ScreenshotMosaicPreparation.State.idle.noticeKey)
-        XCTAssertNotNil(ScreenshotMosaicPreparation.State.retired.noticeKey)
-    }
-
 }

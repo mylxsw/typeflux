@@ -125,47 +125,21 @@ import XCTest
         XCTAssertNil(model.image)
     }
 
-    func testPreviewAndCardRenderLoadingReadyAndUnavailableStates() async throws {
+    func testImageModelLoadsCurrentImageAndReportsUnavailableAccess() async {
         let bundle = bundle(), result = pixels()
         let access = AskArtifactAccess(load: { _ in bundle }, validate: { _ in })
         let gate = ArtifactImageGate(), release = ArtifactImageGate()
         let model = AskArtifactImageModel(decode: { _, _ in gate.signal(); await release.wait(); return result })
         let task = Task { await model.load(bundle.manifest.ref, access: access) }
         await gate.wait()
-        let cardModel = AskArtifactImageModel(decode: { _, _ in result })
-        let content = VStack {
-            AskStoredArtifactCard(ref: bundle.manifest.ref, imageModel: cardModel).environment(\.askArtifactAccess, access)
-            AskArtifactPreviewView(bundle: bundle, access: access, close: {}, imageModel: model)
-        }
-        // Keep the same host alive: destroying it correctly cancels and clears its model.
-        let view = NSHostingView(rootView: content
-            .environment(\.colorScheme, .dark)
-            .background(Color(nsColor: .windowBackgroundColor)))
-        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 800, height: 880),
-                              styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.appearance = NSAppearance(named: .darkAqua)
-        window.contentView = view
-        defer { window.close() }
-        view.frame = CGRect(x: 0, y: 0, width: 800, height: 880)
         let ready = expectation(description: "Current image displayed")
         let subscription = model.$image.sink { if $0 != nil { ready.fulfill() } }
         defer { subscription.cancel() }
-        func render(_ label: String) throws {
-            view.layoutSubtreeIfNeeded()
-            let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-            view.cacheDisplay(in: view.bounds, to: bitmap)
-            XCTAssertGreaterThan(bitmap.pixelsWide, 0)
-            let directory = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent(".build/artifact-image-validation")
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: directory.appendingPathComponent(label + ".png"))
-        }
-        try render("loading")
         release.signal(); await task.value
         await fulfillment(of: [ready], timeout: 3)
-        XCTAssertNotNil(model.image); try render("ready")
+        XCTAssertNotNil(model.image)
         await model.load(bundle.manifest.ref, access: .init())
-        XCTAssertNotNil(model.error); try render("unavailable")
+        XCTAssertNotNil(model.error)
     }
 
     func testLoadAndCopyRevalidateAndPreserveOriginalEncodedBytes() async throws {

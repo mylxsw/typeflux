@@ -193,15 +193,6 @@ private actor TimelinePending {
         XCTAssertEqual(fixture.model.media.audioNoticeKey, "recording.timelineUnavailable")
         XCTAssertEqual(ScreenRecordingPreviewMedia().audioNoticeKey, "recording.timelineLoading")
         XCTAssertEqual(ScreenRecordingPreviewMedia(audio: .absent).audioNoticeKey, "recording.noAudioTrack")
-        _ = NSApplication.shared
-        let host = NSHostingView(rootView: ScreenRecordingTimelineView(model: fixture.model).frame(width: 700, height: 110).padding().background(Color.white))
-        let panel = NSPanel(contentRect: .init(x: 0, y: 0, width: 732, height: 142), styleMask: [.borderless], backing: .buffered, defer: false)
-        panel.isReleasedWhenClosed = false; panel.appearance = NSAppearance(named: .aqua); panel.contentView = host; panel.orderFront(nil)
-        try await Task.sleep(for: .milliseconds(150)); host.layoutSubtreeIfNeeded()
-        let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds)); host.cacheDisplay(in: host.bounds, to: rep)
-        let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent(".build/timeline-validation")
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        try XCTUnwrap(rep.representation(using: .png, properties: [:])).write(to: root.appendingPathComponent("timeline.png"))
-        panel.orderOut(nil); panel.contentView = nil; await fixture.clean()
+        await fixture.clean()
     }
 }

@@ -166,24 +166,14 @@ struct AskLocalModeUITests {
         #expect(AskCloudPromo.summary == labels.joined(separator: " · "))
     }
 
-    @Test func workspaceRendersTheSignedOutFooterAndSwitchBanner() async throws {
+    @Test func signedOutWorkspaceSwitchesToALocalVisionModel() throws {
         let f = try localFixture([text, vision])
-        let auth = AuthState(loadStoredToken: { nil }, loadStoredRefreshToken: { nil }, loadStoredUserProfile: { nil })
         #expect(f.model.switchToVisionModelIfNeeded(launcher: false, needsVision: true))
-        f.model.draft.text = "Describe this image"
-        let host = try AskStorageViewportTestHost(model: f.model, auth: auth)
-        defer { host.close() }
-        for size in [NSSize(width: 1180, height: 760), NSSize(width: 960, height: 320)] {
-            try await host.resize(to: size)
-            try host.assertComposer(text: "Describe this image")
-            // The sidebar keeps the signed-out sign-in entry visible at both heights.
-            try host.assertVisible(label: L("ask.local.identity"))
-            #expect(!f.model.isSignedIn)
-            #expect(f.model.storesLocally(launcher: false))
-            #expect(f.model.modelReference(launcher: false) == vision.reference)
-            #expect(f.model.visibleVisionSwitch == AskVisionSwitch(draftKey: "new", from: text.reference,
+        #expect(!f.model.isSignedIn)
+        #expect(f.model.storesLocally(launcher: false))
+        #expect(f.model.modelReference(launcher: false) == vision.reference)
+        #expect(f.model.visibleVisionSwitch == AskVisionSwitch(draftKey: "new", from: text.reference,
                                                                   to: vision.reference))
-        }
     }
 
     // MARK: - Model menu

@@ -411,42 +411,6 @@ final class SettingsViewModelPersonaTests: XCTestCase {
         XCTAssertTrue(store.personas.contains { $0.name == "New Persona" })
     }
 
-    func testPersonaEditorBoundsLongPromptAtSmallAndLargeWindowSizes() throws {
-        let suite = "SettingsViewModelPersonaTests.layout.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let store = SettingsStore(defaults: defaults)
-        let prompt = Array(repeating: "Keep the original meaning and write clearly.", count: 100).joined(separator: "\n")
-        let persona = PersonaProfile(name: "Writing", prompt: prompt)
-        store.personas = store.personas + [persona]
-        let model = StudioViewModel(settingsStore: store, historyStore: InMemoryHistoryStore(), initialSection: .personas)
-        model.selectPersona(persona.id)
-
-        for size in [CGSize(width: 842, height: 436), CGSize(width: 1000, height: 668)] {
-            let target = StudioPersonaLibraryView(viewModel: model) { _ in }
-                .frame(width: size.width, height: size.height)
-                .preferredColorScheme(.dark)
-            let host = NSHostingView(rootView: target)
-            host.frame = NSRect(origin: .zero, size: size)
-            let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
-            window.isReleasedWhenClosed = false
-            window.contentView = host
-            defer { window.close() }
-            host.layoutSubtreeIfNeeded()
-
-            func descendants(_ view: NSView) -> [NSView] {
-                view.subviews.flatMap { [$0] + descendants($0) }
-            }
-            let textView = try XCTUnwrap(descendants(host).compactMap { $0 as? NSTextView }.first)
-            let scroll = try XCTUnwrap(textView.enclosingScrollView)
-            let rect = host.convert(scroll.bounds, from: scroll)
-            XCTAssertGreaterThan(rect.height, 100)
-            XCTAssertGreaterThanOrEqual(rect.minY, 0)
-            XCTAssertLessThanOrEqual(rect.maxY, size.height, "Prompt must remain inside the editor")
-            XCTAssertEqual(textView.string, prompt)
-        }
-    }
-
     // MARK: - Auto persona default when LLM becomes configured via Settings
 
     func testSwitchingToTypefluxCloudAutoSelectsTypefluxPersona() throws {

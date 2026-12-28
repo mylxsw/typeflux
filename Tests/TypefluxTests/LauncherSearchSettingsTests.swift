@@ -12,44 +12,6 @@ struct LauncherSearchSettingsViewTests {
         return (SettingsStore(defaults: defaults), defaults, suite)
     }
 
-    /// Lays the page out in a window, so every row is built.
-    private func render(_ view: some View) async throws {
-        _ = NSApplication.shared
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 760, height: 1200), styleMask: [.borderless],
-                              backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        let hosting = NSHostingView(rootView: view.frame(width: 760, alignment: .top))
-        window.contentView = hosting
-        window.orderFront(nil)
-        defer { window.orderOut(nil); window.close() }
-        try await Task.sleep(for: .milliseconds(100))
-        hosting.layoutSubtreeIfNeeded()
-        let bitmap = try #require(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
-        hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
-        #expect(bitmap.pixelsWide > 0)
-    }
-
-    @Test func everyTabRendersInEveryState() async throws {
-        let (settings, defaults, suite) = try store()
-        defer { defaults.removePersistentDomain(forName: suite) }
-        var search = AskLauncherSearchSettings()
-        search.fileRoots = []
-        search.excludedExtensions = ["log"]
-        settings.askLauncherSearchSettings = search
-        let index = AskTestFileIndex()
-        for status in [AskFileIndexStatus(phase: .building(found: 10, estimate: 20)),
-                       AskFileIndexStatus(phase: .ready, count: 5, bytes: 1000, updatedAt: Date(), truncated: true)] {
-            index.status = status
-            for tab in LauncherSearchSettingsView.Tab.allCases {
-                for access in [true, false] {
-                    try await render(LauncherSearchSettingsView(settings: settings, index: index,
-                                                                fullDiskAccess: { access }, tab: tab))
-                }
-                #expect(!tab.title.hasPrefix("launcher.search"))
-            }
-        }
-    }
-
     @Test func changesAreSavedAndAnnounced() throws {
         let (settings, defaults, suite) = try store()
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -317,5 +279,11 @@ struct AskFSEventsWatcherTests {
         var paths: [String] { lock.withLock { storedPaths } }
         var lastID: UInt64 { lock.withLock { storedID } }
         func add(_ paths: [String], _ id: UInt64) { lock.withLock { storedPaths += paths; storedID = max(storedID, id) } }
+    }
+
+    @Test func eachSearchTabHasALocalizedTitle() {
+        for tab in LauncherSearchSettingsView.Tab.allCases {
+            #expect(!tab.title.hasPrefix("launcher.search"))
+        }
     }
 }

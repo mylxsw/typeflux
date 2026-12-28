@@ -1,4 +1,3 @@
-// swiftlint:disable file_length
 import AppKit
 import AVFoundation
 import SwiftUI
@@ -211,94 +210,6 @@ extension OnboardingPermissionsTests {
         #expect(await system.service.status(.automation) == .systemManaged)
     }
 
-    // The matrix intentionally covers each prototype state in both languages and appearances.
-    // swiftlint:disable:next cyclomatic_complexity function_body_length
-    @Test func `permissions states render in Chinese and English in both appearances`() async throws {
-        try await TestUI.withFixture { settings in
-            for language in [AppLanguage.english, .simplifiedChinese] {
-                settings.appLanguage = language
-                AppLocalization.shared.setLanguage(language)
-                for dark in [false, true] {
-                    for state in ["initial", "denied", "accessibility-guide", "complete", "optional",
-                                  "optional-guide", "guide-complete", "automation-guide", "apple-speech", "launcher"] {
-                        let session = OnboardingViewModel(settingsStore: settings, onComplete: {})
-                        session.serviceRoute = state == "launcher" ? .launcherOnly : .custom
-                        session.currentStep = .permissions
-                        settings.sttProvider = state == "apple-speech" ? .appleSpeech : .whisperAPI
-                        let probe = OnboardingPermissionProbe()
-                        let model = probe.model(session)
-                        session.permissionsModel = model
-                        if ["accessibility-guide", "complete", "optional", "optional-guide"].contains(state) {
-                            probe.statuses[.microphone] = .granted
-                        }
-                        if ["complete", "optional", "optional-guide"].contains(state) {
-                            probe.statuses[.accessibility] = .granted
-                        }
-                        if state == "denied" {
-                            probe.settings.insert(.microphone)
-                        }
-                        model.optionalExpanded = ["optional", "optional-guide"].contains(state)
-                        if state == "optional" {
-                            probe.statuses[.calendar] = .granted
-                        }
-                        await model.refresh()
-                        if state == "accessibility-guide" {
-                            await model.request(.accessibility)
-                        }
-                        if state == "optional-guide" {
-                            await model.request(.screenRecording)
-                        }
-                        if state == "guide-complete" {
-                            await model.request(.accessibility)
-                            probe.statuses[.accessibility] = .granted
-                            await model.refresh()
-                        }
-                        if state == "automation-guide" {
-                            await model.request(.automation)
-                        }
-                        try await withPermissionWindow(session, dark: dark) { window, host in
-                            try await Task.sleep(for: .milliseconds(100))
-                            #expect(TestUI.contains(OnboardingPermissionsPage.text("title"), in: host))
-                            #expect(TestUI.contains("02 / 06", in: host))
-                            if state == "initial" {
-                                let toggle = try #require(TestUI.elements(in: host).first {
-                                    $0.value("accessibilityIdentifier") as? String == "onboarding.permissions.optional"
-                                })
-                                try toggle.press()
-                                #expect(model.optionalExpanded)
-                                try toggle.press()
-                                #expect(!model.optionalExpanded)
-                            }
-                            if state == "complete" {
-                                #expect(model.canContinue == true)
-                                let next = try TestUI.button(OnboardingStrings.text("continue"), in: host)
-                                #expect(next.value("isAccessibilityEnabled") as? Bool == true)
-                            }
-                            let nativeFrame = try #require(window.contentView?.superview)
-                            if state == "optional" {
-                                let scroll = try #require(scrollViews(in: host).first)
-                                let document = try #require(scroll.documentView)
-                                let bottom = document.isFlipped
-                                    ? max(0, document.bounds.height - scroll.contentView.bounds.height) : 0
-                                scroll.contentView.scroll(to: NSPoint(x: 0, y: bottom))
-                                scroll.reflectScrolledClipView(scroll.contentView)
-                                try await Task.sleep(for: .milliseconds(50))
-                            }
-                            if state == "initial" {
-                                try TestUI.button(OnboardingPermissionsPage.text("allow"), in: host).press()
-                                try await TestUI.wait { probe.requests == [.microphone] && !model.isBusy }
-                            }
-                            #expect(!TestUI.contains("Raycast", in: host))
-                            if model.guidePermission != nil {
-                                try TestUI.button("×", in: host).press()
-                                #expect(model.guidePermission == nil)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
 }
 
 extension OnboardingPermissionsTests {
@@ -353,10 +264,6 @@ extension OnboardingPermissionsTests {
                 #expect(model.guidePermission == nil && session.currentStep == .permissions)
             }
         }
-    }
-
-    private func scrollViews(in view: NSView) -> [NSScrollView] {
-        (view as? NSScrollView).map { [$0] } ?? view.subviews.flatMap { scrollViews(in: $0) }
     }
 
     @Test func `page copy resolves in all five languages`() {

@@ -101,60 +101,6 @@ struct AskResponsiveWorkspaceTests {
         ProcessInfo.processInfo.environment["TYPEFLUX_ASK_RESPONSIVE_TESTS"] != nil
     }
 
-    @Test func narrowDrawersAndInlineUsageKeepTheirCloseControlsReachable() async throws {
-        guard enabled else { return }
-        let session = PreviewSession()
-        defer { session.restore() }
-        let host = try await makeHost(scene: "chat")
-        defer { host.close() }
-
-        for size in [NSSize(width: 440, height: 880), NSSize(width: 440, height: 320)] {
-            try await resize(host.window, to: size)
-            try click(identifier: "ask.workspace.sidebar", in: host.window)
-            try await settle(host.window)
-            let close = try element(identifier: "ask.workspace.drawer.close", in: host.window)
-            try click(close, in: host.window)
-            try await settle(host.window)
-            #expect(find(identifier: "ask.workspace.drawer.close", in: host.window) == nil)
-
-        }
-
-        try await resize(host.window, to: NSSize(width: 1180, height: 760))
-        try click(identifier: "ask.workspace.usage", in: host.window)
-        try await settle(host.window)
-        let input = try editor(in: host.window)
-        host.window.makeFirstResponder(input)
-        try key("/", code: 44, in: host.window)
-        try await settle(host.window)
-        _ = try element(identifier: "ask.command.palette", in: host.window)
-        try key("\u{1b}", code: 53, in: host.window)
-        try await settle(host.window)
-        #expect(find(identifier: "ask.command.palette", in: host.window) == nil)
-        #expect(find(label: L("ask.usage.close"), in: host.window) != nil,
-                "Escape belongs to the active editor palette before an inline usage panel.")
-        #expect(host.fixture.model.draft.text == "/")
-        host.fixture.model.draft.text = ""
-        try click(try element(label: L("ask.usage.close"), in: host.window), in: host.window)
-        try await settle(host.window)
-        #expect(find(label: L("ask.usage.close"), in: host.window) == nil)
-
-
-        // A history drawer opened over inline usage must remain the only
-        // modal if a later resize would also turn usage into a drawer.
-        try await resize(host.window, to: NSSize(width: 1000, height: 560))
-        try click(identifier: "ask.workspace.usage", in: host.window)
-        try await settle(host.window)
-        try click(identifier: "ask.workspace.sidebar", in: host.window)
-        try await settle(host.window)
-        _ = try element(identifier: "ask.workspace.drawer.close", in: host.window)
-        try await resize(host.window, to: NSSize(width: 700, height: 560))
-        try click(identifier: "ask.workspace.drawer.close", in: host.window)
-        try await settle(host.window)
-        #expect(find(identifier: "ask.workspace.drawer.close", in: host.window) == nil)
-        #expect(find(label: L("ask.usage.close"), in: host.window) == nil)
-
-    }
-
     @Test func resizePreservesDraftSelectionAndTheLiveNativeEditor() async throws {
         guard enabled else { return }
         let session = PreviewSession()

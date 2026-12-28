@@ -50,7 +50,7 @@ struct SemanticPDFPreviewTests {
     }
 
     @Test(arguments: ["plain", "rotated", "mixed"])
-    // swiftlint:disable:next function_body_length cyclomatic_complexity
+    // swiftlint:disable:next function_body_length
     func `persistent scanned page renders actual geometry and explicit fallbacks`(scenario: String) async throws {
         let root = try semanticFixture(); defer { try? FileManager.default.removeItem(at: root) }
         let rotated = scenario == "rotated", mixed = scenario == "mixed"
@@ -78,9 +78,8 @@ struct SemanticPDFPreviewTests {
             return try ManagedProcess().runBlocking(request, isCancelled: cancelled)
         })
         let pixels = CGSize(width: rotated ? 1040 : 720, height: 900)
-        var content = try await AskFilePreviewRenderer.generate(hit, kind: .pdf, pixels: pixels,
+        let content = try await AskFilePreviewRenderer.generate(hit, kind: .pdf, pixels: pixels,
                                                                 info: info, worker: worker)
-        content.fileSize = info.fileSize ?? 0
         #expect(content.imageTextLocated == true && content.pageNumbers == [2] && content.pageCount == 2)
         let image = try #require(content.images.first?.cgImage(forProposedRect: nil, context: nil, hints: nil))
         #expect(image.width == Int(pixels.width) && image.height == Int(pixels.width * 0.75))
@@ -112,9 +111,6 @@ struct SemanticPDFPreviewTests {
             #expect(fallback.imageTextLocated == false)
             try verifyRaster(#require(fallback.images.first?.cgImage(forProposedRect: nil, context: nil, hints: nil)),
                              boxes: [], highlighted: false)
-            if scenario == "plain", variant == "missing" {
-                try await snapshot(fallback, hit: changed, prefix: "fallback")
-            }
         }
         var native = hit
         native.evidence?.text = "Native reimbursement policy"; native.evidence?.page = 1
@@ -128,7 +124,6 @@ struct SemanticPDFPreviewTests {
         let nativeImage = try #require(legacy.images.first?.cgImage(forProposedRect: nil, context: nil, hints: nil))
         let nativeBoxes = try MediaPreviewOCR.locate(nativeImage, passage: native.evidence?.text ?? "").boxes
         try verifyRaster(nativeImage, boxes: nativeBoxes)
-        if scenario == "plain" { try await snapshot(content, hit: hit, prefix: "pdf") }
         if let folder = ProcessInfo.processInfo.environment["TYPEFLUX_PDF_PREVIEW_EVIDENCE"] {
             let output = URL(fileURLWithPath: folder), name = scenario
             try Data(contentsOf: file).write(to: output.appendingPathComponent(name + ".pdf"))

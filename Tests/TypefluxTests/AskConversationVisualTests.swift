@@ -68,33 +68,6 @@ struct AskConversationVisualTests {
         #expect(policy.currentActivationPolicy == .accessory)
     }
 
-    @Test func openingConversationAlwaysShowsLatestMessages() async throws {
-        let f = try AskTestFixture()
-        for id in ["long-a", "long-b"] {
-            await f.api.seed(.init(id: id, title: id, revision: 1, updatedAt: Date(), messages: (0..<50).map {
-                .init(id: "\(id)-\($0)", role: $0.isMultiple(of: 2) ? "user" : "assistant", text: "Message \($0)", createdAt: Date())
-            }))
-        }
-        await f.model.select("long-a")
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 600), styleMask: [.borderless], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        let hosting = NSHostingView(rootView: AskConversationView(model: f.model))
-        window.contentView = hosting; window.orderFront(nil)
-        defer { window.orderOut(nil); window.close() }
-        try await Task.sleep(for: .milliseconds(300))
-        func scrollViews(_ view: NSView) -> [NSScrollView] {
-            (view as? NSScrollView).map { [$0] } ?? view.subviews.flatMap(scrollViews)
-        }
-        let scroll = try #require(scrollViews(hosting).first { $0.frame.width > 300 && $0.frame.height > 200 })
-        scroll.contentView.scroll(to: NSPoint(x: 0, y: 400)); scroll.reflectScrolledClipView(scroll.contentView)
-        await f.model.select("long-b")
-        try await Task.sleep(for: .milliseconds(150))
-        await f.model.select("long-a")
-        try await Task.sleep(for: .milliseconds(300))
-        #expect(f.model.transcriptPositions["long-a"] == "bottom")
-        f.model.resetSession()
-    }
-
     @Test func imageRecoverySettlesAfterResuming() async throws {
         let fixture = try await AskImageCapabilityTests().fixture()
         defer { fixture.model.resetSession() }

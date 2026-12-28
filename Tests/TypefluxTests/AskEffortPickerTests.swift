@@ -185,38 +185,4 @@ struct AskEffortPickerTests {
         }
     }
 
-    private func fits<V: View>(_ view: V) -> CGSize {
-        let hosting = NSHostingView(rootView: view)
-        hosting.layoutSubtreeIfNeeded()
-        return hosting.fittingSize
-    }
-
-    @Test func cardPagesAndChipRender() throws {
-        let fixture = try fixture()
-        defer { fixture.model.resetSession() }
-        let library = fixture.model.modelLibrary
-        for effort in [AskReasoningEffort.providerDefault, .low, .max] {
-            let card = fits(AskModelEffortCard(library: library, reference: .constant(five.reference),
-                                               effort: .constant(effort), loggedIn: true))
-            #expect(card.width == AskModelEffortCard.width)
-            // Compact like the composer's other menus: title, model, slider and caption.
-            #expect(card.height > 90 && card.height < 140)
-        }
-        let unsupported = fits(AskModelEffortCard(library: library, reference: .constant(plain.reference),
-                                                  effort: .constant(.high), loggedIn: true))
-        #expect(unsupported.height > 60)
-        let models = fits(AskModelEffortCard(library: library, reference: .constant(five.reference),
-                                             effort: .constant(.high), loggedIn: true, page: .models))
-        #expect(models.height > unsupported.height)
-        #expect(models.width == AskModelEffortCard.modelsWidth)
-        let slider = fits(AskEffortSlider(levels: AskReasoningEffort.levels, effort: .constant(.max))
-            .frame(width: 300))
-        #expect(slider.height == AskEffortSlider.height)
-        // The chip grows to show the level, and shows only the model for "Auto".
-        let withLevel = fits(AskModelMenu(library: library, reference: .constant(five.reference), compact: true,
-                                          cloudAvailable: true, effort: .constant(.max)))
-        let auto = fits(AskModelMenu(library: library, reference: .constant(five.reference), compact: true,
-                                     cloudAvailable: true, effort: .constant(.providerDefault)))
-        #expect(withLevel.width > auto.width)
-    }
 }

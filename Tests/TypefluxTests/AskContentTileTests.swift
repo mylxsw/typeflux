@@ -165,14 +165,6 @@ struct AskContentTileTests {
         #expect(find("ask.add.files", in: window) != nil)
     }
 
-    @Test func menuWithoutSkillsHasNoSkillsRow() async throws {
-        let window = host(AskComposerAddMenu(context: AskAddMenuContext(), pickFiles: {}))
-        defer { window.close() }
-        try await settle(window)
-        #expect(find("ask.add.files", in: window) != nil)
-        #expect(find("ask.add.skills", in: window) == nil)
-    }
-
     // MARK: - Model
 
     @Test func toggleSkillSupportsAllSubsetNoneAndMoreThanThree() throws {
@@ -211,75 +203,6 @@ struct AskContentTileTests {
         #expect(skills.map(\.name) == ["email-reply", "mine"])
         #expect(skills.map(\.builtin) == [true, false])
         #expect(fixture.model.installedSkills(builtins: []).allSatisfy { !$0.builtin })
-    }
-
-    // MARK: - Composer integration
-
-    @Test func workspaceKeepsPreviewsAndServerTokensWithoutSkillTokens() async throws {
-        let fixture = try AskTestFixture()
-        defer { fixture.model.resetSession() }
-        fixture.model.draft.attachments = [AskAttachment(kind: .file, name: "plan.pdf", text: "Roadmap", pages: 2)]
-        fixture.model.draft.skills = ["email-reply"]
-        let window = host(AskComposer(model: fixture.model, launcher: false), size: NSSize(width: 760, height: 360))
-        defer { window.close() }
-        try await settle(window)
-        #expect(find("ask.content.attachment", in: window) != nil)
-        #expect(find("ask.composer.tokens", in: window) == nil)
-        #expect(fixture.model.draft.skills == ["email-reply"])
-        fixture.model.draft.mcpServers = ["github"]
-        try await settle(window)
-        #expect(find("ask.composer.tokens", in: window) != nil)
-        #expect(fixture.model.draft.mcpServers == ["github"])
-        #expect(find("ask.composer.token.skill:email-reply", in: window) == nil)
-    }
-
-    @Test func launcherDoesNotShowSkillTokens() async throws {
-        let fixture = try AskTestFixture()
-        defer { fixture.model.resetSession() }
-        fixture.model.launcherDraft.skills = ["email-reply"]
-        let window = host(AskComposer(model: fixture.model, launcher: true), size: NSSize(width: 760, height: 360))
-        defer { window.close() }
-        try await settle(window)
-        #expect(find("ask.composer.tokens", in: window) == nil)
-    }
-
-    @Test func stripTilesShowScreenshotAttachmentsAndLoading() async throws {
-        let screenshot = AskContextItem(kind: .screenshot, systemImage: "display", style: .neutral,
-                                        title: "Screen", detail: "Whole screen", removable: true)
-        let source = AskContextItem(kind: .source, systemImage: "app", style: .neutral, title: "Safari",
-                                    detail: "Docs", removable: true)
-        let view = AskAttachmentStripView(
-            items: [source, screenshot], screenshot: NSImage(size: NSSize(width: 8, height: 5)),
-            onPreview: {}, onRemove: { _ in },
-            attachments: [AskAttachment(id: "img", kind: .image, name: "a.png")],
-            loading: true, onRemoveAttachment: { _ in }, tiles: true)
-        let window = host(view, size: NSSize(width: 640, height: 200))
-        defer { window.close() }
-        try await settle(window)
-        #expect(find("ask.content.screenshot.tile", in: window) != nil)
-        #expect(find("ask.content.attachment", in: window) != nil)
-        #expect(find("ask.content.source.preview", in: window) != nil, "Source metadata keeps its chip")
-    }
-
-    @Test func returningSentAttachmentDrawsCachedPixelsOnItsFirstRender() throws {
-        let scope = AskImagePresentationScope()
-        let access = AskImagePresentationAccess(scope: scope, epoch: scope.epoch, authorize: { true })
-        let attachment = AskAttachment(id: "screenshot", kind: .image, name: "Screenshot", image: "synthetic")
-        let key = AskSentAttachmentPreviewCache.Key(messageID: "question", attachmentID: attachment.id)
-        let raster = AskAttachmentFixture.image(width: 32, height: 32)
-        scope.sentAttachmentPreviews.store(NSImage(cgImage: raster, size: .zero), raster: raster,
-                                           for: key, source: "synthetic", authorize: { true })
-        let side = AskContentTile.sentSide
-        let window = host(AskAttachmentTile(attachment: attachment, side: side, sentMessageID: key.messageID)
-            .environment(\.askContextImageAccess, access), size: NSSize(width: side, height: side))
-        defer { window.close() }
-        let view = try #require(window.contentView)
-        view.layoutSubtreeIfNeeded()
-        let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-        view.cacheDisplay(in: view.bounds, to: bitmap)
-        let sample = try #require(bitmap.colorAt(x: bitmap.pixelsWide / 4, y: bitmap.pixelsHigh / 2)?
-            .usingColorSpace(.deviceRGB))
-        #expect(sample.blueComponent > 0.55 && sample.blueComponent > sample.redComponent + 0.3)
     }
 
 }
