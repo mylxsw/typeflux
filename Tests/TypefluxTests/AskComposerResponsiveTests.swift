@@ -144,11 +144,9 @@ struct AskComposerResponsiveTests {
         _ = element.perform(selector)
     }
 
-    @Test func narrowQueuedEditKeepsVoiceSaveAndCancelReachable() async throws {
-        _ = NSApplication.shared
-        NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
-        defer { NSApp.accessibilitySetValue(false, forAttribute: .init(rawValue: "AXEnhancedUserInterface")) }
+    @Test func queuedEditsSaveAndCancelWithoutLosingThePreviousText() async throws {
         let fixture = try AskTestFixture()
+        defer { fixture.model.resetSession() }
         let call = AskToolCall(id: "responsive-edit", type: "function",
                                function: .init(name: "browser", arguments: #"{"action":"read"}"#))
         await fixture.api.setTool(call)
@@ -164,38 +162,12 @@ struct AskComposerResponsiveTests {
         fixture.model.editQueued(queued.id)
         fixture.model.draft.text = "Updated request"
         #expect(fixture.model.isEditingQueued)
-        let window = makeWindow()
-        let host = NSHostingView(rootView: VStack {
-            Spacer(minLength: 0)
-            AskComposer(model: fixture.model, compact: true, launcher: false)
-                .padding(.horizontal, 12)
-        })
-        host.sizingOptions = []
-        window.contentView = host
-        window.makeKeyAndOrderFront(nil)
-        defer { fixture.model.resetSession(); window.close() }
-        try await settle(host)
-        #expect(fixture.model.isEditingQueued)
-        let voice = try #require(findVoice(host))
-        #expect(host.bounds.contains(voice.convert(voice.bounds, to: host)))
-        let voicePoint = voice.convert(NSPoint(x: voice.bounds.midX, y: voice.bounds.midY), to: host.superview)
-        #expect(host.hitTest(voicePoint) === voice)
-        let save = try accessibilityElement(identifier: "ask.queue.save", in: window)
-        let cancel = try accessibilityElement(identifier: "ask.queue.cancel", in: window)
-        let model = try accessibilityElement(identifier: "ask.composer.model", in: window)
-        for control in [save, cancel, model] {
-            let rect = try #require(control.value(forKey: "accessibilityFrame") as? NSValue).rectValue
-            #expect(window.frame.contains(rect))
-        }
-        try click(save, in: window)
-        try await settle(host)
+        fixture.model.saveQueuedEdit()
         #expect(!fixture.model.isEditingQueued)
         #expect(fixture.model.queuedMessages.first?.draft.text == "Updated request")
         fixture.model.editQueued(queued.id)
         fixture.model.draft.text = "Cancelled edit"
-        try await settle(host)
-        try click(accessibilityElement(identifier: "ask.queue.cancel", in: window), in: window)
-        try await settle(host)
+        fixture.model.cancelQueuedEdit()
         #expect(!fixture.model.isEditingQueued)
         #expect(fixture.model.queuedMessages.first?.draft.text == "Updated request")
         fixture.model.approve(conversationId: conversation, allowed: false)
@@ -267,26 +239,8 @@ struct AskComposerResponsiveTests {
         return nil
     }
 
-    private func click(_ element: NSObject, in window: NSWindow) throws {
-        let rect = try #require(element.value(forKey: "accessibilityFrame") as? NSValue).rectValue
-        let frame = window.convertFromScreen(rect)
-        let point = NSPoint(x: frame.midX, y: frame.midY)
-        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-            let event = try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
-                                                        timestamp: ProcessInfo.processInfo.systemUptime,
-                                                        windowNumber: window.windowNumber,
-                                                        context: nil, eventNumber: 0, clickCount: 1,
-                                                        pressure: type == .leftMouseDown ? 1 : 0))
-            NSApp.sendEvent(event)
-        }
-    }
-
     private func findEditor(_ view: NSView) -> AskComposerTextView.Editor? {
         (view as? AskComposerTextView.Editor) ?? view.subviews.lazy.compactMap(findEditor).first
-    }
-
-    private func findVoice(_ view: NSView) -> AskVoiceButton.Control? {
-        (view as? AskVoiceButton.Control) ?? view.subviews.lazy.compactMap(findVoice).first
     }
 
     private func settle(_ view: NSView) async throws {

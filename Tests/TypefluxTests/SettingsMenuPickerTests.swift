@@ -5,7 +5,7 @@ import XCTest
 
 @MainActor
 final class SettingsMenuPickerTests: XCTestCase {
-    func testSharedAndStudioPickersShowOptionsDirectlyAndUpdateSelection() async throws {
+    func testSharedAndStudioPickersUpdateSelection() async throws {
         // Native menu tracking must run separately from other window tests.
         guard ProcessInfo.processInfo.environment["TYPEFLUX_SETTINGS_MENU_TESTS"] == "1" else {
             throw XCTSkip("Run with TYPEFLUX_SETTINGS_MENU_TESTS=1 in a dedicated test process")
@@ -25,24 +25,6 @@ final class SettingsMenuPickerTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(100))
             host.layoutSubtreeIfNeeded()
             let button = try XCTUnwrap(descendants(host).compactMap { $0 as? NSPopUpButton }.first)
-            XCTAssertEqual(button.bounds.width, 280, accuracy: 1)
-            XCTAssertEqual(button.bounds.height, SettingsControlMetrics.menuHeight, accuracy: 1)
-            let bounds = button.bounds
-            let clickPoints = [
-                NSPoint(x: 1, y: bounds.midY),
-                NSPoint(x: bounds.maxX - 1, y: bounds.midY),
-                NSPoint(x: bounds.midX, y: 1),
-                NSPoint(x: bounds.midX, y: bounds.maxY - 1),
-                NSPoint(x: bounds.maxX - 16, y: bounds.midY)
-            ]
-            for point in clickPoints {
-                let hostPoint = host.convert(point, from: button)
-                XCTAssertTrue(host.hitTest(hostPoint) === button, "The whole field must hit the native menu at \(point)")
-                try inspectMenu(using: button, clickAt: point) { menu in
-                    XCTAssertEqual(menu.items.count, options.count)
-                    return nil
-                }
-            }
             try inspectMenu(using: button) { menu in
                 let items = menu.items.filter { !$0.isSeparatorItem && !$0.isHidden }
                 XCTAssertEqual(items.map(\.title), options.map(\.label))

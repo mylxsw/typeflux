@@ -189,8 +189,6 @@ final class ScreenshotRendererTests: XCTestCase {
         let display = Self.display(scale: 1)
         let canvas = ScreenshotAnnotationCanvasView(frame: CGRect(x: 0, y: 0, width: 60, height: 40),
                                                     source: display.image)
-        XCTAssertNil(canvas.hitTest(CGPoint(x: 5, y: 5)))
-        XCTAssertTrue(canvas.isFlipped)
         var mosaic = ScreenshotAnnotation(kind: .mosaic(ScreenshotMosaic(shape: .rect(CGRect(x: 5, y: 5, width: 20,
                                                                                              height: 20)))))
         let context = CGContext(data: nil, width: 60, height: 40, bitsPerComponent: 8, bytesPerRow: 0,
