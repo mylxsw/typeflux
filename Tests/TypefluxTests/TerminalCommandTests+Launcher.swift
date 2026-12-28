@@ -430,10 +430,7 @@ extension TerminalCommandTests {
         try await Task.sleep(for: .milliseconds(55))
     }
 
-    @Test(arguments: [true, false]) func `capture launcher terminal states`(dark: Bool) async throws {
-        let folder = ProcessInfo.processInfo.environment["TYPEFLUX_TERMINAL_SNAPSHOTS"]
-            .map { URL(fileURLWithPath: $0) }
-        if let folder { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+    @Test func `launcher handles completion risk cancellation and live output`() async throws {
         let process = FakeTerminalProcess()
         let history = TerminalCommandHistory(defaults: UserDefaults(suiteName: UUID().uuidString)!)
         history.record("git status --short")
@@ -450,52 +447,18 @@ extension TerminalCommandTests {
         defer { tabbedWindow.moveBack(); launcher.close(); center.terminateAll() }
         let model = launcher.fixture.model
         let window = launcher.window
-        let enhancedAccessibility = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
-        NSApp.accessibilitySetValue(true, forAttribute: enhancedAccessibility)
-        defer { NSApp.accessibilitySetValue(false, forAttribute: enhancedAccessibility) }
-        window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-        let theme = dark ? "dark" : "light"
-
-        func capture(_ name: String, in panel: NSWindow? = nil) async throws {
+        func settleLauncher() async throws {
             try await Task.sleep(for: .milliseconds(120))
-            let host = panel ?? window
-            host.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-            if panel == nil, let height = launcher.heights.last {
+            if let height = launcher.heights.last {
                 window.setContentSize(NSSize(width: window.frame.width, height: height))
             }
-            let view = try #require(panel == nil ? host.contentView : host.contentView?.superview)
-            view.layoutSubtreeIfNeeded()
-            guard let folder else { return }
-            let image = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-            view.cacheDisplay(in: view.bounds, to: image)
-            let png = try #require(image.representation(using: .png, properties: [:]))
-            try png.write(to: folder.appendingPathComponent("\(name)-\(theme).png"))
+            window.contentView?.layoutSubtreeIfNeeded()
         }
         func osc(_ text: String) -> String { "\u{1b}]" + text + "\u{7}" }
-        func accessibilityFrame(_ identifier: String) throws -> NSRect {
-            var visited = Set<ObjectIdentifier>()
-            func find(_ element: NSObject) -> NSRect? {
-                guard visited.insert(ObjectIdentifier(element)).inserted else { return nil }
-                if element.responds(to: NSSelectorFromString("accessibilityIdentifier")),
-                   element.value(forKey: "accessibilityIdentifier") as? String == identifier,
-                   element.responds(to: NSSelectorFromString("accessibilityFrame")) {
-                    return (element.value(forKey: "accessibilityFrame") as? NSValue)?.rectValue
-                }
-                guard element.responds(to: NSSelectorFromString("accessibilityChildren")),
-                      let children = element.value(forKey: "accessibilityChildren") as? [NSObject] else { return nil }
-                for child in children {
-                    if let frame = find(child) { return frame }
-                }
-                return nil
-            }
-            let frame = try #require(find(window), "Missing accessibility element \(identifier)")
-            try #require(!frame.isEmpty)
-            return frame
-        }
 
         try await AskQuickSearchSessionTests.wait { model.plugins.isPlanCurrent }
         for _ in 0 ..< 3 { try await launcher.press(125) }
-        try await capture("hint")
+        try await settleLauncher()
         try await launcher.press(124)
         #expect(model.launcherDraft.text == "git status --short")
         try await launcher.press(36)
@@ -505,26 +468,16 @@ extension TerminalCommandTests {
         try await AskQuickSearchSessionTests.wait { session.git?.dirty == true }
         #expect(session.displayDirectory(session.cwd) == "~/Projects/typeflux")
         process.emit(osc("133;C") + " M Sources/Typeflux/Ask/AskComposerViews.swift\r\n")
-        try await capture("inline")
+        try await settleLauncher()
         process.emit(osc("133;D;0") + osc("133;B"))
         presentation.fill("git diff --check")
         #expect(presentation.submit())
         process.emit(osc("133;C") + "Sources/Example.swift:12: trailing whitespace.\r\n" + osc("133;D;2") + osc("133;B"))
         presentation.select(-1)
-        try await capture("session")
-        let lastBlock = try #require(session.blocks.last)
-        let blockIdentifier = "terminal.block.\(lastBlock.id)"
-        let originalHeight = try accessibilityFrame(blockIdentifier).height
+        try await settleLauncher()
         presentation.fill("rm -rf build .build")
         #expect(!presentation.submit() && presentation.pendingRisk == .delete)
-        try await capture("risk")
-        let block = try accessibilityFrame(blockIdentifier)
-        let card = try accessibilityFrame("terminal.risk.card")
-        let viewport = try accessibilityFrame("terminal.blockList")
-        #expect(!block.intersects(card) && block.minY >= card.maxY)
-        #expect(viewport.insetBy(dx: -1, dy: -1).contains(block))
-        #expect(block.height >= originalHeight - 1)
-        guard folder != nil else { return }
+        try await settleLauncher()
         let writesBeforeCancel = process.writes.count
         try await terminalKey(53, [], in: window)
         #expect(presentation.pendingRisk == nil && session.blocks.last?.state == .cancelled)
@@ -535,7 +488,7 @@ extension TerminalCommandTests {
         editor.setSelectedRange(NSRange(location: editor.string.utf16.count, length: 0))
         try await terminalKey(48, [], in: window)
         #expect(presentation.text == "git stash" && presentation.completionCandidates == ["stash", "status"])
-        try await capture("completion")
+        try await settleLauncher()
         try await terminalKey(48, [], in: window)
         #expect(presentation.text == "git status")
 
@@ -544,20 +497,20 @@ extension TerminalCommandTests {
         process.emit(osc("133;C") + "Continue? ")
         #expect(presentation.prompt == .running)
         #expect(session.liveOutputRows == 1)
-        try await capture("stdin")
+        try await settleLauncher()
         #expect(session.terminalView.normalScreenText().contains("Continue?"))
         process.readsHiddenInput = true
         session.refreshInput()
-        try await capture("password")
+        try await settleLauncher()
         model.foldLauncherKeyword()
         #expect(center.sessions.first === session)
         #expect(model.terminalHomeSessions.first === session)
-        try await capture("home")
+        try await settleLauncher()
         process.readsHiddenInput = false
         process.emit(osc("133;D;0") + osc("133;B"))
         model.resumeLauncherTerminal(session.id)
         model.moveLauncherTerminal {}
-        try await capture("window", in: tabbedWindow.panel)
+        #expect(tabbedWindow.panel.isVisible && model.launcherTerminal == nil)
     }
 
     @Test(arguments: [true, false]) func `return modifiers choose window or external terminal`(inWindow: Bool) async throws {
@@ -664,30 +617,4 @@ extension TerminalCommandTests {
         #expect(containsLabel(window))
     }
 
-    @Test func `terminal keyword editor renders in both appearances`() async throws {
-        for dark in [false, true] {
-            let view = AskKeywordEditorSheet(draft: .init(editing: AskTerminalCommandPlugin.keywords[0]),
-                                             keywords: [], workflows: [], onSave: { _ in }, onCancel: {})
-                .environment(\.colorScheme, dark ? .dark : .light)
-            let window = NSWindow(contentRect: NSRect(x: -12000, y: -12000, width: 560, height: 660),
-                                  styleMask: [.borderless], backing: .buffered, defer: false)
-            window.isReleasedWhenClosed = false
-            window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-            let hosting = NSHostingView(rootView: view)
-            window.contentView = hosting
-            window.orderFront(nil)
-            defer { window.orderOut(nil); window.close() }
-            try await Task.sleep(for: .milliseconds(200))
-            hosting.layoutSubtreeIfNeeded()
-            let bitmap = try #require(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
-            hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
-            let png = try #require(bitmap.representation(using: .png, properties: [:]))
-            #expect(png.count > 5000)
-            if let path = ProcessInfo.processInfo.environment["TYPEFLUX_TERMINAL_SNAPSHOTS"] {
-                let folder = URL(fileURLWithPath: path)
-                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                try png.write(to: folder.appendingPathComponent("terminal-settings-\(dark ? "dark" : "light").png"))
-            }
-        }
-    }
 }

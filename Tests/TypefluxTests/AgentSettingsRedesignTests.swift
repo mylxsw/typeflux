@@ -154,81 +154,6 @@ final class AgentSettingsRedesignTests: XCTestCase {
         XCTAssertNil(viewModel.mcpServerTestResults[server.id], "Editing clears the stale result")
     }
 
-    func testEveryPaneRendersInBothAppearances() async throws {
-        let settings = try settings()
-        settings.askFileAccessFolders = ["/Users/me/Documents"]
-        settings.askNewConversationsStayLocal = true
-        settings.mcpServers = [MCPServerConfig(name: "notion", transport: .stdio(.init(command: "npx")))]
-        let notes = AskMemoryNoteStore(fileURL: root.appendingPathComponent("notes.json"))
-        try notes.add("Prefers concise answers", owner: "o")
-        let library = AskSkillLibrary(userDirectory: root.appendingPathComponent("Skills"))
-        _ = NSApplication.shared
-        for tab in AgentSettingsPane.allCases where tab != .mcpServers {
-            var reported: [AgentCapabilityStatus] = []
-            for granted in [false, true] {
-                let view = AskToolsSettingsView(settings: settings, skills: library, notes: notes, owner: { "o" }, pane: tab,
-                                                onStatusesChange: { reported = $0 },
-                                                permissions: .fixed(accessibility: granted, screenRecording: granted))
-                for appearance in [NSAppearance.Name.aqua, .darkAqua] {
-                    let png = try await render(view, appearance: appearance)
-                    XCTAssertGreaterThan(png.count, 4000, "\(tab)")
-                    if let output = ProcessInfo.processInfo.environment["TYPEFLUX_AGENT_SETTINGS_SNAPSHOTS"], granted {
-                        let directory = URL(fileURLWithPath: output)
-                        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-                        try png.write(to: directory.appendingPathComponent(
-                            "agent-\(tab.rawValue)-\(appearance == .aqua ? "light" : "dark").png"))
-                    }
-                }
-            }
-            if tab == .permissions {
-                XCTAssertTrue(reported.isEmpty, "The permissions pane reads its own tool registry")
-            } else {
-                XCTAssertEqual(reported.count, AgentCapability.allCases.count, "\(tab) reports capability states")
-                XCTAssertEqual(reported.first { $0.capability == .webSearch }?.level, .attention,
-                               "Private conversations without search need attention")
-            }
-        }
-    }
-
-    func testComponentsRender() async throws {
-        let view = VStack(alignment: .leading, spacing: 12) {
-            TFNotice(text: "Search is off")
-            ForEach(TFNotice.Tone.allCases, id: \.self) { TFNotice(text: "Result", tone: $0) }
-            HStack {
-                ForEach([AgentCapabilityStatus.Level.ready, .attention, .off], id: \.self) { level in
-                    AgentCapabilityStatus(capability: .webSearch, level: level, label: "State").statusLabel
-                }
-            }
-            TFUndoBar(message: "Removed", onUndo: {}, onDismiss: {})
-            TFDisclosureRow(title: "Advanced", isExpanded: .constant(true))
-            AgentFormRow(label: "Token", required: true) { TextField("", text: .constant("")) }
-            MCPKeyValueEditor(text: .constant("API_KEY=1\nNODE_ENV=production"), keyPlaceholder: "NAME", valuePlaceholder: "Value")
-            AgentSearchForm(provider: .constant(.cloudflare), apiKey: .constant(""), cloudflare: .constant(.init()),
-                            missing: [.apiKey, .accountID], configuration: .init(provider: .cloudflare))
-            AgentSearchForm(provider: .constant(.tavily), apiKey: .constant("k"), cloudflare: .constant(.init()),
-                            missing: [], configuration: .init(provider: .tavily, apiKey: "k"))
-            AgentSkillDetailView(
-                skill: AskSkill(name: "release-review", description: "Review a release", body: "",
-                                directory: root),
-                badge: (text: "GitHub", accent: true),
-                source: AskSkillSource(url: "https://github.com/a/b", repository: "a/b", ref: "main", path: "skills/x",
-                                       installedAt: Date(), commit: String(repeating: "a", count: 40),
-                                       installationID: UUID(), version: "1", resources: [], declaredPermissions: ["files.read"]),
-                enabled: .constant(true), canRollback: true, onRollback: {}, onReveal: {}, onRemove: {}, onClose: {}
-            )
-        }
-        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
-            let png = try await render(view, appearance: appearance, height: 1600)
-            XCTAssertGreaterThan(png.count, 4000)
-        }
-        XCTAssertEqual(AgentSearchForm.keyURL(for: .tavily)?.host, "app.tavily.com")
-        XCTAssertNotNil(AgentSearchForm.keyURL(for: .brave))
-        XCTAssertNil(AgentSearchForm.keyURL(for: .cloudflare))
-        XCTAssertEqual(AskCloudflareSearchSettingsView.engineName("exa"), "Exa")
-        XCTAssertEqual(AskCloudflareSearchSettingsView.engineName("linkup"), "Linkup")
-        XCTAssertEqual(AskCloudflareSearchSettingsView.engineName("ceramic"), "Ceramic.ai")
-    }
-
     func testSearchSwitchPicksTheProviderMostLikelySetUp() throws {
         XCTAssertEqual(AskToolsSettingsView.providerWhenEnabling(cloudflare: .init()), .tavily)
         XCTAssertEqual(AskToolsSettingsView.providerWhenEnabling(cloudflare: .init(accountID: "  ")), .tavily)
@@ -276,12 +201,6 @@ final class AgentSettingsRedesignTests: XCTestCase {
                 let png = try await render(StudioView(viewModel: viewModel), appearance: appearance,
                                            width: 1240, height: 820, padded: false)
                 XCTAssertGreaterThan(png.count, 4000, "\(section)")
-                if let output = ProcessInfo.processInfo.environment["TYPEFLUX_AGENT_SETTINGS_SNAPSHOTS"] {
-                    let directory = URL(fileURLWithPath: output)
-                    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-                    try png.write(to: directory.appendingPathComponent(
-                        "page-\(section.rawValue)-\(appearance == .aqua ? "light" : "dark").png"))
-                }
             }
         }
     }

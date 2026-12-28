@@ -6,31 +6,6 @@ import Testing
 @Suite("Translation acceptance feedback", .exclusiveUIState)
 @MainActor
 struct AskTranslationAcceptanceTests {
-    private func capture(_ windows: [NSWindow], name: String) async throws {
-        guard let directory = ProcessInfo.processInfo.environment["TYPEFLUX_TRANSLATION_PANEL_SNAPSHOTS"],
-              ProcessInfo.processInfo.environment["TYPEFLUX_TRANSLATION_NATIVE"] == "1" else { return }
-        try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
-        try await Task.sleep(for: .milliseconds(250))
-        windows.forEach {
-            #expect($0.isVisible)
-            $0.contentView?.layoutSubtreeIfNeeded()
-            $0.display()
-            $0.contentView?.displayIfNeeded()
-        }
-        CATransaction.flush()
-        try await Task.sleep(for: .milliseconds(180))
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-        let bounds = windows.reduce(CGRect.null) { $0.union($1.frame) }
-        let top = try #require(NSScreen.screens.first).frame.maxY
-        process.arguments = ["-x", "-R",
-                             "\(Int(bounds.minX)),\(Int(top - bounds.maxY)),\(Int(bounds.width)),\(Int(bounds.height))"]
-        process.arguments?.append(URL(fileURLWithPath: directory).appendingPathComponent(name + ".png").path)
-        try process.run()
-        process.waitUntilExit()
-        #expect(process.terminationStatus == 0)
-        #expect(try Data(contentsOf: URL(fileURLWithPath: directory).appendingPathComponent(name + ".png")).count > 10000)
-    }
 
     @Test func `selection honors each position and unified action opens typing without a selection`() async throws {
         _ = NSApplication.shared
@@ -58,9 +33,6 @@ struct AskTranslationAcceptanceTests {
             #expect(abs(window.frame.minX - expected.minX) < 1)
             #expect(abs(window.frame.minY - expected.minY) < 1)
             #expect(fixture.model.source == .selection && fixture.model.stack.submitted)
-            if position == .center {
-                try await capture([window], name: "center-selected")
-            }
             fixture.model.dismiss()
         }
         injector.snapshot.selectedText = nil
@@ -73,7 +45,6 @@ struct AskTranslationAcceptanceTests {
         let window = try #require(panel.presentedWindow)
         #expect(fixture.model.source == .input && fixture.model.text.isEmpty && fixture.ai.requests.count == calls)
         #expect(window.firstResponder is NSTextView)
-        try await capture([window], name: "translate-no-selection")
         fixture.model.text = "A draft awaiting Return."
         coordinator.openSelection()
         await coordinator.waitForEntry()
@@ -168,7 +139,6 @@ struct AskTranslationAcceptanceTests {
                 launcherWindow.setFrame(CGRect(x: screen.midX - gap / 2 - width, y: window.frame.minY,
                                                width: width, height: window.frame.height), display: true)
                 try await Task.sleep(for: .milliseconds(250))
-                try await capture([launcherWindow, window], name: style.rawValue + "-" + mode.rawValue)
                 launcher.dismissLauncher()
                 fixture.model.dismiss()
             }
@@ -186,7 +156,6 @@ struct AskTranslationAcceptanceTests {
                                                         interface: .english, submitted: true, isLookup: false))
         fixture.model.pinned = true
         panel.present()
-        try await capture([#require(panel.presentedWindow)], name: "download-language-pack")
         fixture.model.retryDownloadedLanguages()
         await fixture.model.waitForTranslation()
         #expect(fixture.model.stack.results.first?.completedText != nil)

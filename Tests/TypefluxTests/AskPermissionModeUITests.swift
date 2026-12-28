@@ -44,14 +44,5 @@ struct AskPermissionModeUITests {
         #expect(f.tools.executions == 1)
         #expect(await f.api.sends.count == 1)
         #expect(f.model.draft.text.isEmpty)
-        if let directory = ProcessInfo.processInfo.environment["TYPEFLUX_PERMISSION_SNAPSHOT"] {
-            let root = URL(fileURLWithPath: directory)
-            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-            try await Task.sleep(for: .milliseconds(200))
-            hosting.layoutSubtreeIfNeeded()
-            let bitmap = try #require(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
-            hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
-            try #require(bitmap.representation(using: .png, properties: [:])).write(to: root.appendingPathComponent("permission-mode.png"))
-        }
     }
 }

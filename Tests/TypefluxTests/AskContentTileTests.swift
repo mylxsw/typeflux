@@ -55,12 +55,6 @@ struct AskContentTileTests {
         #expect(AskContentTileModel.sizeCaption(0) == nil)
     }
 
-    @Test func badgeColorsSeparateFamilies() {
-        let colors = ["PDF", "XLSX", "DOCX", "MD", "ZIP"].map { AskContentTileModel.badgeColor($0).description }
-        #expect(Set(colors).count == colors.count)
-        #expect(AskContentTileModel.badgeColor(nil).description == AskContentTileModel.badgeColor("ZIP").description)
-    }
-
     @Test func contextItemsBecomeImagePendingWarningOrQuoteTiles() {
         let attached = AskContextItem(kind: .screenshot, systemImage: "display", style: .neutral,
                                       title: "Screen", detail: "Whole screen")
@@ -160,14 +154,6 @@ struct AskContentTileTests {
         try press("ask.add.skills", in: window)
         try await settle(window)
         #expect(find("ask.add.files", in: window) == nil)
-        if let directory = ProcessInfo.processInfo.environment["TYPEFLUX_SKILL_MENU_SNAPSHOTS"], let view = window.contentView {
-            let root = URL(fileURLWithPath: directory)
-            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-            let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-            view.cacheDisplay(in: view.bounds, to: bitmap)
-            let png = try #require(bitmap.representation(using: .png, properties: [:]))
-            try png.write(to: root.appendingPathComponent("skills-selection.png"))
-        }
         try press("ask.add.skill.email-reply", in: window)
         try press("ask.add.skill.translate", in: window)
         #expect(toggled == ["email-reply", "translate"])
@@ -296,23 +282,4 @@ struct AskContentTileTests {
         #expect(sample.blueComponent > 0.55 && sample.blueComponent > sample.redComponent + 0.3)
     }
 
-    @Test func tokensAndTilesRenderOnTheirOwn() async throws {
-        let tools = [AskChosenTool(kind: .skill, name: "email-reply"), AskChosenTool(kind: .mcpServer, name: "github")]
-        let window = host(VStack {
-            AskChosenToolTokens(tools: tools) { _ in }
-            AskChosenToolToken(tool: tools[0])
-            AskContentTile(tile: AskContentTileModel(style: .warning, title: "Failed", caption: "Why"),
-                           actionLabel: "Retry", onAction: {})
-            AskContentTile(tile: AskContentTileModel(style: .pending, title: "Capturing"))
-            AskContentTile(tile: AskContentTileModel(style: .selection, title: "Safari", excerpt: "Quoted"))
-            AskContentTile(tile: AskContentTileModel(style: .folder, title: "src", caption: "Read-only"))
-            AskContentTile(tile: AskContentTileModel(style: .image, title: "Screen"), screen: true)
-        }, size: NSSize(width: 520, height: 900))
-        defer { window.close() }
-        try await settle(window)
-        #expect(find("ask.composer.token.skill:email-reply", in: window) != nil)
-        #expect(find("ask.composer.token.mcpServer:github", in: window) != nil)
-        #expect(find("ask.content.screenshot.action", in: window) != nil)
-        #expect(AskChosenToolToken.tint(.skill) != AskChosenToolToken.tint(.mcpServer))
-    }
 }

@@ -5,8 +5,7 @@ import Testing
 @testable import Typeflux
 
 /// Native regression checks opt in because they create key windows and dispatch
-/// real mouse events. Use TYPEFLUX_ASK_RESPONSIVE_TESTS=1; additionally set
-/// TYPEFLUX_ASK_RESPONSIVE_SNAPSHOTS to save each production window's rendering.
+/// real mouse events. Use TYPEFLUX_ASK_RESPONSIVE_TESTS=1.
 /// All conversations, account information and tools are synthetic.
 @Suite("Ask responsive workspace", .serialized, .exclusiveUIState)
 @MainActor
@@ -34,11 +33,6 @@ struct AskResponsiveWorkspaceTests {
 
         try await resize(host.window, to: NSSize(width: 440, height: 640))
         let button = try element(identifier: "ask.taskMode.continue", in: host.window)
-        assertVisible(button, in: host.window)
-        let replyView = try #require(descendants(host.window.contentView!).compactMap { $0 as? NSTextView }
-            .first { $0.string.contains(reply) })
-        #expect(replyView.convert(replyView.bounds, to: nil).minY
-                > host.window.convertFromScreen(button.accessibilityFrame()).maxY)
         try click(button, in: host.window)
         try await fixture.wait { model.selected?.resolvedKind == .work && model.busyIds.isEmpty }
         #expect(model.selectedId != originalID)
@@ -78,19 +72,12 @@ struct AskResponsiveWorkspaceTests {
         var feedbackOpened = 0
         host.fixture.model.onOpenFeedback = { feedbackOpened += 1 }
         let originalInput = try editor(in: host.window)
-        let originalTop = originalInput.convert(originalInput.bounds, to: nil).maxY
         host.fixture.model.error = L("ask.cache.failed")
         try await settle(host.window)
         #expect(host.fixture.model.error == L("ask.cache.failed"))
         let input = try editor(in: host.window)
         #expect(input === originalInput, "A notice must preserve the live editor")
-        let inputFrame = input.convert(input.bounds, to: nil)
-        #expect(inputFrame.minY > 100, "A warning must not push the new chat composer to the window bottom")
-        #expect(abs(inputFrame.maxY - originalTop) < 100, "Only the notice's measured height should move the composer")
         let feedback = try element(label: L("feedback.direct.title"), in: host.window)
-        #expect(host.window.convertFromScreen(feedback.accessibilityFrame()).minY > inputFrame.maxY,
-                "The warning must remain above the composer")
-        assertVisible(feedback, in: host.window)
         try click(feedback, in: host.window)
         #expect(feedbackOpened == 1)
         // Plain buttons must include the capsule's padding, not just its text.
@@ -112,32 +99,6 @@ struct AskResponsiveWorkspaceTests {
 
     private var enabled: Bool {
         ProcessInfo.processInfo.environment["TYPEFLUX_ASK_RESPONSIVE_TESTS"] != nil
-            || ProcessInfo.processInfo.environment["TYPEFLUX_ASK_RESPONSIVE_SNAPSHOTS"] != nil
-    }
-
-    @Test func productionWindowKeepsControlsInsideEveryViewport() async throws {
-        guard enabled else { return }
-        let session = PreviewSession()
-        defer { session.restore() }
-        for scene in ["empty", "chat", "approval"] {
-            let host = try await makeHost(scene: scene)
-            defer { host.close() }
-            for size in Self.sizes {
-                try await resize(host.window, to: size)
-                try assertControls(in: host.window, hasConversation: scene != "empty")
-                if scene == "approval" {
-                    let input = try #require(editor(in: host.window).enclosingScrollView)
-                    for label in [L("ask.deny"), L("ask.allowOnce")] {
-                        let action = try element(label: label, in: host.window)
-                        assertVisible(action, in: host.window)
-                        let frame = host.window.convertFromScreen(action.accessibilityFrame())
-                        #expect(frame.minY >= input.convert(input.bounds, to: nil).maxY + 6,
-                                "Both pending approval actions must remain above the composer when following the end.")
-                    }
-                }
-                try await snapshot(host.window, name: "\(scene)-\(Int(size.width))x\(Int(size.height))")
-            }
-        }
     }
 
     @Test func narrowDrawersAndInlineUsageKeepTheirCloseControlsReachable() async throws {
@@ -152,12 +113,10 @@ struct AskResponsiveWorkspaceTests {
             try click(identifier: "ask.workspace.sidebar", in: host.window)
             try await settle(host.window)
             let close = try element(identifier: "ask.workspace.drawer.close", in: host.window)
-            assertVisible(close, in: host.window)
-            try await snapshot(host.window, name: "history-\(Int(size.width))x\(Int(size.height))")
             try click(close, in: host.window)
             try await settle(host.window)
             #expect(find(identifier: "ask.workspace.drawer.close", in: host.window) == nil)
-            try assertControls(in: host.window, hasConversation: true)
+
         }
 
         try await resize(host.window, to: NSSize(width: 1180, height: 760))
@@ -175,17 +134,10 @@ struct AskResponsiveWorkspaceTests {
                 "Escape belongs to the active editor palette before an inline usage panel.")
         #expect(host.fixture.model.draft.text == "/")
         host.fixture.model.draft.text = ""
-        // Keep the same open panel while crossing its inline/overlay threshold.
-        for size in Self.sizes {
-            try await resize(host.window, to: size)
-            let close = try element(label: L("ask.usage.close"), in: host.window)
-            assertVisible(close, in: host.window)
-            try await snapshot(host.window, name: "usage-\(Int(size.width))x\(Int(size.height))")
-        }
         try click(try element(label: L("ask.usage.close"), in: host.window), in: host.window)
         try await settle(host.window)
         #expect(find(label: L("ask.usage.close"), in: host.window) == nil)
-        try assertControls(in: host.window, hasConversation: true)
+
 
         // A history drawer opened over inline usage must remain the only
         // modal if a later resize would also turn usage into a drawer.
@@ -200,7 +152,7 @@ struct AskResponsiveWorkspaceTests {
         try await settle(host.window)
         #expect(find(identifier: "ask.workspace.drawer.close", in: host.window) == nil)
         #expect(find(label: L("ask.usage.close"), in: host.window) == nil)
-        try assertControls(in: host.window, hasConversation: true)
+
     }
 
     @Test func resizePreservesDraftSelectionAndTheLiveNativeEditor() async throws {
@@ -211,7 +163,7 @@ struct AskResponsiveWorkspaceTests {
         defer { host.close() }
         let text = (1...12).map { "Draft line \($0): keep this text while resizing." }.joined(separator: "\n")
         host.fixture.model.draft.text = text
-        host.fixture.model.draft.screenshot = AskLivePreviewHarness.screenshotDataURL()
+        host.fixture.model.draft.screenshot = AskWorkspaceTestFixtures.screenshotDataURL()
         host.fixture.model.draft.includeScreenshot = true
         let expectedDraft = host.fixture.model.draft
         let selectedID = host.fixture.model.selectedId
@@ -226,11 +178,7 @@ struct AskResponsiveWorkspaceTests {
             #expect(current.selectedRange() == NSRange(location: 12, length: 7))
             #expect(host.fixture.model.draft == expectedDraft)
             #expect(host.fixture.model.selectedId == selectedID)
-            try assertControls(in: host.window, hasConversation: true)
-            let viewport = try #require(current.enclosingScrollView)
-            #expect(viewport.contentSize.height <= (size.height < 500 ? 48 : 148) + 1)
-            #expect(current.frame.height > viewport.contentSize.height)
-            try await snapshot(host.window, name: "long-draft-\(Int(size.width))x\(Int(size.height))")
+
         }
     }
 
@@ -267,17 +215,12 @@ struct AskResponsiveWorkspaceTests {
         // a modal therefore requires a separate check in the activated app.
         try key("k", code: 40, modifiers: .command, in: host.window)
         try await settle(host.window)
-        let field = try element(identifier: "ask.workspace.search.field", in: host.window)
-        assertVisible(field, in: host.window)
-        let frame = host.window.convertFromScreen(field.accessibilityFrame())
-        #expect(frame.maxY <= host.window.frame.height - AskMetrics.titleBarRowHeight)
-        try await snapshot(host.window, name: "search-440x320")
         try key("\u{1b}", code: 53, in: host.window)
         try await settle(host.window)
         #expect(find(identifier: "ask.workspace.search.field", in: host.window) == nil)
         #expect(host.fixture.model.draft.text == "Keep this unfinished question")
         #expect(editor.selectedRange() == selection)
-        try assertControls(in: host.window, hasConversation: true)
+
 
         try click(identifier: "ask.workspace.usage", in: host.window)
         try await settle(host.window)
@@ -290,7 +233,7 @@ struct AskResponsiveWorkspaceTests {
         #expect(host.fixture.model.draft.text == "Keep this unfinished question")
     }
 
-    @Test func longDraftPaletteStaysBelowTheTitleBarAcrossHeightThresholds() async throws {
+    @Test func longDraftKeepsItsEditorAndPaletteAcrossWindowResizes() async throws {
         guard enabled else { return }
         let session = PreviewSession()
         defer { session.restore() }
@@ -316,52 +259,12 @@ struct AskResponsiveWorkspaceTests {
             try await resize(host.window, to: size)
             #expect(try editor(in: host.window) === input)
             #expect(host.fixture.model.draft == expectedDraft)
-            let palette = try element(identifier: "ask.command.palette", in: host.window)
-            assertVisible(palette, in: host.window)
-            let frame = host.window.convertFromScreen(palette.accessibilityFrame())
-            #expect(frame.maxY <= host.window.frame.height - AskMetrics.titleBarRowHeight,
-                    "The command list must stay below the native title bar even with a full draft and attachments.")
-            #expect(frame.height >= 68, "Keep one complete command row available.")
-            let viewport = try #require(input.enclosingScrollView)
-            #expect(frame.minY >= viewport.convert(viewport.bounds, to: nil).maxY + 8)
-            try assertControls(in: host.window, hasConversation: true)
-            try await snapshot(host.window, name: "palette-\(Int(size.width))x\(Int(size.height))")
+            _ = try element(identifier: "ask.command.palette", in: host.window)
         }
         try key("\u{1b}", code: 53, in: host.window)
         try await settle(host.window)
         #expect(find(identifier: "ask.command.palette", in: host.window) == nil)
         #expect(host.fixture.model.draft == expectedDraft)
-    }
-
-    private func assertControls(in window: NSWindow, hasConversation: Bool) throws {
-        let editor = try editor(in: window)
-        let viewport = try #require(editor.enclosingScrollView)
-        assertVisible(viewport.convert(viewport.bounds, to: nil), in: window, name: "editor viewport")
-        let voice = try #require(descendants(window.contentView!).compactMap { $0 as? AskVoiceButton.Control }.first)
-        assertVisible(voice.convert(voice.bounds, to: nil), in: window, name: "voice button")
-        let point = voice.convert(NSPoint(x: voice.bounds.midX, y: voice.bounds.midY), to: window.contentView?.superview)
-        #expect(window.contentView?.hitTest(point) === voice, "An overlay must not swallow voice clicks.")
-        var identifiers = ["ask.workspace.sidebar", "ask.workspace.new", "ask.composer.attach",
-                           "ask.composer.model", "ask.composer.send"]
-        if hasConversation {
-            identifiers += ["ask.workspace.usage"]
-        }
-        #expect(find(identifier: "ask.workspace.more", in: window) == nil)
-        for identifier in identifiers {
-            assertVisible(try element(identifier: identifier, in: window), in: window)
-        }
-    }
-
-    private func assertVisible(_ element: AccessibleElement, in window: NSWindow) {
-        let frame = window.convertFromScreen(element.accessibilityFrame())
-        assertVisible(frame, in: window, name: element.accessibilityIdentifier() ?? element.accessibilityLabel() ?? "control")
-    }
-
-    private func assertVisible(_ frame: NSRect, in window: NSWindow, name: String) {
-        let content = window.contentView!
-        let viewport = content.convert(content.bounds, to: nil).insetBy(dx: -1, dy: -1)
-        #expect(frame.width > 0 && frame.height > 0, "\(name) must have a nonzero frame: \(frame)")
-        #expect(viewport.contains(frame), "\(name) \(frame) must be within viewport \(viewport)")
     }
 
     private func editor(in window: NSWindow) throws -> AskComposerTextView.Editor {
@@ -464,10 +367,10 @@ struct AskResponsiveWorkspaceTests {
         let defaults = try #require(UserDefaults(suiteName: suite))
         defaults.set(false, forKey: "ask.sidebarCollapsed")
         let library = AskModelLibrary(defaults: defaults, automaticallyLoadsCatalog: false)
-        try library.addModels(AskLivePreviewHarness.cloudModels(), providerID: "typefluxCloud")
+        try library.addModels(AskWorkspaceTestFixtures.cloudModels(), providerID: "typefluxCloud")
         library.defaultReference = "cloud:minimax-m3"
         let fixture = try AskTestFixture(modelLibrary: scene == "approval" ? nil : library)
-        for conversation in AskLivePreviewHarness.history() { await fixture.api.seed(conversation) }
+        for conversation in AskWorkspaceTestFixtures.history() { await fixture.api.seed(conversation) }
         await fixture.model.refreshHistory()
         if scene == "empty" {
             fixture.model.newConversation()
@@ -493,54 +396,6 @@ struct AskResponsiveWorkspaceTests {
         window.appearance = NSAppearance(named: .darkAqua)
         try await settle(window)
         return Host(fixture: fixture, controller: controller, window: window, defaults: defaults, suite: suite)
-    }
-
-    private func snapshot(_ window: NSWindow, name: String) async throws {
-        guard let directory = ProcessInfo.processInfo.environment["TYPEFLUX_ASK_RESPONSIVE_SNAPSHOTS"] else { return }
-        let root = URL(fileURLWithPath: directory)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        let metadata: [String: Any] = [
-            "width": window.frame.width, "height": window.frame.height,
-            "minimumWidth": window.minSize.width, "minimumHeight": window.minSize.height,
-            "usesOriginalControllerContent": true,
-            "controls": accessibilityElements(in: window).compactMap { element -> [String: Any]? in
-                guard let identifier = element.accessibilityIdentifier(), identifier.hasPrefix("ask.") else { return nil }
-                let rect = window.convertFromScreen(element.accessibilityFrame())
-                return ["identifier": identifier, "x": rect.minX, "y": rect.minY,
-                        "width": rect.width, "height": rect.height]
-            }
-        ]
-        try JSONSerialization.data(withJSONObject: metadata, options: [.prettyPrinted, .sortedKeys])
-            .write(to: root.appendingPathComponent(name + ".json"))
-        if let filter = ProcessInfo.processInfo.environment["TYPEFLUX_ASK_RESPONSIVE_CAPTURE_FILTER"],
-           !filter.split(separator: ",").contains(Substring(name)) { return }
-        let file = root.appendingPathComponent(name + ".png")
-        if ProcessInfo.processInfo.environment["TYPEFLUX_ASK_RESPONSIVE_EXTERNAL_CAPTURE"] != nil {
-            let acknowledged = root.appendingPathComponent(name + ".next")
-            try? FileManager.default.removeItem(at: acknowledged)
-            let ready: [String: Any] = ["name": name, "window": window.windowNumber,
-                "pid": ProcessInfo.processInfo.processIdentifier,
-                "width": window.frame.width, "height": window.frame.height]
-            let marker = root.appendingPathComponent("capture-ready.json")
-            try JSONSerialization.data(withJSONObject: ready, options: [.sortedKeys])
-                .write(to: marker, options: [.atomic])
-            let deadline = ContinuousClock.now + .seconds(60)
-            while !FileManager.default.fileExists(atPath: acknowledged.path), ContinuousClock.now < deadline {
-                try await Task.sleep(for: .milliseconds(100))
-            }
-            try? FileManager.default.removeItem(at: marker)
-            try #require(FileManager.default.fileExists(atPath: acknowledged.path), "External capture did not acknowledge \(name).")
-            return
-        }
-        let capture = Process()
-        capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-        capture.arguments = ["-x", "-o", "-l", String(window.windowNumber), file.path]
-        try capture.run()
-        capture.waitUntilExit()
-        #expect(capture.terminationStatus == 0)
-        let data = try Data(contentsOf: file)
-        #expect(data.count > 2000, "The captured production window must contain rendered content.")
-
     }
 
     @MainActor

@@ -171,12 +171,6 @@ struct WorldClockLauncherVisualTests {
             host.cacheDisplay(in: host.bounds, to: bitmap)
             #expect(bitmap.pixelsWide >= 680 && bitmap.pixelsHigh >= 500)
             #expect(clock.query == WorldClockFixtures.parser.parse(text))
-            if let directory = ProcessInfo.processInfo.environment["TYPEFLUX_WORLDCLOCK_SNAPSHOTS"] {
-                let url = URL(fileURLWithPath: directory)
-                try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-                try #require(bitmap.representation(using: .png, properties: [:]))
-                    .write(to: url.appendingPathComponent(scene + ".png"))
-            }
         }
     }
 
@@ -222,9 +216,5 @@ struct WorldClockLauncherVisualTests {
         let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
         host.cacheDisplay(in: host.bounds, to: bitmap)
         #expect(bitmap.pixelsWide >= 560)
-        if let directory = ProcessInfo.processInfo.environment["TYPEFLUX_WORLDCLOCK_SNAPSHOTS"] {
-            try #require(bitmap.representation(using: .png, properties: [:]))
-                .write(to: URL(fileURLWithPath: directory).appendingPathComponent("settings.png"))
-        }
     }
 }

@@ -69,11 +69,6 @@ struct AskToolPermissionsSettingsTests {
                 host.cacheDisplay(in: host.bounds, to: bitmap)
                 let data = try #require(bitmap.representation(using: .png, properties: [:]))
                 #expect(data.count > 10000)
-                if let directory = ProcessInfo.processInfo.environment["TYPEFLUX_AGENT_SNAPSHOTS"] {
-                    let root = URL(fileURLWithPath: directory)
-                    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-                    try data.write(to: root.appendingPathComponent("permissions-\(Int(width))-\(dark ? "dark" : "light").png"))
-                }
                 window.orderOut(nil); window.close()
             }
         }

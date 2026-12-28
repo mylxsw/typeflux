@@ -196,17 +196,6 @@ struct AppleReminderInterpreterTests {
         try await launcher.press(36)
         try await wait { launcher.fixture.model.plugins.output?.selected?.id == "apple.reminder.proposal" }
         #expect(await service.creations.isEmpty)
-        if let path = ProcessInfo.processInfo.environment["TYPEFLUX_REMINDER_AI_SNAPSHOT"],
-           let host = launcher.window.contentView {
-            try await Task.sleep(for: .milliseconds(50))
-            if let height = launcher.heights.last { launcher.window.setContentSize(.init(width: AskMetrics.launcherWidth, height: height)) }
-            host.layoutSubtreeIfNeeded()
-            let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-            host.cacheDisplay(in: host.bounds, to: bitmap)
-            let url = URL(fileURLWithPath: path)
-            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try #require(bitmap.representation(using: .png, properties: [:])).write(to: url)
-        }
         try await launcher.press(36)
         try await launcher.press(36)
         try await wait { launcher.fixture.model.plugins.output?.note == L("apple.saved") }

@@ -275,10 +275,6 @@ extension OnboardingPermissionsTests {
                                 #expect(next.value("isAccessibilityEnabled") as? Bool == true)
                             }
                             let nativeFrame = try #require(window.contentView?.superview)
-                            try TestUI.snapshot(
-                                nativeFrame,
-                                name: "permissions-\(state)-\(language.rawValue)-\(dark ? "dark" : "light")"
-                            )
                             if state == "optional" {
                                 let scroll = try #require(scrollViews(in: host).first)
                                 let document = try #require(scroll.documentView)
@@ -287,10 +283,6 @@ extension OnboardingPermissionsTests {
                                 scroll.contentView.scroll(to: NSPoint(x: 0, y: bottom))
                                 scroll.reflectScrolledClipView(scroll.contentView)
                                 try await Task.sleep(for: .milliseconds(50))
-                                try TestUI.snapshot(
-                                    nativeFrame,
-                                    name: "permissions-optional-bottom-\(language.rawValue)-\(dark ? "dark" : "light")"
-                                )
                             }
                             if state == "initial" {
                                 try TestUI.button(OnboardingPermissionsPage.text("allow"), in: host).press()

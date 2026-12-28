@@ -15,7 +15,6 @@ This document explains the purpose of each `make` command in the repository, whe
 | `make test-full REASON="..."` | Explicit full regression | Announce why full validation is needed |
 | `make test-unit` | Run tests without recognized UI or integration fixtures | Fast feedback across logic suites |
 | `make test-integration` | Run storage, network, process, and timer fixtures | Integration behavior |
-| `make test-ui` | Run main actor and shared UI state tests | Native UI and localization validation |
 | `make test-benchmark` | Run opt-in synthetic benchmarks | Performance measurements |
 | `make test-screen-capture` | Run real desktop capture with screen recording access | Native capture integration |
 | `make test-groups` | Audit discovery and list group sizes | Inspect test classification |
@@ -195,7 +194,6 @@ Finish implementation and self-review, then run one focused validation pass:
 make test SUITE="LLMRouterTests RequestRetryTests"
 make test FILTER="LLMRouterTests/testCompleteRoutesToOpenAI"
 make test-plan SUITE="LLMRouterTests" # discovery only
-make test PROFILE=overlay FILTER="captionsRenderIntermediateSizes"
 ```
 
 The scope must cover changed behavior and affected dependencies. Empty, invalid

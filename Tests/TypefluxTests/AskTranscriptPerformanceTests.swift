@@ -301,11 +301,6 @@ struct AskTranscriptPerformanceTests {
                 #expect(found, "Historical message anchor must remain visible: answer-\(target)")
             }
         }
-        if let path = ProcessInfo.processInfo.environment["TYPEFLUX_SCROLL_STRESS_SNAPSHOT"],
-           let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
-            host.cacheDisplay(in: host.bounds, to: bitmap)
-            try bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
-        }
     }
 
 

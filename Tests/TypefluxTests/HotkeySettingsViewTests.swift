@@ -121,14 +121,6 @@ struct HotkeySettingsViewTests {
         try await Task.sleep(for: .milliseconds(180))
         hosting.layoutSubtreeIfNeeded()
         try await check(window)
-        let bitmap = try #require(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
-        hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
-        #expect(bitmap.pixelsWide > 0)
-        if let directory = ProcessInfo.processInfo.environment["TYPEFLUX_SETTINGS_SNAPSHOTS"] {
-            try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
-            try #require(bitmap.representation(using: .png, properties: [:]))
-                .write(to: URL(fileURLWithPath: directory).appendingPathComponent(name + ".png"))
-        }
     }
 
     @Test func `settings tabs separate shortcut bindings from general controls`() async throws {
@@ -159,8 +151,6 @@ struct HotkeySettingsViewTests {
                     #expect(!SettingsBehaviorTestSupport.elements(in: window).contains {
                         ($0.value("accessibilityIdentifier") as? String ?? "").hasPrefix("hotkeys.binding.")
                     })
-                    try SettingsBehaviorTestSupport.snapshot(try #require(window.contentView),
-                                                             name: "settings-general-\(Int(width))")
                     try element("studio.settings.tab.hotkeys").press()
                     try await SettingsBehaviorTestSupport.wait {
                         SettingsBehaviorTestSupport.contains(BuiltInHotkey.activation.title, in: window)
@@ -217,16 +207,6 @@ struct HotkeySettingsViewTests {
     }
 
     @Test func `shortcuts page lists every core feature and keyword shortcuts`() async throws {
-        let previous = AppLocalization.shared.language
-        let snapshots = ProcessInfo.processInfo.environment["TYPEFLUX_SETTINGS_SNAPSHOTS"] != nil
-        if snapshots {
-            AppLocalization.shared.setLanguage(.simplifiedChinese)
-        }
-        defer {
-            if snapshots {
-                AppLocalization.shared.setLanguage(previous)
-            }
-        }
         let name = "HotkeySettingsViewTests.\(UUID())"
         let defaults = try #require(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }
@@ -419,11 +399,6 @@ struct HotkeySettingsViewTests {
     }
 
     @Test func `keyword editor renders picker and conflicts`() async throws {
-        let previous = AppLocalization.shared.language
-        if ProcessInfo.processInfo.environment["TYPEFLUX_SETTINGS_SNAPSHOTS"] != nil {
-            AppLocalization.shared.setLanguage(.simplifiedChinese)
-        }
-        defer { AppLocalization.shared.setLanguage(previous) }
         let name = "HotkeySettingsViewTests.sheet.\(UUID())"
         let defaults = try #require(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }

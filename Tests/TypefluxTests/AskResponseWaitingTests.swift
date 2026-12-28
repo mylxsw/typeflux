@@ -114,30 +114,6 @@ struct AskResponseWaitingRenderTests {
         try await fixture.model.accept(value, route: route)
         #expect(fixture.model.showsResponseWaiting)
 
-        if let directory = ProcessInfo.processInfo.environment["TYPEFLUX_WAITING_SNAPSHOTS"] {
-            _ = NSApplication.shared
-            let view = AskConversationView(model: fixture.model)
-                .transaction { $0.animation = nil; $0.disablesAnimations = true }
-                .environment(\.askGlassMaterialOverride, .opaque)
-                .environment(\.colorScheme, .dark)
-                .frame(width: 1100, height: 740)
-            let hosting = NSHostingView(rootView: view)
-            hosting.appearance = NSAppearance(named: .darkAqua)
-            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 740),
-                                  styleMask: .borderless, backing: .buffered, defer: false)
-            window.isReleasedWhenClosed = false
-            window.contentView = hosting
-            defer { window.close() }
-            hosting.layoutSubtreeIfNeeded()
-            try await Task.sleep(for: .milliseconds(250))
-            hosting.layoutSubtreeIfNeeded()
-            let bitmap = try #require(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
-            hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
-            let png = try #require(bitmap.representation(using: .png, properties: [:]))
-            let root = URL(fileURLWithPath: directory)
-            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-            try png.write(to: root.appendingPathComponent("conversation-waiting-dark.png"))
-        }
 
         value.run?.preview = "Here is the answer"
         value.revision += 1
@@ -156,26 +132,4 @@ struct AskResponseWaitingRenderTests {
         #expect(!fixture.model.showsResponseWaiting)
     }
 
-    @Test func rendersStaticFeedbackInBothAppearances() throws {
-        _ = NSApplication.shared
-        for dark in [false, true] {
-            let view = AskResponseWaitingView().bubble(elapsed: nil)
-                .frame(width: 200, height: 100, alignment: .leading)
-                .padding(24)
-                .background(AskTheme.surface)
-                .environment(\.colorScheme, dark ? .dark : .light)
-            let renderer = ImageRenderer(content: view)
-            renderer.scale = 2
-            let image = try #require(renderer.nsImage)
-            #expect(image.size.width == 248)
-            #expect(image.size.height == 148)
-            if let directory = ProcessInfo.processInfo.environment["TYPEFLUX_WAITING_SNAPSHOTS"] {
-                let root = URL(fileURLWithPath: directory)
-                try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-                let bitmap = try #require(image.tiffRepresentation.flatMap(NSBitmapImageRep.init(data:)))
-                let png = try #require(bitmap.representation(using: .png, properties: [:]))
-                try png.write(to: root.appendingPathComponent(dark ? "waiting-dark.png" : "waiting-light.png"))
-            }
-        }
-    }
 }

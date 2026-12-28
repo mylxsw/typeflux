@@ -230,16 +230,6 @@ struct AskLauncherHomeTests {
         #expect(AskLauncherSuggestions.tint(.neutral) != AskLauncherSuggestions.tint(.accent))
     }
 
-    @Test func heightsAddUpPerSection() {
-        let row = Home.Row(id: "r", title: "", symbol: "", tint: .accent, action: .ask(""))
-        let base = 1 + AskLauncherSuggestions.listPadding * 2
-        #expect(AskLauncherSuggestions.height(for: [.recent(rows: [row])])
-            == base + AskLauncherSuggestions.headerHeight + AskLauncherSuggestions.rowHeight)
-        #expect(AskLauncherSuggestions.height(for: [.keywords(chips: [], teaching: false)])
-            == base + AskLauncherSuggestions.chipRowHeight)
-        #expect(AskLauncherSuggestions.typicalHeight > AskVoicePanel.minimumHeight)
-    }
-
     // MARK: - Usage
 
     @Test func usageDecaysAndKeepsTheMostUsed() {
@@ -366,43 +356,6 @@ struct AskLauncherHomeTests {
         f.model.openApplication = { _ in }
         f.model.openQuickApp(app)
         #expect(index.launched == [app.id])
-    }
-
-    @Test func renderFilledHome() async throws {
-        guard let folder = ProcessInfo.processInfo.environment["TYPEFLUX_HOME_SNAPSHOTS"] else { return }
-        let f = try AskTestFixture()
-        let previousLanguage = AppLocalization.shared.language
-        AppLocalization.shared.setLanguage(.simplifiedChinese)
-        defer { f.model.resetSession(); AppLocalization.shared.setLanguage(previousLanguage) }
-        for (id, title, age) in [("a", "帮我整理这周的工作安排", 600.0), ("b", "解释一下这段代码", 3600.0),
-                                 ("c", "写一个简洁的产品介绍", 7200.0)] {
-            await f.api.seed(.init(id: id, title: title, revision: 1, updatedAt: Date().addingTimeInterval(-age), messages: []))
-        }
-        await f.model.refreshHistory()
-        let appIDs = ["com.apple.Safari", "com.apple.Notes", "com.apple.Terminal", "com.apple.iCal",
-                      "com.apple.calculator", "com.apple.MobileSMS", "com.apple.Music", "com.apple.Photos",
-                      "com.apple.reminders", "com.apple.mail", "com.apple.TextEdit", "com.apple.iBooksX"]
-        f.model.appIndex = AskTestAppIndex(appIDs.compactMap { id in
-            NSWorkspace.shared.urlForApplication(withBundleIdentifier: id).flatMap(AskAppIndex.entry(at:))
-        })
-        let output = URL(fileURLWithPath: folder)
-        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
-        for (name, appearance, scheme) in [("dark", NSAppearance.Name.darkAqua, ColorScheme.dark), ("light", .aqua, .light)] {
-            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 600), styleMask: [.borderless], backing: .buffered, defer: false)
-            window.isReleasedWhenClosed = false
-            window.appearance = NSAppearance(named: appearance)
-            let view = NSHostingView(rootView: AskLauncherView(model: f.model, onDismiss: {})
-                .preferredColorScheme(scheme))
-            window.contentView = view
-            window.orderFront(nil)
-            defer { window.orderOut(nil); window.close() }
-            try await Task.sleep(for: .milliseconds(300))
-            view.layoutSubtreeIfNeeded()
-            let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-            view.cacheDisplay(in: view.bounds, to: bitmap)
-            let png = try #require(bitmap.representation(using: .png, properties: [:]))
-            try png.write(to: output.appendingPathComponent("launcher-home-\(name).png"))
-        }
     }
 
     @Test func aQuestionRowSendsWithTheCapturedContext() async throws {

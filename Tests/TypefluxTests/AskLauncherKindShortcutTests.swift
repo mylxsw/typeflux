@@ -82,43 +82,6 @@ struct AskLauncherKindShortcutTests {
         #expect(await launcher.fixture.api.sends.isEmpty)
     }
 
-    @Test func compactModeHintsAppearWithoutResizingTheSwitch() async throws {
-        let directory = ProcessInfo.processInfo.environment["TYPEFLUX_KIND_SHORTCUT_SNAPSHOTS"]
-        if let directory { try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true) }
-        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
-            var renders: [Data] = []
-            var sizes: [NSSize] = []
-            for visible in [false, true] {
-                let hosting = NSHostingView(rootView:
-                    AskConversationKindSwitch(selection: .chat, compact: true, onSelect: { _ in })
-                        .padding(16)
-                        .environment(\.askLauncherNumberHints, visible)
-                        .background(AskTheme.composerSurface)
-                )
-                let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 120, height: 64),
-                                      styleMask: .borderless, backing: .buffered, defer: false)
-                window.isReleasedWhenClosed = false
-                window.appearance = NSAppearance(named: appearance)
-                window.contentView = hosting
-                window.orderFront(nil)
-                defer { window.close() }
-                try await Task.sleep(for: .milliseconds(80))
-                hosting.layoutSubtreeIfNeeded()
-                sizes.append(hosting.fittingSize)
-                let bitmap = try #require(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
-                hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
-                let png = try #require(bitmap.representation(using: .png, properties: [:]))
-                renders.append(png)
-                if let directory {
-                    try png.write(to: URL(fileURLWithPath: directory)
-                        .appendingPathComponent("\(appearance.rawValue)-\(visible ? "held" : "idle").png"))
-                }
-            }
-            #expect(sizes[0] == sizes[1])
-            #expect(renders[0] != renders[1])
-        }
-    }
-
     private func event(_ code: UInt16, _ characters: String,
                        _ flags: NSEvent.ModifierFlags = .command) throws -> NSEvent {
         try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,

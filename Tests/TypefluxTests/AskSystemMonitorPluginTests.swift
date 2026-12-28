@@ -202,12 +202,6 @@ struct AskSystemMonitorPluginTests {
         }
     }
 
-    @Test func resultsAreaGivesTheMonitorItsHeight() {
-        let display = AskPluginDisplay(hint: nil, title: "System Monitor", symbol: AskSystemMonitorPlugin.symbol,
-                                       phase: .waiting, offersAskAI: false, systemMonitor: true)
-        #expect(AskPluginResultsView.height(for: display) == SystemMonitorLauncherView.height)
-        #expect(AskPluginResultsView.hint(for: display).isEmpty)
-    }
 }
 
 @Suite("System monitor window", .serialized, .exclusiveUIState)
@@ -348,29 +342,6 @@ struct SystemMonitorWindowControllerTests {
         #expect(opened == [.disk])
     }
 
-    @Test func everyModeDraws() throws {
-        try withSystemMonitorLanguage {
-            let (controller, _) = try makeController()
-            defer { controller.close() }
-            let store = controller.store
-            store.receive(F.raw(time: 0, processes: [F.process(1, "one")]))
-            store.receive(F.raw(time: 1, busy: 95, processes: [F.process(1, "one", cpu: 500_000_000)]))
-            for mode in SystemMonitorWindowMode.allCases {
-                controller.model.settings.mode = mode
-                let hosting = NSHostingView(rootView: SystemMonitorWindowView(controller: controller,
-                                                                               model: controller.model, store: store))
-                hosting.layoutSubtreeIfNeeded()
-                #expect(hosting.fittingSize.width > 0)
-            }
-            controller.model.flashing = true
-            controller.model.settings.metrics = [.network]
-            let hosting = NSHostingView(rootView: SystemMonitorWindowView(controller: controller, model: controller.model,
-                                                                           store: store))
-            hosting.layoutSubtreeIfNeeded()
-            #expect(hosting.fittingSize.height > 0)
-            controller.contentSizeChanged()
-        }
-    }
 }
 
 @MainActor

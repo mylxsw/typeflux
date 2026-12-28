@@ -35,13 +35,13 @@ class TestGroupingTests(unittest.TestCase):
             "Process.swift": "final class ProcessTests: XCTestCase { let process = Process() }",
             "Network.swift": "struct NetworkTests { let session = URLSession.shared }",
             "Timer.swift": "struct TimerTests { func run() async { try? await Task.sleep(for: .seconds(1)) } }",
-            "Visual.swift": "@MainActor\nstruct VisualTests { }\nstruct MixedTests { }",
+            "SharedState.swift": "@MainActor\nstruct SharedStateTests { }\nstruct MixedTests { }",
             "SearchBenchmarkTests.swift": "struct SearchBenchmarkTests { let manager = FileManager.default }",
         })
         self.assertEqual(groups, {
             "LogicTests": "unit", "ParserTests": "unit", "DiskTests": "integration",
             "ProcessTests": "integration", "NetworkTests": "integration", "TimerTests": "integration",
-            "VisualTests": "ui", "MixedTests": "ui", "SearchBenchmarkTests": "benchmark",
+            "SharedStateTests": "integration", "MixedTests": "integration", "SearchBenchmarkTests": "benchmark",
         })
 
     def test_shared_state_and_storage_markers_are_classified(self):
@@ -49,7 +49,7 @@ class TestGroupingTests(unittest.TestCase):
                        "NSApplication.shared", "NSWindow()", "NSPanel()", "NSPasteboard.general"):
             with self.subTest(marker=marker):
                 self.assertEqual(self.sources({"Example.swift": f"struct ExampleTests {{ {marker} }}"}),
-                                 {"ExampleTests": "ui"})
+                                 {"ExampleTests": "integration"})
         for marker in ("SQLiteDatabase()", "KeychainTokenStore.loadToken()", "SecItemCopyMatching()",
                        "Data(contentsOf: url)", "Thread.sleep(forTimeInterval: 1)", "usleep(1000)"):
             with self.subTest(marker=marker):
@@ -61,19 +61,19 @@ class TestGroupingTests(unittest.TestCase):
             with self.subTest(declaration=declaration):
                 groups = self.sources({declaration: "struct ExampleTests {}",
                                        extension: "extension ExampleTests { let label = L(\"key\") }"})
-                self.assertEqual(groups["ExampleTests"], "ui")
+                self.assertEqual(groups["ExampleTests"], "integration")
 
     def test_discovery_is_disjoint_and_complete_for_both_test_frameworks(self):
         identifiers = ["TypefluxTests.LogicTests/testParse", "TypefluxTests/DiskTests/write()",
-                       "TypefluxTests.VisualTests/click()", "TypefluxTests.OuterTests.Nested/testValue()",
+                       "TypefluxTests.SharedStateTests/click()", "TypefluxTests.OuterTests.Nested/testValue()",
                        "TypefluxTests.SearchBenchmarkTests/searching()"]
-        sources = {"LogicTests": "unit", "DiskTests": "integration", "VisualTests": "ui",
-                   "OuterTests": "ui", "SearchBenchmarkTests": "benchmark"}
+        sources = {"LogicTests": "unit", "DiskTests": "integration", "SharedStateTests": "integration",
+                   "OuterTests": "integration", "SearchBenchmarkTests": "benchmark"}
         result = GROUPING.partition_tests("Build complete!\n" + "\n".join(identifiers + identifiers), sources)
         partition = [test for suites in result.values() for tests in suites.values() for test in tests]
         self.assertEqual(set(partition), set(identifiers))
         self.assertEqual(len(partition), len(identifiers))
-        self.assertEqual(result["ui"]["OuterTests"], [identifiers[3]])
+        self.assertEqual(result["integration"]["OuterTests"], [identifiers[3]])
 
     def test_unknown_malformed_and_empty_discovery_fail(self):
         for output in ("TypefluxTests.UnknownTests/testValue", "TypefluxTests.Malformed",
@@ -97,7 +97,7 @@ class TestGroupingTests(unittest.TestCase):
         sources = GROUPING.source_groups(ROOT / "Tests/TypefluxTests")
         self.assertEqual(sources["AskFileIndexStateTests"], "integration")
         self.assertEqual(sources["AskFileIndexServiceTests"], "integration")
-        self.assertEqual(sources["AskQuickResultsInteractionTests"], "ui")
+        self.assertEqual(sources["AskQuickResultsInteractionTests"], "integration")
         self.assertEqual(sources["AskFileIndexBenchmarkTests"], "benchmark")
         self.assertEqual(sources["LLMRouterTests"], "unit")
 
@@ -115,14 +115,14 @@ class TestGroupCommandTests(unittest.TestCase):
     def invoke(self, args, test_returncode=0, discovery=None, failure=None):
         if discovery is None:
             discovery = ("TypefluxTests.LogicTests/testValue\nTypefluxTests.DiskTests/testRead\n"
-                         "TypefluxTests.VisualTests/render()\nTypefluxTests.SearchBenchmarkTests/search()")
+                         "TypefluxTests.SharedStateTests/render()\nTypefluxTests.SearchBenchmarkTests/search()")
         stdout, stderr = io.StringIO(), io.StringIO()
         responses = [subprocess.CompletedProcess([], 0, stdout=discovery),
                      subprocess.CompletedProcess([], test_returncode)]
         if "--coverage" in args and "--skip-build" not in args:
             responses.insert(0, subprocess.CompletedProcess([], 0))
         with patch.object(GROUPING, "source_groups", return_value={
-            "LogicTests": "unit", "DiskTests": "integration", "VisualTests": "ui",
+            "LogicTests": "unit", "DiskTests": "integration", "SharedStateTests": "integration",
             "SearchBenchmarkTests": "benchmark",
         }), patch.object(GROUPING.subprocess, "run", side_effect=failure or responses) as run, \
                 redirect_stdout(stdout), redirect_stderr(stderr):
@@ -136,7 +136,7 @@ class TestGroupCommandTests(unittest.TestCase):
         command = calls[1].args[0]
         self.assertEqual(command[:5], ["swift", "test", "--skip-build", "--no-parallel", "--filter"])
         self.assertRegex("TypefluxTests.LogicTests/testValue", command[5])
-        self.assertIsNone(re.search(command[5], "TypefluxTests.VisualTests/render()"))
+        self.assertIsNone(re.search(command[5], "TypefluxTests.SharedStateTests/render()"))
         self.assertEqual(calls[1].kwargs["cwd"], ROOT)
         self.assertIn("Test execution (serial):", stdout)
 
@@ -145,7 +145,7 @@ class TestGroupCommandTests(unittest.TestCase):
             result, calls, stdout, _ = self.invoke(["--full", "--reason", "requested regression"])
         self.assertEqual(result, 0)
         self.assertEqual(calls[1].args[0][:5], ["swift", "test", "--skip-build", "--no-parallel", "--filter"])
-        for suite in ("LogicTests", "DiskTests", "VisualTests", "SearchBenchmarkTests"):
+        for suite in ("LogicTests", "DiskTests", "SharedStateTests", "SearchBenchmarkTests"):
             self.assertRegex(f"TypefluxTests.{suite}/testValue", calls[1].args[0][5])
         self.assertIn("Full validation reason: requested regression", stdout)
         self.assertNotIn("TYPEFLUX_SEARCH_BENCH", calls[1].kwargs["env"])
@@ -165,7 +165,7 @@ class TestGroupCommandTests(unittest.TestCase):
         pattern = calls[1].args[0][-1]
         self.assertRegex("TypefluxTests.LogicTests/testValue", pattern)
         self.assertRegex("TypefluxTests.DiskTests/testRead", pattern)
-        self.assertNotRegex("TypefluxTests.VisualTests/render()", pattern)
+        self.assertNotRegex("TypefluxTests.SharedStateTests/render()", pattern)
         result, calls, _, _ = self.invoke(["unit", "--filter", "LogicTests|DiskTests"])
         self.assertEqual(result, 0)
         self.assertNotRegex("TypefluxTests.DiskTests/testRead", calls[1].args[0][-1])
@@ -173,7 +173,7 @@ class TestGroupCommandTests(unittest.TestCase):
     def test_bad_scopes_fail_without_falling_back_to_full(self):
         for args in (["--filter", "("], ["--filter", "UnknownTests"], ["--suite", "LogicTestsExtra"],
                      ["--filter", ".*"], ["--suite", "LogicTests", "--filter", "missing"],
-                     ["ui", "--suite", "LogicTests"]):
+                     ["integration", "--suite", "LogicTests"]):
             with self.subTest(args=args):
                 result, calls, _, stderr = self.invoke(args)
                 self.assertEqual(result, 1)
@@ -204,11 +204,11 @@ class TestGroupCommandTests(unittest.TestCase):
         self.assertEqual(result, 1)
         self.assertEqual(len(calls), 1)
 
-    def test_audited_frameworks_use_separate_phases_and_ui_never_parallelizes(self):
+    def test_audited_frameworks_use_separate_phases_and_shared_state_stays_serial(self):
         ids = {"TypefluxTests.ScrollStitcherTests/testValue",
                "TypefluxTests.AskCalculatorDetectionTests/recognizesArithmetic(text:expected:)",
-               "TypefluxTests.VisualTests/render()"}
-        sources = {"ScrollStitcherTests": "unit", "AskCalculatorDetectionTests": "unit", "VisualTests": "ui"}
+               "TypefluxTests.SharedStateTests/render()"}
+        sources = {"ScrollStitcherTests": "unit", "AskCalculatorDetectionTests": "unit", "SharedStateTests": "integration"}
         phases = GROUPING.execution_phases(ids, sources)
         self.assertEqual([mode for mode, _ in phases], ["xctest", "swift-testing", "serial"])
         xctest = GROUPING.phase_command(*phases[0], workers=2)
@@ -221,7 +221,7 @@ class TestGroupCommandTests(unittest.TestCase):
         self.assertRegex("TypefluxTests.AskCalculatorDetectionTests/recognizesArithmetic", testing[-1])
         self.assertNotRegex("TypefluxTests.AskCalculatorDetectionTests/recognizesArithmeticExtra()", testing[-1])
         self.assertEqual(GROUPING.execution_phases(ids, sources, serial=True), [("serial", ids)])
-        sources["ScrollStitcherTests"] = "ui"
+        sources["ScrollStitcherTests"] = "integration"
         self.assertNotIn("xctest", [mode for mode, _ in GROUPING.execution_phases(ids, sources)])
 
     def test_method_filters_preserve_partial_selection_and_compress_complete_suites(self):
@@ -240,7 +240,7 @@ class TestGroupCommandTests(unittest.TestCase):
 
     def test_first_phase_failure_stops_later_phases(self):
         with patch.object(GROUPING, "PARALLEL_SUITES", {"LogicTests": "xctest"}):
-            result, calls, _, _ = self.invoke(["--suite", "LogicTests", "--suite", "VisualTests"], test_returncode=6)
+            result, calls, _, _ = self.invoke(["--suite", "LogicTests", "--suite", "SharedStateTests"], test_returncode=6)
         self.assertEqual(result, 6)
         self.assertEqual(len(calls), 2)
 
@@ -254,11 +254,11 @@ class TestGroupCommandTests(unittest.TestCase):
         self.assertEqual(calls[1].kwargs["env"]["EXAMPLE"], "preserved")
 
     def test_list_audits_without_running_tests(self):
-        result, calls, stdout, _ = self.invoke(["ui", "--list"])
+        result, calls, stdout, _ = self.invoke(["integration", "--list"])
         self.assertEqual(result, 0)
         self.assertEqual(len(calls), 1)
-        self.assertIn("ui: 1 suites, 1 discovered tests", stdout)
-        self.assertIn("VisualTests\n", stdout)
+        self.assertIn("integration: 2 suites, 2 discovered tests", stdout)
+        self.assertIn("SharedStateTests\n", stdout)
 
     def test_selection_errors_and_discovery_failures_never_run_tests(self):
         for discovery in ("TypefluxTests.UnknownTests/testValue", "", "TypefluxTests.DiskTests/testRead"):
@@ -302,7 +302,7 @@ class TestGroupCommandTests(unittest.TestCase):
                 '    log.write(json.dumps({"args": sys.argv[1:], "cwd": os.getcwd()}) + "\\n")\n'
                 'if sys.argv[-1] == "list":\n'
                 '    print("TypefluxTests.LLMRouterTests/testRoutes")\n'
-                '    print("TypefluxTests.OverlayTransitionRenderingTests/render()")\n'
+                '    print("TypefluxTests.AskQuickResultsInteractionTests/transition()")\n'
                 'else:\n'
                 '    sys.exit(5)\n', encoding="utf-8",
             )

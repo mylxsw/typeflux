@@ -265,13 +265,6 @@ extension AskOpenChatTests {
             func find(_ view: NSView) -> AskComposerTextView.Editor? {
                 (view as? AskComposerTextView.Editor) ?? view.subviews.lazy.compactMap(find).first
             }
-            if text == "chat", let directory = ProcessInfo.processInfo.environment["TYPEFLUX_OPEN_CHAT_SNAPSHOT"] {
-                hosting.layoutSubtreeIfNeeded()
-                let bitmap = try #require(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
-                hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
-                let png = try #require(bitmap.representation(using: .png, properties: [:]))
-                try png.write(to: URL(fileURLWithPath: directory).appendingPathComponent("open-chat.png"))
-            }
             let editor = try #require(find(hosting))
             window.makeFirstResponder(editor)
             let event = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero,

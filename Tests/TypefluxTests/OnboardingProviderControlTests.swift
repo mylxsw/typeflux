@@ -94,7 +94,6 @@ extension OnboardingSpeechLLMTests {
                         #expect(try NSApp.sendAction(#require(menu.action), to: menu.target, from: menu))
                         #expect(model.doubaoResourceID == resource && settings.doubaoResourceID == resource)
                         try await Task.sleep(for: .milliseconds(100))
-                        try Controls.snapshot(host, name: "doubao-setup-\(language.rawValue)-\(appearance.rawValue)")
                         let guideTitle = OnboardingStrings.text("doubao.guideTitle", table: "OnboardingSpeech")
                         try Controls.button(guideTitle, in: host).press()
                         try await Controls.wait {
@@ -104,7 +103,6 @@ extension OnboardingSpeechLLMTests {
                             )
                         }
                         try await Task.sleep(for: .milliseconds(150))
-                        try Controls.snapshot(host, name: "doubao-guide-\(language.rawValue)-\(appearance.rawValue)")
                     }
                 }
             }
@@ -154,8 +152,6 @@ extension OnboardingSpeechLLMTests {
                                     #expect(!viewport.intersects(feedback.frame))
                                 }
                             }
-                            try Controls.snapshot(host, name:
-                                "doubao-feedback-\(expanded ? "expanded" : "collapsed")-\(language.rawValue)-\(appearance.rawValue)")
                         }
                         model.testStatus = .idle
                     }
@@ -227,18 +223,14 @@ extension OnboardingSpeechLLMTests {
 }
 
 extension OnboardingSpeechLLMTests {
-    func captureMenus(_ session: OnboardingViewModel, host: NSView, suffix: String) async throws {
+    func verifyProviderMenus(_ session: OnboardingViewModel, host: NSView) async throws {
         session.currentStep = .speech
         session.speechModel.selectProvider(.localModel)
         try await Controls.wait {
             Controls.contains(OnboardingStrings.text("title", table: "OnboardingSpeech"), in: host)
                 && !Controls.contains(OnboardingStrings.text("title", table: "OnboardingLlm"), in: host)
         }
-        try await captureNativeMenu(
-            in: host,
-            identifier: "onboarding.speech.model",
-            name: "speech-model-menu-\(suffix)"
-        )
+        try await Controls.verifyMenuOpens(in: host, identifier: "onboarding.speech.model")
         session.currentStep = .llm
         session.llmModel.selectProvider(.remote(.openAI))
         session.llmModel.apiKey = "fixture"
@@ -247,15 +239,7 @@ extension OnboardingSpeechLLMTests {
             nativeButtons(host).contains { $0.accessibilityIdentifier() == "onboarding.llm.model" }
                 && !nativeButtons(host).contains { $0.accessibilityIdentifier() == "onboarding.speech.model" }
         }
-        try await captureNativeMenu(in: host, identifier: "onboarding.llm.model", name: "llm-model-menu-\(suffix)")
-        try await captureNativeMenu(
-            in: host,
-            identifier: "onboarding.llm.moreProviders",
-            name: "llm-more-menu-\(suffix)"
-        )
-    }
-
-    private func captureNativeMenu(in host: NSView, identifier: String, name: String) async throws {
-        try await Controls.captureMenu(in: host, identifier: identifier, name: name)
+        try await Controls.verifyMenuOpens(in: host, identifier: "onboarding.llm.model")
+        try await Controls.verifyMenuOpens(in: host, identifier: "onboarding.llm.moreProviders")
     }
 }

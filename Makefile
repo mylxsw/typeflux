@@ -127,15 +127,13 @@ test-plan: ## Discover and preview the focused scope without executing tests
 test-full: ## Explicit full validation; requires REASON="why full testing is needed"
 	python3 ./scripts/test_groups.py --from-env --full
 
-.PHONY: test-unit test-integration test-ui test-benchmark test-screen-capture test-groups test-scripts
-test-unit: ## Run tests without UI, filesystem, process, network, or timer fixtures
+.PHONY: test-unit test-integration test-benchmark test-screen-capture test-groups test-scripts
+test-unit: ## Run tests without shared state, filesystem, process, network, or timer fixtures
 	python3 ./scripts/test_groups.py unit
 
-test-integration: ## Run filesystem, process, network, and timer tests
+test-integration: ## Run shared-state, filesystem, process, network, and timer tests
 	python3 ./scripts/test_groups.py integration
 
-test-ui: ## Run tests that use main actor or shared UI and localization state
-	python3 ./scripts/test_groups.py ui
 
 test-benchmark: ## Run opt-in synthetic performance tests
 	python3 ./scripts/test_groups.py benchmark

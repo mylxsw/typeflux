@@ -251,10 +251,9 @@ protocol AskQuickResultProvider: Sendable {
 - `AskCalculatorFormatsTests.swift`：中文大写（`2` → `贰元整`、`100.05` → `壹佰元零伍分`、`1005` → `壹仟零伍元整`、`10000` → `壹万元整`、`100000000` → `壹亿元整`、`0.5` → `伍角整`、`1000000000000` → `壹万亿元整`、负数加「负」）、英文金额、格式行顺序与上限、进制；`AskCalculatorNumber` 的取整与各种写法。
 - `AskQuickResultsTests.swift`：行与默认高亮、没写完时保留结果、错误时高亮「问 AI」、移动与跳过、选中行在输入时保持、复制、视图高度、提示文案、设置开关。
 - `AskQuickResultsInteractionTests.swift`：用真实的启动器视图按键：↩ 复制并关闭、↑ / ↓ 换行后复制、⇥ 写回、⌘↩ 问 AI、错误时 ↩ 问 AI、esc 关闭、关闭开关后算式照常发给 AI。复制写入测试专用剪贴板，不碰用户剪贴板。
-- `AskQuickResultsVisualTests.swift`：设置 `TYPEFLUX_ASK_SNAPSHOTS` 时渲染启动器截图（见下）。
 - `AskCommandTests.swift`：⌘↩ 映射为 `.commandEnter`。
 
-实际渲染（`AskQuickResultsVisualTests` 生成）：`ask-launcher-quick-results/quick-calculator-light.png`、`quick-calculator-dark.png`、`quick-error-light.png`、`quick-radix-dark.png`。
+历史设计截图：`ask-launcher-quick-results/quick-calculator-light.png`、`quick-calculator-dark.png`、`quick-error-light.png`、`quick-radix-dark.png`。
 
 ## 7. 里程碑
 

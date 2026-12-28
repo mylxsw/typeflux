@@ -48,11 +48,13 @@ final class ReadOnlySelectionDiagnosticsTests: XCTestCase {
     func testUnreadableChildRangeWinsOverFocusedCollapsedCaret() {
         let diagnostics = ReadOnlySelectionDiagnostics()
         let budget = ReadOnlySelectionBudget()
-        let result = ReadOnlySelection.find(
+        let result: (node: Int, text: String)? = ReadOnlySelection.find(
             roots: [0], budget: budget,
-            read: { node in self.read([kAXSelectedTextRangeAttribute: self.range(0, node == 0 ? 0 : 3)],
-                                      diagnostics: diagnostics, budget: budget) },
-            children: { $0 == 0 ? [1] : [] }, matches: ==
+            read: { node in
+                let values: [String: AnyObject] = [kAXSelectedTextRangeAttribute: self.range(0, node == 0 ? 0 : 3)]
+                return self.read(values, diagnostics: diagnostics, budget: budget)
+            },
+            children: { $0 == 0 ? [1] : [] }, matches: { $0 == $1 }
         )
         XCTAssertNil(result)
         XCTAssertEqual(diagnostics.nodes, 2)
@@ -62,12 +64,15 @@ final class ReadOnlySelectionDiagnosticsTests: XCTestCase {
     func testReadableChildStillWinsAfterCollapsedCaretAndUnsupportedAttributes() {
         let diagnostics = ReadOnlySelectionDiagnostics()
         let budget = ReadOnlySelectionBudget()
-        let result = ReadOnlySelection.find(
+        let result: (node: Int, text: String)? = ReadOnlySelection.find(
             roots: [0], budget: budget,
-            read: { node in self.read(node == 0 ? [kAXSelectedTextRangeAttribute: self.range(0, 0)] : [
-                kAXSelectedTextAttribute: "中文😀" as NSString, kAXRoleAttribute: "AXStaticText" as NSString
-            ], diagnostics: diagnostics, budget: budget) },
-            children: { $0 == 0 ? [1] : [] }, matches: ==
+            read: { node in
+                let values: [String: AnyObject] = node == 0
+                    ? [kAXSelectedTextRangeAttribute: self.range(0, 0)]
+                    : [kAXSelectedTextAttribute: "中文😀" as NSString, kAXRoleAttribute: "AXStaticText" as NSString]
+                return self.read(values, diagnostics: diagnostics, budget: budget)
+            },
+            children: { $0 == 0 ? [1] : [] }, matches: { $0 == $1 }
         )
         XCTAssertEqual(result?.text, "中文😀")
         XCTAssertEqual(diagnostics.roles["AXStaticText"], 1)

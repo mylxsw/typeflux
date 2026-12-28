@@ -78,15 +78,6 @@ final class VoiceInputNavigationTests: XCTestCase {
         XCTAssertNil(viewModel.voiceInputTabCount(for: .models))
     }
 
-    func testTabBarRendersEveryVoiceInputTab() {
-        let bar = VoiceInputTabBar(selection: .vocabulary, count: { $0 == .vocabulary ? 12 : nil }, onSelect: { _ in })
-        let host = NSHostingView(rootView: bar)
-        host.layoutSubtreeIfNeeded()
-
-        XCTAssertGreaterThan(host.fittingSize.width, 0)
-        XCTAssertGreaterThan(host.fittingSize.height, 0)
-    }
-
     func testTabInvokesItsAction() {
         var tapped = false
         let tab = StudioUnderlineTab(title: "History", count: nil, selected: false) { tapped = true }

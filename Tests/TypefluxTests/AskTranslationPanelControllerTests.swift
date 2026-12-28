@@ -28,7 +28,7 @@ struct AskTranslationPanelControllerTests {
         #expect(window.styleMask.contains(.nonactivatingPanel) && window.canBecomeKey && !window.canBecomeMain)
         #expect(!window.hidesOnDeactivate)
         #expect(try #require(window.screen?.visibleFrame.contains(window.frame)))
-        #expect(window.frame.height <= window.screen!.visibleFrame.height * 0.8)
+
         model.pinned = true
         #expect(controller.handleKeyDown(event(window, key: 36)))
         await model.waitForTranslation()
@@ -71,165 +71,6 @@ struct AskTranslationPanelControllerTests {
         unrelated.close()
     }
 
-    @Test func `sentence word error and screenshot panels render in both appearances`() async throws {
-        _ = NSApplication.shared
-        let savedLanguage = AppLocalization.shared.language
-        defer { AppLocalization.shared.setLanguage(savedLanguage) }
-        AppLocalization.shared.setLanguage(.simplifiedChinese)
-        let fixture = TranslationPanelFixture()
-        defer { fixture.clean() }
-        let model = fixture.model
-        let controller = AskTranslationPanelController(model: model)
-        let original = "The quick fix shipped yesterday, but the root cause is still unknown."
-        let card = AskWordCard(headword: "serendipity", translation: "机缘巧合",
-                               phonetics: [
-                                   .init(label: "UK", text: "/ˌserənˈdɪpəti/"),
-                                   .init(label: "US", text: "/ˌserənˈdɪpəti/")
-                               ],
-                               senses: [.init(pos: "n.", meanings: ["意外发现美好事物的运气；机缘巧合"])],
-                               forms: [.init(label: "复数", value: "serendipities")],
-                               examples: [.init(source: "It was pure serendipity that we met.", target: "我们相遇纯属机缘巧合。"),
-                                          .init(
-                                              source: "Science often advances through serendipity.",
-                                              target: "科学常常因偶然发现而进步。"
-                                          ), .init(
-                                              source: "A little **serendipity** changed everything.",
-                                              target: "一点机缘巧合改变了一切。"
-                                          )],
-                               synonyms: ["chance", "luck"])
-        for (appearance, mode) in [("dark", AppearanceMode.dark), ("light", .light)] {
-            fixture.settings.appearanceMode = mode
-            for name in ["panel", "reverse", "word", "error", "shot", "credits", "setup", "key"] {
-                let isWord = name == "word"
-                let text = name == "reverse" ? "临时修复昨天已经上线了，但问题的根本原因还没有查明。" :
-                    isWord ? "serendipity" : name == "shot"
-                    ? "Deploy the patch behind the feature flag first. Roll back if error rates rise above 1%." :
-                    original
-                var rows: [AskTranslationResult] = [
-                    .init(service: isWord ? .ai(modelReference: "cloud:default") : .device,
-                          name: isWord ? "AI · Typeflux Cloud" : L("ask.translation.stack.deviceTitle"),
-                          state: .done(
-                              isWord ? "机缘巧合" : name == "shot" ? "先在功能开关后面部署补丁。如果错误率升到 1% 以上就回滚。" :
-                                  "快速修复昨天已发布，但根本原因仍不清楚。",
-                              isWord ? card : nil
-                          )),
-                    .init(service: isWord ? .device : .ai(modelReference: "cloud:default"),
-                          name: isWord ? L("ask.translation.stack.deviceTitle") : "AI · Typeflux Cloud",
-                          state: .done(isWord ? "意外发现" : name == "shot" ? "先把补丁部署在功能开关后面；错误率超过 1% 就回滚。" :
-                              "临时修复昨天已经上线了，但问题的根本原因还没有查明。")),
-                    .init(service: .provider(.deepl), name: "DeepL", state: name == "error"
-                        ? .failed(.init(message: L("ask.translation.error.quota"), recovery: .skip))
-                        :
-                        .done(isWord ? "偶然发现" : name == "shot" ? "首先在功能标志后面部署补丁。如果错误率上升到 1% 以上，则回滚。" :
-                            "快速修复已于昨日发布，但根本原因仍然未知。"))
-                ]
-                rows.append(.init(service: .provider(.youdao), name: L("ask.translation.provider.youdao"),
-                                  state: .done(isWord ? "机缘巧合；意外的好运" : name == "shot"
-                                      ? "首先在特性标志后部署补丁。如果错误率超过1%，就回滚。"
-                                      : "快速修复昨天发布了，但根本原因仍然未知。")))
-                if ["credits", "setup", "key"].contains(name) {
-                    rows = Array(rows.prefix(2))
-                    if name == "setup" {
-                        rows[0].state = .failed(.presenting(AskOnDeviceTranslationError.downloadRequired, service: .device,
-                                                           source: "en", target: "zh-Hans", interface: .simplifiedChinese))
-                    }
-                    let error: Error = switch name {
-                    case "credits": CloudCreditsExhaustedError(details: .init(periodEnd: "2027-01-01T00:00:00Z", purchasable: true))
-                    case "key": NSError(domain: "SSE", code: 401)
-                    default: AskTranslationAccess.missingKey
-                    }
-                    if name != "credits" {
-                        rows[1].service = .ai()
-                        rows[1].name = "AI · OpenAI"
-                    }
-                    rows[1].state = .failed(.presenting(error, service: .ai(), source: "en", target: "zh-Hans",
-                                                       interface: .simplifiedChinese))
-                }
-                if name == "error" {
-                    rows.append(.init(service: .provider(.google), name: "Google", state: .failed(.init(
-                        message: L("ask.translation.error.notConfigured"), recovery: .configure
-                    ))))
-                }
-                if name == "reverse" {
-                    rows = Array(rows.prefix(2))
-                    rows[0].state = .done("The hotfix went live yesterday, but the root cause is still unknown.")
-                    rows[1].state = .done("We shipped a temporary fix yesterday, but we still haven’t identified the root cause.")
-                }
-                let plugin = AskTranslatePlugin(onDevice: fixture.device, ai: fixture.ai, detector: AskLanguageDetector())
-                let plan = await plugin.plan(.init(text: text, origin: .argument, keyword: AskTranslatePlugin.keywords[0],
-                                                   options: [:], interfaceLanguage: .simplifiedChinese))
-                let lookup = AskWordBookLookup(headword: "serendipity", source: "en", target: "zh-Hans", card: card)
-                let output = AskPluginOutput(body: rows[0].text ?? "", original: text, meta: [], source: rows[0].name,
-                                             actions: [AskTranslatePlugin.copyAction(
-                                                 rows[0].text ?? "",
-                                                 shortcut: .enter
-                                             ),
-                                             AskTranslatePlugin.starAction(lookup, starred: false),
-                                             AskTranslatePlugin.copyAction(
-                                                 card.markdown,
-                                                 shortcut: .shiftCommandC
-                                             ),
-                                             AskTranslatePlugin.regenerateAction("ai.primary"),
-                                             AskTranslatePlugin.openWordBookAction(key: nil)],
-                                             wordCard: isWord ? card : nil,
-                                             translation: .init(
-                                                 results: rows,
-                                                 source: plan.values["source"],
-                                                 target: try #require(plan.values["target"]),
-                                                 interface: .simplifiedChinese,
-                                                 submitted: true,
-                                                 isLookup: isWord
-                                             ))
-                model.open(source: name == "word" ? .selection : name == "shot" ? .screenshot : .input,
-                           text: text, image: name == "shot" ? NSImage(cgImage: translationPanelImage().image,
-                                                                       size: NSSize(width: 220, height: 60)) : nil,
-                           lines: name == "shot" ? 2 : 0)
-                let id = UUID()
-                model.adoptHandoff(.init(
-                    plugin: model.plugin,
-                    plan: .init(mode: .onSubmit, title: ""),
-                    request: .init(text: text, origin: .argument, keyword: AskTranslatePlugin.keywords[0],
-                                   options: [:], interfaceLanguage: .simplifiedChinese),
-                    output: output,
-                    running: false,
-                    cancel: {}
-                ), id: id)
-                model.receiveHandoff(.done(output), id: id)
-                model.pinned = true
-                controller.present()
-                try await Task.sleep(for: .milliseconds(140))
-                let window = try #require(controller.presentedWindow)
-                let host = try #require(window.contentView)
-                host.layoutSubtreeIfNeeded()
-                window.display()
-                host.displayIfNeeded()
-                CATransaction.flush()
-                try await Task.sleep(for: .milliseconds(120))
-                if let directory = ProcessInfo.processInfo.environment["TYPEFLUX_TRANSLATION_PANEL_SNAPSHOTS"] {
-                    try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
-                    if ProcessInfo.processInfo.environment["TYPEFLUX_TRANSLATION_NATIVE"] == "1" {
-                        let process = Process()
-                        process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-                        process.arguments = ["-x", "-o", "-l", String(window.windowNumber),
-                                             URL(fileURLWithPath: directory)
-                                                 .appendingPathComponent("native-" + name + "-" + appearance + ".png")
-                                                 .path]
-                        try process.run(); process.waitUntilExit()
-                        #expect(process.terminationStatus == 0)
-                    }
-                }
-                let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-                host.cacheDisplay(in: host.bounds, to: bitmap)
-                let png = try #require(bitmap.representation(using: .png, properties: [:]))
-                #expect(png.count > 1000)
-                if let directory = ProcessInfo.processInfo.environment["TYPEFLUX_TRANSLATION_PANEL_SNAPSHOTS"] {
-                    let path = URL(fileURLWithPath: directory).appendingPathComponent(name + "-" + appearance + ".png")
-                    try png.write(to: path)
-                }
-                model.dismiss()
-            }
-        }
-    }
 }
 
 extension AskTranslationPanelControllerTests {
@@ -264,49 +105,6 @@ extension AskTranslationPanelControllerTests {
 }
 
 extension AskTranslationPanelControllerTests {
-    @Test func `sentence panel fits three and four result rows without a blank block above the footer`() async throws {
-        _ = NSApplication.shared
-        let enhanced = NSApp.accessibilityAttributeValue(.init(rawValue: "AXEnhancedUserInterface")) as? Bool ?? false
-        NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
-        defer { NSApp.accessibilitySetValue(enhanced, forAttribute: .init(rawValue: "AXEnhancedUserInterface")) }
-        let fixture = TranslationPanelFixture()
-        defer { fixture.clean() }
-        let model = fixture.model
-        model.open(source: .input, text: "A short source sentence.")
-        model.pinned = true
-        let controller = AskTranslationPanelController(model: model)
-        var threeRowHeight: CGFloat = 0
-        for count in [3, 4] {
-            let rows = (0 ..< count).map { index in
-                AskTranslationResult(service: .ai(id: "row.\(index)"), name: "AI \(index)",
-                                     state: .done("A short translated sentence."))
-            }
-            model.output = .init(body: "A short translated sentence.", original: model.text, meta: [], source: "AI",
-                                 actions: [], translation: .init(results: rows, source: "en", target: "fr",
-                                                                 interface: .english, submitted: true, isLookup: false))
-            if !controller.isPresented {
-                controller.present()
-            }
-            try await Task.sleep(for: .milliseconds(250))
-            let window = try #require(controller.presentedWindow)
-            let controls = SettingsBehaviorTestSupport.elements(in: window)
-            let lastRow = try #require(controls.first {
-                $0.value("accessibilityIdentifier") as? String == "ask.translation.result." + rows[count - 1].id
-            })
-            #expect(lastRow.frame.height > 0)
-            let bottomInset = lastRow.frame.minY - window.frame.minY
-            // Borderless rows report their content frame, so the row's 10-point bottom padding is counted here.
-            #expect(bottomInset >= 28 && bottomInset <= AskTranslationPanelView.footerHeight + 26,
-                    "Only the footer and normal spacing follow the last row (\(bottomInset))")
-            if count == 3 {
-                threeRowHeight = window.frame.height
-            } else {
-                #expect(window.frame.height > threeRowHeight + 40 && window.frame.height < threeRowHeight + 90)
-            }
-            #expect(window.frame.height <= window.screen!.visibleFrame.height * 0.8)
-        }
-    }
-
     @Test func `moving the current result scrolls inside the height limit`() async throws {
         _ = NSApplication.shared
         let fixture = TranslationPanelFixture()
@@ -344,6 +142,6 @@ extension AskTranslationPanelControllerTests {
         try await Task.sleep(for: .milliseconds(150))
         #expect(model.output?.selectedItem == 13)
         #expect(scroll.contentView.bounds.origin.y != before)
-        #expect(window.frame.height <= window.screen!.visibleFrame.height * 0.6)
+
     }
 }

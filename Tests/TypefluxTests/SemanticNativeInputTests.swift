@@ -22,7 +22,6 @@ struct SemanticNativeInputTests {
         let query = SemanticQueryProbe(delay: .milliseconds(500))
         let (service, root, _, _) = try await SemanticRealtimeSearchTests().fixture(query: query, text: "项目报销流程")
         defer { try? FileManager.default.removeItem(at: root) }
-        let outputDirectory = ProcessInfo.processInfo.environment["TYPEFLUX_SEMANTIC_UI_EVIDENCE"]
         for fileMode in [false, true] {
             let fixture = try AskTestFixture(authenticated: false)
             fixture.model.semanticSearch = service
@@ -42,7 +41,7 @@ struct SemanticNativeInputTests {
                 try? FileManager.default.removeItem(at: fixture.root)
             }
             try await SemanticFileServiceTests.ready { editor(in: host) != nil }
-            let editor = try #require(editor(in: host))
+            let editor = try #require(self.editor(in: host))
             let before = query.calls
             editor.setMarkedText("baoxiao", selectedRange: NSRange(location: 7, length: 0),
                                  replacementRange: NSRange(location: NSNotFound, length: 0))
@@ -57,14 +56,6 @@ struct SemanticNativeInputTests {
                 return fixture.model.quickSearch.results?.files.first?.name == "handbook.txt"
             }
             host.layoutSubtreeIfNeeded()
-            if let outputDirectory {
-                try FileManager.default.createDirectory(atPath: outputDirectory, withIntermediateDirectories: true)
-                let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-                host.cacheDisplay(in: host.bounds, to: bitmap)
-                try #require(bitmap.representation(using: .png, properties: [:])).write(to:
-                    URL(fileURLWithPath: outputDirectory)
-                        .appendingPathComponent(fileMode ? "file-mode-ime.png" : "mixed-ime.png"))
-            }
             try await SemanticFileServiceTests.ready {
                 SettingsBehaviorTestSupport.elements(in: host).contains {
                     $0.text.contains("handbook.txt") || $0.label.contains("handbook.txt")

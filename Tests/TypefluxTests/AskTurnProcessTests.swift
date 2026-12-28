@@ -231,56 +231,6 @@ struct AskTurnProcessTests {
         try data.write(to: URL(fileURLWithPath: "/tmp/typeflux-turn-process-conversation.png"))
     }
 
-    @Test func `completed and running layouts render with compact file rows in both themes`() async throws {
-        var section = try #require(sectionsFor(transcript()).first(where: { $0.isProcess }))
-        if case var .activity(group) = section.items[1].kind {
-            var second = group.messages[0].toolCalls![0]
-            second.id = "second-command"
-            group.messages[0].toolCalls?.append(second)
-            section.items[1].kind = .activity(group)
-        }
-        let directory = URL(fileURLWithPath: "/tmp/typeflux-turn-process-snapshots")
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
-            for active in [false, true] {
-                let scene = VStack(alignment: .leading, spacing: 12) {
-                    AskTurnProcessView(section: section, active: active) { _ in
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("我会检查当前文件，再验证修改。")
-                            AskActivityBlock(group: .init(id: "batch", messages: [
-                                .init(id: "batch", role: "assistant", text: "", toolCalls: [
-                                    .init(
-                                        id: "one",
-                                        function: .init(
-                                            name: "run_command",
-                                            arguments: #"{"command":"git diff --check"}"#
-                                        )
-                                    ),
-                                    .init(
-                                        id: "two",
-                                        function: .init(
-                                            name: "run_command",
-                                            arguments: #"{"command":"make test SUITE=AskTurnProcessTests"}"#
-                                        )
-                                    )
-                                ], createdAt: .distantPast)
-                            ]), results: [], plan: nil, status: .done, startsExpanded: true)
-                        }
-                    }
-                    Text("已修复并验证。展开处理过程可以查看每条命令。")
-                    AskFileChangesView(list: .init(changes: [
-                        .init(path: "outputs/app.js", kind: .modified), .init(path: "outputs/index.html", kind: .added)
-                    ]), actions: .init())
-                }
-                .padding(24).frame(width: 640, height: 350, alignment: .topLeading).background(AskTheme.surface)
-                try await AskConversationVisualTests().render(scene, size: NSSize(width: 640, height: 350),
-                                                              appearance: appearance,
-                                                              file: directory
-                                                                  .appendingPathComponent("\(name)-\(active).png"),
-                                                              minimumPNGBytes: 3000)
-            }
-        }
-    }
 }
 
 @MainActor private final class ProcessState: ObservableObject {

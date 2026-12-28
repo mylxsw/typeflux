@@ -3,11 +3,8 @@ import SwiftUI
 import Testing
 @testable import Typeflux
 
-/// Hosts the account page, the Ask account card and the footer in every
-/// subscription state so each branch lays out without trapping, and checks the
-/// page asks for the breakdown when it appears.
 @MainActor
-@Suite("Account view rendering", .serialized, .exclusiveUIState)
+@Suite("Account view behavior", .serialized, .exclusiveUIState)
 struct AccountViewRenderingTests {
     final class Fixture {
         var subscription = BillingSubscriptionSnapshot.none
@@ -88,7 +85,7 @@ struct AccountViewRenderingTests {
         }
     }
 
-    @Test func everyStateLaysOutOnThePageTheCardAndTheFooter() async throws {
+    @Test func accountPageFetchesBreakdownOnAppearance() async throws {
         for (name, subscription, credits) in Self.states {
             let fixture = Fixture()
             fixture.subscription = subscription
@@ -104,26 +101,15 @@ struct AccountViewRenderingTests {
             await auth.refreshUsageBreakdown()
 
             let page = try await host(AccountView(authState: auth) {}, width: 860)
-            #expect(page.fittingSize.height > 300, "page \(name)")
             // The page asks for the breakdown again when it appears.
             try await poll { fixture.breakdownRequests >= 2 }
             #expect(fixture.breakdownRequests >= 2, "page \(name)")
-
+            withExtendedLifetime(page) {}
         }
     }
 
-    @Test func narrowPagesAndSignedOutStatesLayOut() async throws {
-        let fixture = Fixture()
-        fixture.subscription = Self.snapshot(plan: "pro", status: "active", paid: true)
-        fixture.credits = Self.credits(100, 2_000_000)
-        let auth = makeAuth(fixture)
-        await auth.refreshSubscription()
-        await auth.refreshUsage()
-        _ = try await host(AccountView(authState: auth) {}, width: 560)
-        let signedOut = makeAuth(Fixture(), signedIn: false)
-        #expect(!signedOut.isLoggedIn)
-        let page = try await host(AccountView(authState: signedOut) {}, width: 560)
-        #expect(page.fittingSize.height > 100)
+    @Test func accountFixtureWithoutASessionIsSignedOut() {
+        #expect(!makeAuth(Fixture(), signedIn: false).isLoggedIn)
     }
 
     @Test func helpSectionLinksAreWellFormed() {

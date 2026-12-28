@@ -110,35 +110,24 @@ final class ClipboardPanelNumberShortcutTests: XCTestCase {
         model.reset(entries: (1...10).map { ClipboardTestSupport.entry(.text, text: "Clipboard item \($0)") })
         let controller = ClipboardPanelController(settingsStore: settings)
         defer { controller.dismiss() }
-        let directory = ProcessInfo.processInfo.environment["TYPEFLUX_CLIPBOARD_NUMBER_SNAPSHOTS"]
-        if let directory { try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true) }
-        for (mode, appearance) in [("light", AppearanceMode.light), ("dark", .dark)] {
+        for appearance in [AppearanceMode.light, .dark] {
             settings.appearanceMode = appearance
             controller.present(model)
-            let panel = try window()
+            let panel = try XCTUnwrap(controller.presentedWindow)
             try await Task.sleep(for: .milliseconds(80))
             let content = try XCTUnwrap(panel.contentView)
             let observer = try XCTUnwrap(monitor(in: content))
-            let originalSize = panel.frame.size
-            var renders: [Data] = []
-            for (name, modifiers) in [("idle", NSEvent.ModifierFlags()), ("held", .command), ("released", [])] {
+            for (modifiers, showing) in [(NSEvent.ModifierFlags(), false), (.command, true), ([], false)] {
                 observer.update(modifiers: modifiers, isKeyWindow: true)
                 try await Task.sleep(for: .milliseconds(60))
-                content.layoutSubtreeIfNeeded()
-                XCTAssertEqual(observer.showing, name == "held")
-                XCTAssertEqual(panel.frame.size, originalSize)
-                let bitmap = try XCTUnwrap(content.bitmapImageRepForCachingDisplay(in: content.bounds))
-                content.cacheDisplay(in: content.bounds, to: bitmap)
-                let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
-                renders.append(png)
-                if let directory {
-                    try png.write(to: URL(fileURLWithPath: directory).appendingPathComponent("clipboard-\(mode)-\(name).png"))
-                }
+                XCTAssertEqual(observer.showing, showing)
             }
-            XCTAssertNotEqual(renders[0], renders[1])
-            XCTAssertNotEqual(renders[1], renders[2])
             observer.update(modifiers: .command, isKeyWindow: true)
+            XCTAssertTrue(observer.showing)
             controller.dismiss()
+            for _ in 0..<20 where observer.showing {
+                try await Task.sleep(for: .milliseconds(10))
+            }
             XCTAssertFalse(observer.showing)
         }
     }

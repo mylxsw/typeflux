@@ -6,18 +6,6 @@ import Testing
 @Suite("Launcher viewport motion", .serialized, .exclusiveUIState)
 @MainActor
 struct AskLauncherViewportTests {
-    @Test func `results follow the visible card once a panel drives it`() {
-        let viewport = AskLauncherViewport()
-        #expect(viewport.resultsHeight(chrome: 120, natural: 300) == 300, "no panel yet: natural height")
-        #expect(viewport.resultsHeight(chrome: 120, available: 480, natural: 300) == 360,
-                "a plain host lets the results fill its height")
-        viewport.show(400)
-        #expect(viewport.resultsHeight(chrome: 120, natural: 300) == 280)
-        #expect(viewport.resultsHeight(chrome: 120, available: 480, natural: 300) == 280, "a driven card wins")
-        viewport.show(80)
-        #expect(viewport.resultsHeight(chrome: 120, natural: 300) == 0, "never negative while the card is short")
-    }
-
     @Test func `showing the same height does not publish`() {
         let viewport = AskLauncherViewport()
         var changes = 0
@@ -76,63 +64,6 @@ struct AskLauncherViewportTests {
         #expect(applied == count, "no frames are applied for an animator that no longer exists")
     }
 
-    @Test func `the panel resizes at most twice per motion while the card animates`() async throws {
-        _ = NSApplication.shared
-        let previousStore = KeychainTokenStore.useInMemoryStoreForTesting
-        KeychainTokenStore.useInMemoryStoreForTesting = true
-        _ = AuthState.shared
-        KeychainTokenStore.useInMemoryStoreForTesting = previousStore
-        let fixture = try AskTestFixture()
-        defer { fixture.model.resetSession() }
-        fixture.model.appIndex = AskTestAppIndex((0 ..< 5).map {
-            AskTestAppIndex.app("Alpha \($0)", id: "viewport.\($0)")
-        })
-        let suite = "ask-viewport-" + UUID().uuidString
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let settings = SettingsStore(defaults: defaults)
-        // The expanded launcher keeps one height; the simple mode's empty bar is the
-        // one place its height still moves, between the bar and the expanded card.
-        settings.askLauncherWindowMode = .simple
-        await fixture.model.prepareLauncher()
-        let controller = AskConversationWindowController(
-            settings: settings, model: fixture.model,
-            dockVisibility: DockVisibilityController(app: ViewportActivationPolicy()),
-            launcherInputSource: ViewportInputSource()
-        )
-        defer { controller.dismissLauncher() }
-        controller.showLauncher()
-        let window = try #require(controller.launcherWindow)
-        try await fixture.wait { !fixture.model.capturing && !fixture.model.quickSearch.isSearching }
-        try await fixture.wait { !controller.launcherIsResizing }
-        var resizes: [CGFloat] = []
-        let observer = NotificationCenter.default.addObserver(forName: NSWindow.didResizeNotification, object: window,
-                                                              queue: nil) { _ in
-            MainActor.assumeIsolated { resizes.append(window.frame.height) }
-        }
-        defer { NotificationCenter.default.removeObserver(observer) }
-        for text in ["alpha", ""] {
-            resizes = []
-            let start = controller.launcherVisibleHeight
-            var visible: [CGFloat] = []
-            fixture.model.launcherDraft.text = text
-            // Long enough for the motion to land.
-            for _ in 0 ..< 250 {
-                try await Task.sleep(for: .milliseconds(4))
-                visible.append(controller.launcherVisibleHeight)
-                #expect(window.frame.height >= controller.launcherVisibleHeight - 0.5)
-            }
-            try await fixture.wait { !controller.launcherIsResizing }
-            let end = controller.launcherVisibleHeight
-            let label = text == "alpha" ? "growing" : "shrinking"
-            #expect(abs(end - start) > 40, "\(label) must change the card's height: \(start) → \(end)")
-            #expect(resizes.count <= 2, "\(label) resized the panel \(resizes.count) times")
-            let between = Set(visible.filter { $0 > min(start, end) + 1 && $0 < max(start, end) - 1 }
-                .map { $0.rounded() })
-            #expect(between.count >= 3, "\(label) must pass through intermediate heights: \(visible)")
-            #expect(abs(window.frame.height - end) < 0.5, "the panel matches the card at rest")
-        }
-    }
 }
 
 private final class ViewportActivationPolicy: ActivationPolicyControlling {

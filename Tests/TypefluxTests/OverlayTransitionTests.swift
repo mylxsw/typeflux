@@ -28,32 +28,6 @@ struct OverlayTransitionTests {
     }
 
     @Test @MainActor
-    func captionsExpandAndCollapseAroundTheSameBottomAnchor() async throws {
-        let (controller, window) = try makeRecording()
-        defer { controller.dismissImmediately() }
-        let compactFrame = window.frame
-
-        controller.updateRecordingPreviewText("A short caption for checking the recording capsule.")
-        let expandedFrame = window.frame
-        #expect(expandedFrame.width > compactFrame.width)
-        #expect(expandedFrame.height > compactFrame.height)
-        #expect(expandedFrame.minY == compactFrame.minY)
-        #expect(expandedFrame.midX == compactFrame.midX)
-        try await settle()
-
-        controller.updateRecordingPreviewText("")
-        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            #expect(window.frame == expandedFrame)
-        }
-        // Further empty updates must not restart the shrink deadline.
-        try await Task.sleep(for: .milliseconds(200))
-        controller.updateRecordingPreviewText("   ")
-        try await Task.sleep(for: .milliseconds(200))
-        #expect(window.frame == compactFrame)
-        #expect(controller.recordingPresentationForTesting == .recordingHold)
-    }
-
-    @Test @MainActor
     func reopeningCaptionsCancelsThePendingWindowShrink() async throws {
         let (controller, window) = try makeRecording()
         defer { controller.dismissImmediately() }

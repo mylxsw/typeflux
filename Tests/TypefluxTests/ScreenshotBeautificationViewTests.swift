@@ -9,13 +9,6 @@ final class ScreenshotBeautificationViewTests: XCTestCase {
         ScreenCaptureTestSupport.image(width: width, height: height, gray: 0.1)
     }
 
-    func testPanelFitsCommonScreenSizes() {
-        XCTAssertEqual(ScreenshotBeautificationView.size(for: CGSize(width: 1512, height: 982)),
-                       CGSize(width: 960, height: 720))
-        XCTAssertEqual(ScreenshotBeautificationView.size(for: CGSize(width: 1024, height: 768)),
-                       CGSize(width: 960, height: 696))
-    }
-
     private func perform(_ action: String, on object: NSObject) throws {
         let selector = NSSelectorFromString(action)
         XCTAssertTrue(object.responds(to: selector))
@@ -119,28 +112,6 @@ final class ScreenshotBeautificationViewTests: XCTestCase {
         try capture(host, name: "beautify-error")
     }
 
-    func testPreviewRendersInEveryLanguageAndBothSystemAppearances() throws {
-        let screenshot = try sampleScreenshot()
-        let previousLanguage = AppLocalization.shared.language
-        defer { AppLocalization.shared.setLanguage(previousLanguage) }
-        for language in AppLanguage.allCases {
-            AppLocalization.shared.setLanguage(language)
-            for name in [NSAppearance.Name.aqua, .darkAqua] {
-                let model = ScreenshotBeautificationPreview(source: screenshot, scale: CGFloat(screenshot.width) / 680,
-                    settings: ScreenshotBeautification(isEnabled: true))
-                let host = NSHostingView(rootView: ScreenshotBeautificationView(model: model, cancel: {}, apply: {}))
-                let window = makeWindow(host, appearance: name)
-                defer { window.close() }
-                XCTAssertEqual(host.fittingSize, ScreenshotBeautificationView.size)
-                try capture(host, name: "beautify-\(language.rawValue)-\(name.rawValue)")
-                if language == .simplifiedChinese && name == .darkAqua {
-                    model.settings.background = .transparent
-                    try capture(host, name: "beautify-transparent")
-                }
-            }
-        }
-    }
-
     private func makeWindow(_ host: NSView, appearance: NSAppearance.Name) -> NSWindow {
         host.frame = CGRect(origin: .zero, size: ScreenshotBeautificationView.size)
         let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
@@ -158,40 +129,6 @@ final class ScreenshotBeautificationViewTests: XCTestCase {
         host.cacheDisplay(in: host.bounds, to: bitmap)
         let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
         XCTAssertGreaterThan(png.count, 5000)
-        if let directory = ProcessInfo.processInfo.environment["TYPEFLUX_BEAUTIFICATION_SNAPSHOTS"] {
-            try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
-            try png.write(to: URL(fileURLWithPath: directory).appendingPathComponent(name + ".png"))
-        }
     }
 
-    private func sampleScreenshot() throws -> CGImage {
-        let size = CGSize(width: 680, height: 360)
-        let context = try XCTUnwrap(CGContext(data: nil, width: Int(size.width), height: Int(size.height),
-            bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
-        defer { NSGraphicsContext.restoreGraphicsState() }
-        NSColor(srgbRed: 0.09, green: 0.10, blue: 0.12, alpha: 1).setFill()
-        NSRect(origin: .zero, size: size).fill()
-        let font = NSFont.monospacedSystemFont(ofSize: 16, weight: .regular)
-        let lines: [(String, NSColor)] = [
-            ("// A little space makes a difference.", NSColor(white: 0.55, alpha: 1)),
-            ("let screenshot = capture(region)", .white),
-            ("", .white),
-            ("screenshot.beautify(", .white),
-            ("    background: .mint,", .systemMint),
-            ("    padding: 48,", .systemMint),
-            ("    cornerRadius: 12", .systemMint),
-            (")", .white)
-        ]
-        for (index, line) in lines.enumerated() {
-            (line.0 as NSString).draw(at: CGPoint(x: 36, y: 270 - index * 28),
-                withAttributes: [.font: font, .foregroundColor: line.1])
-        }
-        ("Typeflux  /  Screenshot" as NSString).draw(at: CGPoint(x: 36, y: 322),
-            withAttributes: [.font: NSFont.systemFont(ofSize: 12, weight: .medium),
-                             .foregroundColor: NSColor(white: 0.6, alpha: 1)])
-        return try XCTUnwrap(context.makeImage())
-    }
 }

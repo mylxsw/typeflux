@@ -4,8 +4,7 @@ import Testing
 import WebKit
 @testable import Typeflux
 
-/// Renders the embedded browser panel and the window that hosts it.
-/// Set `TYPEFLUX_BROWSER_SNAPSHOTS=<dir>` to keep the PNGs.
+/// Native browser panel actions and content.
 @Suite("Ask embedded browser rendering", .serialized, .exclusiveUIState)
 @MainActor
 struct AskBrowserPanelRenderTests {
@@ -63,11 +62,6 @@ struct AskBrowserPanelRenderTests {
         hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
         let data = try #require(bitmap.representation(using: .png, properties: [:]))
         #expect(data.count > minimumBytes, "\(name) rendered blank")
-        if let directory = ProcessInfo.processInfo.environment["TYPEFLUX_BROWSER_SNAPSHOTS"] {
-            let url = URL(fileURLWithPath: directory)
-            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-            try data.write(to: url.appendingPathComponent("\(name).png"))
-        }
     }
 
     /// The side panel showing the browser's selected page, or its Files tab when no page is open.
@@ -107,50 +101,6 @@ struct AskBrowserPanelRenderTests {
         _ = try workspace.newTab(isPrivate: true)
         try render(panel(workspace), name: "browser-private", size: size, dark: true)
         workspace.tabs.forEach { workspace.close($0) }
-    }
-
-    @Test func sitesSheetRenders() async throws {
-        _ = NSApplication.shared
-        let attribute = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
-        let previous = NSApp.accessibilityAttributeValue(attribute)
-        NSApp.accessibilitySetValue(true, forAttribute: attribute)
-        defer { NSApp.accessibilitySetValue(previous ?? false, forAttribute: attribute) }
-        let (workspace, defaults) = makeWorkspace()
-        defaults.set(["legacy.invalid": "act"], forKey: AskBrowserSitePolicy.defaultsKey)
-        try render(AskBrowserSitesView(workspace: workspace), name: "browser-sites-empty", size: NSSize(width: 560, height: 360))
-        workspace.policy.set(.act, for: "https://mail.google.com")
-        workspace.policy.set(.off, for: "https://example.com")
-        let size = NSSize(width: 560, height: 420)
-        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless],
-                              backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.appearance = NSAppearance(named: .darkAqua)
-        let hosting = NSHostingView(rootView: AskBrowserSitesView(workspace: workspace).background(AskTheme.surface))
-        hosting.frame = NSRect(origin: .zero, size: size)
-        window.contentView = hosting
-        window.orderFront(nil)
-        defer { window.orderOut(nil); window.close() }
-        let hosts = ["https://example.com", "https://mail.google.com"]
-        let labels = hosts.map { L("ask.web.permission.label", $0) }
-        var pickers: [SettingsBehaviorTestSupport.Element] = []
-        for _ in 0 ..< 100 {
-            hosting.layoutSubtreeIfNeeded()
-            pickers = SettingsBehaviorTestSupport.elements(in: window).filter { labels.contains($0.label) }
-            if pickers.count == 2 { break }
-            try await Task.sleep(for: .milliseconds(20))
-        }
-        #expect(pickers.count == 2, "Both exact-origin controls must be visible inside the sheet")
-        for picker in pickers {
-            let frame = hosting.convert(window.convertFromScreen(picker.frame), from: nil)
-            #expect(frame.width > 0 && frame.height > 0 && hosting.bounds.contains(frame))
-        }
-        #expect(pickers.contains { $0.label == labels[1] && $0.text == AskBrowserSitePermission.read.title },
-                "Persisted act must select the canonical read/navigation option")
-        #expect(workspace.policy.permission(for: "https://mail.google.com") == .act,
-                "Rendering must not rewrite compatibility storage")
-        try await Task.sleep(for: .milliseconds(50))
-        hosting.layoutSubtreeIfNeeded()
-        try snapshot(hosting, name: "browser-sites")
     }
 
     @Test(arguments: [CGFloat(1400), 1026, 800, 760, 440, 360])

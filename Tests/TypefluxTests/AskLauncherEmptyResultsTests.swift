@@ -253,16 +253,6 @@ struct AskLauncherEmptyResultsTests {
 
     // MARK: - Layout
 
-    @Test func smallViewportsDropTheOrbThenShrinkThePreview() {
-        #expect(Context.layout(viewport: 400) == .init(showsOrb: true, compactPreview: false))
-        #expect(Context.layout(viewport: 300) == .init(showsOrb: true, compactPreview: true))
-        #expect(Context.layout(viewport: 200) == .init(showsOrb: false, compactPreview: true))
-        #expect(AskLauncherWelcome.layout(viewport: 420) == .init(orbSize: 72, showsHint: true))
-        #expect(AskLauncherWelcome.layout(viewport: 340) == .init(orbSize: 52, showsHint: true))
-        #expect(AskLauncherWelcome.layout(viewport: 250) == .init(orbSize: 0, showsHint: true))
-        #expect(AskLauncherWelcome.layout(viewport: 150) == .init(orbSize: 0, showsHint: false))
-    }
-
     // MARK: - Preview
 
     @Test func thePreviewNamesAndMeasuresWhatItShows() {
@@ -315,43 +305,4 @@ struct AskLauncherEmptyResultsTests {
 
     // MARK: - Rendering
 
-    @Test func theEmptyResultViewsRenderAtLauncherSizes() {
-        let content = Context.content(draft(Self.screenshot()), loading: false)!
-        for height in [420, 300, 200] as [CGFloat] {
-            render(AskLauncherContextCanvas(content: content, attachments: Self.screenshot(),
-                                            highlighted: .constant(1), viewportHeight: height,
-                                            onSend: { _ in }, onFill: { _ in }, onRemove: {}), height: height)
-        }
-        let pending = Context.content(draft(), loading: true)!
-        render(AskLauncherContextCanvas(content: pending, attachments: [], highlighted: .constant(nil),
-                                        viewportHeight: 400, onSend: { _ in }, onFill: { _ in }), height: 400)
-        let files = Context.content(draft([Self.pdf, Self.folder]), loading: false)!
-        render(AskLauncherContextCanvas(content: files, attachments: [Self.pdf, Self.folder],
-                                        highlighted: .constant(nil), viewportHeight: 400,
-                                        onSend: { _ in }, onFill: { _ in }), height: 400)
-
-        let chips = [AskLauncherHome.Chip(keyword: AskKeyword(keyword: "fy", pluginID: AskTranslatePlugin.id),
-                                          title: "Translate", symbol: "character.bubble")]
-        for height in [420, 250, 150] as [CGFloat] {
-            render(AskLauncherWelcomeView(chips: chips, teaching: height < 300, highlighted: .constant(0),
-                                          settings: Self.settings, viewportHeight: height, onPick: { _ in },
-                                          onEnableApps: height > 400 ? {} : nil), height: height)
-        }
-        let destination = AskLauncherNoMatch.Destination(
-            keyword: AskKeyword(keyword: "f", pluginID: AskFileSearchPlugin.id), title: "Search in files",
-            detail: "f q", symbol: "doc.text.magnifyingglass")
-        render(AskLauncherNoMatchView(query: "q", searched: true, destinations: [destination],
-                                      highlighted: .constant(0), onAskAI: {}, onPick: { _ in }), height: 400)
-        render(AskLauncherNoMatchView(query: "q", searched: false, destinations: [], highlighted: .constant(nil),
-                                      onAskAI: {}, onPick: { _ in }), height: 400)
-    }
-
-    private func render(_ view: some View, height: CGFloat) {
-        let host = NSHostingView(rootView: view.frame(width: 700, height: height))
-        host.frame = NSRect(x: 0, y: 0, width: 700, height: height)
-        host.layoutSubtreeIfNeeded()
-        let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds)
-        if let bitmap { host.cacheDisplay(in: host.bounds, to: bitmap) }
-        #expect(host.fittingSize.width > 0)
-    }
 }

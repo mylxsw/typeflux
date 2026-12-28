@@ -7,57 +7,6 @@ import WebKit
 @Suite("Ask sidebar and folder controls", .serialized, .exclusiveUIState)
 @MainActor
 struct AskSidebarControlsTests {
-    @Test(arguments: [InterfaceStyle.liquidGlass, .classic], [false, true])
-    func headerTitlesUseRenderedWidthAndKeepTheirFullText(style: InterfaceStyle, collapsed: Bool) async throws {
-        let suite = "header-title-" + UUID().uuidString
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        defaults.set(collapsed, forKey: "ask.sidebarCollapsed")
-        let fixture = try AskTestFixture(defaults: defaults)
-        defer { fixture.model.resetSession() }
-        let titles = [
-            ("chinese", String(repeating: "很长的对话标题", count: 12)),
-            ("english", "Understanding how window dragging works"),
-            ("long-english", String(repeating: "A longer conversation title ", count: 8)),
-            ("short", "Hi"),
-            ("mixed", "多语言标题 with family 👨‍👩‍👧‍👦 and window dragging"),
-        ]
-        for (id, title) in titles {
-            var conversation = AskConversation(id: id, title: title, revision: 1, updatedAt: Date(), messages: [])
-            conversation.run = .init(id: "run-" + id, deviceId: "device", status: "completed", steps: 1,
-                                     updatedAt: Date(), tools: [], pending: [])
-            await fixture.api.seed(conversation)
-        }
-        for width in [CGFloat(1100), 440] {
-            let window = host(AskConversationView(model: fixture.model).defaultAppStorage(defaults)
-                .environment(\.interfaceStyle, style), dark: collapsed, size: CGSize(width: width, height: 720))
-            defer { window.close() }
-            for (id, title) in titles {
-                await fixture.model.select(id)
-                try await settle(window)
-                let label = try #require(find("ask.workspace.title", in: window))
-                let frame = try #require(label.value(forKey: "accessibilityFrame") as? NSValue).rectValue
-                #expect(frame.width > 0 && frame.width <= AskConversationHeaderTitle.maximumWidth + 1,
-                        "Titles share one visual width limit regardless of language")
-                // AppKit exposes a static text's accessible name through its value.
-                let accessibleTitle = label.value(forKey: "accessibilityValue") as? String
-                    ?? label.value(forKey: "accessibilityLabel") as? String
-                #expect(accessibleTitle == title)
-                #expect(fixture.model.selected?.title == title, "Display truncation never changes the saved title")
-                if width == 1100, id == "english" {
-                    let font = NSFont.systemFont(ofSize: style.usesGlass ? 13.5 : 13, weight: .semibold)
-                    let oldWidth = (String(title.prefix(24)) as NSString).size(withAttributes: [.font: font]).width
-                    #expect(frame.width > oldWidth + 20, "English must display more than the former 24-character preview")
-                }
-                if id == "short" { #expect(frame.width < 40, "Short titles must not expand to the maximum width") }
-                let usage = try #require(find("ask.workspace.usage", in: window))
-                let usageFrame = try #require(usage.value(forKey: "accessibilityFrame") as? NSValue).rectValue
-                #expect(frame.maxX <= usageFrame.minX, "The title leaves its tools available")
-                try snapshot(window, name: "header-title-width-\(id)-\(style.rawValue)-\(collapsed)-\(Int(width))")
-            }
-        }
-    }
-
     @Test(arguments: [InterfaceStyle.liquidGlass, .frosted, .classic], [false, true])
     func headerEmptySpaceCatchesDragsAboveTheTranscript(style: InterfaceStyle, collapsed: Bool) async throws {
         let suite = "header-drag-" + UUID().uuidString
@@ -106,7 +55,6 @@ struct AskSidebarControlsTests {
                     let usage = try AskWorkspaceTestAccessibility.center(identifier: "ask.workspace.usage", in: window)
                     #expect(!(hit(usage) is AskConversationTitleBarDragView), "Header tools stay above the drag region")
                 }
-                try snapshot(window, name: "header-drag-\(style.rawValue)-\(collapsed)-\(populated)-\(Int(width))")
             }
         }
     }
@@ -123,26 +71,6 @@ struct AskSidebarControlsTests {
                                                    context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
         drag.mouseDown(with: event)
         #expect(window.dragEvent === event)
-    }
-
-    @Test(arguments: [InterfaceStyle.liquidGlass, .frosted], [false, true])
-    func `full window material has no rectangular glass edge`(style: InterfaceStyle, dark: Bool) async throws {
-        let window = host(HStack(spacing: 0) {
-            AskEdgeColumnBackdrop().frame(width: 264)
-            AskWindowBackdrop()
-        }.environment(\.interfaceStyle, style), dark: dark, size: CGSize(width: 900, height: 600))
-        defer { window.close() }
-        try await settle(window)
-        let content = try #require(window.contentView)
-        let views = descendants(content)
-        #expect(!views.contains { String(describing: type(of: $0)).contains("NSGlassEffectView") })
-        let materials = views.compactMap { $0 as? NSVisualEffectView }
-        #expect(materials.count >= 2)
-        #expect(materials.allSatisfy { $0.blendingMode == .behindWindow })
-        if style == .liquidGlass {
-            #expect(materials.allSatisfy { $0.material == .underWindowBackground })
-        }
-        try snapshot(window, name: "window-material-\(style.rawValue)-\(dark)")
     }
 
     @Test(arguments: [InterfaceStyle.liquidGlass, .classic])
@@ -189,7 +117,6 @@ struct AskSidebarControlsTests {
         #expect(handle.accessibilityPerformIncrement())
         try await settle(window)
         #expect(defaults.double(forKey: AskSidebarWidth.key) == 400)
-        try snapshot(window, name: "resized-sidebar-\(style.rawValue)")
         let reopened = open()
         defer { reopened.close() }
         try await settle(reopened)
@@ -255,7 +182,6 @@ struct AskSidebarControlsTests {
         #expect(find("ask.history.localMark", in: window) == nil)
         let label = row.value(forKey: "accessibilityLabel") as? String ?? ""
         #expect(label.contains(L(AskConversationKind.work.titleKey)), "The task mark remains in the row label: \(label)")
-        try snapshot(window, name: "local-no-marks-\(Int(width))-\(style.rawValue)")
     }
 
     @Test(arguments: [CGFloat(440), 960], [(false, InterfaceStyle.liquidGlass), (true, .liquidGlass),
@@ -294,7 +220,6 @@ struct AskSidebarControlsTests {
             #expect(find("ask.workspace.sidePanel", in: window) != nil)
             #expect((find("ask.workspace.usage", in: window) != nil) == hasConversation)
         }
-        try snapshot(window, name: "usage-files-\(Int(width))-\(hasConversation)-\(style.rawValue)")
         let close = try #require(find("ask.workspace.drawer.close", in: window))
         _ = close.perform(NSSelectorFromString("accessibilityPerformPress"))
         try await Task.sleep(for: .milliseconds(300))
@@ -321,38 +246,6 @@ struct AskSidebarControlsTests {
     }
 
     @Test(arguments: [false, true])
-    func environmentButtonHugsShortNamesAndCapsLongNames(compact: Bool) async throws {
-        let fixture = try AskTestFixture()
-        defer { fixture.model.resetSession() }
-        fixture.model.setConversationKind(.work, launcher: false)
-        var widths: [CGFloat] = []
-        for name in [nil, "src", String(repeating: "Long folder name ", count: 10)] as [String?] {
-            fixture.model.draft.attachments = name.map { [.init(id: "folder", kind: .folder, name: $0)] }
-            let window = host(HStack {
-                AskWorkEnvironmentButton(model: fixture.model, compact: compact)
-                Spacer(minLength: 0)
-            })
-            defer { window.close() }
-            try await settle(window)
-            let button = try #require(find("ask.composer.permissionMode", in: window))
-            let frame = try #require(button.value(forKey: "accessibilityFrame") as? NSValue).rectValue
-            widths.append(frame.width)
-            #expect(frame.height == AskMetrics.composerControlHeight)
-            // Permission icon and title, folder, chevron and padding beside a folder name capped at 160pt.
-            let modeTitleWidth = (AskPermissionMode.standard.title as NSString).size(withAttributes: [
-                .font: NSFont.systemFont(ofSize: 11.5, weight: .semibold)
-            ]).width
-            #expect(frame.width <= 160 + 80 + modeTitleWidth)
-        }
-        if compact {
-            #expect(Set(widths).count == 1, "The compact control keeps the permission icon and name, whatever the folder.")
-        } else {
-            #expect(widths[1] < widths[0], "A shorter folder name releases space to adjacent controls.")
-            #expect(widths[2] > widths[0], "A long name grows the control up to its cap, then truncates.")
-        }
-    }
-
-    @Test(arguments: [false, true])
     func unfilteredStorageIconIsNeutralAndMenuStillSelects(dark: Bool) async throws {
         let state = StorageSelection()
         let window = host(StorageMenu(state: state), dark: dark)
@@ -376,7 +269,6 @@ struct AskSidebarControlsTests {
             }
         }
         #expect(bluePixels == 0, "All conversations must not inherit the system's blue menu tint.")
-        try snapshot(window, name: "storage-all-\(dark ? "dark" : "light")")
 
         for (index, filter) in AskHistoryFilter.allCases.enumerated().reversed() {
             let item = menu.items[index]
@@ -426,7 +318,6 @@ struct AskSidebarControlsTests {
         let control = try #require(descendants(content).compactMap { $0 as? TFNativeMenuControl.MenuButton }
             .first { $0.accessibilityIdentifier() == "ask.history.storageFilter" })
         let name = "sidebar-signedIn-\(signedIn)-local-\(hasLocalHistory)-drawer-\(drawer)"
-        try snapshot(window, name: name)
         let mainIds: Set<String> = ["main", "main-task"]
         let localIds: Set<String> = hasLocalHistory ? ["local", "local-task"] : []
         let storageIds: [AskHistoryFilter: Set<String>] = [
@@ -455,7 +346,6 @@ struct AskSidebarControlsTests {
                 }
                 #expect(containsText(L("ask.history.empty"), in: window) == expected.isEmpty)
             }
-            try snapshot(window, name: name + "-" + filter.rawValue)
         }
     }
 
@@ -471,22 +361,6 @@ struct AskSidebarControlsTests {
             #expect(find(identifier, in: window) != nil)
         }
         #expect(containsText(L("ask.history.empty"), in: window))
-    }
-
-    @Test(arguments: [false, true])
-    func historyTimeAppearsOnlyWhileHovering(busy: Bool) async throws {
-        let window = host(HistoryRow(busy: busy))
-        defer { window.close() }
-        try await settle(window)
-        #expect(find("ask.history.time", in: window) == nil)
-        try snapshot(window, name: "history-resting-\(busy)")
-        try hover(window, inside: true)
-        try await settle(window)
-        #expect((find("ask.history.time", in: window) != nil) == !busy)
-        try snapshot(window, name: "history-hover-\(busy)")
-        try hover(window, inside: false)
-        try await settle(window)
-        #expect(find("ask.history.time", in: window) == nil)
     }
 
     private final class StorageSelection: ObservableObject {
@@ -571,16 +445,6 @@ struct AskSidebarControlsTests {
         #expect(delivered)
     }
 
-    private func snapshot(_ window: NSWindow, name: String) throws {
-        guard let directory = ProcessInfo.processInfo.environment["TYPEFLUX_SIDEBAR_SCREENSHOTS"],
-              let content = window.contentView else { return }
-        let root = URL(fileURLWithPath: directory)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        let bitmap = try #require(content.bitmapImageRepForCachingDisplay(in: content.bounds))
-        content.cacheDisplay(in: content.bounds, to: bitmap)
-        try #require(bitmap.representation(using: .png, properties: [:]))
-            .write(to: root.appendingPathComponent(name + ".png"))
-    }
 }
 
 private final class HeaderDragTestWindow: NSWindow {

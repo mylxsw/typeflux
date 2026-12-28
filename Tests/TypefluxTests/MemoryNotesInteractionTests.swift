@@ -45,7 +45,6 @@ final class MemoryNotesInteractionTests: XCTestCase {
         XCTAssertEqual(model.notes.first?.text, "Uses metric units")
         XCTAssertEqual(model.notes.first?.provenance?.supersedes, note.id)
         try await settle(host)
-        snapshot(host, name: "memory-corrected-note.png")
 
         let reopened = AskMemoryNoteStore(fileURL: directory.appendingPathComponent("notes.json"))
         XCTAssertEqual(reopened.list(owner: "a").first?.text, "Uses metric units")
@@ -145,12 +144,5 @@ final class MemoryNotesInteractionTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(100))
         host.layoutSubtreeIfNeeded()
         host.displayIfNeeded()
-    }
-
-    private func snapshot(_ view: NSView, name: String) {
-        guard let directory = ProcessInfo.processInfo.environment["TYPEFLUX_MEMORY_NOTES_SNAPSHOTS"],
-              let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
-        view.cacheDisplay(in: view.bounds, to: bitmap)
-        try? bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: directory).appendingPathComponent(name))
     }
 }

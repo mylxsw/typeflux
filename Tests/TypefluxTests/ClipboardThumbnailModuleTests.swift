@@ -274,7 +274,6 @@ private final class ThumbnailHealthState: @unchecked Sendable {
             try await UI.withWindow(ModuleHealthSettingsView(model: model), width: 640, height: 190) { _, host in
                 try await UI.wait { model.health[.clipboardThumbnails]?.failure == .healthPersistence }
                 #expect(UI.contains(L(model.featureKey(.clipboardThumbnails)), in: host))
-                try UI.snapshot(host, name: "clipboard-thumbnail-health")
                 let button = try #require(UI.elements(in: host).first { $0.value("accessibilityIdentifier") as? String == "settings.services.clipboardThumbnails.recover" })
                 clock.advance()
                 try button.press()

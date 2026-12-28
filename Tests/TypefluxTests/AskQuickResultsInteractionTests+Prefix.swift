@@ -80,12 +80,6 @@ extension AskQuickResultsInteractionTests {
             launcher.window.makeKeyAndOrderFront(nil)
             try await Task.sleep(for: .milliseconds(80))
             content.layoutSubtreeIfNeeded()
-            if let path = ProcessInfo.processInfo.environment["TYPEFLUX_PREFIX_SNAPSHOT"] {
-                let bitmap = try #require(content.bitmapImageRepForCachingDisplay(in: content.bounds))
-                content.cacheDisplay(in: content.bounds, to: bitmap)
-                let png = try #require(bitmap.representation(using: .png, properties: [:]))
-                try png.write(to: URL(fileURLWithPath: path))
-            }
             // SwiftUI exposes accessibility selectors without adopting the protocol.
             var seen = Set<ObjectIdentifier>()
             func descendants(_ element: Any) -> [NSObject] {

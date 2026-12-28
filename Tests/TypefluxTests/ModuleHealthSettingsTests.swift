@@ -309,7 +309,6 @@ struct ModuleHealthSettingsTests {
                 #expect(UI.contains(L("settings.services.quarantinedDetail"), in: host))
                 #expect(!UI.contains(L("settings.services.conversations"), in: host))
                 #expect(UI.contains(L("settings.services.hint"), in: host))
-                try UI.snapshot(host, name: "recovery-services-zh-Hans")
                 try UI.button(L("settings.services.diagnostics"), in: host).press()
                 try await UI.wait { UI.contains(L("settings.services.conversations"), in: host) }
                 #expect(UI.contains(L("settings.services.ready"), in: host))
@@ -364,7 +363,6 @@ struct ModuleHealthSettingsTests {
                 #expect(!UI.contains(L("settings.services.notebook"), in: host))
                 #expect(!UI.contains(L("settings.services.retry"), in: host))
                 #expect(!UI.contains(L("settings.services.summaryHealthyDetail"), in: host))
-                try UI.snapshot(host, name: "service-health-healthy")
                 try UI.button(L("settings.services.diagnostics"), in: host).press()
                 try await UI.wait { UI.contains(L("settings.services.notebook"), in: host) }
                 #expect(!UI.contains(L("settings.services.retry"), in: host))

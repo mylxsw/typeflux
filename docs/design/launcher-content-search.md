@@ -295,7 +295,6 @@ flowchart LR
 - `AskFileCrawlerTests`：临时目录：排除路径 / 类型 / 文件夹名、隐藏文件、包不展开、符号链接不跟随、权限不足的目录跳过。
 - `AskFileWatcherTests`：假事件流驱动增量更新；`MustScanSubDirs` 触发子目录重扫；真实 FSEvents 的集成测试（临时目录，2 s 超时）。
 - `AskQuickResultsTests` / `InteractionTests`：分组与三种模式、谁占回车（应用 / 文件门槛）、显示全部、文件模式与筛选、各快捷键、操作面板、文件已不在、权限提示行、关闭开关。
-- `AskQuickResultsVisualTests`：新状态截图（深浅色）。
 - `AskFileIndexBenchmarkTests`：见 3.7，默认跳过。
 - 覆盖率：新代码 ≥ 80%（项目目标 90%）。
 

@@ -20,7 +20,7 @@ struct AskTranslationPanelSelectionTests {
         let savedLanguage = AppLocalization.shared.language
         defer { AppLocalization.shared.setLanguage(savedLanguage) }
         AppLocalization.shared.setLanguage(.simplifiedChinese)
-        for (appearance, mode) in [("dark", AppearanceMode.dark), ("light", .light)] {
+        for mode in [AppearanceMode.dark, .light] {
             let fixture = TranslationPanelFixture()
             defer { fixture.clean() }
             fixture.settings.appearanceMode = mode
@@ -36,7 +36,6 @@ struct AskTranslationPanelSelectionTests {
             let window = try #require(entry.controller.presentedWindow)
             try await Task.sleep(for: .milliseconds(200))
             let previousPosition = CGPoint(x: window.frame.minX, y: window.frame.maxY)
-            try await snapshot(window, name: "pinned-selection-before-" + appearance)
             injector.snapshot.selectedText = "Stay curious and keep learning."
             let screen = try #require(window.screen)
             injector.snapshot.selectionBounds = CGRect(x: screen.visibleFrame.maxX - 40,
@@ -55,7 +54,6 @@ struct AskTranslationPanelSelectionTests {
             #expect(entry.controller.presentedWindow === window && window.isKeyWindow)
             #expect(abs(window.frame.minX - previousPosition.x) < 1)
             #expect(abs(window.frame.maxY - previousPosition.y) < 1)
-            try await snapshot(window, name: "pinned-selection-after-" + appearance)
         }
     }
 
@@ -124,22 +122,5 @@ struct AskTranslationPanelSelectionTests {
         #expect(window.frame.origin != before && !fixture.model.pinned)
         #expect(abs(window.frame.minX - expected.minX) < 1 && abs(window.frame.minY - expected.minY) < 1)
         #expect(fixture.ai.requests.count == 2 && injector.captures.count == 2)
-    }
-
-    private func snapshot(_ window: NSWindow, name: String) async throws {
-        guard let directory = ProcessInfo.processInfo.environment["TYPEFLUX_TRANSLATION_PANEL_SNAPSHOTS"],
-              ProcessInfo.processInfo.environment["TYPEFLUX_TRANSLATION_NATIVE"] == "1" else { return }
-        try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
-        window.display()
-        window.contentView?.displayIfNeeded()
-        CATransaction.flush()
-        try await Task.sleep(for: .milliseconds(120))
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-        process.arguments = ["-x", "-o", "-l", String(window.windowNumber),
-                             URL(fileURLWithPath: directory).appendingPathComponent("native-" + name + ".png").path]
-        try process.run()
-        process.waitUntilExit()
-        #expect(process.terminationStatus == 0)
     }
 }

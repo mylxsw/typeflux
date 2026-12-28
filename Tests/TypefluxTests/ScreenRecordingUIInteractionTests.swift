@@ -347,34 +347,6 @@ struct ScreenRecordingUIInteractionTests {
         await fixture.clean()
     }
 
-    @Test func `export progress and state wrappers render the live components`() async throws {
-        let fixture = ScreenRecordingCoordinatorTests.Fixture()
-        await fixture.setup()
-        _ = try await ScreenshotSnapshotSupport.bitmap(of: ScreenRecordingView(
-            model: fixture.model,
-            close: {},
-            chooseDirectory: {}
-        ))
-        await fixture.recording()
-        _ = try await ScreenshotSnapshotSupport.bitmap(of: ScreenRecordingView(
-            model: fixture.model,
-            close: {},
-            chooseDirectory: {}
-        ))
-        fixture.model.stop(); await fixture.model.pendingTask?.value
-        _ = try await ScreenshotSnapshotSupport.bitmap(of: ScreenRecordingView(
-            model: fixture.model,
-            close: {},
-            chooseDirectory: {}
-        ).frame(width: 920, height: 632))
-        let progress = try await ScreenshotSnapshotSupport.bitmap(of: ScreenRecordingExportProgress(
-            progress: 0.35,
-            format: .mp4
-        ).frame(width: 230, height: 30).padding(12))
-        try ScreenshotSnapshotSupport.write(#require(progress.cgImage), name: "recording-export-progress")
-        await fixture.clean()
-    }
-
     private func press(_ title: String, in window: NSWindow) throws {
         let content = try #require(window.contentView)
         let nodes = SettingsBehaviorTestSupport.elements(in: content)

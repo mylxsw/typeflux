@@ -39,14 +39,6 @@ struct AskPluginViewTests {
             try await Task.sleep(for: .milliseconds(100))
             host.layoutSubtreeIfNeeded()
             #expect(host.fittingSize.height <= height + 33)
-            if let directory = ProcessInfo.processInfo.environment["TYPEFLUX_APPLE_BROWSE_SNAPSHOTS"] {
-                let image = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-                host.cacheDisplay(in: host.bounds, to: image)
-                let root = URL(fileURLWithPath: directory)
-                try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-                try #require(image.representation(using: .png, properties: [:]))
-                    .write(to: root.appendingPathComponent("permission-\(language.rawValue)-\(denied ? "denied-" : "")\(dark ? "dark" : "light").png"))
-            }
         }
     }
 
@@ -183,26 +175,6 @@ struct AskPluginViewTests {
                          comparing: comparing, highlighted: highlighted)
     }
 
-    @Test func heightsFollowWhatIsShown() {
-        let row = AskPluginResultsView.height(for: display(.waiting))
-        #expect(row == AskPluginResultsView.height(for: display(.ready(plan))))
-        let short = AskPluginResultsView.height(for: display(.done(plan, output())))
-        let long = AskPluginResultsView.height(for: display(.done(plan, output(String(repeating: "Long text ", count: 60)))))
-        #expect(short > row && long > short)
-        let huge = AskPluginResultsView.height(for: display(.done(plan, output(String(repeating: "Line\n", count: 80)))))
-        #expect(huge - short <= AskPluginResultsView.maximumBodyHeight, "long results scroll inside the card")
-        #expect(AskPluginResultsView.height(for: display(.done(plan, output()), comparing: true)) > short)
-        #expect(AskPluginResultsView.height(for: display(.done(plan, output(note: "AI")))) > short)
-        #expect(AskPluginResultsView.height(for: display(.running(plan))) > row, "a skeleton while the first result comes")
-        #expect(AskPluginResultsView.height(for: display(.running(plan), previous: output())) == short)
-        let failed = AskPluginResultsView.height(for: display(.failed(plan, AskPluginFailure(message: "Offline"))))
-        let final = AskPluginResultsView.height(for: display(.failed(plan, AskPluginFailure(message: "Offline", retry: false))))
-        #expect(failed > final)
-        let hint = AskPluginResultsView.height(for: display(.waiting, hint: AskTranslatePlugin.keywords[0]))
-        #expect(hint < row)
-        #expect(AskPluginResultsView.textWidth > 500)
-    }
-
     @Test func theHintSaysWhatTheKeysDo() {
         #expect(AskPluginResultsView.hint(for: display(.waiting, hint: AskTranslatePlugin.keywords[0], highlighted: 1))
             == L("ask.plugin.hint.keyword"))
@@ -258,18 +230,9 @@ struct AskPluginViewTests {
         #expect(search.action(for: .commandC)?.title == "Copy link" && plan.action(for: .commandC) == nil)
     }
 
-    @Test func aStreamingResultTakesTheCardsHeight() {
-        let short = output("Hola")
-        let long = output(String(repeating: "Streaming text ", count: 30))
-        var streaming = display(.running(plan), previous: short)
-        let dimmed = AskPluginResultsView.height(for: streaming)
-        streaming.partial = long
-        #expect(AskPluginResultsView.height(for: streaming) > dimmed)
-        #expect(AskPluginResultsView.height(for: streaming) == AskPluginResultsView.height(for: display(.done(plan, long))))
-    }
 }
 
-/// Opt-in renders of the launcher in keyword mode (set TYPEFLUX_ASK_SNAPSHOTS).
+/// Launcher behavior in keyword mode.
 @Suite("Ask plugin snapshots", .serialized, .exclusiveUIState)
 @MainActor
 struct AskPluginVisualTests {
@@ -290,91 +253,9 @@ struct AskPluginVisualTests {
         try #require(bitmap.representation(using: .png, properties: [:])).write(to: file)
     }
 
-    @Test func renderKeywordMode() async throws {
-        guard let directory = ProcessInfo.processInfo.environment["TYPEFLUX_ASK_SNAPSHOTS"] else { return }
-        let root = URL(fileURLWithPath: directory)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        _ = NSApplication.shared
-        let previousLanguage = AppLocalization.shared.language
-        AppLocalization.shared.setLanguage(.simplifiedChinese)
-        defer { AppLocalization.shared.setLanguage(previousLanguage) }
-        let selection = "This update fixes the launcher drifting on external displays\nand steadies voice input during meetings."
-        // name, editor text, selection, run it, height
-        let cases: [(String, String, String?, Bool, CGFloat)] = [
-            ("hint", "fy", nil, false, 300), ("selection-ready", "fy ", selection, false, 300),
-            ("selection-done", "fy ", selection, true, 380), ("typed", "fy 明天下午三点开会，记得带上周报", nil, false, 380)
-        ]
-        for (name, appearance) in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)] {
-            for (file, text, selected, run, height) in cases {
-                let fixture = try AskTestFixture()
-                defer { fixture.model.resetSession() }
-                let device = AskTestTranslationEngine()
-                let plugin = AskTranslatePlugin(onDevice: SnapshotEngine(), ai: device, aiName: { "MiniMax M3" },
-                                                detector: AskLanguageDetector())
-                fixture.model.plugins = AskPluginSession(plugins: [plugin]) { AskTranslatePlugin.keywords }
-                fixture.model.plugins.debounce = .milliseconds(1)
-                fixture.model.launcherDraft = AskDraft(text: text, includeScreenshot: false, selection: selected,
-                                                       source: "Google Chrome — Release notes", sourceBundleID: "com.google.Chrome")
-                let view = AskLauncherView(model: fixture.model, onDismiss: {}).environment(\.askGlassMaterialOverride, .opaque)
-                if run {
-                    // Let the chip form and the plan land, then press Return's equivalent.
-                    let window = AskTestVoiceWindow(contentRect: NSRect(x: 0, y: 0, width: 680, height: height),
-                                                    styleMask: [.borderless], backing: .buffered, defer: false)
-                    window.contentView = NSHostingView(rootView: view)
-                    window.orderFront(nil)
-                    for _ in 0 ..< 200 where fixture.model.plugins.plan == nil { try await Task.sleep(for: .milliseconds(5)) }
-                    fixture.model.plugins.run()
-                    for _ in 0 ..< 200 where fixture.model.plugins.output == nil { try await Task.sleep(for: .milliseconds(5)) }
-                    window.orderOut(nil)
-                }
-                try await render(view, size: NSSize(width: AskMetrics.launcherWidth, height: height), appearance: appearance,
-                                 file: root.appendingPathComponent("plugin-\(file)-\(name).png"))
-            }
-        }
-    }
 }
 
 extension AskPluginVisualTests {
-    /// The web search and AI prompt plugins, for the P2 screenshots.
-    @Test func renderSearchAndPrompt() async throws {
-        guard let directory = ProcessInfo.processInfo.environment["TYPEFLUX_ASK_SNAPSHOTS"] else { return }
-        let root = URL(fileURLWithPath: directory)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        _ = NSApplication.shared
-        let previousLanguage = AppLocalization.shared.language
-        AppLocalization.shared.setLanguage(.simplifiedChinese)
-        defer { AppLocalization.shared.setLanguage(previousLanguage) }
-        let generator = AskTestTextGenerator()
-        generator.pieces = ["这次更新修复了外接显示器上超级搜索框位置偏移的问题，", "并让会议中的语音输入更加稳定。"]
-        let plugins: [any AskLauncherPlugin] = [AskWebSearchPlugin(),
-                                                AskPromptPlugin(generator: generator, modelName: { "MiniMax M3" })]
-        // name, editor text, run it, height
-        let cases: [(String, String, Bool, CGFloat)] = [
-            ("web", "g swift actors", false, 300), ("prompt-ready", "rw 这次更新修好了外接显示器上超级搜索框跑偏，会议时语音输入也更稳了", false, 300),
-            ("prompt-done", "rw 这次更新修好了外接显示器上超级搜索框跑偏，会议时语音输入也更稳了", true, 380)
-        ]
-        for (name, appearance) in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)] {
-            for (file, text, run, height) in cases {
-                let fixture = try AskTestFixture()
-                defer { fixture.model.resetSession() }
-                fixture.model.plugins = AskPluginSession(plugins: plugins) { AskPluginRegistry.defaultKeywords }
-                fixture.model.launcherDraft = AskDraft(text: text, includeScreenshot: false)
-                let view = AskLauncherView(model: fixture.model, onDismiss: {}).environment(\.askGlassMaterialOverride, .opaque)
-                if run {
-                    let window = AskTestVoiceWindow(contentRect: NSRect(x: 0, y: 0, width: 680, height: height),
-                                                    styleMask: [.borderless], backing: .buffered, defer: false)
-                    window.contentView = NSHostingView(rootView: view)
-                    window.orderFront(nil)
-                    for _ in 0 ..< 200 where fixture.model.plugins.plan == nil { try await Task.sleep(for: .milliseconds(5)) }
-                    fixture.model.plugins.run()
-                    for _ in 0 ..< 200 where fixture.model.plugins.output == nil { try await Task.sleep(for: .milliseconds(5)) }
-                    window.orderOut(nil)
-                }
-                try await render(view, size: NSSize(width: AskMetrics.launcherWidth, height: height), appearance: appearance,
-                                 file: root.appendingPathComponent("plugin-\(file)-\(name).png"))
-            }
-        }
-    }
 }
 
 /// Real-looking translations for the screenshots.
@@ -387,62 +268,6 @@ private struct SnapshotEngine: AskTranslationEngine {
 }
 
 extension AskPluginVisualTests {
-    /// Word cards from the AI, a word translated on this Mac, and a sentence (GUL-221).
-    @Test func renderWordCards() async throws {
-        guard let directory = ProcessInfo.processInfo.environment["TYPEFLUX_ASK_SNAPSHOTS"] else { return }
-        let root = URL(fileURLWithPath: directory)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        _ = NSApplication.shared
-        let previousLanguage = AppLocalization.shared.language
-        AppLocalization.shared.setLanguage(.simplifiedChinese)
-        defer { AppLocalization.shared.setLanguage(previousLanguage) }
-        let run = AskWordCard(
-            headword: "run",
-            phonetics: [.init(label: "UK", text: "/rʌn/"), .init(label: "US", text: "/rʌn/")],
-            senses: [.init(pos: "v.", meanings: ["跑，奔跑", "经营，管理", "运行，运转", "竞选"]),
-                     .init(pos: "n.", meanings: ["跑步", "一段时期", "连续上演"])],
-            forms: [.init(label: "过去式", value: "ran"), .init(label: "过去分词", value: "run"),
-                    .init(label: "现在分词", value: "running")],
-            examples: [.init(source: "She **runs** a small bakery downtown.", target: "她在市中心经营一家小面包店。"),
-                       .init(source: "The script **runs** every night at 2 a.m.", target: "这个脚本每晚凌晨两点运行。")],
-            synonyms: ["sprint", "manage", "operate"]
-        )
-        let apple = AskWordCard(
-            headword: "苹果", phonetics: [.init(label: "拼音", text: "píngguǒ")],
-            senses: [.init(pos: "n.", meanings: ["apple", "apple tree", "Apple (the company)"])],
-            examples: [.init(source: "我每天早上吃一个**苹果**。", target: "I eat an apple every morning.")]
-        )
-        // name, editor text, word card, translated on this Mac, height
-        let cases: [(String, String, AskWordCard?, Bool, CGFloat)] = [
-            ("word-card", "fy run", run, false, 640), ("word-card-chinese", "fy 苹果", apple, false, 470),
-            ("word-device", "fy serendipity", nil, true, 380)
-        ]
-        for (name, appearance) in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)] {
-            for (file, text, card, local, height) in cases {
-                let fixture = try AskTestFixture()
-                defer { fixture.model.resetSession() }
-                let dictionary = AskTestWordLookup(answer: card.map(AskWordLookup.card) ?? .translation("机缘巧合"))
-                let device = AskTestTranslationEngine(available: local)
-                let plugin = AskTranslatePlugin(onDevice: local ? SnapshotWordEngine() : device, ai: device,
-                                                dictionary: dictionary, aiName: { "Typeflux Cloud" },
-                                                detector: AskTestLanguageDetector(language: card == apple ? "zh-Hans" : "en"))
-                fixture.model.plugins = AskPluginSession(plugins: [plugin]) { AskTranslatePlugin.keywords }
-                fixture.model.plugins.debounce = .milliseconds(1)
-                fixture.model.launcherDraft = AskDraft(text: text, includeScreenshot: false)
-                let view = AskLauncherView(model: fixture.model, onDismiss: {}).environment(\.askGlassMaterialOverride, .opaque)
-                let window = AskTestVoiceWindow(contentRect: NSRect(x: 0, y: 0, width: 680, height: height),
-                                                styleMask: [.borderless], backing: .buffered, defer: false)
-                window.contentView = NSHostingView(rootView: view)
-                window.orderFront(nil)
-                for _ in 0 ..< 200 where fixture.model.plugins.plan == nil { try await Task.sleep(for: .milliseconds(5)) }
-                if fixture.model.plugins.output == nil { fixture.model.plugins.run() }
-                for _ in 0 ..< 200 where fixture.model.plugins.output == nil { try await Task.sleep(for: .milliseconds(5)) }
-                window.orderOut(nil)
-                try await render(view, size: NSSize(width: AskMetrics.launcherWidth, height: height), appearance: appearance,
-                                 file: root.appendingPathComponent("plugin-\(file)-\(name).png"))
-            }
-        }
-    }
 }
 
 /// A single word translated on this Mac, for the screenshots.

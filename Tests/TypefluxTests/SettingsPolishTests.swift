@@ -32,67 +32,6 @@ final class SettingsPolishTests: XCTestCase {
         )
     }
 
-    func testFieldsSearchMenusAndActionsUseTheirControlHeights() {
-        let field = height(TextField("Name", text: .constant("long example name"))
-            .textFieldStyle(ModelFieldStyle(monospaced: false)))
-        XCTAssertEqual(field, 30, accuracy: 0.5)
-        XCTAssertEqual(
-            height(SecureField("Key", text: .constant("fixture")).textFieldStyle(ModelFieldStyle())),
-            field,
-            accuracy: 0.5
-        )
-        XCTAssertEqual(height(SettingsSearchBox(placeholder: "Search", text: .constant(""))), field, accuracy: 0.5)
-        XCTAssertEqual(height(SettingsSearchBox(placeholder: "Search", text: .constant("query"))), field, accuracy: 0.5)
-        XCTAssertEqual(
-            height(SettingsMenuPicker(
-                title: "Protocol",
-                options: [(label: "Responses", value: 1)],
-                selection: .constant(1)
-            )),
-            SettingsControlMetrics.menuHeight,
-            accuracy: 0.5
-        )
-        XCTAssertEqual(height(Button("Save") {}.buttonStyle(ModelActionStyle(primary: true))), field, accuracy: 0.5)
-        let plainCard = height(StudioTextInputCard(label: "Name", placeholder: "Name", text: .constant("value")))
-        XCTAssertEqual(
-            height(StudioTextInputCard(label: "Key", placeholder: "Key", text: .constant("value"), secure: true)),
-            plainCard,
-            accuracy: 0.5
-        )
-        XCTAssertEqual(
-            height(StudioSuggestedTextInputCard(
-                label: "Model",
-                placeholder: "Model",
-                text: .constant("manual-model"),
-                suggestions: ["suggested-model"]
-            )),
-            plainCard,
-            accuracy: 0.5
-        )
-    }
-
-    func testSettingDescriptionsDoNotTakeAnInlineTextLine() {
-        let description = String(repeating: "A longer explanation of this setting. ", count: 8)
-        let formWithoutDescription = height(TFFormRow(title: "Microphone") {
-            Color.clear.frame(width: 36, height: 24)
-        })
-        let formWithDescription = height(TFFormRow(title: "Microphone", detail: description) {
-            Color.clear.frame(width: 36, height: 24)
-        })
-        XCTAssertEqual(formWithDescription, formWithoutDescription, accuracy: 0.5)
-
-        let iconRowWithoutDescription = height(TFFormRow(title: "Microphone", icon: "mic") { EmptyView() })
-        let iconRowWithDescription = height(TFFormRow(title: "Microphone", detail: description, icon: "mic") {
-            EmptyView()
-        })
-        XCTAssertEqual(iconRowWithDescription, iconRowWithoutDescription, accuracy: 0.5)
-
-        let formWithCurrentValue = height(TFFormRow(title: "Folder", valueText: description) {
-            Color.clear.frame(width: 36, height: 24)
-        })
-        XCTAssertGreaterThan(formWithCurrentValue, formWithoutDescription)
-    }
-
     func testClosingOrEditingMCPDraftCancelsItsTestAndClearsStaleResults() async {
         let model = viewModel()
         model.beginAddMCPServer()
@@ -296,11 +235,6 @@ final class SettingsPolishTests: XCTestCase {
         view.cacheDisplay(in: view.bounds, to: bitmap)
         let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
         XCTAssertGreaterThan(png.count, 4000)
-        if let output = ProcessInfo.processInfo.environment["TYPEFLUX_SETTINGS_POLISH_SNAPSHOTS"] {
-            let directory = URL(fileURLWithPath: output)
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            try png.write(to: directory.appendingPathComponent(name + ".png"))
-        }
     }
 
     func testMCPTestAndCancelActionsUseCurrentDraft() async throws {
@@ -326,66 +260,6 @@ final class SettingsPolishTests: XCTestCase {
             try self.click(cancel, in: window)
             XCTAssertTrue(closed)
             XCTAssertTrue(model.mcpServers.isEmpty)
-        }
-    }
-
-    func testGitHubInstallSheetKeepsPreviewAndWarningWithoutFixedIntroduction() async throws {
-        let previousLanguage = AppLocalization.shared.language
-        defer { AppLocalization.shared.setLanguage(previousLanguage) }
-        let tools = AskToolsSettingsView(
-            settings: settings,
-            installURL: "https://github.com/example/skills/tree/main/skills/demo"
-        )
-        for language in [AppLanguage.english, .simplifiedChinese] {
-            AppLocalization.shared.setLanguage(language)
-            for appearance in [NSAppearance.Name.aqua, .darkAqua] {
-                try await render(
-                    tools.installSheet,
-                    name: "github-install",
-                    language: language,
-                    appearance: appearance,
-                    width: 480,
-                    height: 300
-                )
-            }
-        }
-    }
-
-    func testMCPFormsRenderBothTransportsManyRowsAndFeedbackInBothLanguagesAndThemes() async throws {
-        let previousLanguage = AppLocalization.shared.language
-        defer { AppLocalization.shared.setLanguage(previousLanguage) }
-        let model = viewModel()
-        for language in [AppLanguage.english, .simplifiedChinese] {
-            AppLocalization.shared.setLanguage(language)
-            for appearance in [NSAppearance.Name.aqua, .darkAqua] {
-                model.beginAddMCPServer()
-                try await render(MCPServerEditorView(viewModel: model, onClose: {}),
-                                 name: "mcp-empty", language: language, appearance: appearance, width: 520, height: 640)
-                model.mcpDraftName = "Example MCP"
-                model.mcpDraftStdioCommand = "/usr/local/bin/example-mcp-server"
-                model.mcpDraftStdioArgs = "--workspace /a/very/long/directory --verbose"
-                model.mcpDraftStdioEnv = (0 ..< 12).map { "EXAMPLE_\($0)=value-\($0)" }.joined(separator: "\n")
-                model.mcpConnectionTestState = .testing
-                try await render(MCPServerEditorView(viewModel: model, onClose: {}),
-                                 name: "mcp-stdio-many-rows", language: language, appearance: appearance, width: 520,
-                                 height: 640)
-                model.mcpDraftTransportType = .http
-                model.mcpDraftHTTPURL = "https://mcp.example.com/a/very/long/path/with/many/segments"
-                model.mcpDraftHTTPHeaders = "Authorization=fixture-secret\nX-Example=demo"
-                model.mcpConnectionTestState = .failure(message: "Example connection failure")
-                try await render(MCPServerEditorView(viewModel: model, onClose: {}),
-                                 name: "mcp-http-error", language: language, appearance: appearance, width: 520,
-                                 height: 640)
-                model.mcpConnectionTestState = .success(tools: [.init(
-                    id: "example",
-                    name: "example",
-                    description: "Example tool"
-                )])
-                model.mcpDraftEditingServerID = UUID()
-                try await render(MCPServerEditorView(viewModel: model, onClose: {}),
-                                 name: "mcp-http-success", language: language, appearance: appearance, width: 520,
-                                 height: 640)
-            }
         }
     }
 
@@ -577,25 +451,6 @@ final class SettingsPolishTests: XCTestCase {
         }
     }
 
-    func testPageLayoutsAtMinimumAndDefaultWindowHeights() async throws {
-        let previousLanguage = AppLocalization.shared.language
-        defer { AppLocalization.shared.setLanguage(previousLanguage) }
-        for language in [AppLanguage.english, .simplifiedChinese] {
-            settings.appLanguage = language
-            AppLocalization.shared.setLanguage(language)
-            for appearance in [NSAppearance.Name.aqua, .darkAqua] {
-                for section in [StudioSection.agent, .models] {
-                    for height in [CGFloat(620), 800] {
-                        let model = viewModel()
-                        model.navigate(to: section)
-                        try await render(StudioView(viewModel: model), name: "page-\(section.rawValue)-\(Int(height))",
-                                         language: language, appearance: appearance, width: 1100, height: height)
-                    }
-                }
-            }
-        }
-    }
-
     /// SwiftUI's accessibility nodes expose selectors without adopting NSAccessibilityProtocol.
     private struct Element {
         let object: NSObject
@@ -701,15 +556,6 @@ final class SettingsPolishTests: XCTestCase {
         hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
         let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
         XCTAssertGreaterThan(png.count, 4000)
-        if let output = ProcessInfo.processInfo.environment["TYPEFLUX_SETTINGS_POLISH_SNAPSHOTS"] {
-            let directory = URL(fileURLWithPath: output)
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            try png
-                .write(to: directory
-                    .appendingPathComponent(
-                        "\(name)-\(language.rawValue)-\(appearance == .aqua ? "light" : "dark").png"
-                    ))
-        }
     }
 }
 

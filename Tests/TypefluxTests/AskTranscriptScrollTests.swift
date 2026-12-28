@@ -94,13 +94,4 @@ struct AskTranscriptScrollTests {
         #expect(!AskTranscriptScrollObserver.ObserverView.isAtBottom(distance: 200))
     }
 
-    @Test func bottomButtonRendersInBothAppearances() {
-        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
-            let view = NSHostingView(rootView: AskTranscriptBottomButton(action: {}))
-            view.appearance = NSAppearance(named: appearance)
-            view.frame = NSRect(x: 0, y: 0, width: 60, height: 60)
-            view.layoutSubtreeIfNeeded()
-            #expect(view.fittingSize.width >= 36)
-        }
-    }
 }

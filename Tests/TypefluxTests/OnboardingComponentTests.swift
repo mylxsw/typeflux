@@ -75,7 +75,6 @@ struct OnboardingComponentTests {
                         #expect(tested && backed && deferred && advanced)
                         #expect(UI.contains("01 / 04", in: host))
                         try await Task.sleep(for: .milliseconds(150))
-                        try UI.snapshot(host, name: "components-\(language.rawValue)-\(dark ? "dark" : "light")")
                     }
                 }
             }
@@ -105,7 +104,6 @@ struct OnboardingComponentTests {
                         #expect(!called)
                         #expect(!UI.contains("01 / 04", in: host))
                         #expect(!UI.contains("Back", in: host))
-                        try UI.snapshot(host, name: "components-empty-disabled-\(dark ? "dark" : "light")")
                     }
             }
         }
@@ -133,33 +131,12 @@ struct OnboardingComponentTests {
                         #expect(settings.activationHotkey == .rightCommandActivation)
                         try await UI.wait { UI.contains(OnboardingStrings.text("title", table: step.table), in: host) }
                         try await Task.sleep(for: .milliseconds(200))
-                        try UI.snapshot(#require(host.superview),
-                                        name: "resume-\(step.rawValue)-\(language.rawValue)-\(appearance.rawValue)")
                     }
                 }
             }
         }
     }
 
-    @Test func `native window captures include the actual traffic lights`() async throws {
-        try await UI.withFixture { settings in
-            for language in [AppLanguage.english, .simplifiedChinese] {
-                settings.appLanguage = language
-                AppLocalization.shared.setLanguage(language)
-                for appearance in [AppearanceMode.light, .dark] {
-                    settings.appearanceMode = appearance
-                    let controller = OnboardingWindowController()
-                    controller.show(settingsStore: settings, onComplete: {})
-                    let window = try #require(controller.window)
-                    defer { window.close() }
-                    let frame = try #require(window.contentView?.superview)
-                    try await Task.sleep(for: .milliseconds(200))
-                    #expect(window.standardWindowButton(.closeButton)?.isHidden == false)
-                    try UI.snapshot(frame, name: "native-window-\(language.rawValue)-\(appearance.rawValue)")
-                }
-            }
-        }
-    }
 }
 
 extension OnboardingComponentTests {
@@ -181,15 +158,13 @@ extension OnboardingComponentTests {
                     defer { window.close() }
                     let host = try #require(window.contentView)
                     try await UI.wait { !UI.elements(in: host).isEmpty }
-                    try await captureLanguageMenu(host, suffix: "\(language.rawValue)-\(appearance.rawValue)")
+                    try await UI.verifyMenuOpens(in: host, identifier: "onboarding.language")
                     window.performClose(nil)
                     try await UI.wait { window.attachedSheet != nil }
                     let sheet = try #require(window.attachedSheet)
                     window.performClose(nil)
                     #expect(window.attachedSheet === sheet)
                     try await Task.sleep(for: .milliseconds(500))
-                    try UI.snapshotNativeWindow(window, overlays: [sheet],
-                                                name: "welcome-close-\(language.rawValue)-\(appearance.rawValue)")
                     window.endSheet(sheet, returnCode: .alertFirstButtonReturn)
                     sheet.close()
                     try await UI.wait { window.attachedSheet == nil }
@@ -214,9 +189,5 @@ extension OnboardingComponentTests {
                 }
             }
         }
-    }
-
-    private func captureLanguageMenu(_ host: NSView, suffix: String) async throws {
-        try await UI.captureMenu(in: host, identifier: "onboarding.language", name: "welcome-language-\(suffix)")
     }
 }

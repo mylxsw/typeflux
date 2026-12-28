@@ -62,18 +62,6 @@ struct TerminalRunnerWindowTests {
                                       charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code))
     }
 
-    private func snapshot(_ controller: TerminalRunnerWindowController, name: String) throws {
-        guard let path = ProcessInfo.processInfo.environment["TYPEFLUX_TERMINAL_SNAPSHOTS"],
-              let view = controller.window.contentView?.superview ?? controller.window.contentView else { return }
-        view.layoutSubtreeIfNeeded()
-        let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-        view.cacheDisplay(in: view.bounds, to: bitmap)
-        let png = try #require(bitmap.representation(using: .png, properties: [:]))
-        let folder = URL(fileURLWithPath: path)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try png.write(to: folder.appendingPathComponent("terminal-runner-\(name).png"))
-    }
-
     @Test func `a silent success closes itself with a notice`() async throws {
         let center = center(), recorder = TerminalRunnerServiceRecorder()
         let controller = try present("true", in: center, recorder: recorder)
@@ -91,7 +79,6 @@ struct TerminalRunnerWindowTests {
         try await Task.sleep(for: .milliseconds(100))
         #expect(controller.window.isVisible && recorder.notices.isEmpty)
         #expect(controller.model.visibleText() == "hello\nworld")
-        try snapshot(controller, name: "done")
         controller.window.sendEvent(try key(8, "c", [.command, .shift], in: controller.window))
         #expect(recorder.copied == ["hello\nworld"])
         controller.window.sendEvent(try key(36, "\r", .command, in: controller.window))
@@ -113,7 +100,6 @@ struct TerminalRunnerWindowTests {
         let center = center(), recorder = TerminalRunnerServiceRecorder()
         let controller = try present("exit 4", settings: .init(finish: .close), in: center, recorder: recorder)
         try await wait { controller.model.phase == .finished(exitCode: 4) }
-        try snapshot(controller, name: "failed")
         #expect(controller.window.isVisible && recorder.notices.isEmpty)
         controller.window.sendEvent(try key(53, "\u{1B}", in: controller.window))
         #expect(!controller.window.isVisible && center.windows.isEmpty)
@@ -122,7 +108,6 @@ struct TerminalRunnerWindowTests {
     @Test func `closing a running command asks first and then ends it`() async throws {
         let center = center(), recorder = TerminalRunnerServiceRecorder()
         let controller = try present("sleep 30", in: center, recorder: recorder)
-        try snapshot(controller, name: "running")
         // Keys go to the terminal while the command runs, except the window's own ⌘W.
         #expect(!controller.handleKey(try key(53, "\u{1B}", in: controller.window)))
         controller.window.performClose(nil)
@@ -209,7 +194,6 @@ struct TerminalRunnerWindowTests {
             return
         }
         #expect(message.contains("/nonexistent/gul431"))
-        try snapshot(controller, name: "not-started")
         controller.window.close()
         #expect(center.windows.isEmpty)
     }

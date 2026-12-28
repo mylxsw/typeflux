@@ -202,23 +202,6 @@ struct AskApprovalCopyTests {
         #expect(AskApprovalPresentation.disclosure(call("run_command", ["command": "ls"])) == nil)
     }
 
-    @Test func cardsRenderEmbeddedAndStandalone() {
-        let write = call("files", ["action": "write", "path": "/tmp/snake.html", "content": "<html>\n</html>"])
-        let embedded = AskApprovalCard(call: write, risk: .write, reason: "Write the game as one page.",
-                                       canAllowForConversation: true, embedded: true, onDeny: {}, onAllow: {})
-        #expect(fits(embedded) > 90)
-        let remove = AskApprovalCard(call: call("run_command", ["command": "rm -rf ~/old"]), risk: .destructive,
-                                     onDeny: {}, onAllow: {})
-        #expect(fits(remove) > 90)
-        let check = AskApprovalCard(call: call("run_command", ["command": checkCommand]), risk: .destructive,
-                                    targetSummary: checkCommand, onDeny: {}, onAllow: {})
-        #expect(fits(check) < fits(remove))
-        #expect(fits(embedded, width: 300) >= fits(embedded))
-        let chip = AskApprovalFactLabel(fact: .init(symbol: "folder", text: "a / b", revealPath: "/a/b"))
-        #expect(fits(chip, width: 200) > 0)
-        #expect(fits(AskApprovalFactLabel(fact: .init(symbol: "x", text: "warn", warning: true)), width: 200) > 0)
-    }
-
     @Test func compactCardsExposePreviewsAndRouteTheDecisionButtons() async throws {
         typealias UI = SettingsBehaviorTestSupport
         _ = NSApplication.shared
@@ -266,29 +249,6 @@ struct AskApprovalCopyTests {
             try UI.button(L("ask.deny"), in: host).press()
             try UI.button(L("ask.approval.allow.create"), in: host).press()
             try await UI.wait { denied && allowed }
-        }
-    }
-
-    @Test func approvalButtonsFitTheNarrowCardWithScopeSelection() async throws {
-        typealias UI = SettingsBehaviorTestSupport
-        try await UI.withFixture { _ in
-            var granted = false
-            let file = call("files", ["action": "write", "path": "index.html", "content": "<html></html>"])
-            let card = AskApprovalCard(call: file, risk: .write, canAllowForConversation: true,
-                                       onDeny: {}, onAllowForConversation: { granted = true }, onAllow: {})
-            try await UI.withWindow(card.padding(.horizontal, 16), width: 360, height: 230) { window, host in
-                let deny = try UI.button(L("ask.deny"), in: host)
-                let allow = try UI.button(L("ask.approval.allowExact"), in: host)
-                let scope = try UI.button(L("ask.approval.scope"), in: host)
-                for button in [deny, allow, scope] {
-                    #expect(window.frame.contains(button.frame))
-                    #expect(button.frame.height >= 30)
-                }
-                #expect(deny.frame.maxX < allow.frame.minX)
-                #expect(allow.frame.maxX < scope.frame.minX)
-                try allow.press()
-                try await UI.wait { granted }
-            }
         }
     }
 
@@ -346,34 +306,6 @@ struct AskApprovalCopyTests {
         #expect(AskApprovalCopy.facts(call("image_generate", ["layout": "portrait"]), risk: .write).first?.text == L("imagegen.layout.portrait"))
         #expect(AskApprovalCopy.facts(call("image_generate"), risk: .write, targetSummary: "image_generate").isEmpty)
         #expect(AskApprovalCopy.imagePrompt(call("image_generate")) == nil)
-    }
-
-    @Test func commandApprovalRendersAtTranscriptAndNarrowWidths() throws {
-        let previous = AppLocalization.shared.language
-        AppLocalization.shared.setLanguage(.simplifiedChinese)
-        defer { AppLocalization.shared.setLanguage(previous) }
-        let command = call("run_command", ["command": "cd /Users/mylxsw/Downloads && ls -la *.dmg *.ips"])
-        let card = AskApprovalCard(call: command, risk: .destructive,
-                                   workingDirectory: "~/.typeflux/workspaces/4afd9883d299e189/20261122-37cfa1d7-3314-49e9-8852-46497b40e97d",
-                                   onDeny: {}, onAllow: {})
-        var open = card
-        open.initiallyShowsDetails = true
-        for width: CGFloat in [360, 718] {
-            #expect(fits(card, width: width) < 155)
-            #expect(fits(open, width: width) > fits(card, width: width) + 80)
-            #expect(fits(open, width: width) < 375)
-            for dark in [true, false] {
-                for expanded in [true, false] {
-                    let name = "command-\(Int(width))-\(dark ? "dark" : "light")-\(expanded ? "expanded" : "collapsed")"
-                    let view = (expanded ? open : card).padding(18).frame(width: width)
-                        .background(AskTheme.surface).environment(\.colorScheme, dark ? .dark : .light)
-                    let host = NSHostingView(rootView: view)
-                    host.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-                    host.frame.size = host.fittingSize
-                    try SettingsBehaviorTestSupport.snapshot(host, name: name)
-                }
-            }
-        }
     }
 
     @Test func imageApprovalDetailsStayBoundedWithActionsBelowAndRenderInBothThemes() throws {

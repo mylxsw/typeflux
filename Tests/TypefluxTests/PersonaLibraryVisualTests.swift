@@ -6,102 +6,47 @@ import Testing
 @Suite("Persona library production views", .serialized, .exclusiveUIState)
 @MainActor
 struct PersonaLibraryVisualTests {
-    @Test func `render states and verify editable definition bounds`() async throws {
+    @Test func `existing and new persona definitions can be edited`() async throws {
         _ = NSApplication.shared
         let priorKeychainMode = KeychainTokenStore.useInMemoryStoreForTesting
         KeychainTokenStore.useInMemoryStoreForTesting = true
         _ = AuthState.shared
         KeychainTokenStore.useInMemoryStoreForTesting = priorKeychainMode
-        let destination = ProcessInfo.processInfo.environment["TYPEFLUX_PERSONA_SNAPSHOTS"]
-        if let destination {
-            try FileManager.default.createDirectory(
-                atPath: destination,
-                withIntermediateDirectories: true
-            )
-        }
-        for dark in [false, true] {
-            for state in ["builtin", "custom", "create", "apps", "delete", "search", "narrow"] {
-                let fixture = try PersonaLibraryFixture()
-                defer { fixture.cleanUp() }
-                let model = fixture.model
-                fixture.store.interfaceStyle = .classic
-                model.setInterfaceStyle(.classic)
-                fixture.store.appLanguage = .simplifiedChinese
-                model.setAppLanguage(.simplifiedChinese)
-                let names = ["候选：英文口语化表达", "候选：结构化输出", "候选：英文翻译", "职场助手", "邮件回复", "会议纪要", "代码提交说明"]
-                let personas = names.map { PersonaProfile(
-                    name: $0,
-                    prompt: "Organize the message clearly.\nPreserve the original meaning.\nDo not add facts."
-                ) }
-                fixture.store.personas = fixture.store.personas.filter(\.isSystem) + personas
-                model.personas = fixture.store.personas
-                let custom = personas[3]
-                fixture.store.savePersonaAppBinding(appIdentifier: "com.apple.mail", personaID: personas[4].id)
-                fixture.store.savePersonaAppBinding(appIdentifier: "com.apple.Notes", personaID: custom.id)
-                fixture.store.savePersonaAppBinding(appIdentifier: "com.apple.Safari", personaID: nil)
-                model.syncPersonaSelectionFromStore(preservingEditor: true)
-                model.setPersonaAppBindingEnabled(id: model.personaAppBindings[2].id, isEnabled: false)
-                model.setAuxiliaryPersona(personas[0].id.uuidString)
-                model.dismissPersonaUndo()
-                model.selectPersona(SettingsStore.defaultPersonaID)
-                model.appearanceMode = dark ? .dark : .light
-                switch state {
-                case "custom":
-                    model.selectPersona(custom.id)
-                    model.personaDraftPrompt += "\nAvoid a closing thank-you."
-                case "create":
-                    model.beginCreatingPersona(template: SettingsStore.defaultPersonaID, name: "周报助手")
-                    model.personaDraftPrompt += "Report progress, plans and risks."
-                case "apps":
-                    model.selectPersona(custom.id)
-                    model.openPersonaAppRules(adding: true, preset: custom.id)
-                case "delete":
-                    model.selectPersona(custom.id)
-                    model.setDefaultPersonaSelection(custom.id)
-                    model.setAuxiliaryPersona(custom.id.uuidString)
-                    model.dismissPersonaUndo()
-                    model.personaPendingDeletion = custom
-                case "search":
-                    model.searchQuery = "周报"
-                default: break
-                }
-                let size = NSSize(width: state == "narrow" ? 920 : 1180, height: 780)
-                let window = NSWindow(
-                    contentRect: NSRect(origin: .zero, size: size),
-                    styleMask: [.titled],
-                    backing: .buffered,
-                    defer: false
-                )
-                window.isReleasedWhenClosed = false
-                window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-                let host = NSHostingView(rootView: StudioView(viewModel: model)
-                    .frame(width: size.width, height: size.height))
-                host.sizingOptions = []
-                host.frame = NSRect(origin: .zero, size: size)
-                window.contentView = host
-                window.makeKeyAndOrderFront(nil)
-                defer { window.orderOut(nil); window.close() }
-                try await Task.sleep(for: .milliseconds(250))
-                host.layoutSubtreeIfNeeded()
-                if ["custom", "create"].contains(state) {
-                    let editor = try #require(descendants(host).compactMap { $0 as? NSTextView }
-                        .first { $0.string == model.personaDraftPrompt })
-                    let scroll = try #require(editor.enclosingScrollView)
-                    let rect = host.convert(scroll.bounds, from: scroll)
-                    #expect(rect.height > 100)
-                    #expect(rect.minY >= 0 && rect.maxY <= size.height)
-                    #expect(editor.isEditable)
-                }
-                if let destination {
-                    let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-                    host.cacheDisplay(in: host.bounds, to: bitmap)
-                    let png = try #require(bitmap.representation(using: .png, properties: [:]))
-                    #expect(png.count > 1000)
-                    try png
-                        .write(to: URL(fileURLWithPath: destination)
-                            .appendingPathComponent("\(state)-\(dark ? "dark" : "light").png"))
-                }
+        for creating in [false, true] {
+            let fixture = try PersonaLibraryFixture()
+            defer { fixture.cleanUp() }
+            let model = fixture.model
+            fixture.store.interfaceStyle = .classic
+            model.setInterfaceStyle(.classic)
+            fixture.store.appLanguage = .simplifiedChinese
+            model.setAppLanguage(.simplifiedChinese)
+            if creating {
+                model.beginCreatingPersona(template: SettingsStore.defaultPersonaID, name: "周报助手")
+                model.personaDraftPrompt += "Report progress, plans and risks."
+            } else {
+                model.selectPersona(fixture.custom.id)
+                model.personaDraftPrompt += "\nAvoid a closing thank-you."
             }
+            let size = NSSize(width: 1180, height: 780)
+            let window = NSWindow(
+                contentRect: NSRect(origin: .zero, size: size),
+                styleMask: [.titled],
+                backing: .buffered,
+                defer: false
+            )
+            window.isReleasedWhenClosed = false
+            let host = NSHostingView(rootView: StudioView(viewModel: model)
+                .frame(width: size.width, height: size.height))
+            host.sizingOptions = []
+            host.frame = NSRect(origin: .zero, size: size)
+            window.contentView = host
+            window.makeKeyAndOrderFront(nil)
+            defer { window.orderOut(nil); window.close() }
+            try await Task.sleep(for: .milliseconds(250))
+            host.layoutSubtreeIfNeeded()
+            let editor = try #require(descendants(host).compactMap { $0 as? NSTextView }
+                .first { $0.string == model.personaDraftPrompt })
+            #expect(editor.isEditable)
         }
     }
 

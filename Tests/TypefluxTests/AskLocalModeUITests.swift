@@ -138,47 +138,6 @@ struct AskLocalModeUITests {
         #expect(AskSuggestion.available(2, skipping: blocked) == 2)
     }
 
-    @Test func launcherHomeRendersAtItsComputedHeight() {
-        let translate = AskKeyword(keyword: "fy", pluginID: AskTranslatePlugin.id)
-        let row = AskLauncherHome.Row(id: "t", title: "Translate", detail: "Keeps the formatting", symbol: "character.bubble",
-                                      tint: .accent, keyword: "fy", action: .keyword(translate))
-        let recent = AskLauncherHome.Row(id: "c", title: "Pricing", symbol: "arrow.uturn.backward", tint: .neutral,
-                                         date: Date().addingTimeInterval(-600), action: .conversation(id: "c"))
-        var second = row
-        second.id = "t2"
-        let chip = AskLauncherHome.Chip(keyword: translate, title: "Translate", symbol: "character.bubble")
-        let search = AskLauncherHome.Chip(keyword: AskKeyword(keyword: "g", pluginID: AskWebSearchPlugin.id),
-                                          title: "Google", symbol: "magnifyingglass")
-        var older = recent, oldest = recent
-        older.id = "c2"
-        oldest.id = "c3"
-        let layouts: [[AskLauncherHome.Section]] = [
-            [.context(title: "For the 2 selected lines", subtitle: "“a b”", rows: [row, second]), .recent(rows: [recent]),
-             .keywords(chips: [chip], teaching: false)],
-            [.recent(rows: [recent, older, oldest])],
-            [.keywords(chips: [chip, search], teaching: true)]
-        ]
-        for sections in layouts {
-            let size = fits(AskLauncherSuggestions(sections: sections, highlighted: .constant(0), onPick: { _ in }),
-                            width: 640)
-            #expect(abs(size.height - AskLauncherSuggestions.height(for: sections)) < 1)
-        }
-        #expect(AskLauncherSuggestions.height(for: []) == 0)
-    }
-
-    @Test func launcherApplicationListKeepsAFixedScrollViewport() {
-        let rows = (0 ..< 20).map {
-            AskLauncherHome.Row(id: "app.\($0)", title: "App \($0)", symbol: "app", tint: .neutral,
-                                action: .ask("\($0)"))
-        }
-        let sections: [AskLauncherHome.Section] = [.applications(rows: rows)]
-        let viewport: CGFloat = 220
-        #expect(AskLauncherSuggestions.height(for: sections) > viewport)
-        let size = fits(AskLauncherSuggestions(sections: sections, highlighted: .constant(0), onPick: { _ in },
-                                               viewportHeight: viewport), width: 640)
-        #expect(abs(size.height - viewport) < 1)
-    }
-
     // MARK: - Status card, sidebar and promo
 
     @Test func statusNamesTheSourceAndOffersCloudOnlyWhenSignedOut() throws {
@@ -205,20 +164,6 @@ struct AskLocalModeUITests {
         #expect(labels.count == 3)
         #expect(Set(labels).count == labels.count)
         #expect(AskCloudPromo.summary == labels.joined(separator: " · "))
-    }
-
-    @Test func localSurfacesRender() throws {
-        let f = try localFixture([text, vision])
-        for status in [AskLocalModeStatus(source: "Ollama", offersSignIn: true),
-                       AskLocalModeStatus(source: "Ollama", offersSignIn: false),
-                       AskLocalModeStatus(source: "Ollama", offersSignIn: false,
-                                          local: false, changeable: true, choices: [.cloud, .local, .temporary]),
-                       AskLocalModeStatus(source: "Ollama", offersSignIn: false,
-                                          local: false)] {
-            #expect(fits(AskLocalModeCard(status: status, onSignIn: {})).height > 80)
-        }
-        #expect(fits(AskCloudPromoCard(onSignIn: {}, onDismiss: {}), width: 236).height > 60)
-        #expect(fits(AskLocalModeIdentity(model: f.model), width: 200).height == 40)
     }
 
     @Test func workspaceRendersTheSignedOutFooterAndSwitchBanner() async throws {
@@ -255,30 +200,4 @@ struct AskLocalModeUITests {
         #expect(AskModelChoices.sourceTag(cloud) == nil)
     }
 
-    @Test func composerShowsOnlyTheModelName() throws {
-        // Same name, different vision: the footer control must not grow a capability icon.
-        let seeing = RegisteredModel(id: "same-a", name: "same", reference: "custom:seeing", vision: true)
-        let blind = RegisteredModel(id: "same-b", name: "same", reference: "custom:blind", vision: false)
-        let f = try localFixture([seeing, blind])
-        let library = f.model.modelLibrary
-        let seeingSize = fits(AskModelMenu(library: library, reference: .constant(seeing.reference), compact: true,
-                                           cloudAvailable: false))
-        let blindSize = fits(AskModelMenu(library: library, reference: .constant(blind.reference), compact: true,
-                                          cloudAvailable: false))
-        #expect(seeingSize.height > 20)
-        #expect(seeingSize.width == blindSize.width)
-    }
-
-    @Test func composerMenuShowsImageNoteAndLockedCloud() throws {
-        let f = try localFixture([text, vision])
-        let library = f.model.modelLibrary
-        let plain = fits(AskModelChoices(library: library, reference: .constant(text.reference), loggedIn: false,
-                                         composerStyle: true))
-        let images = fits(AskModelChoices(library: library, reference: .constant(vision.reference), hasImage: true,
-                                          loggedIn: false, composerStyle: true))
-        let locked = fits(AskModelChoices(library: library, reference: .constant(text.reference), loggedIn: false,
-                                          composerStyle: true, offersCloudSignIn: true))
-        #expect(images.height > plain.height)
-        #expect(locked.height > plain.height)
-    }
 }

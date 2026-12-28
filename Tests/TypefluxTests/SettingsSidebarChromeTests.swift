@@ -50,7 +50,6 @@ struct SettingsSidebarChromeTests {
                         let previousSettings = settingsOpened
                         try UI.button(L("sidebar.settingsAccessibility"), in: host).press()
                         #expect(settingsOpened == previousSettings + 1)
-                        try UI.snapshot(host, name: "chat-sign-in-\(style.rawValue)-\(Int(width))-\(compact)-\(appearance.rawValue)")
                     }
                 }
             }
@@ -198,7 +197,6 @@ struct SettingsSidebarChromeTests {
                 #expect(settingsButton.frame.maxY <= launcher.frame.minY)
                 try settingsButton.press()
                 #expect(selected == .settings)
-                try UI.snapshot(navigationHost, name: "settings-navigation-\(style.rawValue)-\(Int(width))")
                 if width < 1040 {
                     try UI.button(L("ask.sidebar.toggle"), in: host).press()
                     try await UI.wait { (window.childWindows ?? []).isEmpty }
@@ -276,7 +274,6 @@ struct SettingsSidebarChromeTests {
                     try UI.button(L("ask.sidebar.toggle"), in: host).press()
                     try await UI.wait { (window.childWindows ?? []).isEmpty }
                 }
-                try await capture(window, name: "settings-history-\(style.rawValue)-\(Int(size.width))-dark")
             }
             window.close()
             settings.appearanceMode = .light
@@ -290,23 +287,7 @@ struct SettingsSidebarChromeTests {
             let lightHost = try #require(lightWindow.contentView)
             try await UI.wait { UI.contains(L("history.keep.title"), in: lightHost) }
             #expect(lightWindow.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .aqua)
-            try await capture(lightWindow, name: "settings-history-\(style.rawValue)-720-light")
         }
-    }
-
-    private func capture(_ window: NSWindow, name: String) async throws {
-        guard let path = ProcessInfo.processInfo.environment["TYPEFLUX_SETTINGS_SNAPSHOTS"] else { return }
-        try FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true)
-        window.makeKeyAndOrderFront(nil)
-        window.displayIfNeeded()
-        try await Task.sleep(for: .milliseconds(250))
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-        process.arguments = ["-x", "-o", "-l", String(window.windowNumber),
-                             URL(fileURLWithPath: path).appendingPathComponent(name + ".png").path]
-        try process.run()
-        process.waitUntilExit()
-        #expect(process.terminationStatus == 0)
     }
 }
 

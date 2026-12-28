@@ -13,7 +13,7 @@ make test FILTER="LLMRouterTests/testCompleteRoutesToOpenAI"
 make test-plan SUITE="LLMRouterTests" # build/discover; no execution
 make coverage SUITE="LLMRouterTests"
 python3 scripts/test_groups.py --suite LLMRouterTests --suite RequestRetryTests
-python3 scripts/test_groups.py --filter 'OverlayTransitionRenderingTests/captionsRender' --skip-build
+python3 scripts/test_groups.py --filter 'OverlayTransitionTests/reopeningCaptions' --skip-build
 ```
 
 Each repeated suite or filter must match actual discovery. Filters are regexes
@@ -44,16 +44,15 @@ intent explicit; it cannot verify whether an agent actually announced the run.
 
 | Command | Selection |
 | --- | --- |
-| `make test-unit` | Tests without recognized UI, storage, process, network or timer markers |
-| `make test-integration` | Filesystem, SQLite, keychain, URLSession, process and timer fixtures |
-| `make test-ui` | Main actor, AppKit application/window/pasteboard and localization state |
+| `make test-unit` | Tests without recognized shared-state, storage, process, network or timer markers |
+| `make test-integration` | Main actor, shared localization and AppKit state, filesystem, SQLite, keychain, URLSession, process and timers |
 | `make test-benchmark` | Synthetic benchmarks; enables `TYPEFLUX_SEARCH_BENCH=1` |
 | `make test-screen-capture` | Real desktop capture; needs screen recording permission |
 | `make test-groups` | Build/audit discovery and list group sizes and suite assignments |
 | `make test-scripts` | Python script tests, without building Swift |
 
 These are explicit broad selections, not the default for an ordinary task.
-A change to one UI component should select its relevant suites, not all UI tests.
+Select suites by the behaviors they exercise.
 For script changes, select the relevant Python unittest modules rather than
 running unrelated Swift tests.
 
@@ -68,12 +67,10 @@ test target's compilation. No dependency closure is inferred from regexes.
 | --- | ---: | --- |
 | calculator | 2 | Recognition, evaluation, lexing and number/format suites |
 | scroll | 3 | Vertical/directional stitching with synthetic pages |
-| overlay | 4 | Overlay rendering, alpha reader and UI-state trait |
 | retry | 2 | Request retry and connection timeout suites |
 
 ```bash
 make test SUITE="AskCalculatorDetectionTests AskCalculatorLexerTests"
-make test PROFILE=overlay FILTER="captionsRenderIntermediateSizes"
 python3 scripts/test_groups.py --profile scroll --filter 'ScrollStitcherTests/testFramesJoin'
 python3 scripts/test_groups.py --suite LLMRouterTests --rebuild
 python3 scripts/test_groups.py --suite LLMRouterTests --swiftpm
@@ -112,7 +109,7 @@ not inferred. Actual discovery is audited: empty discovery, unsupported targets
 or IDs, and suites without source mappings fail. Counts are test methods;
 parameterized cases may execute more than once.
 
-## Parallel execution and UI efficiency
+## Parallel execution and shared state
 
 The runner uses sequential phases against one build directory:
 
@@ -127,7 +124,7 @@ recognition, lexing and numeric formatting. Calculator error messages and format
 labels read localization through production helpers, so their suites stay serial.
 Unknown suites default to serial. Review shared state in both fixtures and called production code when adding or
 changing a suite in `PARALLEL_SUITES`. Resource group names alone are not proof of
-isolation. UI markers always override the registry. Discovered method signatures
+isolation. Shared-state markers always override the registry. Discovered method signatures
 that disagree with the registered framework fall back to serial execution with
 both frameworks enabled, so a framework migration cannot silently drop tests.
 
@@ -146,45 +143,29 @@ Do not run simultaneous local SwiftPM/UI commands against the same `.build` or
 desktop. `.exclusiveUIState` protects only one process; different macOS CI runners
 have isolated desktops and may run resource groups concurrently.
 
-Overlay rendering checks read common packed alpha buffers directly instead of
-creating an `NSColor` for every alpha sample. Other layouts fall back to AppKit.
-Equivalent pixel fixtures cover padding, orientation, alpha placement,
-premultiplication, different color spaces and 16-bit/RGB fallback. RGB samples
-keep the existing AppKit color conversion: a bitmap color-space tag alone does
-not guarantee equivalence to `colorAt(...).usingColorSpace(.sRGB)`. Sampling
-positions and assertions remain intact. The caption transition test uses a 2x
-production motion duration instead of 4x and still requires actual intermediate
-frames in both directions; production timings are unchanged. A fixed processing
-frame brightness is computed once rather than on every poll.
-
 ## CI and performance work
 
-The existing `@autotest` trigger runs `unit`, `integration`, and `ui` as separate
-matrix jobs on separate macOS runners. `fail-fast: false` collects all group
-results. The iOS/shared-chat job runs alongside them. Synthetic benchmarks stay
-opt-in. Real screen capture is also opt-in. Each macOS job audits the complete
-discovered test inventory before selecting its group.
+The macOS job runs `unit` and `integration` on one runner on pull requests.
+Both groups execute even when the first reports a failure, and they can reuse
+the same verified build. A collaborator can also rerun the job with
+`@autotest`. The iOS and shared-chat job uses `@autotest`. Each macOS group
+audits the complete discovered inventory. Synthetic benchmarks stay opt-in.
 
-Real desktop capture uses `TYPEFLUX_REAL_SCREEN_CAPTURE_TESTS=1`, through
-`make test-screen-capture`. The test remains in the UI inventory, with its pixel
-assertions intact, but is disabled in ordinary runs. It requires screen recording
-access when explicitly selected. `CGPreflightScreenCaptureAccess()` can report
-access while ScreenCaptureKit rejects capture, so it does not decide whether
-ordinary unit tests should attempt real desktop capture.
-Run this entry on a machine with working screen recording access when changing
-capture behavior. Synthetic window-policy tests run in the normal UI group.
+Real desktop capture uses `TYPEFLUX_REAL_SCREEN_CAPTURE_TESTS=1` through
+`make test-screen-capture`. This integration test checks the pixels returned
+by the capture service and requires screen recording permission.
+`CGPreflightScreenCaptureAccess()` can report access while ScreenCaptureKit
+rejects capture. Synthetic capture-policy tests run in the integration group.
 
-Grouping shortens local feedback by selecting fewer tests and lets CI execute
-independent resource groups on separate machines. It does not reduce a cold
-Swift build: all tests still depend on the large application target. CI matrix
-jobs also compile independently, increasing total runner work. Compare measured
-execution times separately from cold compilation before splitting package
-targets or adding more workers.
+Grouping shortens local feedback by selecting fewer tests. A cold Swift build
+still compiles the application target. Compare measured execution times
+separately from cold compilation before splitting package targets or adding
+more workers.
 
 For further runtime optimization, start with the slow tests reported by the test
 runner. Replace unconditional waits with completion signals or bounded condition
 polling where behavior permits. Keep timeout/cancellation tests that exercise
-real deadlines, and run UI rendering and benchmarks in stable environments.
+real deadlines, and run benchmarks in stable environments.
 
 `ConnectionTestSupport.runWithTimeout` accepts a sleep function, following the
 existing `RequestRetry` test seam. Its timeout test triggers the timer immediately
@@ -192,7 +173,7 @@ and asserts the requested 30-second duration and cancellation of the operation.
 This removes a measured 30-second wait from each full run while retaining the
 production deadline. The default sleep still uses `Task.sleep`.
 
-## Local measurements
+## Historical measurements before removal of macOS visual tests
 
 On 2026-10-14, Swift 6.4 on an arm64 Mac with 16 GiB RAM discovered:
 
