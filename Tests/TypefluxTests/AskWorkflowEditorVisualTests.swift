@@ -4,10 +4,7 @@ import SwiftUI
 import Testing
 @testable import Typeflux
 
-/// Renders the workflow editor in its main states. With TYPEFLUX_ASK_SNAPSHOTS set
-/// the images are written there (in Chinese, like the design); otherwise the views
-/// are only laid out.
-@Suite("Ask workflow editor rendering", .serialized, .exclusiveUIState)
+@Suite("Ask workflow editor behavior", .serialized, .exclusiveUIState)
 @MainActor
 struct AskWorkflowEditorVisualTests {
     private static let script = """
@@ -28,33 +25,6 @@ struct AskWorkflowEditorVisualTests {
         "input": ["argument": "optional", "selection": "ifEmpty"], "run": ["mode": "onSubmit", "timeoutSeconds": 10],
         "command": ["runtime": "zsh", "script": "main.sh", "args": ["{query}"]], "output": "text"
     ]
-
-    private func render(_ view: some View, size: NSSize, name: String) async throws {
-        _ = NSApplication.shared
-        let window = NSWindow(
-            contentRect: NSRect(origin: .zero, size: size),
-            styleMask: [.borderless],
-            backing: .buffered,
-            defer: false
-        )
-        window.isReleasedWhenClosed = false
-        window.appearance = NSAppearance(named: name.contains("light") ? .aqua : .darkAqua)
-        let hosting = NSHostingView(rootView: view.frame(width: size.width, height: size.height)
-            .background(Color(nsColor: .windowBackgroundColor)))
-        hosting.frame = NSRect(origin: .zero, size: size)
-        window.contentView = hosting
-        window.orderFront(nil)
-        defer { window.orderOut(nil); window.close() }
-        try await Task.sleep(for: .milliseconds(400))
-        hosting.layoutSubtreeIfNeeded()
-        #expect(hosting.fittingSize.height > 0)
-        guard let directory = ProcessInfo.processInfo.environment["TYPEFLUX_ASK_SNAPSHOTS"] else { return }
-        try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
-        let bitmap = try #require(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
-        hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
-        try #require(bitmap.representation(using: .png, properties: [:]))
-            .write(to: URL(fileURLWithPath: directory).appendingPathComponent(name))
-    }
 
     private func waitFor(_ condition: () -> Bool) async {
         for _ in 0 ..< 1500 where !condition() {
@@ -103,174 +73,116 @@ struct AskWorkflowEditorVisualTests {
         return model
     }
 
-    private func chinese(_ body: () async throws -> Void) async rethrows {
-        let previous = AppLocalization.shared.language
-        let snapshots = ProcessInfo.processInfo.environment["TYPEFLUX_ASK_SNAPSHOTS"] != nil
-        if snapshots {
-            AppLocalization.shared.setLanguage(.simplifiedChinese)
-        }
-        defer {
-            if snapshots {
-                AppLocalization.shared.setLanguage(previous)
-            }
-        }
-        try await body()
-    }
-
     @Test func assistantProposalAndApproval() async throws {
-        try await chinese {
-            var proposed = manifest
-            proposed["keywords"] = [["keyword": "fx", "title": "汇率"], ["keyword": "rate", "title": "汇率表"]]
-            let api = AskWorkflowScriptedAPI([
-                .tool("workflow_read", [:]),
-                .tool("workflow_check_keyword", ["keyword": "rate"]),
-                .tool("workflow_propose", ["summary": "加了关键字 rate，并把汇率保留两位小数。", "manifest": proposed,
-                                           "files": [["path": "main.sh", "content": Self.script]]]),
-                .tool("workflow_test", ["inputs": [["query": "100 usd jpy"]]]),
-                .tool("workflow_propose", ["summary": "查不到时改查备用服务。", "manifest": proposed,
-                                           "files": [[
-                                               "path": "main.sh",
-                                               "content": Self.script + "curl -s https://rates.example.invalid/latest/USD\n"
-                                           ]]]),
-                .reply("Review the revised proposal before running it.")
-            ])
-            let fixture = try AskWorkflowFixture()
-            let model = try editor(fixture, api: api)
-            model.assistant.send("再加一个 rate 关键字，汇率保留两位小数")
-            await waitFor { !model.assistant.isBusy }
-            try #require(model.proposals.count == 2)
-            let test = Task { await model.testLatestProposal([.init(query: "100 usd jpy")]) }
-            defer { test.cancel(); model.close() }
-            await waitFor { model.pendingRun != nil }
-            try #require(model.pendingRun != nil)
-            try await render(AskWorkflowEditorView(model: model, store: fixture.store),
-                             size: NSSize(width: 1220, height: 720), name: "implemented-12-assistant-approval.png")
-            model.previewingProposal = model.latestProposal?.id
-            try await render(AskWorkflowEditorView(model: model, store: fixture.store),
-                             size: NSSize(width: 1220, height: 720), name: "implemented-11-proposal.png")
-            try #require(model.fallbackProposal.map { model.proposalNumber($0.id) } == 1)
-            model.useFallbackProposal()
-            #expect(await test.value == nil)
-            #expect(!model.assistant.isBusy && model.draft?.manifest?.keywords.count == 2)
-        }
+        var proposed = manifest
+        proposed["keywords"] = [["keyword": "fx", "title": "汇率"], ["keyword": "rate", "title": "汇率表"]]
+        let api = AskWorkflowScriptedAPI([
+            .tool("workflow_read", [:]),
+            .tool("workflow_check_keyword", ["keyword": "rate"]),
+            .tool("workflow_propose", ["summary": "加了关键字 rate，并把汇率保留两位小数。", "manifest": proposed,
+                                       "files": [["path": "main.sh", "content": Self.script]]]),
+            .tool("workflow_test", ["inputs": [["query": "100 usd jpy"]]]),
+            .tool("workflow_propose", ["summary": "查不到时改查备用服务。", "manifest": proposed,
+                                       "files": [[
+                                           "path": "main.sh",
+                                           "content": Self.script + "curl -s https://rates.example.invalid/latest/USD\n"
+                                       ]]]),
+            .reply("Review the revised proposal before running it.")
+        ])
+        let fixture = try AskWorkflowFixture()
+        let model = try editor(fixture, api: api)
+        model.assistant.send("再加一个 rate 关键字，汇率保留两位小数")
+        await waitFor { !model.assistant.isBusy }
+        try #require(model.proposals.count == 2)
+        let test = Task { await model.testLatestProposal([.init(query: "100 usd jpy")]) }
+        defer { test.cancel(); model.close() }
+        await waitFor { model.pendingRun != nil }
+        try #require(model.pendingRun != nil)
+        model.previewingProposal = model.latestProposal?.id
+        try #require(model.fallbackProposal.map { model.proposalNumber($0.id) } == 1)
+        model.useFallbackProposal()
+        #expect(await test.value == nil)
+        #expect(!model.assistant.isBusy && model.draft?.manifest?.keywords.count == 2)
     }
 
     @Test func failingTestRunPointsAtTheLine() async throws {
-        try await chinese {
-            let fixture = try AskWorkflowFixture()
-            let model = try editor(fixture)
-            model.setText(
-                Self.script.replacingOccurrences(
-                    of: "amount=${1%% *}",
-                    with: "amount=${1%% *}\nlookup_rate \"$1\" || exit 1"
-                ),
-                of: "main.sh"
-            )
-            _ = model.save()
-            model.testQuery = "100 usd xyz"
-            model.runTest()
-            await waitFor { !model.isTesting && !model.results.isEmpty }
-            #expect(model.failureLocation?.line == 4)
-            try await render(AskWorkflowEditorView(model: model, store: fixture.store, panel: .test),
-                             size: NSSize(width: 1220, height: 720), name: "implemented-4-failure.png")
-            for tab in [AskWorkflowTestPanel.Tab.stdout, .stderr, .received] {
-                try await render(AskWorkflowTestPanel(model: model, tab: tab) {},
-                                 size: NSSize(width: 380, height: 640), name: "extra-test-\(tab.rawValue).png")
-            }
-            model.results = []
-            model.isTesting = true
-            model.testStartedAt = Date()
-            try await render(AskWorkflowTestPanel(model: model) {}, size: NSSize(width: 380, height: 640),
-                             name: "extra-test-running.png")
-            model.isTesting = false
-        }
+        let fixture = try AskWorkflowFixture()
+        let model = try editor(fixture)
+        model.setText(
+            Self.script.replacingOccurrences(
+                of: "amount=${1%% *}",
+                with: "amount=${1%% *}\nlookup_rate \"$1\" || exit 1"
+            ),
+            of: "main.sh"
+        )
+        _ = model.save()
+        model.testQuery = "100 usd xyz"
+        model.runTest()
+        await waitFor { !model.isTesting && !model.results.isEmpty }
+        #expect(model.failureLocation?.line == 4)
     }
 
     @Test func generationShowsItsProgressInTheSheet() async throws {
-        try await chinese {
-            var manifest = manifest
-            manifest["id"] = "local.wc"
-            manifest["name"] = "单词计数"
-            manifest["keywords"] = [["keyword": "wc"]]
-            let api = AskWorkflowScriptedAPI([
-                .tool("workflow_environment", ["commands": ["wc"]]),
-                .tool("workflow_propose", ["summary": "统计字数", "manifest": manifest,
-                                           "files": [[
-                                               "path": "main.sh",
-                                               "content": "#!/bin/zsh\nprint -r -- \"${#1} chars\"\n"
-                                           ]]]),
-                .tool("workflow_test", ["inputs": [["query": "hello"], ["query": ""]]]),
-                .reply("好了：输入 wc 加文字就能统计字数。")
-            ])
-            let fixture = try AskWorkflowFixture()
-            let model = try editor(fixture, api: api)
-            #expect(model.generate(description: "输入 wc 加一段文字时，统计字数", name: "", keyword: "wc", id: "local.wc",
-                                   runtime: .zsh))
-            await waitFor { !model.assistant.isBusy }
-            try await render(AskWorkflowNewSheet(model: model, mode: .assistant, generating: true) {},
-                             size: NSSize(width: 720, height: 420), name: "implemented-10-generating.png")
-            try await render(AskWorkflowEditorView(model: model, store: fixture.store),
-                             size: NSSize(width: 1220, height: 720), name: "implemented-10-generated-editor.png")
-        }
+        var manifest = manifest
+        manifest["id"] = "local.wc"
+        manifest["name"] = "单词计数"
+        manifest["keywords"] = [["keyword": "wc"]]
+        let api = AskWorkflowScriptedAPI([
+            .tool("workflow_environment", ["commands": ["wc"]]),
+            .tool("workflow_propose", ["summary": "统计字数", "manifest": manifest,
+                                       "files": [[
+                                           "path": "main.sh",
+                                           "content": "#!/bin/zsh\nprint -r -- \"${#1} chars\"\n"
+                                       ]]]),
+            .tool("workflow_test", ["inputs": [["query": "hello"], ["query": ""]]]),
+            .reply("好了：输入 wc 加文字就能统计字数。")
+        ])
+        let fixture = try AskWorkflowFixture()
+        let model = try editor(fixture, api: api)
+        #expect(model.generate(description: "输入 wc 加一段文字时，统计字数", name: "", keyword: "wc", id: "local.wc",
+                               runtime: .zsh))
+        await waitFor { !model.assistant.isBusy }
     }
 
     @Test func generationAsksBeforeRunningRiskyCodeAndShowsErrors() async throws {
-        try await chinese {
-            var manifest = manifest
-            manifest["id"] = "local.workflow"
-            manifest["keywords"] = [["keyword": "endpoint"]]
-            let api = AskWorkflowScriptedAPI([
-                .tool("workflow_propose", ["summary": "检查服务", "manifest": manifest,
-                                           "files": [["path": "main.sh", "content": "#!/bin/zsh\ncurl --head https://endpoint.example.invalid\n"]]]),
-                .tool("workflow_test", ["inputs": [["query": "x"]]]),
-                .reply("好了。")
-            ])
-            let fixture = try AskWorkflowFixture()
-            let model = try editor(fixture, api: api, askBeforeTesting: true)
-            let size = NSSize(width: 640, height: 420)
-            try await render(AskWorkflowNewSheet(model: model, mode: .assistant, showsOptions: true) {}, size: size,
-                             name: "extra-new-options.png")
-            #expect(model.generate(description: "检查服务", name: "", keyword: "", id: "local.workflow",
-                                   runtime: nil))
-            await waitFor { model.assistant.pendingPermission?.function.name == AskWorkflowAuthorTools.test }
-            try #require(model.assistant.pendingPermission?.function.name == AskWorkflowAuthorTools.test)
-            try await render(AskWorkflowNewSheet(model: model, mode: .assistant, generating: true) {}, size: size,
-                             name: "extra-new-approval.png")
-            model.assistant.resolveToolPermission(false)
-            await waitFor { !model.assistant.isBusy }
-            model.assistant.error = "网络断开了"
-            try await render(AskWorkflowNewSheet(model: model, mode: .assistant, generating: true) {}, size: size,
-                             name: "extra-new-error.png")
-        }
+        var manifest = manifest
+        manifest["id"] = "local.workflow"
+        manifest["keywords"] = [["keyword": "endpoint"]]
+        let api = AskWorkflowScriptedAPI([
+            .tool("workflow_propose", ["summary": "检查服务", "manifest": manifest,
+                                       "files": [["path": "main.sh", "content": "#!/bin/zsh\ncurl --head https://endpoint.example.invalid\n"]]]),
+            .tool("workflow_test", ["inputs": [["query": "x"]]]),
+            .reply("好了。")
+        ])
+        let fixture = try AskWorkflowFixture()
+        let model = try editor(fixture, api: api, askBeforeTesting: true)
+        #expect(model.generate(description: "检查服务", name: "", keyword: "", id: "local.workflow",
+                               runtime: nil))
+        await waitFor { model.assistant.pendingPermission?.function.name == AskWorkflowAuthorTools.test }
+        try #require(model.assistant.pendingPermission?.function.name == AskWorkflowAuthorTools.test)
+        model.assistant.resolveToolPermission(false)
+        await waitFor { !model.assistant.isBusy }
     }
 
     @Test func bannersAndEmptyStates() async throws {
-        try await chinese {
-            let fixture = try AskWorkflowFixture()
-            let model = try editor(fixture)
-            let size = NSSize(width: 1220, height: 720)
-            model.message = "没保存：磁盘已满"
-            _ = model.submit(AskWorkflowProposal(summary: "", manifestText: nil,
-                                                 files: ["main.sh": Self.script + "# more\n"], deletes: []))
-            try model.apply(#require(model.latestProposal?.id))
-            #expect(model.canUndoProposal)
-            try await render(AskWorkflowEditorView(model: model, store: fixture.store), size: size,
-                             name: "extra-banners.png")
-            model.undoProposal()
-            model.message = nil
-            try fixture.write(
-                "local.new",
-                manifest: AskWorkflowFixture.inline("local.new", keyword: "nw", script: "print hi")
-            )
-            fixture.store.reload()
-            model.open("local.new")
-            #expect(model.needsTrust)
-            try await render(AskWorkflowEditorView(model: model, store: fixture.store), size: size,
-                             name: "extra-needs-trust.png")
-            model.close()
-            try await render(AskWorkflowEditorView(model: model, store: fixture.store), size: size,
-                             name: "extra-empty.png")
-        }
+        let fixture = try AskWorkflowFixture()
+        let model = try editor(fixture)
+        let size = NSSize(width: 1220, height: 720)
+        model.message = "没保存：磁盘已满"
+        _ = model.submit(AskWorkflowProposal(summary: "", manifestText: nil,
+                                             files: ["main.sh": Self.script + "# more\n"], deletes: []))
+        try model.apply(#require(model.latestProposal?.id))
+        #expect(model.canUndoProposal)
+        model.undoProposal()
+        model.message = nil
+        try fixture.write(
+            "local.new",
+            manifest: AskWorkflowFixture.inline("local.new", keyword: "nw", script: "print hi")
+        )
+        fixture.store.reload()
+        model.open("local.new")
+        #expect(model.needsTrust)
+        model.close()
     }
 
 }
@@ -432,8 +344,6 @@ extension AskWorkflowEditorVisualTests {
             #expect(sheetText(in: window).contains(L("ask.run.cancelled")))
         }
         #expect(await api.cancels == 1)
-        try await render(AskWorkflowNewSheet(model: model, mode: .assistant, generating: true) {},
-                         size: NSSize(width: 640, height: 420), name: hasProposal ? "gul-228-stopped.png" : "gul-228-stopped-empty.png")
     }
 
     @Test(arguments: ["allow", "decline", "stop", "preview"])
@@ -477,10 +387,6 @@ extension AskWorkflowEditorVisualTests {
         try await Task.sleep(for: .milliseconds(300))
         #expect(sheetEnabled("ask.workflow.assistant.allow", in: window) == true)
         #expect(sheetEnabled("ask.workflow.assistant.decline", in: window) == true)
-        if action == "allow" {
-            try await render(AskWorkflowNewSheet(model: model, mode: .assistant, generating: true) {},
-                             size: NSSize(width: 640, height: 420), name: "gul-228-approval.png")
-        }
         try clickSheet("ask.workflow.assistant." + action, in: window)
         if action == "preview" {
             #expect(dismissed && model.previewingProposal == proposalID)

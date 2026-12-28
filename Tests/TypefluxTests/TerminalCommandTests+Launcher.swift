@@ -510,7 +510,7 @@ extension TerminalCommandTests {
         process.emit(osc("133;D;0") + osc("133;B"))
         model.resumeLauncherTerminal(session.id)
         model.moveLauncherTerminal {}
-        #expect(tabbedWindow.panel != nil)
+        #expect(tabbedWindow.panel.isVisible && model.launcherTerminal == nil)
     }
 
     @Test(arguments: [true, false]) func `return modifiers choose window or external terminal`(inWindow: Bool) async throws {
