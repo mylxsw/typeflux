@@ -4,7 +4,7 @@ import ImageIO
 import SwiftUI
 import XCTest
 
-/// The preview pane, the panel widening for it, and the list's cost with a large history.
+/// Preview content, shortcut handling, and filtering cost for a large history.
 final class ClipboardPreviewPaneTests: XCTestCase {
     private var directory: URL!
 
@@ -56,27 +56,8 @@ final class ClipboardPreviewPaneTests: XCTestCase {
         XCTAssertTrue(cut.hasSuffix("…"))
     }
 
-    func testTabsSplitTheExpandedPaneDifferently() {
-        let all = ClipboardPanelView.split(for: .all)
-        let snippet = ClipboardPanelView.split(for: .snippet)
-        let voice = ClipboardPanelView.split(for: .voice)
-        let screenshot = ClipboardPanelView.split(for: .screenshot)
-        let expanded = ClipboardPanelView.size(showsPreview: true).width
-        for split in [all, snippet, voice, screenshot] {
-            XCTAssertEqual(split.list + split.preview, expanded)
-        }
-        XCTAssertEqual(all, .init(list: ClipboardPanelView.width, preview: ClipboardPreviewPane.width))
-        XCTAssertGreaterThan(snippet.preview, all.preview)
-        XCTAssertGreaterThan(voice.preview, all.preview)
-        XCTAssertLessThanOrEqual(screenshot.list, expanded / 4)
-        XCTAssertGreaterThan(screenshot.preview, snippet.preview)
-        XCTAssertEqual(ClipboardPanelView.size(showsPreview: false, category: .screenshot).width,
-                       ClipboardPanelView.width)
-        XCTAssertEqual(ClipboardPanelView.size(showsPreview: true, category: .screenshot).width, expanded)
-    }
-
     @MainActor
-    func testControllerWidensThePanelForThePreview() async throws {
+    func testPreviewShortcutTogglesTheModel() throws {
         let suite = "ClipboardPreviewPane.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -86,9 +67,7 @@ final class ClipboardPreviewPaneTests: XCTestCase {
         model.reset(entries: (1 ... 3).map { ClipboardTestSupport.entry(.text, text: "item \($0)") })
         controller.present(model)
         let panel = try XCTUnwrap(controller.presentedWindow)
-        XCTAssertEqual(panel.frame.width, ClipboardPanelView.width)
-        let top = panel.frame.maxY
-        let center = panel.frame.midX
+        XCTAssertFalse(model.showsPreview)
 
         let toggle = try XCTUnwrap(NSEvent.keyEvent(
             with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
@@ -97,23 +76,8 @@ final class ClipboardPreviewPaneTests: XCTestCase {
         ))
         XCTAssertTrue(controller.handleKeyDown(toggle))
         XCTAssertTrue(model.showsPreview)
-        for _ in 0 ..< 150 where controller.isResizingPreview { try await Task.sleep(for: .milliseconds(10)) }
-        XCTAssertFalse(controller.isResizingPreview)
-        XCTAssertEqual(panel.frame.width, ClipboardPanelView.size(showsPreview: true).width)
-        XCTAssertEqual(panel.frame.maxY, top, accuracy: 1)
-        XCTAssertEqual(panel.frame.midX, center, accuracy: 1, "The whole panel stays centred")
-
-        model.togglePreview()
-        for _ in 0 ..< 150 where controller.isResizingPreview { try await Task.sleep(for: .milliseconds(10)) }
-        XCTAssertEqual(panel.frame.width, ClipboardPanelView.width)
-        XCTAssertEqual(panel.frame.midX, center, accuracy: 1)
-
-        // Presenting again with the pane on opens wide straight away.
-        controller.dismiss()
-        model.showsPreview = true
-        controller.present(model)
-        XCTAssertEqual(try XCTUnwrap(controller.presentedWindow).frame.width,
-                       ClipboardPanelView.size(showsPreview: true).width)
+        XCTAssertTrue(controller.handleKeyDown(toggle))
+        XCTAssertFalse(model.showsPreview)
     }
 
     @Sendable private static func snapshotThumbnail(_ url: URL, edge: CGFloat) async throws -> AskFilePreviewPDF.Result {

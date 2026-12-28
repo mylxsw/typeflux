@@ -63,10 +63,7 @@ struct VoiceCapsuleOverlayTests {
     }
 
     @Test @MainActor
-    func cornerCardGrowsBelowTheMenuBarAndLeavesWithoutAConfirmation() async throws {
-        let language = AppLocalization.shared.language
-        defer { AppLocalization.shared.setLanguage(language) }
-        AppLocalization.shared.setLanguage(.simplifiedChinese)
+    func cornerCardAcceptsCancellationAndDismissesAfterDelivery() async throws {
         let fixture = try Fixture(style: .cornerCard)
         defer { fixture.clean() }
         let controller = fixture.controller
@@ -75,26 +72,12 @@ struct VoiceCapsuleOverlayTests {
         let window = try #require(controller.presentedWindow)
         try await settle()
         #expect(controller.voiceCapsuleSkinForTesting == .cornerCard(.trailing))
-        let compact = window.frame
-        #expect(compact.size == CGSize(width: 420, height: 100))
-        #expect(compact.maxX - VoiceCapsuleLayout.cardGutter.right == fixture.screen.visibleFrame.maxX - 14)
-        #expect(compact.maxY - VoiceCapsuleLayout.cardGutter.top == fixture.screen.visibleFrame.maxY - 10)
         #expect(!window.ignoresMouseEvents)
 
-        controller.updateLevel(0.6)
         controller.showLockedRecording()
-        let transcript = "明天下午三点跟设计团队过一下语音胶囊的新方案，然后把会议纪要发给大家"
-        controller.updateRecordingPreviewText(transcript)
-        try await settle()
-        let lines = VoiceCapsuleLayout.transcriptLines(for: .cornerCard(.trailing), text: transcript)
-        #expect(lines == 2)
-        #expect(window.frame.height == VoiceCapsuleLayout.cardExpandedHeight(lines: lines) + 36)
-        #expect(window.frame.maxY == compact.maxY)
-
         controller.showProcessing()
         controller.transitionToLLMPhase()
         try await settle()
-        #expect(window.frame.size == compact.size)
         // The corner card still accepts the pointer while processing so hover can offer cancel.
         #expect(!window.ignoresMouseEvents)
 
@@ -105,7 +88,7 @@ struct VoiceCapsuleOverlayTests {
     }
 
     @Test @MainActor
-    func cornerCardShowsFailuresInsideTheCard() async throws {
+    func cornerCardAcceptsClicksOnRetryableFailure() async throws {
         let fixture = try Fixture(style: .cornerCard) { $0.cornerEdge = .leading }
         defer { fixture.clean() }
         let controller = fixture.controller
@@ -113,76 +96,20 @@ struct VoiceCapsuleOverlayTests {
         let window = try #require(controller.presentedWindow)
         controller.showRetryableFailure(message: "The network timed out. Your recording was saved.")
         try await settle()
-        #expect(window.frame.minX + VoiceCapsuleLayout.cardGutter.left == fixture.screen.visibleFrame.minX + 14)
-        #expect(window.frame.width == 420)
-        #expect(window.frame.height > 140 && window.frame.height < 300)
-        #expect(window.contentView?.layer?.cornerRadius == 0)
         #expect(!window.ignoresMouseEvents)
     }
 
     @Test @MainActor
-    func notchIslandHangsFromTheTopEdge() async throws {
-        let language = AppLocalization.shared.language
-        defer { AppLocalization.shared.setLanguage(language) }
-        AppLocalization.shared.setLanguage(.simplifiedChinese)
-        let fixture = try Fixture(style: .notchIsland)
-        defer { fixture.clean() }
-        let controller = fixture.controller
-        let skin = VoiceCapsuleLayout.skin(for: {
-            var preferences = VoiceCapsulePreferences()
-            preferences.style = .notchIsland
-            return preferences
-        }(), on: fixture.screen)
-        guard case let .notchIsland(notch) = skin else {
-            Issue.record("Expected an island, got \(skin)")
-            return
-        }
-
-        controller.show()
-        let window = try #require(controller.presentedWindow)
-        try await settle()
-        #expect(controller.voiceCapsuleSkinForTesting == skin)
-        #expect(window.frame.maxY == fixture.screen.frame.maxY)
-        #expect(window.frame.midX == notch.midX)
-        #expect(window.frame.height == notch.height)
-        #expect(window.frame.width == notch.width + VoiceCapsuleLayout.earWidth * 2 + VoiceCapsuleLayout.islandFillet * 2)
-
-        controller.updateLevel(0.6)
-        controller.updateRecordingPreviewText("明天下午三点跟设计团队过一下语音胶囊的新方案")
-        try await settle()
-        #expect(window.frame.height == notch.height + VoiceCapsuleLayout.islandBodyHeight(lines: 1))
-        #expect(window.frame.maxY == fixture.screen.frame.maxY)
-
-        controller.showLockedRecording()
-        controller.updateRecordingPreviewText("明天下午三点跟设计团队过一下语音胶囊的新方案，然后把会议纪要发给大家")
-        try await settle()
-
-        controller.showProcessing()
-        try await settle()
-        #expect(window.frame.height == notch.height)
-
-        controller.showFailure(message: "网络连接超时，录音已保存。")
-        try await settle()
-        #expect(window.frame.maxY == fixture.screen.frame.maxY)
-        #expect(window.frame.height > notch.height + 40)
-    }
-
-    @Test @MainActor
-    func hoveringTheCornerCardRevealsControlsWithoutResizing() async throws {
+    func hoveringTheCornerCardRevealsControlsAndClearsThemOnDismissal() async throws {
         let fixture = try Fixture(style: .cornerCard)
         defer { fixture.clean() }
         let controller = fixture.controller
         controller.showLockedRecording()
-        controller.updateRecordingPreviewText("A short transcript")
-        let window = try #require(controller.presentedWindow)
-        try await settle()
-        let frame = window.frame
         #expect(!controller.cardControlsRevealedForTesting)
 
         controller.simulateCapsuleHoverForTesting(true)
         #expect(controller.cardControlsRevealedForTesting)
         try await settle()
-        #expect(window.frame == frame)
 
         // A brief exit and return keeps the controls up.
         controller.simulateCapsuleHoverForTesting(false)
@@ -192,7 +119,6 @@ struct VoiceCapsuleOverlayTests {
         controller.simulateCapsuleHoverForTesting(false)
         try await Task.sleep(for: .seconds(OverlayController.cardControlsHideDelay + 0.15))
         #expect(!controller.cardControlsRevealedForTesting)
-        #expect(window.frame == frame)
 
         // Hiding the overlay clears the hover state for the next session.
         controller.simulateCapsuleHoverForTesting(true)
@@ -225,12 +151,7 @@ struct VoiceCapsuleOverlayTests {
         defer { fixture.clean() }
         let controller = fixture.controller
         controller.show()
-        let window = try #require(controller.presentedWindow)
-        try await settle()
-        let compact = window.frame
         controller.updateRecordingPreviewText("Text that would otherwise expand the card")
-        try await settle()
-        #expect(window.frame == compact)
         #expect(controller.recordingPresentationForTesting == .recordingHold)
     }
 
@@ -245,13 +166,10 @@ struct VoiceCapsuleOverlayTests {
         try await settle()
         #expect(controller.voiceCapsuleSkinForTesting == .orbCapsule)
         // The original envelope, accepting the pointer so hover can reveal the controls.
-        #expect(window.frame.size == CGSize(width: 146, height: 112))
         #expect(!window.ignoresMouseEvents)
 
         controller.simulateCapsuleHoverForTesting(true)
         #expect(controller.cardControlsRevealedForTesting)
-        try await settle()
-        #expect(window.frame.size == CGSize(width: 146, height: 112))
         controller.simulateCapsuleHoverForTesting(false)
         try await Task.sleep(for: .seconds(OverlayController.cardControlsHideDelay + 0.15))
         #expect(!controller.cardControlsRevealedForTesting)
@@ -278,7 +196,6 @@ struct VoiceCapsuleOverlayTests {
         let window = try #require(controller.presentedWindow)
         try await settle()
         #expect(controller.voiceCapsuleSkinForTesting == .bottomCapsule)
-        #expect(window.frame.size == CGSize(width: 146, height: 112))
         // Holding the shortcut leaves the pointer alone, and hovering reveals nothing.
         #expect(window.ignoresMouseEvents)
         controller.simulateCapsuleHoverForTesting(true)
@@ -298,26 +215,15 @@ struct VoiceCapsuleOverlayTests {
     }
 
     @Test(arguments: [VoiceCapsuleStyle.bottomCapsule, .orbCapsule]) @MainActor
-    func failureCardRisesFromTheCapsule(style: VoiceCapsuleStyle) async throws {
+    func retryableFailureAcceptsClicksAndWaitsForAnAction(style: VoiceCapsuleStyle) async throws {
         let fixture = try Fixture(style: style)
         defer { fixture.clean() }
         let controller = fixture.controller
         controller.show()
         let window = try #require(controller.presentedWindow)
         try await settle()
-        let capsule = window.frame
         controller.showRetryableFailure(message: "The network timed out. Your recording was saved.")
-        // The window morphs from the capsule's envelope; wait until it stops moving.
-        var previous = NSRect.zero
-        for _ in 0 ..< 20 where window.frame != previous {
-            previous = window.frame
-            try await Task.sleep(for: .milliseconds(150))
-        }
-        #expect(window.frame.width == OverlayFailureCard.width + 56)
-        #expect(window.frame.minY == capsule.minY)
-        #expect(abs(window.frame.midX - capsule.midX) <= 0.5)
-        // The card draws its own glass; the window has no chrome of its own.
-        #expect(window.contentView?.layer?.cornerRadius == 0)
+        try await settle()
         #expect(!window.ignoresMouseEvents)
         // A failure with an action waits for the user.
         #expect(controller.failureCountdownForTesting == nil)

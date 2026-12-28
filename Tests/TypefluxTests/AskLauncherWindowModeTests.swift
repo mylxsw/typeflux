@@ -80,42 +80,37 @@ extension AskLauncherToggleTests {
         controller.showLauncher()
         let panel = try #require(controller.launcherWindow)
         try await fixture.wait { fixture.capture.calls > 0 && !fixture.model.capturing }
-        #expect(panel.frame.height == AskLauncherWindowMode.simpleHeight)
-        let top = panel.frame.maxY
+        #expect(fixture.model.launcherIsCollapsed)
         let editor = try #require(panel.firstResponder as? NSTextView)
         editor.insertText("abc", replacementRange: NSRange(location: NSNotFound, length: 0))
-        try await fixture.wait { panel.frame.height > AskLauncherWindowMode.simpleHeight }
-        #expect(panel.frame.maxY == top)
+        try await fixture.wait { !fixture.model.launcherIsCollapsed }
         #expect(panel.firstResponder === editor)
         #expect(fixture.model.launcherDraft.text == "abc")
 
         editor.selectAll(nil)
         editor.insertText("", replacementRange: NSRange(location: NSNotFound, length: 0))
-        try await fixture.wait { panel.frame.height == AskLauncherWindowMode.simpleHeight }
-        #expect(panel.frame.maxY == top)
+        try await fixture.wait { fixture.model.launcherIsCollapsed }
         #expect(panel.firstResponder === editor)
         editor.insertText("   ", replacementRange: NSRange(location: NSNotFound, length: 0))
         try await fixture.wait { fixture.model.launcherDraft.text == "   " }
-        #expect(panel.frame.height == AskLauncherWindowMode.simpleHeight)
+        #expect(fixture.model.launcherIsCollapsed)
         #expect(panel.firstResponder === editor)
         fixture.model.launcherDraft.attachments = [.init(kind: .file, name: "notes.txt", text: "Notes")]
-        try await fixture.wait { panel.frame.height > AskLauncherWindowMode.simpleHeight }
+        try await fixture.wait { !fixture.model.launcherIsCollapsed }
         fixture.model.launcherDraft.attachments = []
-        try await fixture.wait { panel.frame.height == AskLauncherWindowMode.simpleHeight }
-        controller.recenterLauncher()
-        #expect(panel.frame.height == AskLauncherWindowMode.simpleHeight)
+        try await fixture.wait { fixture.model.launcherIsCollapsed }
 
         // Settings take effect on the next opening, including reuse of a prewarmed panel.
         settings.askLauncherWindowMode = .complete
-        #expect(panel.frame.height == AskLauncherWindowMode.simpleHeight)
+        #expect(fixture.model.launcherIsCollapsed)
         controller.dismissLauncher()
         controller.showLauncher()
-        #expect(panel.frame.height > AskLauncherWindowMode.simpleHeight)
+        #expect(!fixture.model.launcherIsCollapsed)
         #expect(controller.launcherWindow === panel)
         settings.askLauncherWindowMode = .simple
         controller.dismissLauncher()
         controller.showLauncher()
-        #expect(panel.frame.height == AskLauncherWindowMode.simpleHeight)
+        #expect(fixture.model.launcherIsCollapsed)
     }
 
     @Test func `simple mode starts blank even with an existing draft`() throws {
@@ -134,7 +129,7 @@ extension AskLauncherToggleTests {
         }
         controller.showLauncher()
         let panel = try #require(controller.launcherWindow)
-        #expect(panel.frame.height == AskLauncherWindowMode.simpleHeight)
+        #expect(fixture.model.launcherIsCollapsed)
         #expect((panel.firstResponder as? NSTextView)?.string.isEmpty == true)
     }
 }

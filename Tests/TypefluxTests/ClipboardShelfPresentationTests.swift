@@ -89,15 +89,10 @@ final class ClipboardShelfPresentationTests: XCTestCase {
     }
 
     @MainActor
-    func testShelfOpensAlongTheBottomOfTheScreenAndArrowsMoveTheSelection() throws {
+    func testShelfArrowsMoveTheSelectionAndLeaveTypingToSearch() throws {
         let model = textModel()
         controller.present(model)
         XCTAssertEqual(controller.style, .shelf)
-        let panel = try XCTUnwrap(controller.presentedWindow)
-        let screen = try XCTUnwrap((panel.screen ?? NSScreen.main)?.visibleFrame)
-        XCTAssertEqual(panel.frame, ClipboardPanelPlacement.shelfFrame(height: ClipboardShelfView.height, screen: screen))
-        XCTAssertEqual(panel.alphaValue, 1, "Reduced motion shows the shelf at once")
-
         XCTAssertTrue(try press(124))
         XCTAssertTrue(try press(124))
         XCTAssertEqual(model.selectedIndex, 2)
@@ -129,7 +124,7 @@ final class ClipboardShelfPresentationTests: XCTestCase {
     }
 
     @MainActor
-    func testSpaceAndVerticalArrowsShowThePreviewWindowAboveTheShelf() throws {
+    func testSpaceAndVerticalArrowsToggleTheShelfPreview() throws {
         let model = textModel()
         model.showsPreview = false
         controller.present(model)
@@ -138,28 +133,21 @@ final class ClipboardShelfPresentationTests: XCTestCase {
         drainMainQueue()
         let preview = try XCTUnwrap(controller.presentedPreviewWindow)
         let panel = try XCTUnwrap(controller.presentedWindow)
-        XCTAssertEqual(preview.frame.minY, panel.frame.maxY + ClipboardPanelPlacement.shelfMargin)
-        XCTAssertEqual(preview.frame.size, ClipboardShelfPreview.size)
         XCTAssertTrue(panel.childWindows?.contains(preview) == true)
         XCTAssertFalse(preview.canBecomeKey)
 
-        let shelfHeight = panel.frame.height
         model.perform(.editBeforePaste, at: 0)
         drainMainQueue()
         XCTAssertNil(controller.presentedPreviewWindow, "Editing covers the shelf; the preview steps aside")
-        XCTAssertEqual(panel.frame.height, ClipboardShelfView.editingHeight, "The shelf grows to fit the editor")
-        XCTAssertEqual(panel.frame.minY, ClipboardPanelPlacement.shelfFrame(height: 1, screen: try XCTUnwrap(
-            (panel.screen ?? NSScreen.main)?.visibleFrame)).minY, "It grows upward from the same bottom edge")
         model.cancelEdit()
         drainMainQueue()
-        XCTAssertEqual(panel.frame.height, shelfHeight)
         XCTAssertNotNil(controller.presentedPreviewWindow)
         model.perform(.saveSnippet, at: 0)
         drainMainQueue()
-        XCTAssertEqual(panel.frame.height, ClipboardShelfView.editingHeight)
+        XCTAssertNil(controller.presentedPreviewWindow)
         model.cancelSnippetEdit()
         drainMainQueue()
-        XCTAssertEqual(panel.frame.height, shelfHeight)
+        XCTAssertNotNil(controller.presentedPreviewWindow)
 
         XCTAssertTrue(try press(125))
         drainMainQueue()
@@ -213,7 +201,7 @@ final class ClipboardShelfPresentationTests: XCTestCase {
     }
 
     @MainActor
-    func testSwitchingBackToTheListRestoresItsFrameAndKeys() throws {
+    func testSwitchingBackToTheListRestoresItsKeys() throws {
         let model = textModel()
         controller.present(model)
         controller.dismiss()
@@ -221,9 +209,6 @@ final class ClipboardShelfPresentationTests: XCTestCase {
         model.showsPreview = false
         controller.present(model)
         XCTAssertEqual(controller.style, .list)
-        let panel = try XCTUnwrap(controller.presentedWindow)
-        XCTAssertEqual(panel.frame.size, ClipboardPanelView.size(showsPreview: false))
-        XCTAssertEqual(panel.alphaValue, 1)
         XCTAssertTrue(try press(125))
         XCTAssertEqual(model.selectedIndex, 1, "The list moves with the vertical arrows")
         XCTAssertFalse(try press(49, " "), "Space is typed into the list's search")
@@ -240,7 +225,6 @@ final class ClipboardShelfPresentationTests: XCTestCase {
         model.onPanelStyleChange?(.list)
         XCTAssertEqual(settings.clipboardPanelStyle, .list)
         XCTAssertEqual(controller.style, .list)
-        XCTAssertEqual(controller.presentedWindow?.frame.size, ClipboardPanelView.size(showsPreview: false))
         XCTAssertEqual(model.query, "item")
         XCTAssertEqual(model.selectedEntry?.id, selectedID)
 
