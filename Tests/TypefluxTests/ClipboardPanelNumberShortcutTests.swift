@@ -113,7 +113,7 @@ final class ClipboardPanelNumberShortcutTests: XCTestCase {
         for appearance in [AppearanceMode.light, .dark] {
             settings.appearanceMode = appearance
             controller.present(model)
-            let panel = try window()
+            let panel = try XCTUnwrap(controller.presentedWindow)
             try await Task.sleep(for: .milliseconds(80))
             let content = try XCTUnwrap(panel.contentView)
             let observer = try XCTUnwrap(monitor(in: content))
@@ -123,7 +123,11 @@ final class ClipboardPanelNumberShortcutTests: XCTestCase {
                 XCTAssertEqual(observer.showing, showing)
             }
             observer.update(modifiers: .command, isKeyWindow: true)
+            XCTAssertTrue(observer.showing)
             controller.dismiss()
+            for _ in 0..<20 where observer.showing {
+                try await Task.sleep(for: .milliseconds(10))
+            }
             XCTAssertFalse(observer.showing)
         }
     }
