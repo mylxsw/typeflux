@@ -1,5 +1,4 @@
-import AppKit
-import SwiftUI
+import Foundation
 @testable import Typeflux
 import XCTest
 
@@ -98,41 +97,5 @@ final class AskMemoryNotesSettingsTests: XCTestCase {
         XCTAssertFalse(forgotten.isError)
         XCTAssertEqual(forgotten.content, "Forgot note \(note.id).")
         XCTAssertTrue(AskMemoryNoteStore(fileURL: file).list(owner: "a").isEmpty)
-    }
-
-    /// Opt-in screenshot using the production settings view and a failed file write.
-    func testRenderRemovalFailure() async throws {
-        guard let directory = ProcessInfo.processInfo.environment["TYPEFLUX_MEMORY_NOTES_SNAPSHOTS"] else {
-            throw XCTSkip("Set TYPEFLUX_MEMORY_NOTES_SNAPSHOTS to render the memory settings error")
-        }
-        let destination = URL(fileURLWithPath: directory)
-        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
-        let storage = FailingMemoryNoteFileStorage()
-        let store = AskMemoryNoteStore(fileURL: root.appendingPathComponent("notes.json"), storage: storage)
-        let note = try store.add("Prefers concise answers and metric units", owner: "a")
-        let model = AskMemoryNotesSettingsModel()
-        let settings = SettingsStore(defaults: UserDefaults(suiteName: "ask-notes-render-\(UUID().uuidString)")!)
-        let view = AskToolsSettingsView(settings: settings, notes: store, owner: { "a" }, memoryNotes: model, pane: .memory)
-        _ = NSApplication.shared
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 300), styleMask: [.borderless], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.appearance = NSAppearance(named: .aqua)
-        let hosting = NSHostingView(rootView: view.padding(24).frame(width: 640, height: 300, alignment: .topLeading)
-            .background(ModelVisualStyle.canvas))
-        window.contentView = hosting
-        window.orderFront(nil)
-        defer { window.close() }
-        try await Task.sleep(for: .milliseconds(200))
-        storage.failure = .replace
-        model.remove(note, from: store, owner: "a")
-        try await Task.sleep(for: .milliseconds(200))
-        XCTAssertEqual(model.notes, [note])
-        XCTAssertEqual(model.error, FailingMemoryNoteFileStorage.Failure.replace.localizedDescription)
-        hosting.layoutSubtreeIfNeeded()
-        let bitmap = try XCTUnwrap(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
-        hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
-        let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
-        try png.write(to: destination.appendingPathComponent("memory-note-removal-error.png"))
-        XCTAssertGreaterThan(png.count, 4000)
     }
 }

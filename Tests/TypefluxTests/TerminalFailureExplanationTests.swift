@@ -160,41 +160,11 @@ struct TerminalFailureExplanationTests {
         let writes = process.writes
         model.select(-1)
         #expect(model.canTabToExplanation)
-        try await renderPreview(model, session: session)
         #expect(model.complete() && model.text == "pwd")
         model.fill("")
         #expect(model.fillExplanation())
         #expect(model.text == "pwd" && process.writes == writes && session.blocks.count == 1)
         model.clear()
         #expect(!model.fillExplanation())
-    }
-
-    private func renderPreview(_ model: TerminalLauncherModel, session: TerminalSession) async throws {
-        guard let path = ProcessInfo.processInfo.environment["TYPEFLUX_TERMINAL_AI_PREVIEWS"] else { return }
-        let previousLanguage = AppLocalization.shared.language
-        AppLocalization.shared.setLanguage(.english)
-        defer { AppLocalization.shared.setLanguage(previousLanguage) }
-        for scheme in [ColorScheme.light, .dark] {
-            let view = TerminalLauncherView(model: model, session: session, sessions: [session],
-                                            select: { _ in }, new: {}, close: {}, move: {}, back: {},
-                                            insert: { _ in }, commands: { [] }, error: { _ in })
-                .frame(width: 660, height: 260)
-                .background(Color(nsColor: .windowBackgroundColor)).environment(\.colorScheme, scheme)
-            let host = NSHostingView(rootView: view)
-            host.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
-            host.frame = CGRect(x: 0, y: 0, width: 660, height: 260)
-            let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
-            window.isReleasedWhenClosed = false
-            window.contentView = host
-            window.orderFront(nil)
-            defer { window.orderOut(nil); window.close() }
-            try await Task.sleep(for: .milliseconds(150))
-            host.layoutSubtreeIfNeeded()
-            let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-            host.cacheDisplay(in: host.bounds, to: bitmap)
-            let data = try #require(bitmap.representation(using: .png, properties: [:]))
-            let name = scheme == .dark ? "dark.png" : "light.png"
-            try data.write(to: URL(fileURLWithPath: path).appendingPathComponent(name))
-        }
     }
 }

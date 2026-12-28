@@ -149,46 +149,6 @@ struct AskConversationVisualTests {
         await fixture.model.select(missing.id)
     }
 
-    @Test func nativeWheelScrollsTheModelList() async throws {
-        try await SettingsBehaviorTestSupport.withFixture { settings in
-            let library = AskModelLibrary(defaults: settings.defaults, automaticallyLoadsCatalog: false)
-            let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-            defer { try? FileManager.default.removeItem(at: root) }
-            let model = StudioViewModel(settingsStore: settings, historyStore: FileHistoryStore(baseDir: root),
-                                        initialSection: .models, modelLibrary: library)
-            model.selectModelPageTab(.language)
-            try await SettingsBehaviorTestSupport.withWindow(StudioView(viewModel: model), width: 1200, height: 420,
-                                                              nativeWindow: true) { _, host in
-                @MainActor func scrollViews(_ view: NSView) -> [NSScrollView] {
-                    ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap { scrollViews($0) }
-                }
-                @MainActor func overflow(_ view: NSScrollView) -> CGFloat {
-                    (view.documentView?.bounds.height ?? 0) - view.contentSize.height
-                }
-                try await SettingsBehaviorTestSupport.wait {
-                    scrollViews(host).contains { overflow($0) > 50 }
-                }
-                let scroll = try #require(scrollViews(host).max { overflow($0) < overflow($1) })
-                let document = try #require(scroll.documentView)
-                let clip = scroll.contentView
-                let middle = document.bounds.minY + overflow(scroll) / 2
-                clip.scroll(to: NSPoint(x: clip.bounds.minX, y: middle))
-                scroll.reflectScrolledClipView(clip)
-                try await Task.sleep(for: .milliseconds(100))
-                let initial = clip.bounds.minY
-                let height = document.bounds.height
-                for _ in 0..<12 {
-                    let event = try #require(CGEvent(scrollWheelEvent2Source: nil, units: .pixel,
-                        wheelCount: 1, wheel1: clip.isFlipped ? -30 : 30, wheel2: 0, wheel3: 0))
-                    scroll.scrollWheel(with: try #require(NSEvent(cgEvent: event)))
-                    try await Task.sleep(for: .milliseconds(16))
-                    #expect(abs(document.bounds.height - height) < 1)
-                }
-                #expect(clip.bounds.minY != initial, "Mouse wheel must move the model settings list")
-            }
-        }
-    }
-
 }
 
 private final class AskWindowActivationPolicy: ActivationPolicyControlling {

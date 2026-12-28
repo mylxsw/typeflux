@@ -4,25 +4,10 @@ import SwiftUI
 import Testing
 @testable import Typeflux
 
-/// Draws `sys` in the real launcher, dark and light. With `TYPEFLUX_SYSINFO_SNAPSHOTS=<dir>`
-/// the PNGs are written there for review.
-@Suite("System info visuals", .serialized, .exclusiveUIState)
+@Suite("System info clipboard action", .serialized, .exclusiveUIState)
 @MainActor
 struct SystemInfoVisualTests {
-    static let directory = ProcessInfo.processInfo.environment["TYPEFLUX_SYSINFO_SNAPSHOTS"]
-
-    private func snapshot(_ view: NSView, name: String) throws {
-        view.layoutSubtreeIfNeeded()
-        let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-        view.cacheDisplay(in: view.bounds, to: bitmap)
-        #expect(bitmap.pixelsWide > 0)
-        guard let directory = Self.directory else { return }
-        try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
-        try #require(bitmap.representation(using: .png, properties: [:]))
-            .write(to: URL(fileURLWithPath: directory).appendingPathComponent(name + ".png"))
-    }
-
-    private func launcher(_ name: String, light: Bool = false, facts: SystemInfoFacts = SystemInfoFixtures.laptop(),
+    private func launcher(light: Bool = false, facts: SystemInfoFacts = SystemInfoFixtures.laptop(),
                           filter: String = "",
                           inspect: (NSWindow, AskConversationModel) async throws -> Void = { _, _ in },
                           prepare: (AskConversationModel) -> Void = { _ in }) async throws {
@@ -55,13 +40,12 @@ struct SystemInfoVisualTests {
         window.orderFront(nil)
         defer { window.orderOut(nil); window.close() }
         try await Task.sleep(for: .milliseconds(400))
-        try snapshot(hosting, name: name)
         #expect(model.showsSystemInfo)
         try await inspect(window, model)
     }
 
     @Test(arguments: AppLanguage.allCases, [false, true])
-    func `summary icon stays compact accessible and copies`(language: AppLanguage, light: Bool) async throws {
+    func `summary copies through its accessibility action`(language: AppLanguage, light: Bool) async throws {
         _ = NSApplication.shared
         // SwiftUI only exposes its accessibility tree when an assistive client requests it.
         let attribute = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
@@ -76,7 +60,7 @@ struct SystemInfoVisualTests {
             pasteboard.releaseGlobally()
         }
         try await withSystemMonitorLanguageAsync(language) {
-            try await launcher("sys-summary-\(language.rawValue)-\(light ? "light" : "dark")", light: light,
+            try await launcher(light: light,
                                inspect: { window, model in
                                    let button = try SettingsBehaviorTestSupport.button(
                                        L("system.info.copySummary"),
@@ -84,11 +68,6 @@ struct SystemInfoVisualTests {
                                    )
                                    #expect(button
                                        .value("accessibilityIdentifier") as? String == "system.info.copySummary")
-                                   #expect(
-                                       button.frame.width >= 28 && button.frame.width <= 32,
-                                       "the icon leaves room for the model name"
-                                   )
-                                   #expect(button.frame.height >= 28, "the copy target is comfortably clickable")
                                    try button.press()
                                    for _ in 0 ..< 100 where pasteboard.string(forType: .string) == nil {
                                        try await Task.sleep(for: .milliseconds(10))

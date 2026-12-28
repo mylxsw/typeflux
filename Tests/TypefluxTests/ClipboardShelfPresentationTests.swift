@@ -3,8 +3,7 @@ import AppKit
 import SwiftUI
 import XCTest
 
-/// Renders the shelf with every entry kind and state, and drives the controller in shelf style.
-/// Snapshots are written when `TYPEFLUX_CLIPBOARD_SNAPSHOT_DIR` is set.
+/// Clipboard shelf actions and keyboard routing across entry types.
 final class ClipboardShelfPresentationTests: XCTestCase {
     private var directory: URL!
     private var suite: String!
