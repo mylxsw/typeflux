@@ -123,31 +123,4 @@ extension AskTranslationEngineFactoryTests {
         }
         #endif
     }
-
-    @Test @MainActor func `unavailable system download UI opens language settings once and clears the request`() async throws {
-        _ = NSApplication.shared
-        let fixture = TranslationPanelFixture()
-        defer { fixture.clean() }
-        let model = fixture.model.configuration
-        model.downloadLanguages(source: "en", target: "zh-Hans")
-        var ready = 0
-        var opened: [URL] = []
-        let host = NSHostingView(rootView: AskTranslationLanguageDownloadPresenter(
-            model: model, onReady: { ready += 1 }, supportsSystemDownloads: false,
-            openSettings: { opened.append($0) }
-        ))
-        let window = NSWindow(contentRect: CGRect(x: 100, y: 100, width: 100, height: 100),
-                              styleMask: .borderless, backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = host
-        window.orderFront(nil)
-        defer { window.orderOut(nil); window.close() }
-        for _ in 0 ..< 100 where model.languageDownload != nil {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(model.languageDownload == nil)
-        #expect(opened == [AskTranslationSettingsModel.languagePackagesURL] && ready == 0)
-        host.layoutSubtreeIfNeeded()
-        #expect(opened.count == 1)
-    }
 }

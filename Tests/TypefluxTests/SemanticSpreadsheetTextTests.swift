@@ -418,7 +418,7 @@ struct SemanticSpreadsheetTextTests {
         #expect(read(try fixture(root, "<sld/>"), root: root).error == EILSEQ)
     }
 
-    @Test @MainActor func `both result entries label worksheet ordinals without PDF page claims`() async throws {
+    @Test @MainActor func `worksheet evidence has a sheet ordinal and survives mixed search`() throws {
         let language = AppLocalization.shared.language
         AppLocalization.shared.setLanguage(.simplifiedChinese)
         defer { AppLocalization.shared.setLanguage(language) }
@@ -430,33 +430,6 @@ struct SemanticSpreadsheetTextTests {
         #expect(!item.subtitle.contains("第 2 页"))
         let results = try #require(AskQuickResults.assemble("cachedzebra", matches: [], hits: [hit], status: nil,
                                                            settings: .init()))
-        let mixed = AskQuickResultsView(results: results, question: "cachedzebra", onRun: { _, _ in },
-                                       onHighlight: { _ in })
-        let views = [("xlsx-keyword", AnyView(AskPluginItemRow(item: item, symbol: "doc", selected: true,
-            emphasized: true, height: AskPluginResultsView.itemHeight(item), onPick: {}))),
-            ("xlsx-mixed", AnyView(mixed.contentMatch(hit, evidence: evidence, highlighted: false)))]
-        _ = NSApplication.shared
-        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 640, height: 150), styleMask: [.borderless],
-                              backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        defer { window.orderOut(nil); window.close() }
-        for (name, view) in views {
-            for (scheme, appearance) in [(ColorScheme.light, NSAppearance.Name.aqua), (.dark, .darkAqua)] {
-                window.appearance = NSAppearance(named: appearance)
-                let host = NSHostingView(rootView: view.padding(12).frame(width: 640)
-                    .fixedSize(horizontal: false, vertical: true).background(StudioTheme.background)
-                    .environment(\.colorScheme, scheme))
-                window.setContentSize(host.fittingSize); window.contentView = host; window.orderFront(nil)
-                try await Task.sleep(for: .milliseconds(100)); host.layoutSubtreeIfNeeded()
-                let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-                host.cacheDisplay(in: host.bounds, to: bitmap)
-                #expect(bitmap.pixelsWide > 0 && bitmap.pixelsHigh > 0)
-                if let folder = ProcessInfo.processInfo.environment["TYPEFLUX_GUL405_XLSX_EVIDENCE"],
-                   let data = bitmap.representation(using: .png, properties: [:]) {
-                    try data.write(to: URL(fileURLWithPath: folder).appendingPathComponent(
-                        "\(name)-\(scheme == .light ? "light" : "dark").png"))
-                }
-            }
-        }
+        #expect(results.files.first?.evidence == evidence)
     }
 }

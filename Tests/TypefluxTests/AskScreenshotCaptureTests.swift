@@ -25,7 +25,7 @@ struct AskScreenshotCaptureTests {
         #expect(shot.displayId == 3 && shot.width == 160 && shot.height == 90)
         #expect(shot.dataURL.hasPrefix("data:image/jpeg;base64,"))
         let encoded = try #require(Data(base64Encoded: String(shot.dataURL.dropFirst("data:image/jpeg;base64,".count))))
-        #expect(NSBitmapImageRep(data: encoded) != nil)
+        #expect(AskAttachmentFixture.decodeImage(encoded) != nil)
     }
 
     @Test(arguments: [true, false])
@@ -135,8 +135,8 @@ struct AskScreenshotCaptureTests {
     @Test func jpegEncodingKeepsTheAspectRatio() throws {
         let url = try #require(AskContextCapture.jpegDataURL(ScreenCaptureTestSupport.image(width: 20, height: 10)))
         let data = try #require(Data(base64Encoded: String(url.dropFirst("data:image/jpeg;base64,".count))))
-        let bitmap = try #require(NSBitmapImageRep(data: data))
-        #expect(bitmap.pixelsWide == 20 && bitmap.pixelsHigh == 10)
+        let bitmap = try #require(AskAttachmentFixture.decodeImage(data))
+        #expect(bitmap.width == 20 && bitmap.height == 10)
     }
 
     @Test func jpegEncodingAndSelectionHaveSeparateDiagnosticSpans() async throws {

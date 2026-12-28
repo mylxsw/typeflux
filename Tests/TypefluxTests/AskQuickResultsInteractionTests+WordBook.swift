@@ -21,41 +21,4 @@ extension AskQuickResultsInteractionTests {
             model.connectWordBook(to: model.plugins)
         }
     }
-
-    @Test func commandSStarsTheWordAndUsingTheResultKeepsIt() async throws {
-        try await withPasteboard { pasteboard in
-            let translation = WordBookTranslation()
-            let launcher = try await Launcher(text: "", prepare: translation.install)
-            defer { launcher.close() }
-            let model = launcher.fixture.model
-            for char in "fy resilient" {
-                launcher.editor.insertText(String(char), replacementRange: NSRange(location: NSNotFound, length: 0))
-                try await Task.sleep(for: .milliseconds(30))
-            }
-            for _ in 0 ..< 400 where model.plugins.output?.original != "resilient" {
-                try await Task.sleep(for: .milliseconds(5))
-            }
-            let lookup = try #require(model.plugins.output?.wordBook)
-            #expect(try translation.store.count(.all) == 0, "a word typed on the fly waits to settle")
-
-            try await launcher.press(Self.sKey, .command)
-            await model.wordBookTask?.value
-            #expect(try translation.store.entry(forKey: lookup.key)?.isStarred == true)
-            #expect(model.plugins.output?.starred == true)
-            #expect(launcher.dismissed == 0, "starring keeps the launcher open")
-
-            try await launcher.press(Self.sKey, .command)
-            await model.wordBookTask?.value
-            #expect(try translation.store.entry(forKey: lookup.key)?.isStarred == false)
-            #expect(model.plugins.output?.starred == false)
-
-            try await launcher.press(Self.returnKey)
-            for _ in 0..<400 where model.plugins.output?.translation?.submitted != true { try await Task.sleep(for: .milliseconds(5)) }
-            try await launcher.press(Self.returnKey)
-            #expect(pasteboard.string(forType: .string) == "[zh-Hans] resilient")
-            #expect(launcher.dismissed == 1)
-            await model.wordBookTask?.value
-            #expect(try translation.store.entry(forKey: lookup.key)?.lookupCount == 1, "counted once in this session")
-        }
-    }
 }

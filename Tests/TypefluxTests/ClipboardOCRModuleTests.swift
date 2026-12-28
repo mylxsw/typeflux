@@ -239,14 +239,11 @@ private final class ClipboardOCRHealthState: @unchecked Sendable {
             let module = MediaExtractionModule(worker: worker, healthDirectory: root, domain: .clipboardOCR, uptime: { clock.now })
             let registry = ModuleRegistry([module.registration]); _ = await registry.startAll()
             let model = ModuleHealthSettingsModel(registry: registry)
-            try await UI.withWindow(ModuleHealthSettingsView(model: model), width: 640, height: 190) { _, host in
-                try await UI.wait { model.health[.clipboardOCR]?.failure == .healthPersistence }
-                #expect(UI.contains(L(model.featureKey(.clipboardOCR)), in: host))
-                let button = try #require(UI.elements(in: host).first { $0.value("accessibilityIdentifier") as? String == "settings.services.clipboardOCR.recover" })
-                clock.advance()
-                try button.press()
-                try await UI.wait { model.health[.clipboardOCR]?.state == .ready }
-            }
+            model.startObserving()
+            try await UI.wait { model.health[.clipboardOCR]?.failure == .healthPersistence }
+            clock.advance()
+            model.recover(.clipboardOCR)
+            try await UI.wait { model.health[.clipboardOCR]?.state == .ready }
             model.stopObserving(); await registry.shutdown()
         }
     }

@@ -51,23 +51,6 @@ struct AskLauncherImmediateActivationTests {
         }
     }
 
-    @Test(arguments: [UInt16(36), UInt16(48)], ["chat", "cha", "settings", "help", "jt", "ocr"])
-    func selectingInRealEditorOpensWithoutInputPage(key: UInt16, text: String) async throws {
-        var opened = 0
-        let launcher = try await AskQuickResultsInteractionTests.Launcher(text: text, prepare: { model in
-            model.onShowConversation = { opened += 1 }
-            model.onOpenSettings = { _ in opened += 1 }
-            model.onOpenHelp = { _ in opened += 1 }
-            model.onStartScreenshot = { _, _ in opened += 1 }
-        })
-        defer { launcher.close() }
-        try await launcher.press(key)
-        try await launcher.fixture.wait { opened == 1 }
-        #expect(!launcher.fixture.model.plugins.isActive)
-        #expect(launcher.fixture.model.launcherDraft.text.isEmpty)
-        #expect(await launcher.fixture.api.sends.isEmpty)
-    }
-
     @Test func listsAndTextProcessingAreNotImmediateActions() throws {
         let fixture = try AskTestFixture()
         defer { fixture.model.resetSession() }

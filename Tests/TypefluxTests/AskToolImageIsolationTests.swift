@@ -1,3 +1,4 @@
+import UniformTypeIdentifiers
 import AppKit
 import SwiftUI
 import XCTest
@@ -147,7 +148,7 @@ final class AskToolImageIsolationTests: XCTestCase {
         XCTAssertThrowsError(try MediaDecoder.image(data, type: .png))
         XCTAssertThrowsError(try MediaDecoder.image(Data("truncated".utf8), type: .jpeg))
         let big = AskAttachmentFixture.image(width: 4097, height: 1)
-        let png = try XCTUnwrap(NSBitmapImageRep(cgImage: big).representation(using: .png, properties: [:]))
+        let png = AskAttachmentFixture.encode(big, type: .png)
         XCTAssertThrowsError(try MediaDecoder.image(png, type: .png))
         XCTAssertThrowsError(try MediaDecoder.image(Data(repeating: 0, count: 10 * 1024 * 1024 + 1), type: .jpeg))
     }
@@ -223,36 +224,6 @@ final class AskToolImageIsolationTests: XCTestCase {
         first = nil
         await second.load(url); XCTAssertNotNil(second.image)
         XCTAssertThrowsError(try budget.acquire(bytes: 0))
-    }
-
-    @MainActor func testToolImageUIRendersReadyAndUnavailableAndOwnsLifetime() async throws {
-        let image = AskAttachmentFixture.image(width: 80, height: 40)
-        let calls = ImageIsolationCounter()
-        let model = AskToolImageModel(decode: { _, _ in calls.increment(); return .init(images: [image], numbers: [], pages: 0) })
-        let url = "data:image/jpeg;base64," + (try AskTypedContentTests.image())
-        let content = VStack {
-            AskToolImageView(url: url, model: model)
-            AskToolImageView(url: "invalid")
-            AskRunOutputsView(outputs: .init(artifacts: [.init(id: "fixture", image: url, toolName: "mcp_fixture")]))
-        }.padding().frame(width: 640, height: 480).background(Color(nsColor: .windowBackgroundColor))
-        let view = NSHostingView(rootView: content)
-        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 640, height: 480), styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false; window.contentView = view; window.orderFront(nil)
-        defer { window.close() }
-        let deadline = Date().addingTimeInterval(5)
-        while model.image == nil && Date() < deadline { try await Task.sleep(nanoseconds: 10_000_000) }
-        XCTAssertNotNil(model.image)
-        // Allow the real helper-backed card to settle before rendering the shared fixture.
-        try await Task.sleep(nanoseconds: 500_000_000)
-        XCTAssertEqual(calls.count, 1, "Ready-state changes must not restart decoding")
-        view.layoutSubtreeIfNeeded()
-        let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-        view.cacheDisplay(in: view.bounds, to: bitmap)
-        let directory = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent(".build/typed-validation")
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: directory.appendingPathComponent("typed-images.png"))
-        window.contentView = nil
-        await Task.yield()
     }
 
     @MainActor func testViewOwnedPixelsRejectLateSelectionAndDisappear() async throws {

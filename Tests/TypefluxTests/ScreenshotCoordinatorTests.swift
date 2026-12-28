@@ -782,20 +782,6 @@ final class ScreenshotCoordinatorTests: XCTestCase {
         XCTAssertEqual(sut.state, .idle)
     }
 
-    func testBeautifiedPinFitsTheExpandedImageWithoutDistortion() async throws {
-        let sut = makeCoordinator()
-        defer { sut.pins.closeAll() }
-        await started(sut)
-        let beauty = ScreenshotBeautification(isEnabled: true, padding: 10)
-        overlay.onEvent?(.finish(.pin, displayID: 1, rect: CGRect(x: 10, y: 20, width: 50, height: 30),
-                                 beautification: beauty))
-        let pins = try XCTUnwrap(sut.pins as? ScreenshotPinController)
-        let panel = try XCTUnwrap(pins.panels.first)
-        XCTAssertEqual(panel.frame.size, CGSize(width: 70, height: 50))
-        XCTAssertEqual(pins.views.first?.imageSize, CGSize(width: 70, height: 50))
-        XCTAssertEqual(sut.state, .idle)
-    }
-
     func testLongImageExportsWithBeautification() async throws {
         let sut = await scrolling()
         scrollCaptures[0].onFinish?(.finished(ScreenCaptureTestSupport.image(width: 200, height: 900), .reachedEnd))

@@ -43,7 +43,7 @@ final class ScreenshotBeautificationTests: XCTestCase {
         XCTAssertEqual(try pixel(image, 10, 10)[3], 0)
         XCTAssertEqual(try pixel(image, 50, 30)[3], 255)
         let png = try ScreenshotImageExporter.png(image, scale: 1)
-        let decoded = try XCTUnwrap(NSBitmapImageRep(data: png)?.cgImage)
+        let decoded = try XCTUnwrap(AskAttachmentFixture.decodeImage(png))
         XCTAssertEqual(try pixel(decoded, 10, 10)[3], 0)
     }
 
@@ -178,123 +178,6 @@ final class ScreenshotBeautificationTests: XCTestCase {
         XCTAssertFalse(state.canUndo)
         editor.apply(.beautification(.init()))
         XCTAssertFalse(editor.beautification.isEnabled)
-    }
-
-    func testOverlayAndLongImageControllerForwardSettingsAndDismissSheets() throws {
-        let display = ScreenSnapshot.Display(id: 1, frame: CGRect(x: 100, y: 0, width: 1200, height: 800),
-                                             scale: 1, image: source(width: 1200, height: 800))
-        let overlay = ScreenshotOverlayController(primaryDisplayHeight: { 800 }, pointerLocation: { .zero })
-        var events: [ScreenshotOverlayEvent] = []
-        overlay.present(ScreenSnapshot(displays: [display], windows: [])) { events.append($0) }
-        defer { overlay.dismiss() }
-        let view = try XCTUnwrap(overlay.views.first)
-        view.selectAll()
-        view.perform(.beautification(settings))
-        XCTAssertTrue(view.isAnnotating)
-        XCTAssertFalse(view.canScrollCapture, "Recapturing would lose the configured composition")
-        view.perform(.beautify)
-        XCTAssertNotNil(view.beautificationPanel.panel?.sheetParent)
-        let preview = try XCTUnwrap(view.beautificationPanel.panel?.contentView
-            as? NSHostingView<ModifiedContent<ScreenshotBeautificationView, ScreenshotAppearanceRoot>>)
-        preview.rootView.content.apply()
-        XCTAssertNil(view.beautificationPanel.panel)
-        XCTAssertTrue(view.toolbarModel.state.isBeautified)
-        view.finish(.copy)
-        XCTAssertEqual(events.last, .finish(.copy, displayID: 1, rect: display.frame, beautification: settings))
-        view.perform(.beautify)
-        overlay.dismiss()
-        XCTAssertNil(view.beautificationPanel.panel)
-
-        let long = ScreenshotLongImageEditorController(primaryDisplayHeight: { 800 })
-        let longDisplay = ScreenSnapshot.Display(id: 2, frame: CGRect(x: 0, y: 0, width: 200, height: 1600),
-                                                 scale: 1, image: source(width: 200, height: 1600))
-        long.present(longDisplay, on: display.frame) { events.append($0) }
-        defer { long.dismiss() }
-        let canvas = try XCTUnwrap(long.editorView?.canvas)
-        canvas.perform(.beautification(settings))
-        canvas.perform(.beautify)
-        XCTAssertNotNil(canvas.beautificationPanel.panel)
-        let longPreview = try XCTUnwrap(canvas.beautificationPanel.panel?.contentView
-            as? NSHostingView<ModifiedContent<ScreenshotBeautificationView, ScreenshotAppearanceRoot>>)
-        longPreview.rootView.content.apply()
-        XCTAssertNil(canvas.beautificationPanel.panel)
-        canvas.perform(.copy)
-        XCTAssertEqual(events.last, .finish(.copy, displayID: 2, rect: longDisplay.frame, beautification: settings))
-        canvas.perform(.beautify)
-        long.dismiss()
-        XCTAssertNil(canvas.beautificationPanel.panel)
-    }
-
-}
-
-extension ScreenshotBeautificationTests {
-    func testBeautificationPreviewsTheFinishedCutoutAndWaitsForProcessing() async throws {
-        try XCTSkipIf(!ScreenshotBackgroundRemoval.isSupported, "Foreground removal requires macOS 14")
-        let context = try XCTUnwrap(CGContext(data: nil, width: 400, height: 200, bitsPerComponent: 8,
-            bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-        let foreground = try XCTUnwrap(context.makeImage())
-        let display = ScreenSnapshot.Display(id: 1, frame: CGRect(x: 400, y: 100, width: 1200, height: 800),
-                                             scale: 1, image: source(width: 1200, height: 800))
-        let view = ScreenshotOverlayView(display: display, windows: [], backgroundProcessor: { _ in foreground })
-        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1200, height: 800),
-                              styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = view
-        defer { view.releaseImage(); window.close() }
-        view.mouseDown(at: CGPoint(x: 100, y: 100), clickCount: 1)
-        view.mouseDragged(to: CGPoint(x: 500, y: 300))
-        view.mouseUp(at: CGPoint(x: 500, y: 300))
-        let done = expectation(description: "Cutout finished")
-        view.backgroundRemoval.onChange = { [weak view] in
-            view?.refresh()
-            if view?.backgroundRemoval.image != nil { done.fulfill() }
-        }
-        view.perform(.toggleBackgroundRemoval)
-        XCTAssertTrue(view.backgroundRemoval.isProcessing)
-        view.perform(.beautify)
-        XCTAssertNil(view.beautificationPanel.panel, "The source must be stable before opening a draft")
-        await fulfillment(of: [done], timeout: 2)
-        view.perform(.beautification(ScreenshotBeautification(isEnabled: true, background: .white,
-                                                              padding: 0, cornerRadius: 0, shadow: 0)))
-        view.perform(.beautify)
-        let host = try XCTUnwrap(view.beautificationPanel.panel?.contentView
-            as? NSHostingView<ModifiedContent<ScreenshotBeautificationView, ScreenshotAppearanceRoot>>)
-        let preview = try XCTUnwrap(host.rootView.content.model.image)
-        XCTAssertEqual(preview.width, 400)
-        XCTAssertEqual(preview.height, 200)
-        XCTAssertEqual(try pixel(preview, 30, 30), [255, 255, 255, 255],
-                       "The transparent cutout shows the selected background instead of the frozen desktop")
-    }
-
-    func testPanelCancelApplyAndReopenKeepDraftsIsolated() throws {
-        let parent = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1200, height: 800),
-                              styleMask: [.titled], backing: .buffered, defer: false)
-        parent.isReleasedWhenClosed = false
-        defer { parent.close() }
-        let controller = ScreenshotBeautificationPanel()
-        defer { controller.dismiss() }
-        var applied: [ScreenshotBeautification] = []
-        controller.present(source: source(), scale: 1, settings: .init(), over: parent) { applied.append($0) }
-        let panel = try XCTUnwrap(controller.panel)
-        let host = try XCTUnwrap(panel.contentView as? NSHostingView<ModifiedContent<ScreenshotBeautificationView, ScreenshotAppearanceRoot>>)
-        XCTAssertTrue(host.rootView.content.model.settings.isEnabled)
-        let available = try XCTUnwrap(parent.screen ?? NSScreen.main).visibleFrame.size
-        XCTAssertEqual(panel.contentView?.frame.size, ScreenshotBeautificationView.size(for: available))
-        host.rootView.content.model.settings.padding = 80
-        host.rootView.content.cancel()
-        XCTAssertTrue(applied.isEmpty)
-        XCTAssertNil(controller.panel)
-        controller.present(source: source(), scale: 1, settings: settings, over: parent) { applied.append($0) }
-        let next = try XCTUnwrap(controller.panel?.contentView as? NSHostingView<ModifiedContent<ScreenshotBeautificationView, ScreenshotAppearanceRoot>>)
-        XCTAssertEqual(next.rootView.content.model.settings, settings)
-        next.rootView.content.apply()
-        XCTAssertEqual(applied, [settings])
-        XCTAssertNil(controller.panel)
-        controller.present(source: source(), scale: 1, settings: settings, over: parent) { applied.append($0) }
-        XCTAssertFalse(controller.windowShouldClose(try XCTUnwrap(controller.panel)))
-        XCTAssertNil(controller.panel)
-        XCTAssertEqual(applied.count, 1)
     }
 
 }

@@ -402,6 +402,7 @@ struct AskImageCapabilityTests {
         await f.model.select(other.id)
         f.model.resumeImage(target, reference: "cloud:vision")
         #expect(f.model.modelReference(launcher: false) == "cloud:text")
+        #expect(f.model.selected?.messages == other.messages)
         await f.model.select(value.id)
         value.run?.id = "new-run"; value.revision += 1
         await f.api.seed(value)

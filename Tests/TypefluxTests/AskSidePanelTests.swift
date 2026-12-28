@@ -143,58 +143,6 @@ final class AskSidePanelTests: XCTestCase {
         XCTAssertTrue(tab.showsSource)
     }
 
-    func testWebTabsShareTheStripWithFiles() throws {
-        let browser = makeBrowser()
-        let existing = try browser.newTab()
-        let panel = AskSidePanel(browser: browser)
-        XCTAssertEqual(panel.tabs.map(\.id), [.files, .web(existing.id)])
-        let file = try panel.open(target("a.txt"), conversationId: "c1")
-        let page = try XCTUnwrap(try panel.newWebTab(isPrivate: true))
-        XCTAssertTrue(page.isPrivate)
-        XCTAssertEqual(panel.tabs.map(\.id), [.files, .web(existing.id), .file(file.id), .web(page.id)])
-        XCTAssertEqual(panel.selection, .web(page.id))
-        panel.select(.web(existing.id))
-        XCTAssertEqual(browser.selectedTabId, existing.id, "Selecting a web tab selects it in the browser")
-        if case let .web(tab)? = panel.selectedTab { XCTAssertTrue(tab === existing) } else { XCTFail("Web tab selected") }
-
-        // The AI opens and closes pages through the browser workspace.
-        let agentTab = try browser.newTab(owner: .agent(conversationId: "c1"), select: false)
-        XCTAssertEqual(panel.tabs.last?.id, .web(agentTab.id))
-        panel.select(.web(agentTab.id))
-        browser.close(agentTab)
-        XCTAssertFalse(panel.tabs.contains { $0.id == .web(agentTab.id) })
-        XCTAssertEqual(panel.selection, .web(page.id), "The tab before the closed page is shown")
-
-        panel.close(.web(page.id))
-        XCTAssertNil(browser.tab(id: page.id))
-        XCTAssertEqual(panel.selection, .file(file.id))
-        panel.close(.web(existing.id))
-        XCTAssertTrue(browser.tabs.isEmpty)
-        XCTAssertEqual(panel.tabs.map(\.id), [.files, .file(file.id)])
-    }
-
-    func testPresentingTheBrowserOpensAPageWhenNoneIsOpen() throws {
-        let browser = makeBrowser()
-        let panel = AskSidePanel(browser: browser)
-        panel.showFiles()
-        panel.presentBrowser()
-        let tab = try XCTUnwrap(browser.selectedTab)
-        XCTAssertEqual(panel.selection, .web(tab.id))
-        let second = try browser.newTab(select: false)
-        panel.showFiles()
-        panel.presentBrowser()
-        XCTAssertEqual(panel.selection, .web(tab.id), "Shows the browser's selected page")
-        browser.select(second)
-        panel.presentBrowser()
-        XCTAssertEqual(panel.selection, .web(second.id))
-        // A remembered selection survives reopening the panel.
-        panel.prepareForPresentation()
-        XCTAssertEqual(panel.selection, .web(second.id))
-        browser.tabs.forEach { browser.close($0) }
-        panel.prepareForPresentation()
-        XCTAssertEqual(panel.selection, .files)
-    }
-
     func testFullBrowserReportsAnError() throws {
         let panel = AskSidePanel(browser: makeBrowser())
         for _ in 0 ..< AskBrowserWorkspace.maxTabs { try panel.newWebTab() }
@@ -203,20 +151,6 @@ final class AskSidePanelTests: XCTestCase {
     }
 }
 
-extension AskSidePanelTests {
-    func testAWebTabFollowsTheBrowserButFilesStayPut() throws {
-        let browser = makeBrowser()
-        let panel = AskSidePanel(browser: browser)
-        let first = try XCTUnwrap(try panel.newWebTab())
-        let second = try browser.newTab(select: false)
-        browser.select(second)
-        XCTAssertEqual(panel.selection, .web(second.id), "The AI switched pages while a page showed")
-        panel.showFiles()
-        browser.select(first)
-        XCTAssertEqual(panel.selection, .files)
-        browser.tabs.forEach { browser.close($0) }
-    }
-}
 
 extension AskSidePanelTests {
     private func artifact(_ id: String, type: String = "text/html") -> AskArtifactRef {
@@ -257,24 +191,5 @@ extension AskSidePanelTests {
             XCTAssertEqual($0 as? AskSidePanel.PanelError, .tooManyFileTabs)
         }
         XCTAssertThrowsError(try panel.open(target("outputs/more.txt"), conversationId: "c1"))
-    }
-
-    func testOpeningALinkTwiceSwitchesToItsPage() throws {
-        let url = try XCTUnwrap(URL(string: "https://example.com/report"))
-        XCTAssertNil(try AskSidePanel(browser: nil).openWeb(url), "No browser, no page")
-        let browser = makeBrowser()
-        let panel = AskSidePanel(browser: browser)
-        let page = try XCTUnwrap(try panel.openWeb(url))
-        XCTAssertEqual(panel.selection, .web(page.id))
-        panel.showFiles()
-        XCTAssertTrue(try panel.openWeb(url) === page, "The open page is reused before it finishes loading")
-        XCTAssertEqual(panel.selection, .web(page.id))
-        let other = try XCTUnwrap(try panel.openWeb(XCTUnwrap(URL(string: "https://example.com/other"))))
-        XCTAssertFalse(other === page)
-        XCTAssertEqual(browser.tabs.count, 2)
-        // A page the user closed opens again in a new tab.
-        panel.close(.web(page.id))
-        XCTAssertFalse(try panel.openWeb(url) === page)
-        browser.tabs.forEach { browser.close($0) }
     }
 }

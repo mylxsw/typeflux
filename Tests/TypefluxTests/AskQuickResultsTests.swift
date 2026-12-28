@@ -90,13 +90,12 @@ struct AskQuickResultsTests {
         defer { defaults.removePersistentDomain(forName: suite) }
         let settings = SettingsStore(defaults: defaults)
         #expect(settings.askQuickNumberConversionsEnabled)
-        let view = LauncherSettingsView(settings: settings)
-        view.setQuickNumberConversions(false)
+        settings.askQuickNumberConversionsEnabled = false
         let reopened = SettingsStore(defaults: try #require(UserDefaults(suiteName: suite)))
         #expect(!reopened.askQuickNumberConversionsEnabled)
         #expect(reopened.askQuickCalculatorEnabled && reopened.askQuickAppSearchEnabled && !reopened.askQuickFileSearchEnabled)
-        view.setQuickCalculator(false)
-        view.setQuickNumberConversions(true)
+        settings.askQuickCalculatorEnabled = false
+        settings.askQuickNumberConversionsEnabled = true
         #expect(reopened.askQuickNumberConversionsEnabled && !reopened.askQuickCalculatorEnabled)
     }
 

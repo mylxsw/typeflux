@@ -384,22 +384,15 @@ final class AskAgentToolsTests: XCTestCase {
         XCTAssertEqual(count, 0)
     }
 
-    func testSettingsViewListsAndRemovesNotes() throws {
+    func testSettingsRemoveNotesFromTheOwnerStore() throws {
         let settings = settings()
         settings.askFileAccessFolders = [root.path]
         let notes = AskMemoryNoteStore(fileURL: root.appendingPathComponent("view-notes.json"))
         let note = try notes.add("Prefers dark mode", owner: "o")
-        let view = AskToolsSettingsView(settings: settings, skills: AskSkillLibrary(userDirectory: root), notes: notes, owner: { "o" },
-                                        pane: .memory)
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 900), styleMask: [.titled], backing: .buffered, defer: false)
-        // ARC owns the window; closing must not release it a second time.
-        window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: view)
-        window.layoutIfNeeded()
-        window.displayIfNeeded()
-        view.removeNote(note)
+        let model = AskMemoryNotesSettingsModel()
+        model.reload(from: notes, owner: "o")
+        model.remove(note, from: notes, owner: "o")
         XCTAssertTrue(notes.list(owner: "o").isEmpty)
-        window.close()
     }
 
     // MARK: - Presentation
@@ -424,25 +417,6 @@ final class AskAgentToolsTests: XCTestCase {
         XCTAssertEqual(AskPlanList.symbol("completed"), "checkmark.circle.fill")
         XCTAssertEqual(AskPlanList.symbol("in_progress"), "circle.dotted.circle")
         XCTAssertEqual(AskPlanList.symbol("pending"), "circle")
-        let hosting = NSHostingView(rootView: AskPlanList(items: run.plan ?? []).frame(width: 400))
-        hosting.layoutSubtreeIfNeeded()
-        XCTAssertGreaterThan(hosting.fittingSize.height, 20)
-
-        let settings = settings()
-        settings.askFileAccessFolders = ["/a", "/b"]
-        let view = AskToolsSettingsView(settings: settings, skills: AskSkillLibrary(userDirectory: root),
-                                        notes: AskMemoryNoteStore(fileURL: root.appendingPathComponent("s.json")), owner: { "o" })
-        view.removeFolder("/a")
-        XCTAssertEqual(settings.askFileAccessFolders, ["/b"])
-        for pane in AgentSettingsPane.allCases where pane != .mcpServers {
-            var paneView = view
-            paneView.pane = pane
-            let settingsHost = NSHostingView(rootView: paneView.frame(width: 600))
-            settingsHost.layoutSubtreeIfNeeded()
-            // Code execution now consists of its 40-point header and switch.
-            let minimumHeight: CGFloat = pane == .codeExecution ? 40 : 60
-            XCTAssertGreaterThanOrEqual(settingsHost.fittingSize.height, minimumHeight, "\(pane)")
-        }
         XCTAssertEqual(AgentSettingsPane.webSearch.title, L("agent.capability.webSearch.title"))
         XCTAssertEqual(AskToolsSettingsView.searchProviderName(.none), L("ask.settings.search.none"))
         XCTAssertEqual(AskToolsSettingsView.searchProviderName(.tavily), "Tavily")

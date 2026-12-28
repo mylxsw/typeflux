@@ -562,20 +562,14 @@ struct AskConversationTests {
         #expect(f.tools.bound == [id])
     }
 
-    @Test func executionModeSettingsRenderWithoutChangingSavedPolicy() throws {
+    @Test func executionModeSettingsPreserveTheSavedStepLimit() throws {
         let defaults = try #require(UserDefaults(suiteName: "ask-mode-ui-" + UUID().uuidString))
         let settings = SettingsStore(defaults: defaults)
         for mode in [AskExecutionMode.continuous, .bounded] {
             settings.askAgentExecutionMode = mode
             settings.askAgentMaxSteps = 100
-            let host = NSHostingView(rootView: AskAgentStepSettingsView(settings: settings).frame(width: 640))
-            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 180), styleMask: [.borderless], backing: .buffered, defer: false)
-            window.contentView = host
-            host.layoutSubtreeIfNeeded()
-            #expect(host.fittingSize.height > 0)
             #expect(settings.askAgentExecutionMode == mode)
             #expect(settings.askAgentMaxSteps == 100)
-            window.contentView = nil
         }
     }
 

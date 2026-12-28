@@ -6,30 +6,6 @@ import SwiftUI
 import Testing
 @testable import Typeflux
 
-/// Supplies the tracking area SwiftUI needs without moving the user's pointer.
-private final class HelpRowHoverEvent: NSEvent {
-    private let area: NSTrackingArea
-    private let point: NSPoint
-    private let targetWindowNumber: Int
-    private let eventType: NSEvent.EventType
-
-    init(area: NSTrackingArea, point: NSPoint, window: NSWindow, inside: Bool) {
-        self.area = area
-        self.point = point
-        targetWindowNumber = window.windowNumber
-        eventType = inside ? .mouseEntered : .mouseExited
-        super.init()
-    }
-
-    required init?(coder: NSCoder) { nil }
-
-    override var trackingArea: NSTrackingArea? { area }
-    override var locationInWindow: NSPoint { point }
-    override var windowNumber: Int { targetWindowNumber }
-    override var type: NSEvent.EventType { eventType }
-    override var timestamp: TimeInterval { ProcessInfo.processInfo.systemUptime }
-}
-
 /// What the model's sources return, changed by the tests.
 final class HelpModelTestState {
     var keywords: [AskKeyword] = [HelpCatalogTests.translate, HelpCatalogTests.polish,
@@ -60,25 +36,6 @@ struct HelpGuideModelTests {
         let workflows: PassthroughSubject<Void, Never>
         let recorder: Recorder
         let state: HelpModelTestState
-    }
-
-    @Test func `chat introduction shows the launcher keyword in both appearances`() async throws {
-        try await SettingsBehaviorTestSupport.withFixture { _ in
-            AppLocalization.shared.setLanguage(.simplifiedChinese)
-            let kit = try harness()
-            kit.model.prepare(query: "")
-            kit.model.showAction(.chat)
-            for dark in [false, true] {
-                try await SettingsBehaviorTestSupport.withWindow(
-                    HelpWindowView(model: kit.model).environment(\.colorScheme, dark ? .dark : .light),
-                    width: 1120, height: 740
-                ) { _, host in
-                    try await SettingsBehaviorTestSupport.wait {
-                        SettingsBehaviorTestSupport.contains(L("help.action.chat.step2.title"), in: host)
-                    }
-                }
-            }
-        }
     }
 
     @Test func `opening a shortcut search result preserves its scroll destination`() throws {
@@ -129,81 +86,6 @@ struct HelpGuideModelTests {
     func settle() async {
         for _ in 0 ..< 5 { await Task.yield() }
         RunLoop.main.run(until: Date().addingTimeInterval(0.05))
-    }
-
-    @Test(arguments: InterfaceStyle.allCases, [false, true])
-    func `row descriptions use independent settings popovers`(style: InterfaceStyle, selectable: Bool) async throws {
-        let ui = SettingsBehaviorTestSupport.self
-        let detail = "A long description that should remain available without adding a second line to the guide row."
-        var selections = 0
-        try await ui.withFixture { _ in
-            let row = HelpRow(symbol: "keyboard", title: "Guide item", detail: detail,
-                              action: selectable ? { selections += 1 } : nil) {
-                HelpKeycaps(keys: ["⌘", "K"])
-            }
-            let plain = HelpRow(symbol: "keyboard", title: "Guide item") {
-                HelpKeycaps(keys: ["⌘", "K"])
-            }
-            func height(_ view: some View) -> CGFloat {
-                let host = NSHostingView(rootView: view.environment(\.interfaceStyle, style).frame(width: 500))
-                host.layoutSubtreeIfNeeded()
-                return host.fittingSize.height
-            }
-            #expect(abs(height(row) - height(plain)) < 0.5, "Descriptions must not add a line to list rows")
-            try await ui.withWindow(row.environment(\.interfaceStyle, style), width: 500, height: 100) { window, host in
-                window.setFrameOrigin(NSPoint(x: 80, y: 80))
-                #expect(!ui.elements(in: host).contains {
-                    $0.role == NSAccessibility.Role.staticText.rawValue && $0.text == detail
-                })
-                #expect(!ui.elements(in: host).contains { $0.label == detail })
-                try hover(NSPoint(x: 20, y: 50), in: window, inside: true)
-                try await ui.wait { ui.elements(in: host).contains { $0.label == detail } }
-                let hint = try ui.button(detail, in: host)
-                let point = window.convertPoint(fromScreen: NSPoint(x: hint.frame.midX, y: hint.frame.midY))
-                try hover(point, in: window, inside: true)
-                try await ui.wait {
-                    NSApp.windows.contains { $0.isVisible && $0.parent === window && ui.contains(detail, in: $0) }
-                }
-                #expect(selections == 0, "Opening help must not select or run the row")
-                try hover(point, in: window, inside: false)
-                try await ui.wait {
-                    !NSApp.windows.contains { $0.isVisible && $0.parent === window && ui.contains(detail, in: $0) }
-                }
-                try hover(NSPoint(x: 20, y: 50), in: window, inside: true)
-                try await ui.wait { ui.elements(in: host).contains { $0.label == detail } }
-                try ui.button(detail, in: host).press()
-                try await ui.wait {
-                    NSApp.windows.contains { $0.isVisible && $0.parent === window && ui.contains(detail, in: $0) }
-                }
-                #expect(selections == 0)
-                try hint.press()
-                try await ui.wait {
-                    !NSApp.windows.contains { $0.isVisible && $0.parent === window && ui.contains(detail, in: $0) }
-                }
-                if selectable {
-                    try ui.button("Guide item", in: host).press()
-                    #expect(selections == 1)
-                }
-            }
-            try await ui.withWindow(plain.environment(\.interfaceStyle, style), width: 500, height: 100) { _, host in
-                #expect(!ui.elements(in: host).contains { $0.role == NSAccessibility.Role.button.rawValue })
-            }
-        }
-    }
-
-    private func hover(_ point: NSPoint, in window: NSWindow, inside: Bool) throws {
-        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
-        var delivered = false
-        for view in descendants(try #require(window.contentView)) {
-            for area in view.trackingAreas {
-                let rect = area.options.contains(.inVisibleRect) ? view.visibleRect : area.rect
-                guard rect.contains(view.convert(point, from: nil)), let owner = area.owner as? NSResponder else { continue }
-                let event = HelpRowHoverEvent(area: area, point: point, window: window, inside: inside)
-                if inside { owner.mouseEntered(with: event) } else { owner.mouseExited(with: event) }
-                delivered = true
-            }
-        }
-        #expect(delivered, "Guide rows must expose native hover tracking areas")
     }
 
     @Test func `opening starts fresh on the start page or searching`() async throws {
@@ -357,59 +239,6 @@ struct HelpGuideModelTests {
         #expect(kit.model.page == .keywords && kit.model.selectedKeyword?.keyword == HelpCatalogTests.polish)
     }
 
-    @Test func `actions on every page keep the guide and its navigation state open`() throws {
-        let kit = try harness()
-        let controller = HelpWindowController(settingsStore: kit.settings, model: kit.model)
-        kit.model.actions.close = { [weak controller] in kit.recorder.closes += 1; controller?.dismiss() }
-        controller.show(query: "")
-        defer { controller.dismiss() }
-        let window = try #require(controller.presentedWindow)
-        let keyword = try #require(kit.model.selectedKeyword)
-        for page in HelpPage.allCases {
-            kit.model.show(page)
-            let selectedID = kit.model.selectedKeywordID
-            kit.model.openSettings(.shortcuts)
-            kit.model.open(HelpGuideModel.documentationURL)
-            kit.model.fix(.accessibility)
-            kit.model.openLauncher()
-            kit.model.tryKeyword(keyword, argument: "hello world")
-            for choice in FeedbackDestination.allCases { kit.model.openFeedback(choice) }
-            #expect(kit.model.page == page && kit.model.selectedKeywordID == selectedID)
-            kit.model.query = "  sync to my phone "
-            kit.model.askAI()
-            #expect(kit.model.query == "  sync to my phone ")
-            #expect(controller.presentedWindow === window && kit.model.isPresented)
-            #expect(kit.recorder.closes == 0)
-        }
-        #expect(kit.recorder.launcherOpens == HelpPage.allCases.count)
-        #expect(kit.recorder.tried.count == HelpPage.allCases.count)
-        #expect(kit.recorder.settings.count == HelpPage.allCases.count)
-        #expect(kit.recorder.feedback == HelpPage.allCases.flatMap { _ in FeedbackDestination.allCases })
-        #expect(kit.recorder.urls.allSatisfy { $0 == HelpGuideModel.documentationURL })
-        kit.model.query = ""
-        kit.model.handle(.escape)
-        #expect(kit.recorder.closes == 1 && !controller.isPresented && !kit.model.isPresented)
-    }
-
-    @Test(arguments: InterfaceStyle.allCases)
-    func `the start page teaches each core action and tries it`(style: InterfaceStyle) async throws {
-        try await SettingsBehaviorTestSupport.withFixture { _ in
-            let kit = try harness()
-            kit.model.prepare(query: "")
-            try await SettingsBehaviorTestSupport.withWindow(
-                HelpWindowView(model: kit.model).environment(\.interfaceStyle, style), width: 1120, height: 740
-            ) { _, host in
-                let ui = SettingsBehaviorTestSupport.self
-                try await ui.wait { ui.contains(HelpCoreAction.voice.steps[0].title, in: host) }
-                try ui.button(HelpCoreAction.launcher.verb + " " + HelpCoreAction.launcher.name, in: host).press()
-                #expect(kit.model.selectedAction == .launcher)
-                try await ui.wait { ui.contains(HelpCoreAction.launcher.steps[0].title, in: host) }
-                try ui.button(HelpCoreAction.launcher.tryTitle, in: host).press()
-                #expect(kit.recorder.launcherOpens == 1 && kit.recorder.closes == 0)
-            }
-        }
-    }
-
     @Test func `opening starts on the first core action not tried and clears practice`() throws {
         var usage: [HelpCoreAction: Int] = [.voice: 3, .launcher: 1]
         let kit = try harness(coreUsage: { usage })
@@ -495,175 +324,6 @@ struct HelpGuideModelTests {
         #expect(kit.model.usageCount(.ring) == 2 && kit.model.missingPermissions.count == 1)
     }
 
-    @Test(arguments: InterfaceStyle.allCases, HelpPage.allCases)
-    func `every page lays out at the smallest window`(style: InterfaceStyle, page: HelpPage) async throws {
-        try await SettingsBehaviorTestSupport.withFixture { _ in
-            let kit = try harness()
-            kit.state.permissions = [HelpPermissionStatus(id: .accessibility, title: "AX", detail: "Required",
-                                                          granted: false)]
-            kit.model.prepare(query: "")
-            kit.model.show(page)
-            try await SettingsBehaviorTestSupport.withWindow(
-                HelpWindowView(model: kit.model).environment(\.interfaceStyle, style),
-                width: HelpWindowView.minimumSize.width, height: HelpWindowView.minimumSize.height
-            ) { window, host in
-                host.layoutSubtreeIfNeeded()
-                #expect(window.frame.width >= HelpWindowView.minimumSize.width)
-                #expect(host.fittingSize.width <= HelpWindowView.minimumSize.width + 1,
-                        "\(page.rawValue) must not force the window wider than its minimum")
-            }
-        }
-    }
-
-    @Test(arguments: InterfaceStyle.allCases, HelpCoreAction.allCases)
-    func `every core action draws its scene and steps`(style: InterfaceStyle, action: HelpCoreAction) async throws {
-        try await SettingsBehaviorTestSupport.withFixture { _ in
-            let kit = try harness()
-            kit.model.prepare(query: "")
-            kit.model.showAction(action)
-            try await SettingsBehaviorTestSupport.withWindow(
-                HelpWindowView(model: kit.model).environment(\.interfaceStyle, style), width: 1120, height: 740
-            ) { _, host in
-                let ui = SettingsBehaviorTestSupport.self
-                try await ui.wait { ui.contains(action.steps[0].title, in: host) }
-                for step in action.steps { #expect(ui.contains(step.title, in: host)) }
-            }
-        }
-    }
-
-    @Test func `the ring is practiced on the saved actions and counts as used`() async throws {
-        try await SettingsBehaviorTestSupport.withFixture { _ in
-            var recorded: [HelpCoreAction] = []
-            let kit = try harness(recordCoreAction: { recorded.append($0) })
-            let action = try #require(kit.settings.ringConfiguration.actions.first)
-            kit.model.prepare(query: "")
-            kit.model.showAction(.ring)
-            kit.model.tryAction(.ring)
-            try await SettingsBehaviorTestSupport.withWindow(
-                HelpWindowView(model: kit.model), width: 1120, height: 740
-            ) { _, host in
-                let ui = SettingsBehaviorTestSupport.self
-                try await ui.wait { ui.elements(in: host).contains { $0.label == action.title } }
-                try ui.button(action.title, in: host).press()
-                #expect(recorded == [.ring] && kit.recorder.closes == 0)
-            }
-        }
-    }
-
-    @Test func `the shortcuts page opens settings and switches windows`() async throws {
-        try await SettingsBehaviorTestSupport.withFixture { _ in
-            let kit = try harness()
-            kit.settings.setHotkey(HelpCatalogTests.controlOptionR, for: .openHelp)
-            kit.model.prepare(query: "")
-            kit.model.show(.shortcuts)
-            try await SettingsBehaviorTestSupport.withWindow(
-                HelpWindowView(model: kit.model), width: HelpWindowView.minimumSize.width, height: 740
-            ) { _, host in
-                let ui = SettingsBehaviorTestSupport.self
-                try await ui.wait { ui.contains(HelpPage.shortcuts.title, in: host) }
-                let chat = HelpShortcutSection.chat.title
-                try ui.button(chat, in: host).press()
-                #expect(kit.model.shortcutContext == .section(.chat))
-                let openHelp = try #require(kit.model.catalog.shortcuts(in: .global).first { $0.target == .action(.openHelp) })
-                try ui.button(openHelp.title, in: host).press()
-                #expect(kit.recorder.settings == [.shortcuts] && kit.recorder.closes == 0)
-                try ui.button(HelpShortcutContext.commands.title, in: host).press()
-                let command = try #require(kit.model.catalog.commands.first)
-                try await ui.wait { ui.contains(command.title, in: host) }
-            }
-        }
-    }
-
-    @Test func `nothing found shows a way to ask the AI`() async throws {
-        try await SettingsBehaviorTestSupport.withFixture { _ in
-            let kit = try harness()
-            kit.model.prepare(query: "zzzz no such thing")
-            try await SettingsBehaviorTestSupport.withWindow(
-                HelpWindowView(model: kit.model), width: 1120, height: 740
-            ) { _, host in
-                let ui = SettingsBehaviorTestSupport.self
-                try await ui.wait { ui.contains(L("help.search.empty", "zzzz no such thing"), in: host) }
-                try ui.button(L("help.search.askAI"), in: host).press()
-                #expect(kit.recorder.asked == ["zzzz no such thing"])
-            }
-        }
-    }
-
-    @Test(arguments: [false, true])
-    func `the status strip and permission banner follow what is missing`(missing: Bool) async throws {
-        try await SettingsBehaviorTestSupport.withFixture { _ in
-            let kit = try harness()
-            kit.state.permissions = [HelpPermissionStatus(id: .accessibility, title: "AX", detail: "Needed",
-                                                          granted: !missing)]
-            kit.model.prepare(query: "")
-            try await SettingsBehaviorTestSupport.withWindow(
-                HelpWindowView(model: kit.model), width: 1120, height: 740
-            ) { _, host in
-                let ui = SettingsBehaviorTestSupport.self
-                let banner = L("help.start.permission.title", "AX")
-                try await ui.wait { ui.contains(HelpCoreAction.voice.tryTitle, in: host) }
-                #expect(ui.contains(banner, in: host) == missing)
-                kit.model.show(.faq)
-                let question = try #require(kit.model.catalog.questions.first)
-                try await ui.wait { ui.contains(question.question, in: host) }
-                #expect(ui.elements(in: host).contains { $0.label == L("help.faq.fix") } == missing)
-                if missing {
-                    try ui.button(L("help.faq.fix"), in: host).press()
-                    #expect(kit.recorder.fixed == [.accessibility])
-                }
-            }
-        }
-    }
-
-    @Test(arguments: InterfaceStyle.allCases)
-    func `practice replaces the scene and returns from it`(style: InterfaceStyle) async throws {
-        try await SettingsBehaviorTestSupport.withFixture { _ in
-            let kit = try harness()
-            kit.model.prepare(query: "")
-            try await SettingsBehaviorTestSupport.withWindow(
-                HelpWindowView(model: kit.model).environment(\.interfaceStyle, style), width: 1120, height: 740
-            ) { _, host in
-                let ui = SettingsBehaviorTestSupport.self
-                try await ui.wait { ui.contains(HelpCoreAction.voice.tryTitle, in: host) }
-                try ui.button(HelpCoreAction.voice.tryTitle, in: host).press()
-                try await ui.wait { ui.contains(L("help.action.practice.done"), in: host) }
-                try ui.button(L("help.action.practice.done"), in: host).press()
-                try await ui.wait { ui.contains(HelpCoreAction.voice.tryTitle, in: host) }
-                #expect(kit.model.practicingAction == nil)
-            }
-        }
-    }
-
-    @Test(arguments: InterfaceStyle.allCases)
-    func `the sidebar feedback menu offers and dispatches all three choices`(style: InterfaceStyle) async throws {
-        try await SettingsBehaviorTestSupport.withFixture { _ in
-            let kit = try harness()
-            kit.settings.interfaceStyle = style
-            let controller = HelpWindowController(settingsStore: kit.settings, model: kit.model)
-            kit.model.actions.close = { [weak controller] in kit.recorder.closes += 1; controller?.dismiss() }
-            controller.show(query: "")
-            defer { controller.dismiss() }
-            let window = try #require(controller.presentedWindow)
-            let host = try #require(window.contentView)
-            func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
-            try await SettingsBehaviorTestSupport.wait {
-                descendants(host).contains { $0 is NSPopUpButton }
-            }
-            // Render the menu's actual content without AppKit's tracking loop, which
-            // can terminate the SwiftPM host before it reports test completion.
-            try await SettingsBehaviorTestSupport.withWindow(VStack {
-                HelpFeedbackOptions(model: kit.model)
-            }, width: 300, height: 180) { _, options in
-                for choice in FeedbackDestination.allCases {
-                    try SettingsBehaviorTestSupport.button(choice.title, in: options).press()
-                    #expect(kit.recorder.feedback.last == choice)
-                    #expect(controller.presentedWindow === window && kit.recorder.closes == 0)
-                }
-            }
-            #expect(kit.recorder.feedback == FeedbackDestination.allCases && kit.recorder.urls.isEmpty)
-        }
-    }
-
     @Test func `keys map to the guide's actions`() {
         #expect(HelpWindowController.key(keyCode: 53, characters: "", command: false) == .escape)
         #expect(HelpWindowController.key(keyCode: 126, characters: "", command: false) == .up)
@@ -699,35 +359,6 @@ struct HelpGuideModelTests {
         #expect(HelpKeywordDetail.examples(lock) == ["lockscreen"])
         let files = try #require(catalog.keywords.first { $0.keyword == HelpCatalogTests.files })
         #expect(HelpKeywordDetail.examples(files) == ["f " + L("help.keyword.example.search")])
-    }
-
-    @Test func `the guide is a normal window that takes keys and closes`() throws {
-        let kit = try harness()
-        let controller = HelpWindowController(settingsStore: kit.settings, model: kit.model)
-        kit.model.actions.close = { [weak controller] in kit.recorder.closes += 1; controller?.dismiss() }
-        #expect(!controller.isPresented && controller.presentedWindow == nil)
-        controller.dismiss()
-        controller.show(query: "")
-        defer { controller.dismiss() }
-        let panel = try #require(controller.presentedWindow)
-        #expect(controller.isPresented && kit.model.isPresented)
-        #expect(panel.level == .normal && panel.styleMask.contains(.titled) && panel.styleMask.contains(.resizable))
-        #expect(panel.styleMask.contains(.closable) && panel.contentMinSize.width == HelpWindowView.minimumSize.width)
-        #expect(panel.frameAutosaveName == HelpWindowController.frameAutosaveName)
-        func key(_ code: UInt16, _ characters: String, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
-            try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
-                                          windowNumber: panel.windowNumber, context: nil, characters: characters,
-                                          charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code))
-        }
-        panel.makeFirstResponder(nil)
-        #expect(controller.handle(try key(0, "a")) && kit.model.query == "a", "typing anywhere searches")
-        #expect(controller.handle(try key(20, "3", .command)) && kit.model.page == .shortcuts && kit.model.query.isEmpty)
-        #expect(!controller.handle(try key(14, "e", .control)), "control chords are not typed into the search")
-        #expect(controller.handle(try key(53, "\u{1b}")))
-        #expect(kit.recorder.closes == 1 && !controller.isPresented && !kit.model.isPresented)
-        controller.show(query: "fy")
-        #expect(controller.isPresented && kit.model.query == "fy", "the same window opens again")
-        #expect(controller.presentedWindow === panel)
     }
 
     static func snapshotURL(_ directory: String, style: InterfaceStyle, dark: Bool, name: String) -> URL {

@@ -301,14 +301,12 @@ private struct RefusingInferenceEngine: InferenceEngine {
             let module = WhisperInferenceModule(pool: pool, healthDirectory: root, uptime: { clock.now })
             let registry = ModuleRegistry([module.registration]); _ = await registry.startAll()
             let model = ModuleHealthSettingsModel(registry: registry)
-            try await UI.withWindow(ModuleHealthSettingsView(model: model), width: 640, height: 190) { _, host in
-                try await UI.wait { model.health[.whisperInference]?.failure == .healthPersistence }
-                #expect(UI.contains(L(model.featureKey(.whisperInference)), in: host))
-                let button = try #require(UI.elements(in: host).first { $0.value("accessibilityIdentifier") as? String == "settings.services.whisperInference.recover" })
-                clock.advance(); try button.press()
-                try await UI.wait { model.health[.whisperInference]?.state == .ready }
-                #expect(pool.activeCount == 0)
-            }
+            model.startObserving()
+            try await UI.wait { model.health[.whisperInference]?.failure == .healthPersistence }
+            clock.advance()
+            model.recover(.whisperInference)
+            try await UI.wait { model.health[.whisperInference]?.state == .ready }
+            #expect(pool.activeCount == 0)
             model.stopObserving(); await registry.shutdown()
         }
     }

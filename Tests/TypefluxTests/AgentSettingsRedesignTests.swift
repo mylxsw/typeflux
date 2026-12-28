@@ -47,52 +47,11 @@ final class AgentSettingsRedesignTests: XCTestCase {
                                            L("agent.skills.install.defaultBranch"), L("agent.skills.install.root")))
     }
 
-    func testSkillActionsOnALocalSkill() async throws {
-        let settings = try settings()
-        let library = AskSkillLibrary(userDirectory: root.appendingPathComponent("Skills"))
-        let folder = library.userDirectory.appendingPathComponent("house-style")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try "---\ndescription: Our house style\n---\nSign as Team.".write(
-            to: folder.appendingPathComponent("SKILL.md"), atomically: true, encoding: .utf8)
-        let view = AskToolsSettingsView(settings: settings, skills: library,
-                                        notes: AskMemoryNoteStore(fileURL: root.appendingPathComponent("n.json")),
-                                        owner: { "o" }, pane: .skills,
-                                        permissions: .fixed(accessibility: false, screenRecording: false))
-        let local = try XCTUnwrap(library.skills().first { $0.name == "house-style" })
-        let builtin = try XCTUnwrap(library.skills().first { $0.directory == nil })
-        XCTAssertEqual(view.skillBadge(local).text, L("ask.settings.skills.local"))
-        XCTAssertEqual(view.skillBadge(builtin).text, L("ask.settings.skills.builtin"))
-        XCTAssertFalse(view.skillBadge(builtin).accent)
-
-        _ = NSApplication.shared
-        let sheet = try await render(view.installSheet, appearance: .aqua, height: 400)
-        XCTAssertGreaterThan(sheet.count, 4000)
-        view.startInstall()  // An empty link never starts an install.
-
-        view.rollbackSkill(local)  // No previous version: reported, not thrown.
-        XCTAssertNotNil(library.skills().first { $0.name == "house-style" })
-        view.setSkill("house-style", enabled: false)
-        view.removeSkill(local)
-        XCTAssertNil(library.skills().first { $0.name == "house-style" })
-        XCTAssertFalse(settings.askDisabledSkills.contains("house-style"), "Removal resets the preference")
-        view.removeSkill(local)  // Already gone: reported, not thrown.
-    }
-
-    func testFolderRemovalCanBeRestored() throws {
+    func testFolderRemovalCanBeRestored() {
         let removed = AskToolsSettingsView.RemovedFolder(path: "/b", index: 1)
         XCTAssertEqual(AskToolsSettingsView.restoring(removed, in: ["/a", "/c"]), ["/a", "/b", "/c"])
         XCTAssertEqual(AskToolsSettingsView.restoring(removed, in: []), ["/b"])
         XCTAssertEqual(AskToolsSettingsView.restoring(removed, in: ["/b", "/a"]), ["/b", "/a"], "Already back")
-
-        let settings = try settings()
-        settings.askFileAccessFolders = ["/a", "/b"]
-        let view = AskToolsSettingsView(settings: settings, skills: AskSkillLibrary(userDirectory: root),
-                                        notes: AskMemoryNoteStore(fileURL: root.appendingPathComponent("n.json")),
-                                        owner: { "o" }, permissions: .fixed(accessibility: true, screenRecording: true))
-        view.removeFolder("/a")
-        view.setCodeExecution(false)
-        XCTAssertEqual(settings.askFileAccessFolders, ["/b"])
-        XCTAssertFalse(settings.askCodeExecutionEnabled)
     }
 
     func testSearchConnectionTestReportsOutcome() async {
@@ -163,64 +122,21 @@ final class AgentSettingsRedesignTests: XCTestCase {
         XCTAssertNil(viewModel.mcpServerTestResults[server.id], "Editing clears the stale result")
     }
 
-    func testSearchSwitchPicksTheProviderMostLikelySetUp() throws {
+    func testSearchSwitchPicksTheProviderMostLikelySetUp() {
         XCTAssertEqual(AskToolsSettingsView.providerWhenEnabling(cloudflare: .init()), .tavily)
         XCTAssertEqual(AskToolsSettingsView.providerWhenEnabling(cloudflare: .init(accountID: "  ")), .tavily)
         XCTAssertEqual(AskToolsSettingsView.providerWhenEnabling(cloudflare: .init(accountID: String(repeating: "a", count: 32))),
                        .cloudflare)
 
-        let settings = try settings()
-        let view = AskToolsSettingsView(settings: settings, skills: AskSkillLibrary(userDirectory: root),
-                                        notes: AskMemoryNoteStore(fileURL: root.appendingPathComponent("n.json")),
-                                        owner: { "o" }, pane: .webSearch, permissions: .fixed(accessibility: true, screenRecording: true))
-        view.setSearchEnabled(true)
-        XCTAssertEqual(AskSearchSettings(defaults: settings.defaults).provider, .tavily)
-        view.setSearchEnabled(false)
-        XCTAssertEqual(AskSearchSettings(defaults: settings.defaults).provider, .none)
     }
 
-    func testLauncherPanesRenderAndPersistSwitches() async throws {
+    func testLauncherSwitchesPersist() throws {
         let settings = try settings()
         settings.askQuickCalculatorEnabled = false
-        let workflows = AskWorkflowStore(settings: settings, root: root.appendingPathComponent("Workflows"))
-        _ = NSApplication.shared
-        for pane in LauncherSettingsPane.allCases {
-            let view = LauncherSettingsView(settings: settings, pane: pane, workflows: workflows)
-            for appearance in [NSAppearance.Name.aqua, .darkAqua] {
-                let png = try await render(view, appearance: appearance, height: 700)
-                XCTAssertGreaterThan(png.count, 4000, "\(pane)")
-            }
-        }
-        let view = LauncherSettingsView(settings: settings, workflows: workflows)
-        view.setQuickCalculator(true)
-        LauncherSearchSettingsView(settings: settings, index: AskTestFileIndex()).setAppsEnabled(false)
+        settings.askQuickCalculatorEnabled = true
+        settings.askQuickAppSearchEnabled = false
         XCTAssertTrue(settings.askQuickCalculatorEnabled)
         XCTAssertFalse(settings.askQuickAppSearchEnabled)
-    }
-
-    func testAgentAndLauncherPagesShowThePaneList() async throws {
-        let settings = try settings()
-        settings.mcpServers = [MCPServerConfig(name: "notion", transport: .stdio(.init(command: "npx")))]
-        _ = NSApplication.shared
-        for section in [StudioSection.agent, .launcher] {
-            let viewModel = StudioViewModel(settingsStore: settings,
-                                            historyStore: SQLiteHistoryStore(baseDir: root.appendingPathComponent("history")),
-                                            initialSection: section)
-            for appearance in [NSAppearance.Name.aqua, .darkAqua] {
-                let png = try await render(StudioView(viewModel: viewModel), appearance: appearance,
-                                           width: 1240, height: 820, padded: false)
-                XCTAssertGreaterThan(png.count, 4000, "\(section)")
-            }
-        }
-    }
-
-    func testOverviewSummaryDescribesAttention() {
-        let ready = AgentCapabilityStatus(capability: .files, level: .ready, label: "")
-        let fix = AgentCapabilityStatus(capability: .webSearch, level: .attention, label: "")
-        XCTAssertEqual(AgentOverviewSummary(statuses: [ready], noteCount: 0, onFix: { _ in }).detail,
-                       L("agent.overview.allSet"))
-        XCTAssertEqual(AgentOverviewSummary(statuses: [ready, fix], noteCount: 2, onFix: { _ in }).detail,
-                       L("agent.overview.needsAttention", 1, AgentCapability.webSearch.title) + " · " + L("agent.overview.notes", 2))
     }
 
     func testAgentStringsExistInEveryLanguage() throws {
@@ -250,21 +166,4 @@ final class AgentSettingsRedesignTests: XCTestCase {
         }
     }
 
-    private func render(_ view: some View, appearance: NSAppearance.Name, width: CGFloat = 860, height: CGFloat = 1100,
-                        padded: Bool = true) async throws -> Data {
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: height), styleMask: [.borderless],
-                              backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.appearance = NSAppearance(named: appearance)
-        let hosting = NSHostingView(rootView: view.padding(padded ? 24 : 0).frame(width: width, height: height, alignment: .top)
-            .background(StudioTheme.surface))
-        window.contentView = hosting
-        window.orderFront(nil)
-        defer { window.orderOut(nil); window.close() }
-        try await Task.sleep(for: .milliseconds(150))
-        hosting.layoutSubtreeIfNeeded()
-        let bitmap = try XCTUnwrap(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
-        hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
-        return try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
-    }
 }

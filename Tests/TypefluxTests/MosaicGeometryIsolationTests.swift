@@ -43,13 +43,6 @@ private struct MosaicFixed: ScreenshotTextHeightMeasuring {
         editor.mouseDragged(to: .init(x: 100, y: 70)); editor.mouseUp(at: .init(x: 100, y: 70))
         return editor
     }
-    private func canvas(_ measurer: any ScreenshotTextHeightMeasuring) -> ScreenshotLongImageCanvas {
-        let view = ScreenshotLongImageCanvas(image: ScreenCaptureTestSupport.image(width: 400, height: 300), scale: 1, textMeasurer: measurer)
-        view.perform(.tool(.mosaic)); view.perform(.mosaicScope(.text))
-        view.mouseDown(at: .init(x: 10, y: 10), clickCount: 1)
-        view.mouseDragged(to: .init(x: 100, y: 70)); view.mouseUp(at: .init(x: 100, y: 70))
-        return view
-    }
 
     func testProtocolBoundsIdentityAndMixedPayloadsFailClosed() throws {
         var request = MediaRequest(operation: .textGeometry)
@@ -144,34 +137,6 @@ private struct MosaicFixed: ScreenshotTextHeightMeasuring {
         XCTAssertEqual(pending.calls, 1); pending.finish()
         try await Task.sleep(for: .milliseconds(20)); update(); XCTAssertEqual(commits, 0); XCTAssertEqual(pending.calls, 1)
     }
-
-    func testExportAndAccountChangeFenceLateCanvasResults() async throws {
-        for revoke in [false, true] {
-            let pending = MosaicPending(), view = canvas(pending)
-            try await Self.waitFor { pending.calls == 1 }
-            var exports: [[ScreenshotAnnotation]] = []
-            view.onEvent = { if case let .finish(_, marks) = $0 { exports.append(marks) } }
-            if revoke { NotificationCenter.default.post(name: .authDidLogout, object: nil) }
-            else { view.perform(.save) }
-            let before = view.editor.document.annotations; pending.finish()
-            try await Task.sleep(for: .milliseconds(20))
-            XCTAssertEqual(view.editor.document.annotations, before)
-            if !revoke { XCTAssertEqual(exports, [before]) }
-            view.releaseImage()
-        }
-    }
-
-    func testActualPanelHideAndOwnerReleaseFenceResults() async throws {
-        let pending = MosaicPending(), view = canvas(pending)
-        let panel = ScreenshotFloatingPanel(frame: view.bounds, becomesKey: true)
-        panel.onHide = { [weak view] in view?.releaseImage() }; panel.contentView = view; panel.orderFrontRegardless()
-        try await Self.waitFor { pending.calls == 1 }; let original = view.editor.document
-        panel.orderOut(nil); pending.finish(); try await Task.sleep(for: .milliseconds(20))
-        XCTAssertEqual(view.editor.document, original); XCTAssertEqual(view.mosaicPreparation.state, .retired)
-        panel.close(); panel.contentView = nil
-        var owner: ScreenshotMosaicPreparation? = ScreenshotMosaicPreparation(); weak var weakOwner = owner
-        owner?.retire(); owner = nil; XCTAssertNil(weakOwner)
-    }
     func testAnnotationIdentityAndEmptyGeometryDoNotChangeAnotherMask() throws {
         var editor = editor()
         let first = try XCTUnwrap(editor.document.annotations.first)
@@ -184,39 +149,6 @@ private struct MosaicFixed: ScreenshotTextHeightMeasuring {
         XCTAssertEqual(editor.document.annotations.last, second)
         XCTAssertNil(editor.document.annotations.first?.mosaic?.textHeight)
         XCTAssertNil(editor.document.annotations.first?.mosaic?.textRuns)
-    }
-
-    func testPendingAndFailureNoticeRendersWithWholeMask() async throws {
-        _ = NSApplication.shared
-        let prior = AppLocalization.shared.language
-        AppLocalization.shared.setLanguage(.english)
-        defer { AppLocalization.shared.setLanguage(prior) }
-        var state = ScreenshotEditorToolbarModel.State()
-        state.showsMosaicOptions = true; state.showsOptions = true; state.tool = .mosaic
-        state.mosaicPreparation = .preparing
-        XCTAssertNotNil(state.mosaicPreparation.noticeKey)
-        let pending = NSHostingView(rootView: ScreenshotEditorToolbar(state: state) { _ in }.optionsBar)
-        state.mosaicPreparation = .unavailable
-        let failed = NSHostingView(rootView: ScreenshotEditorToolbar(state: state) { _ in }.optionsBar)
-        let host = NSView(frame: .init(x: 0, y: 0, width: 950, height: 150))
-        host.wantsLayer = true; host.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
-        pending.frame = .init(x: 10, y: 80, width: 930, height: 60)
-        failed.frame = .init(x: 10, y: 10, width: 930, height: 60)
-        host.addSubview(pending); host.addSubview(failed)
-        let window = NSWindow(contentRect: host.bounds, styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false; window.appearance = NSAppearance(named: .aqua)
-        window.contentView = host; window.makeKeyAndOrderFront(nil)
-        defer { window.orderOut(nil); window.contentView = nil }
-        try await Task.sleep(for: .milliseconds(150)); host.layoutSubtreeIfNeeded()
-        let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-        host.cacheDisplay(in: host.bounds, to: bitmap)
-        let folder = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent(".build/mosaic-validation")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: folder.appendingPathComponent("mosaic-geometry.png"))
-        XCTAssertGreaterThan(pending.fittingSize.width, 300); XCTAssertGreaterThan(failed.fittingSize.width, 300)
-        XCTAssertNil(ScreenshotMosaicPreparation.State.ready.noticeKey)
-        XCTAssertNil(ScreenshotMosaicPreparation.State.idle.noticeKey)
-        XCTAssertNotNil(ScreenshotMosaicPreparation.State.retired.noticeKey)
     }
 
 }

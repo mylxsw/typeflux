@@ -1,33 +1,11 @@
+import UniformTypeIdentifiers
 import AppKit
 import AVFoundation
 import PDFKit
-import SwiftUI
 @testable import Typeflux
 
 /// Shared fixtures for clipboard history tests.
 enum ClipboardTestSupport {
-    /// The clipboard panel a controller is showing. Panels dismissed by earlier tests keep the
-    /// same identifier and can stay in `NSApp.windows` until AppKit releases them, so a lookup
-    /// by identifier alone can return a stale panel. Only a single visible panel counts.
-    static func presentedPanel() -> NSWindow? {
-        let panels = NSApplication.shared.windows.filter {
-            $0.isVisible && $0.identifier?.rawValue == "ai.gulu.app.typeflux.window.clipboard"
-        }
-        return panels.count == 1 ? panels[0] : nil
-    }
-
-    struct MissingPanel: Error {}
-
-    /// Presents `model`, hands `body` the visible panel and always dismisses afterwards, also
-    /// when the lookup or `body` throws, so a failing test cannot leave its panel to the next.
-    static func withPresentedPanel<T>(
-        _ controller: ClipboardPanelController, _ model: ClipboardPanelModel, _ body: (NSWindow) throws -> T
-    ) throws -> T {
-        controller.present(model)
-        defer { controller.dismiss() }
-        guard let panel = presentedPanel() else { throw MissingPanel() }
-        return try body(panel)
-    }
 
     static func temporaryDirectory(_ name: String = "ClipboardTests") -> URL {
         let url = FileManager.default.temporaryDirectory
@@ -40,26 +18,29 @@ enum ClipboardTestSupport {
     static func imageData(
         width: Int = 4,
         height: Int = 3,
-        type: NSBitmapImageRep.FileType = .png,
+        type: UTType = .png,
         text: String? = nil
     ) -> Data {
-        let rep = NSBitmapImageRep(
-            bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8,
-            samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
-            bytesPerRow: 0, bitsPerPixel: 0
-        )!
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-        NSColor.white.setFill()
-        NSRect(x: 0, y: 0, width: width, height: height).fill()
+        let origin = CGPoint(x: 20, y: CGFloat(height) / 3)
+        return AskAttachmentFixture.encode(image(width: width, height: height, text: text, origin: origin), type: type)
+    }
+
+    static func image(width: Int, height: Int, text: String?, origin: CGPoint, fontSize: CGFloat? = nil) -> CGImage {
+        let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpaceCreateDeviceRGB(),
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        context.setFillColor(CGColor(gray: 1, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
         if let text {
-            (text as NSString).draw(at: NSPoint(x: 20, y: CGFloat(height) / 3), withAttributes: [
-                .font: NSFont.systemFont(ofSize: CGFloat(height) / 3, weight: .bold),
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+            (text as NSString).draw(at: origin, withAttributes: [
+                .font: NSFont.systemFont(ofSize: fontSize ?? CGFloat(height) / 3, weight: .bold),
                 .foregroundColor: NSColor.black
             ])
+            NSGraphicsContext.restoreGraphicsState()
         }
-        NSGraphicsContext.restoreGraphicsState()
-        return rep.representation(using: type, properties: [:])!
+        return context.makeImage()!
     }
 
     static func makeFile(named name: String, in directory: URL, bytes: Int = 16) -> URL {
@@ -291,20 +272,5 @@ final class InMemoryClipboardHistoryStore: ClipboardHistoryStore {
 
     func setVoiceRecordPinned(_ pinned: Bool, recordID: UUID) {
         if pinned { pinnedVoiceIDs.insert(recordID) } else { pinnedVoiceIDs.remove(recordID) }
-    }
-}
-
-
-// Preview media is owned by the mounted selection, while the panel-wide
-// thumbnail session can still serve every visible row.
-struct ClipboardPlaybackSelectionFixture<Content: View>: View {
-    @ObservedObject var model: ClipboardPanelModel
-    let entryID: String
-    @ViewBuilder var content: () -> Content
-
-    var body: some View {
-        if model.previewEntry?.id == entryID {
-            content()
-        }
     }
 }

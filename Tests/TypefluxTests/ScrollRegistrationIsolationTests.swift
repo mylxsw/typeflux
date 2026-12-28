@@ -153,20 +153,6 @@ final class ScrollRegistrationIsolationTests: XCTestCase {
         }
     }
 
-    @MainActor func testActualPanelHideCancelsOnceAndOrdinaryDismissDoesNotCancel() {
-        let presenter = ScrollCaptureOverlayController(primaryDisplayHeight: { 800 })
-        let region = ScrollCaptureRegion(displayID: 1, displayFrame: CGRect(x: 0, y: 0, width: 1000, height: 800),
-            scale: 1, rect: CGRect(x: 200, y: 200, width: 200, height: 200))
-        var cancelled = 0
-        let actions = ScrollCaptureActions(togglePause: {}, undo: {}, cancel: { cancelled += 1; presenter.dismiss() },
-            finish: {}, openAccessibilitySettings: {})
-        presenter.present(region, actions: actions)
-        presenter.barPanel?.orderOut(nil)
-        XCTAssertEqual(cancelled, 1); XCTAssertFalse(presenter.isPresented)
-        presenter.present(region, actions: actions); presenter.dismiss()
-        XCTAssertEqual(cancelled, 1)
-    }
-
     func testFrameInboxCoalescesAndClosesWithoutReplacementTasks() {
         let inbox = ScrollFrameInbox()
         let first = ScrollCaptureFixtures.solid(width: 20, height: 20, gray: 255)

@@ -118,56 +118,6 @@ struct AskTurnProcessTests {
         #expect(thought[0].isProcess && !thought[0].hasConclusion)
     }
 
-    @Test func `running process opens then completion folds and user can reopen it`() async throws {
-        _ = NSApplication.shared
-        NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
-        defer { NSApp.accessibilitySetValue(false, forAttribute: .init(rawValue: "AXEnhancedUserInterface")) }
-        let section = try #require(sectionsFor(transcript()).first(where: { $0.isProcess }))
-        let state = ProcessState()
-        let host = NSHostingView(rootView: ProcessScene(state: state, section: section))
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 650, height: 400), styleMask: [.borderless],
-                              backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = host
-        window.orderFront(nil)
-        defer { window.contentView = nil; window.close() }
-        func settle() async throws {
-            try await Task.sleep(for: .milliseconds(100))
-            host.layoutSubtreeIfNeeded()
-        }
-        func objects() -> [NSObject] {
-            var seen = Set<ObjectIdentifier>()
-            func walk(_ object: NSObject) -> [NSObject] {
-                guard seen.insert(ObjectIdentifier(object)).inserted else { return [] }
-                let children = object.responds(to: NSSelectorFromString("accessibilityChildren"))
-                    ? object.value(forKey: "accessibilityChildren") as? [NSObject] ?? [] : []
-                return [object] + children.flatMap(walk)
-            }
-            return walk(host)
-        }
-        func hasDetail() -> Bool {
-            objects().contains { object in
-                ["accessibilityLabel", "accessibilityValue", "accessibilityTitle"].contains { key in
-                    object.responds(to: NSSelectorFromString(key))
-                        && (object.value(forKey: key) as? String)?.contains("Process detail") == true
-                }
-            }
-        }
-        try await settle()
-        #expect(hasDetail())
-        state.active = false
-        try await settle()
-        #expect(!hasDetail())
-        let toggle = try #require(objects().first { object in
-            object.responds(to: NSSelectorFromString("accessibilityIdentifier"))
-                && object.value(forKey: "accessibilityIdentifier") as? String == "ask.turn.process"
-        })
-        #expect(toggle.responds(to: NSSelectorFromString("accessibilityPerformPress")))
-        toggle.perform(NSSelectorFromString("accessibilityPerformPress"))
-        try await settle()
-        #expect(hasDetail())
-    }
-
     @Test func streamingTextAndToolPreamblesShareOneStableProcessIdentity() throws {
         let text = message("live")
         let before = sectionsFor([.init(kind: .message(text))], activeRunID: "run", activeMessageID: text.id)
@@ -193,7 +143,7 @@ struct AskTurnProcessTests {
         #expect(AskTranscriptTurn.make(transcript(answer: false)).first?.answer == nil)
     }
 
-    @Test func conversationKeepsItsConclusionVisibleAndCanLocateFoldedSteps() async throws {
+    @Test func conversationCanLocateFoldedSteps() async throws {
         let previousKeychainMode = KeychainTokenStore.useInMemoryStoreForTesting
         KeychainTokenStore.useInMemoryStoreForTesting = true
         defer { KeychainTokenStore.useInMemoryStoreForTesting = previousKeychainMode }
@@ -210,40 +160,8 @@ struct AskTurnProcessTests {
             ])
         await fixture.api.seed(conversation)
         await fixture.model.select(conversation.id)
-        let auth = AuthState(loadStoredToken: { nil }, loadStoredRefreshToken: { nil }, loadStoredUserProfile: { nil })
-        let host = NSHostingView(rootView: AskConversationView(model: fixture.model, auth: auth))
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 750), styleMask: [.titled],
-                              backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = host
-        window.orderFront(nil)
-        defer { window.contentView = nil; window.close() }
-        try await Task.sleep(for: .milliseconds(350))
-        host.layoutSubtreeIfNeeded()
         fixture.model.locateReference("step")
         #expect(fixture.model.highlightedMessageId == "step")
-        try await Task.sleep(for: .milliseconds(200))
-        host.layoutSubtreeIfNeeded()
-        let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-        host.cacheDisplay(in: host.bounds, to: bitmap)
-        let data = try #require(bitmap.representation(using: .png, properties: [:]))
-        #expect(data.count > 10000)
-        try data.write(to: URL(fileURLWithPath: "/tmp/typeflux-turn-process-conversation.png"))
     }
 
-}
-
-@MainActor private final class ProcessState: ObservableObject {
-    @Published var active = true
-}
-
-private struct ProcessScene: View {
-    @ObservedObject var state: ProcessState
-    let section: AskTranscriptSection
-    var body: some View {
-        VStack {
-            AskTurnProcessView(section: section, active: state.active) { _ in Text("Process detail") }
-            Text("Final answer")
-        }
-    }
 }

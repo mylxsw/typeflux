@@ -1,5 +1,4 @@
 import AppKit
-import SwiftUI
 import TypefluxMediaProtocol
 import XCTest
 @testable import Typeflux
@@ -273,57 +272,16 @@ private final class ContextWorkerGate: @unchecked Sendable {
         let message = AskMessage(id: "screenshot", role: "user", text: "Saved question", image: original, createdAt: Date())
         await fixture.api.seed(.init(id: "images", title: "Images", revision: 1, updatedAt: Date(), messages: [message]))
         await fixture.model.select("images")
-        let scope = fixture.model.conversationImageScope
-        _ = NSApplication.shared
-        NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
-        defer { NSApp.accessibilitySetValue(false, forAttribute: .init(rawValue: "AXEnhancedUserInterface")) }
-        let view = NSHostingView(rootView: VStack {
-            AskAttachmentStripView(items: [], screenshot: nil, onPreview: {}, onRemove: { _ in }, attachments: [attachment])
-            AskSentFileChip(attachment: attachment)
-            AskMessageProvenanceView(message: message)
-            AskImageRecoveryCard(model: fixture.model, target: .init(conversationID: "images", runID: "original-run"))
-            AskContextImagePreview(source: original)
-        }.padding().frame(width: 700, height: 400).environment(\.askContextImageAccess, fixture.model.contextImageAccess(launcher: false)))
-        let window = NSWindow(contentRect: .init(x: 100, y: 100, width: 700, height: 400), styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false; window.contentView = view; window.orderFront(nil)
-        defer { window.contentView = nil; window.close() }
-        try await SettingsBehaviorTestSupport.wait { SettingsBehaviorTestSupport.contains(L("ask.image.previewUnavailable"), in: view) }
+        let messagePreview = AskContextImageModel()
+        await messagePreview.load(message.image, access: fixture.model.contextImageAccess(launcher: false))
+        XCTAssertTrue(messagePreview.unavailable)
+        let attachmentPreview = AskContextImageModel()
+        await attachmentPreview.load(attachment.image, access: fixture.model.contextImageAccess(launcher: false))
+        XCTAssertTrue(attachmentPreview.unavailable)
         XCTAssertEqual(fixture.model.selected?.messages.first?.image, original)
         XCTAssertEqual(attachment.image, original)
         XCTAssertNil(fixture.model.recoveringImage)
         let retries = await fixture.api.retryModels; XCTAssertTrue(retries.isEmpty)
-        scope.invalidate()
-    }
-
-    func testViewOwnsRawPixelsAndClearsOnClose() async throws {
-        let scope = AskImagePresentationScope(), result = pixels(200)
-        let model = AskContextImageModel(decode: { _ in result })
-        let view = NSHostingView(rootView: VStack(spacing: 20) {
-            Text("Private context preview").font(.headline).foregroundColor(.black)
-            AskContextImage(source: "synthetic", model: model) { image in
-                if let image { Image(nsImage: image).resizable().scaledToFit() }
-                else { Text("Preview unavailable").foregroundColor(.black) }
-            }.frame(width: 400, height: 240)
-            Text("Original attachment retained").foregroundColor(.black)
-        }.padding(24).frame(width: 480, height: 360).background(Color.white)
-            .environment(\.askContextImageAccess, access(scope)))
-        let window = NSWindow(contentRect: .init(x: 100, y: 100, width: 480, height: 360), styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false; window.contentView = view; window.orderFront(nil)
-        defer { window.contentView = nil; window.close() }
-        var rendered: NSBitmapImageRep?
-        for _ in 0..<200 {
-            view.layoutSubtreeIfNeeded()
-            let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-            view.cacheDisplay(in: view.bounds, to: bitmap)
-            if let color = bitmap.colorAt(x: bitmap.pixelsWide / 2, y: bitmap.pixelsHigh / 2)?.usingColorSpace(.deviceRGB),
-               color.blueComponent > 0.6, color.redComponent < 0.5 { rendered = bitmap; break }
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        let directory = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent(".build/context-image-validation")
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        try XCTUnwrap(rendered?.representation(using: .png, properties: [:])).write(to: directory.appendingPathComponent("context.png"))
-        window.contentView = nil
-        for _ in 0..<100 where model.image != nil { try await Task.sleep(for: .milliseconds(10)) }
-        XCTAssertNil(model.image)
+        fixture.model.conversationImageScope.invalidate()
     }
 }

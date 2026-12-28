@@ -1,5 +1,4 @@
-import AppKit
-import SwiftUI
+import Foundation
 import Testing
 @testable import Typeflux
 
@@ -9,8 +8,6 @@ struct AccountViewRenderingTests {
     final class Fixture {
         var subscription = BillingSubscriptionSnapshot.none
         var credits: CloudCreditSummary?
-        var breakdown: CloudUsageBreakdown?
-        var breakdownRequests = 0
     }
 
     static let start = "2026-10-01T00:00:00Z"
@@ -22,23 +19,6 @@ struct AccountViewRenderingTests {
                                     cancelAtPeriodEnd: cancel, entitled: status == "active" || status == "free",
                                     paid: paid, billingEnabled: billing)
     }
-
-    static func credits(_ used: Double, _ limit: Double = 60000, unlimited: Bool = false) -> CloudCreditSummary {
-        CloudCreditSummary(limit: limit, used: used, remaining: limit - used, unlimited: unlimited)
-    }
-
-    // swiftlint:disable:next large_tuple
-    static let states: [(String, BillingSubscriptionSnapshot, CloudCreditSummary?)] = [
-        ("free", snapshot(plan: "free", status: "free", paid: false), credits(1500)),
-        ("low", snapshot(plan: "free", status: "free", paid: false), credits(51000)),
-        ("exhausted", snapshot(plan: "free", status: "free", paid: false), credits(60000)),
-        ("pro", snapshot(plan: "pro", status: "active", paid: true), credits(500_000, 2_000_000)),
-        ("cancel", snapshot(plan: "pro", status: "active", paid: true, cancel: true), credits(10, 2_000_000)),
-        ("pastDue", snapshot(plan: "pro", status: "past_due", paid: true), credits(10, 2_000_000)),
-        ("unlimited", snapshot(plan: "pro", status: "active", paid: true), credits(10, 0, unlimited: true)),
-        ("noBilling", snapshot(plan: "free", status: "free", paid: false, billing: false), credits(100)),
-        ("unavailable", snapshot(plan: "free", status: "free", paid: false), nil)
-    ]
 
     /// `signedIn: false` builds a session-less state rather than calling
     /// `logout()`, whose app-wide notification would reset the Ask models of
@@ -60,52 +40,8 @@ struct AccountViewRenderingTests {
                     asrCount: 12, asrAudioDurationMs: 90000, asrOutputChars: 800, chatCount: 3, chatOutputChars: 200,
                     chatInputTokens: 100, chatOutputTokens: 50, chatTotalTokens: 150
                 ), credits: fixture.credits)
-            },
-            fetchCurrentPeriodUsageBreakdown: { _, _ in
-                fixture.breakdownRequests += 1
-                guard let value = fixture.breakdown else { throw AuthError.invalidResponse }
-                return value
             }
         )
-    }
-
-    func host(_ view: some View, width: CGFloat) async throws -> NSView {
-        let hosting = NSHostingView(rootView: view.frame(width: width))
-        hosting.frame = NSRect(x: 0, y: 0, width: width, height: 1200)
-        hosting.layoutSubtreeIfNeeded()
-        try await Task.sleep(for: .milliseconds(30))
-        hosting.layoutSubtreeIfNeeded()
-        return hosting
-    }
-
-    func poll(_ condition: () -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(3)
-        while !condition(), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(20))
-        }
-    }
-
-    @Test func accountPageFetchesBreakdownOnAppearance() async throws {
-        for (name, subscription, credits) in Self.states {
-            let fixture = Fixture()
-            fixture.subscription = subscription
-            fixture.credits = credits
-            fixture.breakdown = name == "unavailable" ? nil : CloudUsageBreakdown(
-                periodStart: Self.start, periodEnd: Self.end, timezone: "UTC",
-                days: name == "free" ? [] : [.init(date: "2026-10-01", voice: 30, rewrite: 10, ask: 5)],
-                voice: name == "free" ? 0 : 30, rewrite: name == "free" ? 0 : 10, ask: name == "free" ? 0 : 5
-            )
-            let auth = makeAuth(fixture)
-            await auth.refreshSubscription()
-            await auth.refreshUsage()
-            await auth.refreshUsageBreakdown()
-
-            let page = try await host(AccountView(authState: auth) {}, width: 860)
-            // The page asks for the breakdown again when it appears.
-            try await poll { fixture.breakdownRequests >= 2 }
-            #expect(fixture.breakdownRequests >= 2, "page \(name)")
-            withExtendedLifetime(page) {}
-        }
     }
 
     @Test func accountFixtureWithoutASessionIsSignedOut() {

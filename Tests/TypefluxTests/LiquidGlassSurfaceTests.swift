@@ -27,42 +27,4 @@ struct LiquidGlassSurfaceTests {
             }
         }
     }
-
-    private func makeWindow(_ view: some View, dark: Bool, size: NSSize, highContrast: Bool = false) -> NSWindow {
-        _ = NSApplication.shared
-        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
-                              backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.isOpaque = false
-        window.backgroundColor = .clear
-        window.appearance = NSAppearance(named: highContrast
-            ? (dark ? .accessibilityHighContrastDarkAqua : .accessibilityHighContrastAqua)
-            : (dark ? .darkAqua : .aqua))
-        window.contentView = NSHostingView(rootView: view.frame(width: size.width, height: size.height))
-        window.center()
-        window.orderFront(nil)
-        window.contentView?.layoutSubtreeIfNeeded()
-        return window
-    }
-
-    private func descendants(_ view: NSView) -> [NSView] {
-        [view] + view.subviews.flatMap(descendants)
-    }
-
-    private func centerColor(_ window: NSWindow) throws -> NSColor {
-        let host = try #require(window.contentView)
-        let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-        host.cacheDisplay(in: host.bounds, to: bitmap)
-        return try #require(bitmap.colorAt(x: bitmap.pixelsWide / 2, y: bitmap.pixelsHigh / 2)?
-            .usingColorSpace(.sRGB))
-    }
-
-    private func capture(_ window: NSWindow, to file: URL) throws {
-        let capture = Process()
-        capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-        capture.arguments = ["-x", "-o", "-l", String(window.windowNumber), file.path]
-        try capture.run()
-        capture.waitUntilExit()
-        #expect(capture.terminationStatus == 0)
-    }
 }

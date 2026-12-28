@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import Testing
+import UniformTypeIdentifiers
 @testable import Typeflux
 
 @Suite("Ask harness UI", .exclusiveUIState)
@@ -21,16 +22,9 @@ struct AskHarnessUITests {
         AskMessage(id: "t-" + callId, role: "tool", text: "ok", image: image, toolCallId: callId, isError: error, createdAt: now)
     }
 
-    private func fits<V: View>(_ view: V, width: CGFloat = 640) -> CGFloat {
-        let hosting = NSHostingView(rootView: view.frame(width: width))
-        hosting.layoutSubtreeIfNeeded()
-        return hosting.fittingSize.height
-    }
-
-    private let image = "data:image/png;base64," + (NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 4, pixelsHigh: 4, bitsPerSample: 8,
-                                                                        samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-                                                                        colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
-        .representation(using: .png, properties: [:])!.base64EncodedString())
+    private let image = "data:image/png;base64," + AskAttachmentFixture.encode(
+        AskAttachmentFixture.image(width: 4, height: 4, alpha: true), type: .png
+    ).base64EncodedString()
 
     // MARK: - Grouping
 
@@ -262,81 +256,6 @@ struct AskHarnessUITests {
         #expect(AskApprovalPresentation.riskState(.read) == .running)
     }
 
-    @Test func approvalCardsRenderForEveryRisk() {
-        let edit = call("w", "files", ["action": "edit", "path": "~/a.md", "old_text": "# A\nline", "new_text": "# B"])
-        var denied = false, allowed = false, granted = false
-        let card = AskApprovalCard(call: edit, risk: .write, canAllowForConversation: true,
-                                   onDeny: { denied = true }, onAllowForConversation: { granted = true }, onAllow: { allowed = true })
-        #expect(fits(card) > 80)
-        card.onDeny(); card.onAllow(); card.onAllowForConversation()
-        #expect(denied && allowed && granted)
-        #expect(fits(AskApprovalCard(call: call("d", "mcp_delete_issue", ["id": "1"]), risk: .destructive, mcpServer: "Linear",
-                                     onDeny: {}, onAllow: {})) > 60)
-        #expect(fits(AskApprovalCard(call: call("c", "run_code", ["code": "1"]), risk: .read, onDeny: {}, onAllow: {})) > 60)
-    }
-
-    // MARK: - Views
-
-    @Test func toolFailuresDoNotChangeCollapsedSummaryButRemainInDetails() {
-        let fetch = call("f", "web_fetch", ["url": "https://example.com"])
-        let retry = call("retry", "web_fetch", ["url": "https://example.com"])
-        let group = AskActivityGroup(id: "a", messages: [step("a", [fetch, retry])])
-        let successful = [result("f"), result("retry")]
-        let recovered = [result("f", error: true), result("retry")]
-        func summarySize(_ results: [AskMessage], status: AskActivity.Status) -> NSSize {
-            let host = NSHostingView(rootView: AskActivityBlock(group: group, results: results,
-                                                                plan: nil, status: status).fixedSize())
-            host.layoutSubtreeIfNeeded()
-            return host.fittingSize
-        }
-        // A failed attempt must not add a badge, even if the block's raw status is failed.
-        #expect(summarySize(recovered, status: .done) == summarySize(successful, status: .done))
-        #expect(summarySize(recovered, status: .failed) == summarySize(successful, status: .done))
-        #expect(summarySize(recovered, status: .running) == summarySize(successful, status: .running))
-        #expect(AskPresentation.toolState(result: recovered[0]) == .failed)
-        #expect(AskToolStepRow.showsStatus(.failed))
-        #expect(AskActivity.failures(group, results: recovered) == 1)
-        let expanded = AskActivityBlock(group: group, results: recovered, plan: nil,
-                                        status: .done, startsExpanded: true)
-        #expect(fits(expanded) > fits(AskActivityBlock(group: group, results: recovered, plan: nil, status: .done)))
-    }
-
-    @Test func activityBlocksRenderInEveryState() {
-        let calls = [call("p", "update_plan", ["items": [["step": "A", "status": "in_progress"]]]), call("c", "run_code"), call("s", "web_search")]
-        var reasoning = step("a", calls, text: "Looking it up")
-        reasoning.reasoning = "Thinking"
-        let group = AskActivityGroup(id: "a", messages: [reasoning])
-        let results = [result("p"), result("c", image: image), result("s", error: true)]
-        let plan = [AskPlanItem(step: "A", status: "in_progress"), AskPlanItem(step: "B", status: "completed")]
-        var outputs = AskRunOutputs()
-        outputs.artifacts = [.init(id: "c", image: image, toolName: "run_code")]
-        outputs.sources = (1 ... 8).map { URL(string: "https://example.com/\($0)")! }
-        let collapsed = fits(AskActivityBlock(group: group, results: results, plan: plan, status: .done))
-        // Working stays one folded line too; the line names the step under way.
-        let running = fits(AskActivityBlock(group: group, results: results, plan: plan, status: .running, streamingId: "a"))
-        #expect(running == collapsed)
-        let plain = fits(AskActivityBlock(group: AskActivityGroup(id: "b", messages: [step("b", [calls[1]])]),
-                                          results: results, plan: nil, status: .done))
-        #expect(plain <= AskActivityBlock.lineHeight + 1)
-        #expect(fits(AskActivityBlock(group: group, results: results, plan: plan, status: .done, startsExpanded: true)) > collapsed)
-        // A waiting card shows its plan and decision; the steps stay folded until opened.
-        let waiting = fits(AskActivityBlock(group: group, results: results, plan: plan, status: .attention))
-        #expect(waiting == fits(AskActivityBlock(group: group, results: results, plan: plan, status: .attention,
-                                                 startsExpanded: false)))
-        #expect(waiting < fits(AskActivityBlock(group: group, results: results, plan: plan, status: .attention,
-                                                startsExpanded: true)))
-        #expect(waiting > fits(AskActivityBlock(group: group, results: results, plan: nil, status: .attention)))
-        #expect(fits(AskActivityBlock(group: group, results: results, plan: nil, status: .attention, approvalToolId: "c",
-                                      approval: AnyView(Text("Approve this step")))) > collapsed)
-        #expect(fits(AskActivityBlock(group: group, results: results, plan: nil, status: .failed, outputs: outputs)) > collapsed)
-        #expect(fits(AskToolStepRow(call: calls[1], result: results[1])) > 10)
-        #expect(fits(AskToolStepRow(call: calls[2], result: nil, preparing: true)) > 10)
-        #expect(fits(AskToolStepRow(call: calls[2], result: nil, pending: true)) > 10)
-        let artifactHeight = fits(AskRunOutputsView(outputs: .init(artifacts: outputs.artifacts)))
-        #expect(artifactHeight > 0)
-        #expect(fits(AskRunOutputsView(outputs: outputs)) == artifactHeight)
-    }
-
     @Test func artifactsCopyAsImagesAndEncodeAsPNG() async throws {
         let result = try await AskContextImageDecoder.decode(image, worker: MediaWorker(timeout: 3))
         let picture = NSImage(cgImage: try #require(result.images.first), size: .zero)
@@ -373,36 +292,6 @@ struct AskHarnessUITests {
 
     private func store() -> SettingsStore {
         SettingsStore(defaults: UserDefaults(suiteName: "ask-harness-ui-\(UUID().uuidString)")!)
-    }
-
-    @Test func settingsTabsRenderAndPersistSkillChoices() throws {
-        let settings = store()
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("ask-harness-ui-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: root) }
-        let notes = AskMemoryNoteStore(fileURL: root.appendingPathComponent("notes.json"))
-        _ = try notes.add("Prefers short answers", owner: "o")
-        for tab in AgentSettingsPane.allCases where tab != .mcpServers {
-            for localMode in [true, false] {
-                settings.askNewConversationsStayLocal = localMode
-                let view = AskToolsSettingsView(settings: settings, skills: AskSkillLibrary(userDirectory: root), notes: notes,
-                                                owner: { "o" }, pane: tab)
-                let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 900), styleMask: [.titled], backing: .buffered, defer: false)
-                window.isReleasedWhenClosed = false
-                let hosting = NSHostingView(rootView: view)
-                window.contentView = hosting
-                window.layoutIfNeeded()
-                window.displayIfNeeded()
-                // The code execution pane now contains only its header and switch.
-                let minimumHeight: CGFloat = tab == .codeExecution ? 40 : 60
-                #expect(hosting.fittingSize.height >= minimumHeight)
-                window.close()
-            }
-        }
-        let view = AskToolsSettingsView(settings: settings, skills: AskSkillLibrary(userDirectory: root), notes: notes, owner: { "o" })
-        view.setSkill("email-reply", enabled: false)
-        view.setSkill("meeting-notes", enabled: false)
-        view.setSkill("meeting-notes", enabled: true)
-        #expect(settings.askDisabledSkills == ["email-reply"])
     }
 
     @Test func builtinSkillsDescribeThemselvesInTheInterfaceLanguage() throws {

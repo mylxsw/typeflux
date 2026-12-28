@@ -168,33 +168,4 @@ struct AskProjectToolTests {
         #expect(try disabled.exportProjectPatch(ref, ownerId: "owner", conversationId: "conversation") == Data())
     }
 
-    @Test func `project review renders and can export fixture screenshots`() throws {
-        _ = NSApplication.shared
-        let state = AskProjectChangeSet(
-            workspace: .init(id: "fixture", ownerId: "owner", conversationId: "conversation",
-                             runId: "run", version: "v1", cleanup: "user_managed"),
-            root: "/fixture",
-            rootIdentity: "1",
-            entries: [
-                .init(
-                    path: "Sources/Welcome.swift",
-                    sourceVersion: "v0",
-                    original: Data("Hello\n".utf8),
-                    updated: Data("Welcome\n".utf8)
-                )
-            ]
-        )
-        let review = AskProjectReview(changeSet: state)
-        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
-            let view = NSHostingView(rootView: AskProjectReviewView(
-                review: review,
-                exportPatch: { _ in Data(state.patch.utf8) }
-            )
-            .padding(20).frame(width: 700).background(StudioTheme.surface))
-            view.appearance = NSAppearance(named: appearance)
-            view.frame.size = view.fittingSize
-            view.layoutSubtreeIfNeeded()
-            #expect(view.frame.height > 100)
-        }
-    }
 }

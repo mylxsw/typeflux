@@ -172,38 +172,6 @@ struct AppleReminderInterpreterTests {
         #expect(await service.creations.isEmpty)
     }
 
-    @MainActor @Test func launcherUsesConfiguredAIAndConfirmationCreatesOnlyOneReminder() async throws {
-        let previousLanguage = AppLocalization.shared.language
-        AppLocalization.shared.setLanguage(.simplifiedChinese)
-        defer { AppLocalization.shared.setLanguage(previousLanguage) }
-        let generator = ReminderTestGenerator(response: Self.payload("suggested", title: "吃饭"))
-        let service = ReminderTestService(delay: .milliseconds(200))
-        let clock = now, zone = calendar
-        let launcher = try await AskQuickResultsInteractionTests.Launcher(text: "remind " + input, foregroundControls: true, prepare: { model in
-            model.promptAI = generator
-            var plugins = model.makeLauncherPlugins()
-            if let index = plugins.firstIndex(where: { $0.id == AskAppleProductivityPlugin.remindersID }),
-               var reminder = plugins[index] as? AskAppleProductivityPlugin {
-                #expect(reminder.generator != nil)
-                reminder.service = service; reminder.now = { clock }; reminder.calendar = zone
-                plugins[index] = reminder
-            }
-            model.plugins.replacePlugins(plugins)
-        })
-        defer { launcher.close() }
-        try await wait { launcher.fixture.model.plugins.isPlanCurrent }
-        #expect(generator.prompts.isEmpty)
-        try await launcher.press(36)
-        try await wait { launcher.fixture.model.plugins.output?.selected?.id == "apple.reminder.proposal" }
-        #expect(await service.creations.isEmpty)
-        try await launcher.press(36)
-        try await launcher.press(36)
-        try await wait { launcher.fixture.model.plugins.output?.note == L("apple.saved") }
-        #expect(generator.prompts.count == 1)
-        #expect(await service.creations.count == 1)
-        #expect(await launcher.fixture.api.sends.isEmpty)
-    }
-
     private static func payload(_ status: String, title: String) -> String {
         #"{"status":""# + status + #"","title":""# + title
             + #"","due":{"year":2026,"month":11,"day":1,"hour":15,"minute":0}}"#

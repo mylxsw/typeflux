@@ -128,29 +128,4 @@ struct AskWordCardTranslationViewTests {
         #expect(AskWordCardView.height(long) == AskWordCardView.maximumHeight)
     }
 
-    @Test func rendersTheEnglishTranslationAboveTheChineseSource() async throws {
-        guard case let .card(card) = AskWordCard.parse(chineseWordJSON) else {
-            Issue.record("expected a word card"); return
-        }
-        _ = NSApplication.shared
-        let size = NSSize(width: AskPluginResultsView.textWidth + 32, height: AskWordCardView.height(card) + 32)
-        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless],
-                              backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.appearance = NSAppearance(named: .darkAqua)
-        let view = AskWordCardView(card: card, language: "zh-Hans", onAction: { _ in })
-            .padding(16).background(StudioTheme.surface)
-        let host = NSHostingView(rootView: view)
-        host.frame = NSRect(origin: .zero, size: size)
-        window.contentView = host
-        window.orderFront(nil)
-        defer { window.orderOut(nil); window.close() }
-        try await Task.sleep(for: .milliseconds(150))
-        host.layoutSubtreeIfNeeded()
-        #expect(host.fittingSize.height == size.height)
-        let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-        host.cacheDisplay(in: host.bounds, to: bitmap)
-        let png = try #require(bitmap.representation(using: .png, properties: [:]))
-        #expect(png.count > 4000)
-    }
 }

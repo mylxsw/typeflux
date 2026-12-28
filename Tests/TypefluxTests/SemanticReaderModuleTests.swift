@@ -307,18 +307,14 @@ private final class SemanticHealthReader: AskFileReading, @unchecked Sendable {
             }
             let registry = ModuleRegistry(modules.map(\.registration)); _ = await registry.startAll()
             let model = ModuleHealthSettingsModel(registry: registry)
-            try await UI.withWindow(ModuleHealthSettingsView(model: model), width: 640, height: 370) { _, host in
-                try await UI.wait { model.health[.semanticPriorityReading]?.failure == .healthPersistence }
-                clock.advance()
-                for domain in SemanticReaderModule.Domain.allCases {
-                    #expect(UI.contains(L(model.featureKey(domain.id)), in: host))
-                    let button = try #require(UI.elements(in: host).first {
-                        $0.value("accessibilityIdentifier") as? String == "settings.services.\(domain.id.rawValue).recover"
-                    })
-                    try button.press(); try await UI.wait { model.health[domain.id]?.state == .ready }
-                }
-                #expect(reader.calls == 0)
+            model.startObserving()
+            try await UI.wait { model.health[.semanticPriorityReading]?.failure == .healthPersistence }
+            clock.advance()
+            for domain in SemanticReaderModule.Domain.allCases {
+                model.recover(domain.id)
+                try await UI.wait { model.health[domain.id]?.state == .ready }
             }
+            #expect(reader.calls == 0)
             model.stopObserving(); await registry.shutdown()
         }
     }

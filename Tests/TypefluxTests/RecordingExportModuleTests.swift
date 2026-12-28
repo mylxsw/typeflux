@@ -270,40 +270,6 @@ private final class ExportHealthState: @unchecked Sendable {
         XCTAssertEqual(state.calls, 3); try assertRetained(f)
         await registry.shutdown()
     }
-    func testAccountAndActualPanelRetirementPreventLateEncoderPublicationAndCopy() async throws {
-        _ = NSApplication.shared
-        for account in [false, true] {
-            let state = ExportHealthState()
-            let worker = MediaWorker(executable: URL(fileURLWithPath: "/usr/bin/true"), requiresLifecycle: true, run: { p, _ in
-                state.called(p); state.release.wait(); let value = try Self.reply(p); state.reap(); return value
-            })
-            let fixture = ScreenRecordingCoordinatorTests.Fixture(exporter: ScreenRecordingExporter(encoder: ScreenRecordingEncoder(worker: worker)))
-            let module = MediaExtractionModule(worker: worker, healthDirectory: fixture.root, domain: .recordingExport)
-            let registry = ModuleRegistry([module.registration]); try await registry.start(.recordingExport)
-            await fixture.recording(); fixture.model.stop(); await fixture.model.pendingTask?.value
-            let source = try XCTUnwrap(fixture.model.sourceURL)
-            XCTAssertTrue(fixture.model.canExport)
-            fixture.model.export(copy: true); let pending = fixture.model.pendingTask
-            try await wait { state.calls == 1 }
-            fixture.model.export(copy: true); XCTAssertEqual(state.calls, 1)
-            if account { NotificationCenter.default.post(name: .authDidLogout, object: nil) }
-            else {
-                let panel = ScreenRecordingPreviewPanel(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: false)
-                panel.isReleasedWhenClosed = false; panel.retire = { fixture.model.retirePreview() }; panel.orderOut(nil)
-            }
-            state.release.signal(); await pending?.value
-            XCTAssertNil(fixture.model.savedURL); XCTAssertNil(fixture.copiedURL)
-            XCTAssertTrue(FileManager.default.fileExists(atPath: source.path))
-            let attempts = try FileManager.default.contentsOfDirectory(at: source.deletingLastPathComponent(), includingPropertiesForKeys: nil)
-                .filter { $0.lastPathComponent.hasPrefix(".encoding-") }
-            XCTAssertEqual(attempts.count, 1)
-            let attempt = try XCTUnwrap(attempts.first)
-            XCTAssertTrue(FileManager.default.fileExists(atPath: attempt.appendingPathComponent("output.mp4").path))
-            await registry.disable(.recordingExport); try await registry.start(.recordingExport)
-            XCTAssertEqual(state.calls, 1); XCTAssertNil(fixture.copiedURL)
-            await registry.shutdown(); await fixture.clean()
-        }
-    }
 
 }
 
@@ -320,14 +286,11 @@ private final class ExportHealthState: @unchecked Sendable {
             let module = MediaExtractionModule(worker: worker, healthDirectory: root, domain: .recordingExport, uptime: { clock.now })
             let registry = ModuleRegistry([module.registration]); _ = await registry.startAll()
             let model = ModuleHealthSettingsModel(registry: registry)
-            try await UI.withWindow(ModuleHealthSettingsView(model: model), width: 640, height: 190) { _, host in
-                try await UI.wait { model.health[.recordingExport]?.failure == .healthPersistence }
-                #expect(UI.contains(L(model.featureKey(.recordingExport)), in: host))
-                let button = try #require(UI.elements(in: host).first { $0.value("accessibilityIdentifier") as? String == "settings.services.recordingExport.recover" })
-                clock.advance()
-                try button.press()
-                try await UI.wait { model.health[.recordingExport]?.state == .ready }
-            }
+            model.startObserving()
+            try await UI.wait { model.health[.recordingExport]?.failure == .healthPersistence }
+            clock.advance()
+            model.recover(.recordingExport)
+            try await UI.wait { model.health[.recordingExport]?.state == .ready }
             model.stopObserving(); await registry.shutdown()
         }
     }

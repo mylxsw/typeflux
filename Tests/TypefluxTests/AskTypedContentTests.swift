@@ -1,3 +1,4 @@
+import UniformTypeIdentifiers
 @testable import Typeflux
 import AppKit
 import XCTest
@@ -21,8 +22,8 @@ final class AskTypedContentTests: XCTestCase {
     }
 
     static func image() throws -> String {
-        let bitmap = NSBitmapImageRep(bitmapDataPlanes:nil,pixelsWide:2,pixelsHigh:2,bitsPerSample:8,samplesPerPixel:3,hasAlpha:false,isPlanar:false,colorSpaceName:.deviceRGB,bytesPerRow:0,bitsPerPixel:0)!
-        return try XCTUnwrap(bitmap.representation(using:.jpeg,properties:[:])).base64EncodedString()
+        let image = AskAttachmentFixture.image(width: 2, height: 2)
+        return AskAttachmentFixture.encode(image, type: .jpeg).base64EncodedString()
     }
     static func result() throws -> MCPToolsCallResult {
         let image = try image()

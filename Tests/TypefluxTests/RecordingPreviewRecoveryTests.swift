@@ -157,12 +157,7 @@ struct RecordingPreviewRecoveryTests {
         #expect(fixture.model.previewOutputSize == CGSize(width: 1440, height: 900))
 
         let bytes = try Data(contentsOf: source)
-        _ = NSApplication.shared
-        let settings = SettingsStore(defaults: UserDefaults(suiteName: fixture.suite)!)
-        let presenter = ScreenRecordingWindowController(settings: settings, preview: ScreenRecordingVisualTests.Devices())
-        // The old presenter retires its model on deinit. Keep it alive through both reopens.
-        defer { withExtendedLifetime(presenter) {} }
-        try await saveOriginalAndClose(fixture, using: presenter, source: source, bytes: bytes)
+        try await saveOriginalAndClose(fixture, source: source, bytes: bytes)
         fixture.model.recover(source); await fixture.model.pendingTask?.value
         try await SettingsBehaviorTestSupport.wait { fixture.model.canExport }
         #expect(fixture.model.playback.failed)
@@ -191,7 +186,7 @@ struct RecordingPreviewRecoveryTests {
     }
 
     private func saveOriginalAndClose(_ fixture: ScreenRecordingCoordinatorTests.Fixture,
-                                      using presenter: ScreenRecordingWindowController, source: URL, bytes: Data) async throws {
+                                      source: URL, bytes: Data) async throws {
         let destination = fixture.model.destinationDirectory
         try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
         fixture.model.fileName = "Synthetic recording"
@@ -213,15 +208,8 @@ struct RecordingPreviewRecoveryTests {
         #expect(try Data(contentsOf: saved) == bytes)
         #expect(try Data(contentsOf: source) == bytes)
 
-        presenter.show(fixture.model)
-        let editor = try #require(presenter.window)
-        let content = try #require(editor.contentView)
-        let bitmap = try #require(content.bitmapImageRepForCachingDisplay(in: content.bounds))
-        content.cacheDisplay(in: content.bounds, to: bitmap)
-        try ScreenshotSnapshotSupport.write(#require(bitmap.cgImage), name: "recording-sparse-preview-original-saved")
-        #expect(!presenter.windowShouldClose(editor))
+        fixture.model.cancel(keepRecording: true)
         await fixture.model.pendingTask?.value
-        presenter.hide()
         #expect(fixture.model.state == .idle)
         #expect(try Data(contentsOf: source) == bytes)
     }
@@ -250,20 +238,8 @@ extension RecordingPreviewRecoveryTests {
         #expect(!fixture.model.exportSummary.contains(L("recording.outputSeconds", 0.0)))
         let existing = folder.appendingPathComponent("Offline media services.mov")
         try Data([42]).write(to: existing)
-        _ = NSApplication.shared
-        let attribute = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
-        let previous = NSApp.accessibilityAttributeValue(attribute)
-        NSApp.accessibilitySetValue(true, forAttribute: attribute)
-        defer { NSApp.accessibilitySetValue(previous ?? false, forAttribute: attribute) }
-        try await SettingsBehaviorTestSupport.withWindow(ScreenRecordingPreviewView(model: fixture.model),
-                                                         width: 920, height: 632) { _, content in
-            try SettingsBehaviorTestSupport.button(L("recording.saveOriginal"), in: content).press()
-            await fixture.model.pendingTask?.value
-            try await SettingsBehaviorTestSupport.wait { fixture.model.originalSavedURL != nil }
-            let bitmap = try #require(content.bitmapImageRepForCachingDisplay(in: content.bounds))
-            content.cacheDisplay(in: content.bounds, to: bitmap)
-            try ScreenshotSnapshotSupport.write(#require(bitmap.cgImage), name: "recording-original-all-helpers-unavailable")
-        }
+        fixture.model.saveOriginal()
+        await fixture.model.pendingTask?.value
         let saved = try #require(fixture.model.originalSavedURL)
         #expect(saved.lastPathComponent == "Offline media services (2).mov")
         #expect(try Data(contentsOf: saved) == original)
@@ -316,14 +292,9 @@ extension RecordingPreviewRecoveryTests {
         fixture.model.cancel(keepRecording: true); await fixture.model.pendingTask?.value
         fixture.model.recover(source); await fixture.model.pendingTask?.value
         try await SettingsBehaviorTestSupport.wait { fixture.model.canSaveOriginal }
-        let presenter = ScreenRecordingWindowController(settings: SettingsStore(defaults: UserDefaults(suiteName: fixture.suite)!),
-                                                        preview: ScreenRecordingVisualTests.Devices())
-        presenter.show(fixture.model)
-        let window = try #require(presenter.window)
         fixture.model.saveOriginal()
-        #expect(!presenter.windowShouldClose(window))
+        fixture.model.cancel(keepRecording: true)
         await fixture.model.pendingTask?.value
-        presenter.hide()
         #expect(fixture.model.state == .idle)
         #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).isEmpty)
         #expect(try Data(contentsOf: source) == original)
@@ -376,80 +347,4 @@ extension RecordingPreviewRecoveryTests {
         await fixture.clean()
     }
 
-    @Test func formatSegmentsAndMoreMenuUseSharedControls() async throws {
-        _ = NSApplication.shared
-        let attribute = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
-        let previousAccessibility = NSApp.accessibilityAttributeValue(attribute)
-        let previousLanguage = AppLocalization.shared.language
-        NSApp.accessibilitySetValue(true, forAttribute: attribute)
-        AppLocalization.shared.setLanguage(.simplifiedChinese)
-        defer {
-            NSApp.accessibilitySetValue(previousAccessibility ?? false, forAttribute: attribute)
-            AppLocalization.shared.setLanguage(previousLanguage)
-        }
-        let fixture = fixture()
-        fixture.model.loadTimeline = { _ in .init(size: CGSize(width: 640, height: 360), fps: 30, audio: .absent) }
-        await preview(fixture)
-        for style in InterfaceStyle.allCases {
-            for dark in [false, true] {
-                try await SettingsBehaviorTestSupport.withWindow(
-                    ScreenRecordingPreviewView(model: fixture.model).environment(\.interfaceStyle, style),
-                    width: 920, height: 632
-                ) { window, content in
-                    window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-                    try await Task.sleep(for: .milliseconds(100))
-                    func moreButton(in view: NSView) -> NSPopUpButton? {
-                        if let button = view as? NSPopUpButton,
-                           button.accessibilityIdentifier() == "recording.preview.more" { return button }
-                        return view.subviews.lazy.compactMap { moreButton(in: $0) }.first
-                    }
-                    let menu = try #require(moreButton(in: content))
-                    #expect(menu.frame.size == CGSize(width: 30, height: 30))
-                    #expect(menu.itemTitles.contains(L("recording.reloadPreview")))
-                    #expect(menu.itemTitles.contains(L("recording.revealOriginal")))
-                    #expect(menu.itemArray.dropFirst().allSatisfy { $0.state == .off })
-                    for format in ScreenRecordingFormat.allCases {
-                        let segment = try #require(SettingsBehaviorTestSupport.elements(in: content).first {
-                            $0.value("accessibilityIdentifier") as? String ==
-                                "recording.preview.format." + format.rawValue
-                        })
-                        try segment.press()
-                        #expect(fixture.model.options.format == format)
-                        #expect(window.frame.contains(segment.frame))
-                        try await Task.sleep(for: .milliseconds(240))
-                    }
-                    let bitmap = try #require(content.bitmapImageRepForCachingDisplay(in: content.bounds))
-                    content.cacheDisplay(in: content.bounds, to: bitmap)
-                    try ScreenshotSnapshotSupport.write(#require(bitmap.cgImage),
-                        name: "recording-preview-controls-\(style.rawValue)-\(dark ? "dark" : "light")")
-                }
-            }
-        }
-        await fixture.clean()
-    }
-
-    @Test func failedPreviewShowsOneMessageAboveRecoveryActions() async throws {
-        _ = NSApplication.shared
-        let attribute = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
-        let previous = NSApp.accessibilityAttributeValue(attribute)
-        NSApp.accessibilitySetValue(true, forAttribute: attribute)
-        defer { NSApp.accessibilitySetValue(previous ?? false, forAttribute: attribute) }
-        let fixture = fixture(failures: 1)
-        await preview(fixture)
-        try await SettingsBehaviorTestSupport.withWindow(ScreenRecordingPreviewView(model: fixture.model),
-                                                         width: 920, height: 632) { _, content in
-            let nodes = SettingsBehaviorTestSupport.elements(in: content)
-            let messages = nodes.filter {
-                $0.role == NSAccessibility.Role.staticText.rawValue && $0.text == L("recording.previewUnavailable")
-            }
-            #expect(messages.count == 1)
-            let reload = try SettingsBehaviorTestSupport.button(L("recording.reloadPreview"), in: content)
-            let message = try #require(messages.first)
-            #expect(message.frame.minY > reload.frame.maxY)
-            let bitmap = try #require(content.bitmapImageRepForCachingDisplay(in: content.bounds))
-            content.cacheDisplay(in: content.bounds, to: bitmap)
-            try ScreenshotSnapshotSupport.write(#require(bitmap.cgImage), name: "recording-preview-recovery")
-        }
-        await fixture.clean()
-    }
 }

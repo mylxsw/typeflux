@@ -3,6 +3,7 @@ import AVFoundation
 import PDFKit
 import SwiftUI
 import Testing
+import UniformTypeIdentifiers
 @testable import Typeflux
 
 @Suite("File preview rendering", .exclusiveUIState)
@@ -36,38 +37,6 @@ struct AskFilePreviewVisualTests {
         }
     }
 
-    @Test func `real panel reuses its window and dismisses on focus changes`() async throws {
-        _ = NSApplication.shared
-        let screen = try #require(NSScreen.main?.visibleFrame)
-        let parent = NSPanel(contentRect: CGRect(x: screen.minX + 30, y: screen.maxY - 550, width: 600, height: 500),
-                             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        parent.isReleasedWhenClosed = false
-        parent.makeKeyAndOrderFront(nil)
-        defer { parent.orderOut(nil); parent.close() }
-        let clock = PreviewTestClock(), loader = PreviewTestLoader()
-        let controller = AskFilePreviewController(loader: loader, clock: clock, reduceMotion: { false })
-        controller.attach(to: parent, style: InterfaceStyleObserver(settings: SettingsStore()))
-        controller.request(previewHit()); clock.advance(0.12)
-        loader.completions[0](.init(kind: .text, text: "Hello"))
-        let panel = try #require(controller.panel)
-        #expect(panel.parent === parent); #expect(!panel.canBecomeKey); #expect(!panel.canBecomeMain)
-        try await Task.sleep(for: .milliseconds(220))
-        parent.setFrame(CGRect(x: screen.minX + 35, y: screen.maxY - 250, width: 600, height: 200), display: false)
-        controller.updateFrame()
-        controller.request(nil); clock.advance(0.15)
-        try await Task.sleep(for: .milliseconds(160)); clock.advance(0.14)
-        #expect(!panel.isVisible); #expect(panel.parent == nil)
-        controller.request(previewHit("again.txt")); clock.advance(0.12)
-        loader.completions.last?(.init(kind: .text))
-        #expect(controller.panel === panel)
-        NotificationCenter.default.post(name: AskQuickLook.willShow, object: nil)
-        #expect(!panel.isVisible)
-        controller.request(previewHit()); clock.advance(0.12); loader.completions.last?(.init(kind: .text))
-        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: parent)
-        #expect(!panel.isVisible)
-        controller.dismissNow()
-    }
-
     @Test func `real text PDF image and audio renderers`() async throws {
         let base = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
             .appendingPathComponent(UUID().uuidString)
@@ -76,9 +45,8 @@ struct AskFilePreviewVisualTests {
         defer { try? FileManager.default.removeItem(at: root) }
         let picture = try image()
         let imageURL = root.appendingPathComponent("picture.png")
-        let tiff = try #require(picture.tiffRepresentation)
-        let bitmap = try #require(NSBitmapImageRep(data: tiff))
-        try #require(bitmap.representation(using: .png, properties: [:])).write(to: imageURL)
+        let raster = try #require(picture.tiffRepresentation.flatMap(AskAttachmentFixture.decodeImage))
+        try AskAttachmentFixture.encode(raster, type: .png).write(to: imageURL)
         let document = PDFDocument()
         for index in 0 ..< 5 {
             try document.insert(#require(PDFPage(image: picture)), at: index)
@@ -194,9 +162,8 @@ struct AskFilePreviewVisualTests {
         let root = URL(fileURLWithPath: AskFileScope.canonical(base.path))
         defer { try? FileManager.default.removeItem(at: root) }
         let picture = try image()
-        let tiff = try #require(picture.tiffRepresentation)
-        let bitmap = try #require(NSBitmapImageRep(data: tiff))
-        let data = try #require(bitmap.representation(using: .png, properties: [:]))
+        let raster = try #require(picture.tiffRepresentation.flatMap(AskAttachmentFixture.decodeImage))
+        let data = AskAttachmentFixture.encode(raster, type: .png)
         let loader = AskFilePreviewLoader()
         var times: [Double] = []
         for index in 0 ..< 20 {

@@ -1,10 +1,8 @@
-import AppKit
 import Foundation
-import SwiftUI
 import Testing
 @testable import Typeflux
 
-@Suite("Workflow gallery rendering", .serialized, .exclusiveUIState)
+@Suite("Workflow gallery and editor model", .serialized, .exclusiveUIState)
 @MainActor
 struct WorkflowGalleryVisualTests {
 
@@ -87,24 +85,5 @@ struct WorkflowGalleryVisualTests {
         let fixture = try AskWorkflowFixture()
         try fixture.store.add(#require(AskWorkflowGallery.bundled.item("wc")), builtIn: [])
         #expect(AskWorkflowGalleryStarter.count == 3)
-    }
-
-    private func accessibilityFrames(in window: NSWindow) -> [String: NSRect] {
-        var seen = Set<ObjectIdentifier>()
-        var frames: [String: NSRect] = [:]
-        func value(_ node: NSObject, _ key: String) -> Any? {
-            node.responds(to: NSSelectorFromString(key)) ? node.value(forKey: key) : nil
-        }
-        func visit(_ node: NSObject) {
-            guard seen.insert(ObjectIdentifier(node)).inserted else { return }
-            if let identifier = value(node, "accessibilityIdentifier") as? String,
-               let frame = value(node, "accessibilityFrame") as? NSValue {
-                frames[identifier] = window.convertFromScreen(frame.rectValue)
-            }
-            for child in value(node, "accessibilityChildren") as? [NSObject] ?? [] { visit(child) }
-        }
-        visit(window)
-        if let content = window.contentView { visit(content) }
-        return frames
     }
 }

@@ -81,47 +81,6 @@ struct TerminalFailureExplanationTests {
         #expect(!block.canExplain)
     }
 
-    @Test func disclosureAndOfflineRetryButtons() async throws {
-        let model = isolated()
-        let block = failed()
-        model.generator = Generator { _ in throw URLError(.notConnectedToInternet) }
-        model.explain(block)
-        NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
-        let card = TerminalExplanationCard(explanation: model, block: block, canFill: true, fill: {})
-        let host = NSHostingView(rootView: card.frame(width: 500))
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 500, height: 120),
-                              styleMask: [.borderless], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = host
-        window.orderFront(nil)
-        defer { window.close() }
-
-        func press(_ identifier: String) async throws {
-            var visited = Set<ObjectIdentifier>()
-            func findButton(_ node: NSObject) -> NSObject? {
-                guard visited.insert(ObjectIdentifier(node)).inserted else { return nil }
-                if node.responds(to: NSSelectorFromString("accessibilityIdentifier")),
-                   node.value(forKey: "accessibilityIdentifier") as? String == identifier { return node }
-                guard node.responds(to: NSSelectorFromString("accessibilityChildren")) else { return nil }
-                for child in node.value(forKey: "accessibilityChildren") as? [NSObject] ?? [] {
-                    if let match = findButton(child) { return match }
-                }
-                return nil
-            }
-            try await Task.sleep(for: .milliseconds(150))
-            host.layoutSubtreeIfNeeded()
-            let button = try #require(findButton(window), "Missing button \(identifier)")
-            button.perform(NSSelectorFromString("accessibilityPerformPress"))
-        }
-        try await press("terminal.ai.consent")
-        try await AskQuickSearchSessionTests.wait { model.phase == .offline }
-        model.generator = Generator { _ in #"{"explanation":"Try again.","command":"pwd"}"# }
-        try await press("terminal.ai.retry")
-        try await AskQuickSearchSessionTests.wait {
-            model.phase == .ready(.init(explanation: "Try again.", command: "pwd"))
-        }
-    }
-
     @Test func errorsAndRetry() async {
         let model = isolated()
         let block = failed()

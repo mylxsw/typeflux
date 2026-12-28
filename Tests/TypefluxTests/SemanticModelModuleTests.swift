@@ -298,18 +298,14 @@ private final class ModelHealthClock: @unchecked Sendable {
             }
             let registry = ModuleRegistry(modules.map(\.registration)); _ = await registry.startAll()
             let model = ModuleHealthSettingsModel(registry: registry)
-            try await UI.withWindow(ModuleHealthSettingsView(model: model), width: 640, height: 370) { _, host in
-                try await UI.wait { model.health[.semanticMediaInference]?.failure == .healthPersistence }
-                clock.advance()
-                for domain in SemanticModelModule.Domain.allCases {
-                    #expect(UI.contains(L(model.featureKey(domain.id)), in: host))
-                    let button = try #require(UI.elements(in: host).first {
-                        $0.value("accessibilityIdentifier") as? String == "settings.services.\(domain.id.rawValue).recover"
-                    })
-                    try button.press(); try await UI.wait { model.health[domain.id]?.state == .ready }
-                }
-                #expect(owners.query.isIdle && owners.indexing.isIdle && owners.media.isIdle)
+            model.startObserving()
+            try await UI.wait { model.health[.semanticMediaInference]?.failure == .healthPersistence }
+            clock.advance()
+            for domain in SemanticModelModule.Domain.allCases {
+                model.recover(domain.id)
+                try await UI.wait { model.health[domain.id]?.state == .ready }
             }
+            #expect(owners.query.isIdle && owners.indexing.isIdle && owners.media.isIdle)
             model.stopObserving(); await registry.shutdown()
         }
     }

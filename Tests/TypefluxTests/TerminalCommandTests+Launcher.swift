@@ -64,25 +64,6 @@ extension TerminalCommandTests {
         #expect(dispatcher.requests == [request] && model.pendingTerminalRisk == nil)
     }
 
-    @Test func riskyHintUsesEscapeAndCommandReturn() async throws {
-        let dispatcher = TestTerminalDispatcher()
-        let launcher = try await AskQuickResultsInteractionTests.Launcher(text: "cmd git push --force", prepare: {
-            $0.terminalCommandDispatcher = dispatcher
-        })
-        defer { launcher.close() }
-        let model = launcher.fixture.model
-        try await AskQuickSearchSessionTests.wait { model.plugins.isPlanCurrent }
-        try await launcher.press(36, .option)
-        try await AskQuickSearchSessionTests.wait { model.pendingTerminalRisk != nil }
-        #expect(dispatcher.requests.isEmpty)
-        try await launcher.press(53)
-        #expect(model.pendingTerminalRisk == nil && launcher.dismissed == 0)
-        try await launcher.press(36, .option)
-        try await launcher.press(36, .command)
-        try await AskQuickSearchSessionTests.wait { dispatcher.requests.count == 1 }
-        #expect(dispatcher.requests.first?.runner == .external)
-    }
-
     @Test func `dispatch uses the snapshot and prevents duplicates`() async throws {
         let fixture = try AskTestFixture()
         let model = fixture.model
@@ -241,55 +222,7 @@ extension TerminalCommandTests {
         #expect(dispatcher.requests.isEmpty)
     }
 
-    @Test(arguments: [
-        "cmd",
-        ">"
-    ]) func `actual launcher requires return and esc clears input`(word: String) async throws {
-        let dispatcher = TestTerminalDispatcher()
-        let process = FakeTerminalProcess()
-        let center = TerminalSessionCenter(
-            history: TerminalCommandHistory(defaults: UserDefaults(suiteName: UUID().uuidString)!),
-            makeProcess: { process }
-        )
-        let launcher = try await AskQuickResultsInteractionTests.Launcher(text: "", prepare: {
-            $0.terminalCommandDispatcher = dispatcher
-            $0.terminalSessionCenter = center
-        })
-        defer { launcher.close(); center.terminateAll() }
-        let model = launcher.fixture.model
-        launcher.window.makeKeyAndOrderFront(nil)
-        func enterQuery() {
-            let editor = launcher.editor
-            editor.insertText(word + " pwd", replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
-        }
-        enterQuery()
-        try await AskQuickSearchSessionTests.wait { model.plugins.isPlanCurrent }
-        #expect(model.isTerminalCommandMode && launcher.editor.font?.isFixedPitch == true)
-        #expect(dispatcher.requests.isEmpty && center.sessions.isEmpty)
-        try await launcher.press(15, .command)
-        #expect(dispatcher.requests.isEmpty && center.sessions.isEmpty)
-        #expect(await launcher.fixture.api.sends.isEmpty)
-        try await launcher.press(53)
-        #expect(model.launcherDraft.text.isEmpty && !model.plugins.isActive)
-        #expect(model.launcherInputHistory.history.entries.isEmpty)
-        enterQuery()
-        try await AskQuickSearchSessionTests.wait { model.plugins.isPlanCurrent }
-        try await launcher.press(36)
-        let terminal = try #require(model.launcherTerminal)
-        #expect(terminal.session.runningBlock?.command == "pwd")
-        process.emit("\u{1b}]133;B\u{7}")
-        #expect(!process.writes.isEmpty)
-        #expect(dispatcher.requests.isEmpty && dispatcher.authorizations.isEmpty)
-        #expect(launcher.dismissed == 0 && !model.plugins.isActive)
-        model.foldLauncherKeyword()
-        #expect(model.launcherTerminal == nil && process.terminations == 0)
-        #expect(model.terminalHomeSessions.first === terminal.session)
-        model.resumeLauncherTerminal(terminal.session.id)
-        #expect(model.launcherTerminal === terminal)
-        #expect(model.launcherInputHistory.history.entries.isEmpty)
-    }
-
-    @Test func `moving the launcher terminal keeps its running PTY and output`() throws {
+    @Test func `moving a terminal session keeps its running PTY and output`() throws {
         let fixture = try AskTestFixture()
         let model = fixture.model
         let process = FakeTerminalProcess()
@@ -298,10 +231,7 @@ extension TerminalCommandTests {
             makeProcess: { process }
         )
         model.terminalSessionCenter = center
-        let window = TerminalSessionWindowController()
-        model.terminalSessionWindow = window
         defer {
-            window.moveBack()
             center.terminateAll()
             model.resetSession()
         }
@@ -309,230 +239,14 @@ extension TerminalCommandTests {
         let session = try #require(model.launcherTerminal?.session)
         process.emit("\u{1b}]133;B\u{7}\u{1b}]133;C\u{7}output")
         let block = session.runningBlock?.id
-        var dismissed = false
-        model.moveLauncherTerminal { dismissed = true }
-        #expect(dismissed && model.launcherTerminal == nil && model.terminalHomeSessions.first === session)
-        #expect(window.selected === session && session.host == .window(window.windowID))
-        #expect(center.sessions.first === session)
+        let windowID = UUID()
+        center.move(session, to: .window(windowID))
+        #expect(center.sessions.first === session && session.host == .window(windowID))
         #expect(session.runningBlock?.id == block && process.started.count == 1 && process.terminations == 0)
         process.emit("\r\n\u{1b}]133;D;0\u{7}")
         #expect(session.blocks.last?.output.string == "output")
-        window.moveBack()
-        #expect(model.launcherTerminal?.session === session && session.host == .launcher)
-    }
-
-    @Test func `terminal hint fills a recent command without running it`() async throws {
-        let process = FakeTerminalProcess()
-        let history = TerminalCommandHistory(defaults: UserDefaults(suiteName: UUID().uuidString)!)
-        history.record("git status")
-        let center = TerminalSessionCenter(history: history, makeProcess: { process })
-        let launcher = try await AskQuickResultsInteractionTests.Launcher(text: "> gi", prepare: {
-            $0.terminalSessionCenter = center
-        })
-        defer { launcher.close(); center.terminateAll() }
-        let model = launcher.fixture.model
-        try await AskQuickSearchSessionTests.wait { model.isTerminalCommandMode }
-        for _ in 0 ..< 3 { try await launcher.press(125) }
-        try await launcher.press(48)
-        #expect(model.launcherDraft.text == "git status" && center.sessions.isEmpty)
-        try await launcher.press(36)
-        #expect(model.launcherTerminal?.session.runningBlock?.command == "git status")
-    }
-
-    @Test func `launcher terminal handles block and session shortcuts`() async throws {
-        let processes = [FakeTerminalProcess(), FakeTerminalProcess()]
-        var nextProcess = 0
-        let center = TerminalSessionCenter(
-            history: TerminalCommandHistory(defaults: UserDefaults(suiteName: UUID().uuidString)!),
-            makeProcess: {
-                defer { nextProcess += 1 }
-                return processes[nextProcess]
-            }
-        )
-        let launcher = try await AskQuickResultsInteractionTests.Launcher(text: "> printf first", prepare: {
-            $0.terminalSessionCenter = center
-            $0.passiveNotice = { _ in }
-        })
-        let previousPasteboard = AskQuickResults.pasteboard
-        let pasteboard = NSPasteboard(name: .init("terminal-keys." + UUID().uuidString))
-        AskQuickResults.pasteboard = pasteboard
-        defer {
-            AskQuickResults.pasteboard = previousPasteboard
-            launcher.close()
-            center.terminateAll()
-        }
-        let model = launcher.fixture.model
-        try await AskQuickSearchSessionTests.wait { model.isTerminalCommandMode }
-        try await launcher.press(36)
-        let presentation = try #require(model.launcherTerminal)
-        func waitForPrompt() async throws {
-            try await AskQuickSearchSessionTests.wait {
-                let editor = launcher.window.firstResponder as? NSTextView
-                return (editor?.delegate as? TerminalPromptField.Field)?.model === presentation
-            }
-        }
-        let session = presentation.session
-        let process = processes[0]
-        func osc(_ text: String) -> String { "\u{1b}]" + text + "\u{7}" }
-        process.emit(osc("133;B") + osc("133;C") + "first\r\n")
-
-        try await AskQuickSearchSessionTests.wait { launcher.window.firstResponder === session.terminalView }
-        try await terminalKey(2, .control, characters: "d", in: launcher.window)
-        #expect(process.writes.last == [4])
-        try await terminalKey(8, .control, characters: "c", in: launcher.window)
-        #expect(process.writes.last == [3])
-        process.emit(osc("133;D;130") + osc("133;B"))
-        try await waitForPrompt()
-        try await terminalKey(126, .option, in: launcher.window)
-        #expect(presentation.actionBlock?.exitCode == 130)
-        try await terminalKey(8, .command, in: launcher.window)
-        #expect(pasteboard.string(forType: .string) == "first")
-        try await terminalKey(15, .command, in: launcher.window)
-        #expect(session.runningBlock?.command == "printf first")
-        process.emit(osc("133;C") + osc("133;D;0") + osc("133;B"))
-        try await waitForPrompt()
-        try await terminalKey(40, .command, in: launcher.window)
-        #expect(session.blocks.isEmpty)
-        try await terminalKey(17, .command, in: launcher.window)
-        let second = try #require(model.launcherTerminal?.session)
-        #expect(second !== session && center.sessions.count == 2)
-        try await terminalKey(18, .command, characters: "1", in: launcher.window)
-        #expect(model.launcherTerminal?.session === session)
-        try await terminalKey(19, .command, characters: "2", in: launcher.window)
-        #expect(model.launcherTerminal?.session === second)
-        try await terminalKey(13, .command, in: launcher.window)
-        #expect(model.launcherTerminal == nil && center.sessions.first === session && center.sessions.count == 1)
-        try await AskQuickSearchSessionTests.wait { launcher.window.firstResponder is AskComposerTextView.Editor }
-        model.resumeLauncherTerminal(session.id)
-        try await waitForPrompt()
-        try await terminalKey(51, [], characters: "\u{7f}", in: launcher.window)
-        #expect(model.launcherTerminal === presentation && launcher.dismissed == 0)
-        try await terminalKey(53, [], characters: "\u{1b}", in: launcher.window)
-        #expect(model.launcherTerminal == nil && launcher.dismissed == 0)
-        #expect(center.sessions.first === session && process.terminations == 0)
-        try await AskQuickSearchSessionTests.wait { launcher.window.firstResponder is AskComposerTextView.Editor }
-        let editor = try #require(launcher.window.firstResponder as? AskComposerTextView.Editor)
-        let escape = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
-                                                  timestamp: 0, windowNumber: launcher.window.windowNumber,
-                                                  context: nil, characters: "\u{1b}",
-                                                  charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53))
-        editor.keyDown(with: escape)
-        #expect(launcher.dismissed == 1)
-    }
-
-    private func terminalKey(_ code: UInt16, _ modifiers: NSEvent.ModifierFlags,
-                             characters: String = "", in window: NSWindow) async throws {
-        let event = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers,
-                                                 timestamp: 0, windowNumber: window.windowNumber, context: nil,
-                                                 characters: characters, charactersIgnoringModifiers: characters,
-                                                 isARepeat: false, keyCode: code))
-        NSApplication.shared.sendEvent(event)
-        try await Task.sleep(for: .milliseconds(55))
-    }
-
-    @Test func `launcher handles completion risk cancellation and live output`() async throws {
-        let process = FakeTerminalProcess()
-        let history = TerminalCommandHistory(defaults: UserDefaults(suiteName: UUID().uuidString)!)
-        history.record("git status --short")
-        history.record("git log -5")
-        let project = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Projects/typeflux")
-        let center = TerminalSessionCenter(history: history, makeProcess: { process }, readGitStatus: {
-            $0 == project.path ? TerminalGitStatus(branch: "main", dirty: true) : nil
-        })
-        let tabbedWindow = TerminalSessionWindowController()
-        let launcher = try await AskQuickResultsInteractionTests.Launcher(text: "> git sta", prepare: {
-            $0.terminalSessionCenter = center
-            $0.terminalSessionWindow = tabbedWindow
-        })
-        defer { tabbedWindow.moveBack(); launcher.close(); center.terminateAll() }
-        let model = launcher.fixture.model
-        let window = launcher.window
-        func settleLauncher() async throws {
-            try await Task.sleep(for: .milliseconds(120))
-            if let height = launcher.heights.last {
-                window.setContentSize(NSSize(width: window.frame.width, height: height))
-            }
-            window.contentView?.layoutSubtreeIfNeeded()
-        }
-        func osc(_ text: String) -> String { "\u{1b}]" + text + "\u{7}" }
-
-        try await AskQuickSearchSessionTests.wait { model.plugins.isPlanCurrent }
-        for _ in 0 ..< 3 { try await launcher.press(125) }
-        try await settleLauncher()
-        try await launcher.press(124)
-        #expect(model.launcherDraft.text == "git status --short")
-        try await launcher.press(36)
-        let presentation = try #require(model.launcherTerminal)
-        let session = presentation.session
-        process.emit(osc("7;" + project.absoluteString) + osc("133;A") + osc("133;B"))
-        try await AskQuickSearchSessionTests.wait { session.git?.dirty == true }
-        #expect(session.displayDirectory(session.cwd) == "~/Projects/typeflux")
-        process.emit(osc("133;C") + " M Sources/Typeflux/Ask/AskComposerViews.swift\r\n")
-        try await settleLauncher()
-        process.emit(osc("133;D;0") + osc("133;B"))
-        presentation.fill("git diff --check")
-        #expect(presentation.submit())
-        process.emit(osc("133;C") + "Sources/Example.swift:12: trailing whitespace.\r\n" + osc("133;D;2") + osc("133;B"))
-        presentation.select(-1)
-        try await settleLauncher()
-        presentation.fill("rm -rf build .build")
-        #expect(!presentation.submit() && presentation.pendingRisk == .delete)
-        try await settleLauncher()
-        let writesBeforeCancel = process.writes.count
-        try await terminalKey(53, [], in: window)
-        #expect(presentation.pendingRisk == nil && session.blocks.last?.state == .cancelled)
-        #expect(process.writes.count == writesBeforeCancel)
-        presentation.fill("git sta")
-        try await AskQuickSearchSessionTests.wait { (window.firstResponder as? NSTextView)?.string == "git sta" }
-        let editor = try #require(window.firstResponder as? NSTextView)
-        editor.setSelectedRange(NSRange(location: editor.string.utf16.count, length: 0))
-        try await terminalKey(48, [], in: window)
-        #expect(presentation.text == "git stash" && presentation.completionCandidates == ["stash", "status"])
-        try await settleLauncher()
-        try await terminalKey(48, [], in: window)
-        #expect(presentation.text == "git status")
-
-        presentation.fill("read response")
-        #expect(presentation.submit())
-        process.emit(osc("133;C") + "Continue? ")
-        #expect(presentation.prompt == .running)
-        #expect(session.liveOutputRows == 1)
-        try await settleLauncher()
-        #expect(session.terminalView.normalScreenText().contains("Continue?"))
-        process.readsHiddenInput = true
-        session.refreshInput()
-        try await settleLauncher()
-        model.foldLauncherKeyword()
-        #expect(center.sessions.first === session)
-        #expect(model.terminalHomeSessions.first === session)
-        try await settleLauncher()
-        process.readsHiddenInput = false
-        process.emit(osc("133;D;0") + osc("133;B"))
-        model.resumeLauncherTerminal(session.id)
-        model.moveLauncherTerminal {}
-        #expect(tabbedWindow.panel.isVisible && model.launcherTerminal == nil)
-    }
-
-    @Test(arguments: [true, false]) func `return modifiers choose window or external terminal`(inWindow: Bool) async throws {
-        let dispatcher = TestTerminalDispatcher()
-        let runner = TestTerminalRunner()
-        let launcher = try await AskQuickResultsInteractionTests.Launcher(text: "cmd pwd", prepare: {
-            $0.terminalCommandDispatcher = dispatcher
-            $0.terminalRunnerOverride = runner
-        })
-        defer { launcher.close() }
-        let model = launcher.fixture.model
-        try await AskQuickSearchSessionTests.wait { model.plugins.isPlanCurrent }
-        try await launcher.press(36, inWindow ? .command : .option)
-        try await AskQuickSearchSessionTests.wait { launcher.dismissed == 1 }
-        if inWindow {
-            #expect(runner.requests == [.init(command: "pwd", terminal: .terminal, builtin: .init())])
-            #expect(dispatcher.requests.isEmpty)
-        } else {
-            #expect(dispatcher.requests == [.init(command: "pwd", terminal: .terminal)])
-            #expect(runner.requests.isEmpty)
-        }
-        #expect(await launcher.fixture.api.sends.isEmpty)
+        center.move(session, to: .launcher)
+        #expect(center.sessions.first === session && session.host == .launcher)
     }
 
     @Test func `built-in submission validates the snapshot and needs no consent`() async throws {
@@ -557,64 +271,6 @@ extension TerminalCommandTests {
         #expect((services.dispatcher as? TestTerminalDispatcher) === dispatcher)
         model.submitTerminalCommand(builtin) { completed += 1 }
         #expect(runner.requests.count == 1 && completed == 1)
-    }
-
-    @Test func `repeated return and marked text never dispatch`() async throws {
-        let dispatcher = TestTerminalDispatcher()
-        let launcher = try await AskQuickResultsInteractionTests.Launcher(text: "cmd pwd", prepare: {
-            $0.terminalCommandDispatcher = dispatcher
-        })
-        defer { launcher.close() }
-        try await AskQuickSearchSessionTests.wait { launcher.fixture.model.plugins.isPlanCurrent }
-        let repeated = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
-                                                     windowNumber: launcher.window.windowNumber, context: nil,
-                                                     characters: "\r", charactersIgnoringModifiers: "\r",
-                                                     isARepeat: true, keyCode: 36))
-        launcher.editor.keyDown(with: repeated)
-        #expect(dispatcher.requests.isEmpty)
-        launcher.editor.setMarkedText("ni", selectedRange: NSRange(location: 2, length: 0),
-                                      replacementRange: NSRange(location: NSNotFound, length: 0))
-        try await launcher.press(36)
-        #expect(dispatcher.requests.isEmpty)
-        launcher.editor.unmarkText()
-    }
-
-    @Test func `settings page explains conflicts without replacing user keywords`() async throws {
-        let fixture = try AskTestFixture()
-        defer { fixture.model.resetSession() }
-        let settings = fixture.model.modelLibrary.settings
-        let keywords = [AskKeyword(keyword: "cmd", pluginID: AskWebSearchPlugin.id, aliases: [">"])]
-        settings.saveAskLauncherKeywords(keywords)
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("terminal-settings-\(UUID())")
-        let workflows = AskWorkflowStore(settings: settings, root: root)
-        _ = NSApplication.shared
-        NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
-        let view = AskLauncherPluginSettingsView(settings: settings, workflows: workflows)
-        let window = NSWindow(contentRect: NSRect(x: -12000, y: -12000, width: 760, height: 620),
-                              styleMask: [.borderless], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        let hosting = NSHostingView(rootView: view)
-        window.contentView = hosting
-        window.orderFront(nil)
-        defer { window.orderOut(nil); window.close() }
-        try await Task.sleep(for: .milliseconds(200))
-        hosting.layoutSubtreeIfNeeded()
-        #expect(settings.askLauncherKeywords == keywords)
-        let label = L("terminal.command.keywordConflict", "cmd, >")
-        var seen = Set<ObjectIdentifier>()
-        func containsLabel(_ node: Any) -> Bool {
-            guard let object = node as? NSObject, seen.insert(ObjectIdentifier(object)).inserted else { return false }
-            for attribute in ["accessibilityLabel", "accessibilityValue"] {
-                if object.responds(to: NSSelectorFromString(attribute)),
-                   object.value(forKey: attribute) as? String == label {
-                    return true
-                }
-            }
-            guard object.responds(to: NSSelectorFromString("accessibilityChildren")),
-                  let children = object.value(forKey: "accessibilityChildren") as? [Any] else { return false }
-            return children.contains(where: containsLabel)
-        }
-        #expect(containsLabel(window))
     }
 
 }

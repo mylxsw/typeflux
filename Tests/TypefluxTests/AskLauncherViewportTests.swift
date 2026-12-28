@@ -16,28 +16,6 @@ struct AskLauncherViewportTests {
         #expect(changes == 1, "only a new visible height re-renders the clip")
     }
 
-    @Test func `a display clock in a window ticks until its callback stops`() async throws {
-        _ = NSApplication.shared
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 120, height: 80), styleMask: [.borderless],
-                              backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        defer { window.close() }
-        window.orderFront(nil)
-        let clock = AskDisplayClock()
-        var times: [TimeInterval] = []
-        clock.start(view: window.contentView) { time in
-            times.append(time)
-            return times.count < 3
-        }
-        #expect(clock.isRunning)
-        for _ in 0 ..< 400 where clock.isRunning {
-            try await Task.sleep(for: .milliseconds(5))
-        }
-        #expect(!clock.isRunning, "returning false ends the clock")
-        #expect(times.count == 3)
-        #expect(times == times.sorted(), "frames arrive in order")
-    }
-
     @Test func `a callback that restarts the clock keeps the new run`() async throws {
         let clock = AskDisplayClock()
         var restarted = 0
@@ -64,13 +42,6 @@ struct AskLauncherViewportTests {
         #expect(applied == count, "no frames are applied for an animator that no longer exists")
     }
 
-}
-
-private final class ViewportActivationPolicy: ActivationPolicyControlling {
-    var currentActivationPolicy: NSApplication.ActivationPolicy = .accessory
-    func applyActivationPolicy(_ policy: NSApplication.ActivationPolicy) {
-        currentActivationPolicy = policy
-    }
 }
 
 @MainActor

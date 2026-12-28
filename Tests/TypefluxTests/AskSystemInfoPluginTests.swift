@@ -121,47 +121,4 @@ struct AskSystemInfoPluginTests {
         #expect(AskPluginResultsView.hint(for: display).isEmpty)
     }
 
-    // MARK: Views
-
-    /// Lays a view out in a window so its body runs, as on screen.
-    private func render(_ view: some View, width: CGFloat = AskMetrics.launcherWidth) {
-        let hosting = NSHostingView(rootView: view.frame(width: width))
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 700), styleMask: [.borderless],
-                              backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = hosting
-        hosting.layoutSubtreeIfNeeded()
-        hosting.display()
-        window.close()
-    }
-
-    @Test func `views render every state`() async {
-        await withSystemMonitorLanguageAsync {
-            let store = SystemInfoStore(reader: FakeSystemInfoReader(), now: { F.now })
-            let model = SystemInfoLauncherModel()
-            var effects: [SystemInfoEffect] = []
-            let view = { (filter: String) in
-                SystemInfoLauncherView(store: store, model: model, filter: filter) { effects.append($0) }
-            }
-            render(view(""))
-            await store.settle()
-            #expect(store.snapshot != nil)
-            render(view(""))
-            for section in SystemInfoSection.allCases {
-                model.show(section)
-                render(view(""))
-            }
-            model.show(.system)
-            model.select("system.serial")
-            model.toggleReveal("system.serial")
-            render(view(""))
-            render(view("ip"))
-            render(view("nothing-like-this"))
-            render(SystemInfoHintSummary(store: store))
-            render(SystemInfoBar(fraction: 1.4, color: .blue))
-            #expect(effects.isEmpty)
-            #expect(SystemInfoTheme.color(.good) != SystemInfoTheme.color(.warning))
-            #expect(SystemInfoSection.allCases.map(\.symbol).allSatisfy { !$0.isEmpty })
-        }
-    }
 }

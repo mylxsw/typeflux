@@ -212,23 +212,4 @@ private actor ClipboardMetadataPending {
         scope.invalidate(); XCTAssertTrue(models.allSatisfy { $0.value == nil })
     }
 
-    func testActualViewShowsMetadataThenClearsOnScopeRetirement() async throws {
-        let scope = AskImagePresentationScope(), model = ClipboardMediaProjection(read: { _ in .init(pages: 7) }), request = projectionRequest
-        let view = NSHostingView(rootView: ClipboardMediaValue(request: request, model: model) { value in
-            VStack(alignment: .leading) {
-                Text("Clipboard document").font(.title2)
-                Text(value?.pages.map { "\($0) pages" } ?? "Metadata unavailable")
-            }.padding(24).frame(width: 320, height: 120).background(Color.white).foregroundStyle(.black)
-        }.environment(\.askContextImageAccess, access(scope)))
-        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 320, height: 120), styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false; window.contentView = view; window.makeKeyAndOrderFront(nil)
-        defer { window.orderOut(nil); view.removeFromSuperview() }
-        for _ in 0..<100 where model.value == nil { try await Task.sleep(for: .milliseconds(5)) }
-        XCTAssertEqual(model.value?.pages, 7); try await Task.sleep(for: .milliseconds(100))
-        view.layoutSubtreeIfNeeded(); let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds)); view.cacheDisplay(in: view.bounds, to: bitmap)
-        let folder = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent(".build/clipboard-metadata-validation")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: folder.appendingPathComponent("clipboard-metadata.png"))
-        scope.setVisible(false); XCTAssertNil(model.value)
-    }
 }

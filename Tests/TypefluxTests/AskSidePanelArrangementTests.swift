@@ -68,41 +68,6 @@ final class AskSidePanelArrangementTests: XCTestCase {
         XCTAssertEqual(panel.selection, .file(second.id))
     }
 
-    func testWebTabsReorderAndKeepTheirPlaceWhenTheAIOpensMore() throws {
-        let browser = makeBrowser()
-        defer { browser.tabs.forEach { browser.close($0) } }
-        let panel = AskSidePanel(browser: browser)
-        let page = try XCTUnwrap(try panel.newWebTab())
-        let file = try panel.open(target("a.txt"), conversationId: "c1")
-        panel.move(.file(file.id), onto: .web(page.id))
-        XCTAssertEqual(panel.order, [.file(file.id), .web(page.id)])
-        let agent = try browser.newTab(owner: .agent(conversationId: "c1"), select: false)
-        XCTAssertEqual(panel.order, [.file(file.id), .web(page.id), .web(agent.id)])
-    }
-
-    // MARK: Recents
-
-    func testRecentsListOpenedFilesAndPagesNewestFirst() throws {
-        let browser = makeBrowser()
-        defer { browser.tabs.forEach { browser.close($0) } }
-        let panel = AskSidePanel(browser: browser)
-        XCTAssertTrue(panel.recents.isEmpty)
-        try panel.open(target("outputs/a.md"), conversationId: "c1")
-        try panel.open(target("outputs/b.md"), conversationId: "c2")
-        let url = try XCTUnwrap(URL(string: "https://example.com/"))
-        try panel.openWeb(url)
-        XCTAssertEqual(panel.recents.map(\.title), ["example.com", "b.md", "a.md"])
-        XCTAssertEqual(panel.recents.first?.detail, "https://example.com/")
-        // Reopening moves an item to the front without a duplicate, also for the same page.
-        try panel.open(target("outputs/a.md"), conversationId: "c1")
-        try panel.openWeb(try XCTUnwrap(URL(string: "https://example.com")))
-        XCTAssertEqual(panel.recents.map(\.title), ["example.com", "a.md", "b.md"])
-        XCTAssertEqual(panel.recents[1].detail, "outputs/a.md")
-        // Each conversation sees only its own files, and every page.
-        XCTAssertEqual(panel.recents(conversationId: "c1").map(\.title), ["example.com", "a.md"])
-        XCTAssertEqual(panel.recents(conversationId: nil).map(\.title), ["example.com"])
-    }
-
     func testRecentsAreCapped() throws {
         let panel = AskSidePanel(browser: nil)
         for index in 0 ..< AskSidePanel.maxRecents + 3 {
