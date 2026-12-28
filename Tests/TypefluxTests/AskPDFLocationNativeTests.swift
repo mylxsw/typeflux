@@ -99,7 +99,7 @@ struct AskPDFLocationNativeTests {
         #expect(notices.last == L("ask.quick.file.pdf.open"))
     }
 
-    @Test func `native PDF preview drops obsolete pages and renders the capability in both appearances`() async throws {
+    @Test func `pdf preview drops obsolete page requests`() async throws {
         let root = try semanticFixture()
         defer { try? FileManager.default.removeItem(at: root) }
         let hit = try indexedHit(root)
@@ -125,41 +125,6 @@ struct AskPDFLocationNativeTests {
             )
             #expect(fallback.pageNumbers == [1, 2, 3])
         }
-        try await snapshot(content, hit: hit)
     }
 
-    private func snapshot(_ content: AskFilePreviewContent, hit: AskFileHit) async throws {
-        let language = AppLocalization.shared.language
-        AppLocalization.shared.setLanguage(.english)
-        defer { AppLocalization.shared.setLanguage(language) }
-        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
-            let state = AskFilePreviewState()
-            state.hit = hit; state.content = content; state.detail = content.detail
-            let host = NSHostingView(rootView: AskFilePreviewView(state: state)
-                .frame(width: 400, height: 540)
-                .environment(\.interfaceStyle, .classic)
-                .environment(\.colorScheme, appearance == .aqua ? .light : .dark))
-            let window = NSPanel(contentRect: CGRect(x: 0, y: 0, width: 400, height: 540),
-                                 styleMask: [.borderless], backing: .buffered, defer: false)
-            window.isReleasedWhenClosed = false; window.appearance = NSAppearance(named: appearance)
-            window.contentView = host; window.orderFront(nil)
-            defer { window.orderOut(nil); window.close() }
-            try await Task.sleep(for: .milliseconds(80))
-            host.layoutSubtreeIfNeeded()
-            let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-            window.appearance?.performAsCurrentDrawingAppearance {
-                host.cacheDisplay(in: host.bounds, to: bitmap)
-            }
-            let png = try #require(bitmap.representation(using: .png, properties: [:]))
-            let source = try #require(CGImageSourceCreateWithData(png as CFData, nil))
-            let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
-            let footer = try #require(image.cropping(to: CGRect(x: 0, y: 478, width: 400, height: 40)))
-            #expect(try !MediaPreviewOCR.locate(footer, passage: "Check the match location here").boxes.isEmpty)
-            #expect(try !MediaPreviewOCR.locate(image, passage: "INV-739204").boxes.isEmpty)
-            if let folder = ProcessInfo.processInfo.environment["TYPEFLUX_PDF_ACTION_EVIDENCE"] {
-                let name = appearance == .aqua ? "capability-light.png" : "capability-dark.png"
-                try png.write(to: URL(fileURLWithPath: folder).appendingPathComponent(name))
-            }
-        }
-    }
 }

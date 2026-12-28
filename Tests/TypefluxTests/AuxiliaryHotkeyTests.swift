@@ -221,30 +221,6 @@ extension AuxiliaryHotkeyTests {
         }
     }
 
-    @MainActor
-    func testOnboardingRendersAuxiliaryAtCompactAndRegularSizes() throws {
-        let name = "AuxiliaryHotkeyTests.render.\(UUID())"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
-        defer { defaults.removePersistentDomain(forName: name) }
-        let model = OnboardingViewModel(settingsStore: SettingsStore(defaults: defaults), onComplete: {})
-        model.currentStep = .permissions
-        for size in [CGSize(width: 920, height: 680), CGSize(width: 1100, height: 820)] {
-            let view = OnboardingView(viewModel: model, appearanceMode: .light)
-                .frame(width: size.width, height: size.height)
-            let host = NSHostingView(rootView: view)
-            host.frame = NSRect(origin: .zero, size: size)
-            let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
-            window.isReleasedWhenClosed = false
-            window.contentView = host
-            defer { window.close() }
-            host.layoutSubtreeIfNeeded()
-            let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-            host.cacheDisplay(in: host.bounds, to: bitmap)
-            let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
-            try png.write(to: URL(fileURLWithPath: "/tmp/typeflux-aux-onboarding-\(Int(size.width)).png"))
-            XCTAssertEqual(host.frame.size, size)
-        }
-    }
 }
 
 

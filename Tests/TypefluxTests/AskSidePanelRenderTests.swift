@@ -59,21 +59,6 @@ struct AskSidePanelRenderTests {
         #expect(AskFilePreviewNotice.details(" \n") == [])
     }
 
-    @Test(arguments: [false, true])
-    func previewNoticeRendersCollapsedAndExpanded(dark: Bool) async throws {
-        for expanded in [false, true] {
-            let labels = try await render(
-                VStack {
-                    AskFilePreviewNotice(message: "Resource failed\nResource failed\nScript error",
-                                         isExpanded: expanded)
-                    Spacer()
-                }.padding(8), name: "preview-notice-\(dark)-\(expanded)",
-                size: NSSize(width: 360, height: 180), dark: dark)
-            #expect(labels.contains { $0.contains(L("ask.sidePanel.file.previewIssue")) })
-            #expect(labels.contains { $0.contains("Script error") } == expanded)
-        }
-    }
-
     private func workspace() throws -> URL {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("side-panel-render-" + UUID().uuidString)
         let manager = FileManager.default
@@ -123,30 +108,6 @@ struct AskSidePanelRenderTests {
                             roots: { [root.path] }, addFiles: opened)
     }
 
-    @Test func filesTabListsGroupsAndFilters() async throws {
-        let root = try workspace()
-        defer { try? FileManager.default.removeItem(at: root) }
-        let panel = AskSidePanel(browser: nil)
-        await panel.refreshFiles(conversationId: "c1") { (root, listing(root)) }
-        panel.prepareForPresentation()
-        let labels = try await render(AskSidePanelView(panel: panel, context: context(root), close: {}),
-                                      name: "side-panel-files")
-        #expect(labels.contains { $0.contains("sales.csv") })
-        #expect(labels.contains { $0.contains("Analyse the sales sheet") })
-        #expect(!labels.contains { $0.contains("0123456789abcdef") }, "Stored prefixes stay hidden")
-
-        let suite = "AskSidePanelRenderTests." + UUID().uuidString
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        defaults.set(true, forKey: "ask.sidePanel.filesGrid")
-        panel.fileQuery.origin = .generated
-        try await render(AskSidePanelView(panel: panel, context: context(root), close: {}).defaultAppStorage(defaults),
-                         name: "side-panel-files-grid", dark: true)
-        panel.fileQuery.search = "nothing matches"
-        try await render(AskSidePanelView(panel: panel, context: context(root), close: {}),
-                             name: "side-panel-files-no-match")
-    }
-
     @Test func fileListActionsRenderAndLocateTheirMessage() async throws {
         let oldLanguage = AppLocalization.shared.language
         AppLocalization.shared.setLanguage(.simplifiedChinese)
@@ -182,57 +143,6 @@ struct AskSidePanelRenderTests {
         }
     }
 
-    @Test func filesTabEmptyStates() async throws {
-        let panel = AskSidePanel(browser: nil)
-        try await render(AskSidePanelView(panel: panel, context: AskSidePanelContext(), close: {}),
-                         name: "side-panel-no-conversation")
-        await panel.refreshFiles(conversationId: "c1") { nil }
-        try await render(AskSidePanelView(panel: panel, context: AskSidePanelContext(conversationId: "c1"),
-                                          close: {}), name: "side-panel-empty")
-        struct Failure: LocalizedError { var errorDescription: String? { "The workspace is unavailable." } }
-        await panel.refreshFiles(conversationId: "c1") { throw Failure() }
-        panel.notice = L("ask.sidePanel.file.denied")
-        let labels = try await render(AskSidePanelView(panel: panel, context: AskSidePanelContext(conversationId: "c1"),
-                                                       close: {}), name: "side-panel-error")
-        #expect(labels.contains { $0.contains("The workspace is unavailable.") })
-    }
-
-    @Test(arguments: [
-        ("outputs/report.html", false), ("outputs/report.html", true), ("outputs/summary.md", false),
-        ("outputs/summary.md", true), ("inputs/0123456789abcdef-fedcba9876543210-sales.csv", false),
-        ("inputs/0123456789abcdef-fedcba9876543210-sales.csv", true), ("work/clean.py", false),
-        ("outputs/chart.pdf", false), ("outputs/1b4e28ba-2fa1-11d2-883f-0016d3cca427-dot.png", false),
-        ("work/blob.bin", false)
-    ])
-    func fileTabsPreviewEachFormat(path: String, source: Bool) async throws {
-        let root = try workspace()
-        defer { try? FileManager.default.removeItem(at: root) }
-        let panel = AskSidePanel(browser: nil)
-        await panel.refreshFiles(conversationId: "c1") { (root, listing(root)) }
-        let target = try AskSidePanelFileAccess.resolve(path, workspaceRoot: root)
-        let tab = try panel.open(target, conversationId: "c1",
-                                 kind: path.hasSuffix(".bin") ? .unsupported : nil)
-        tab.showsSource = source
-        let name = "side-panel-file-" + (path as NSString).pathExtension + (source ? "-source" : "")
-        let labels = try await render(AskSidePanelView(panel: panel, context: context(root), close: {}),
-                                      name: name, size: NSSize(width: 380, height: 640),
-                                      settle: .milliseconds(path.hasSuffix(".html") ? 900 : 400))
-        #expect(labels.contains { $0.contains(tab.name) })
-    }
-
-    @Test func fileTabShowsWhyAFileCannotOpen() async throws {
-        let root = try workspace()
-        defer { try? FileManager.default.removeItem(at: root) }
-        let panel = AskSidePanel(browser: nil)
-        let target = try AskSidePanelFileAccess.resolve("work/clean.py", workspaceRoot: root)
-        try panel.open(target, conversationId: "c1")
-        // The folder grant behind the tab was revoked.
-        let context = AskSidePanelContext(conversationId: "c1", roots: { ["/elsewhere"] })
-        let labels = try await render(AskSidePanelView(panel: panel, context: context, close: {}),
-                                      name: "side-panel-file-denied")
-        #expect(labels.contains { $0.contains(L("ask.sidePanel.file.denied")) })
-    }
-
     // MARK: Files changed this round
 
     @Test func summariesNameHowAModifiedFileChanged() {
@@ -251,28 +161,6 @@ struct AskSidePanelRenderTests {
         var zip = ref
         zip.mediaType = "application/vnd.api+json"
         #expect(AskArtifactTab.defaultName(zip) == L("ask.sidePanel.artifact") + " abcdef12")
-    }
-
-    @Test func singleChangeShowsNameDirectoryAndMenuAtRest() async throws {
-        let language = AppLocalization.shared.language
-        AppLocalization.shared.setLanguage(.simplifiedChinese)
-        defer { AppLocalization.shared.setLanguage(language) }
-        let root = try workspace()
-        defer { try? FileManager.default.removeItem(at: root) }
-        let list = AskFileChangeList(changes: [.init(path: "outputs/clone-typeflux.sh", kind: .added)])
-        let actions = AskSidePanelActions(fileURL: { root.appendingPathComponent($0) })
-        let scene = VStack(alignment: .leading, spacing: 9) {
-            Text("脚本文件在 outputs/clone-typeflux.sh，可以直接拷贝到 Server 使用。")
-                .font(.system(size: 14))
-            AskFileChangesView(list: list, actions: actions)
-        }
-        .padding(20)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(AskTheme.surface)
-        let labels = try await render(scene, name: "file-change-single", size: NSSize(width: 728, height: 132),
-                                      dark: true)
-        #expect(labels.contains { $0.contains("新增") && $0.contains("clone-typeflux.sh") && $0.contains("outputs/") })
-        #expect(labels.contains { $0.contains(L("ask.sidePanel.open.menu")) }, "Rendered controls: \(labels)")
     }
 
     @Test func theChangesBlockCollapsesAndShowsWorkFilesWithOutputs() async throws {

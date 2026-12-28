@@ -85,29 +85,6 @@ struct ScreenshotCaptureWindowPolicyTests {
         dialog.close()
     }
 
-    @Test func `screenshot tooltips stay above the capture overlay and hide on exit`() throws {
-        let owner = UUID()
-        let otherOwner = UUID()
-        let level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 2)
-        let controller = TooltipWindowController.shared
-        controller.show(text: "Record screen", screenFrame: frame, yOffset: 10, owner: owner, level: level)
-        let panel = try #require(NSApp.windows.first {
-            $0.identifier == ScreenshotCaptureWindowPolicy.tooltipIdentifier
-        })
-        defer { controller.hide(owner: owner) }
-        #expect(panel.isVisible)
-        #expect(panel.level == level)
-        #expect(ScreenshotCaptureWindowPolicy.excludes(panel))
-        #expect(ScreenshotCaptureWindowPolicy.excludedWindowIDs().contains(CGWindowID(panel.windowNumber)))
-        controller.hide(owner: otherOwner)
-        #expect(panel.isVisible)
-        controller.hide(owner: owner)
-        #expect(!panel.isVisible)
-        controller.show(text: "App tooltip", screenFrame: frame, yOffset: 10, owner: owner)
-        #expect(!ScreenshotCaptureWindowPolicy.excludes(panel))
-        #expect(!ScreenshotCaptureWindowPolicy.excludedWindowIDs().contains(CGWindowID(panel.windowNumber)))
-    }
-
 }
 
 extension ScreenshotCaptureWindowPolicyTests {

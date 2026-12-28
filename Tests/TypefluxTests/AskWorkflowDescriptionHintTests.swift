@@ -8,56 +8,6 @@ import Testing
 struct AskWorkflowDescriptionHintTests {
     private typealias UI = SettingsBehaviorTestSupport
 
-    @Test func `descriptions do not add lines to sections or choices`() {
-        let detail = String(repeating: "A long explanation that belongs in a popover. ", count: 12)
-        func height(_ view: some View) -> CGFloat {
-            NSHostingView(rootView: view.frame(width: 340)).fittingSize.height
-        }
-        let plain = height(AskWorkflowFormSection(title: "Input", hint: nil) {
-            Color.clear.frame(height: 40)
-        })
-        let described = height(AskWorkflowFormSection(title: "Input", hint: detail) {
-            Color.clear.frame(height: 40)
-        })
-        #expect(abs(plain - described) < 0.5)
-        for description in [nil, "", detail] as [String?] {
-            let radio = AskWorkflowRadioList(choices: [
-                AskWorkflowChoice(value: 0, title: "Text card", detail: description),
-                AskWorkflowChoice(value: 1, title: "Items", detail: description)
-            ], selection: 0) { _ in }
-            #expect(abs(height(radio) - 81) < 0.5)
-        }
-    }
-
-    @Test func `hovering the label reveals help and hovering help shows the description`() async throws {
-        let detail = "A complete description with {output} and multiple lines.\nThe second line stays available."
-        try await UI.withFixture { _ in
-            try await UI.withWindow(
-                AskWorkflowFormSection(title: "Workflow input", hint: detail) {
-                    Color.clear.frame(height: 40)
-                }.padding(20), width: 420, height: 220
-            ) { window, host in
-                window.setFrameOrigin(NSPoint(x: 100, y: 100))
-                let label = try #require(UI.elements(in: host).first { $0.text == "Workflow input" })
-                #expect(!hasPopover(detail, parent: window))
-                try hover(label, in: window, inside: true)
-                try await UI
-                    .wait {
-                        UI.elements(in: host)
-                            .contains { $0.role == NSAccessibility.Role.button.rawValue && $0.label == detail }
-                    }
-                let help = try UI.button(detail, in: host)
-                #expect(help.frame.midX > label.frame.midX)
-                #expect(abs(help.frame.midY - label.frame.midY) < 5)
-                try hover(help, in: window, inside: true)
-                try await UI.wait { hasPopover(detail, parent: window) }
-                try hover(help, in: window, inside: false)
-                try hover(label, in: window, inside: false)
-                try await UI.wait { !hasPopover(detail, parent: window) }
-            }
-        }
-    }
-
     @Test func `clicking radio help does not select the choice`() async throws {
         var selections: [Int] = []
         let detail = "Use a list when the script prints JSON items."

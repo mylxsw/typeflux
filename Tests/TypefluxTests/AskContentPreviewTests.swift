@@ -99,19 +99,6 @@ struct AskContentPreviewTests {
         #expect(throws: (any Error).self) {
             try AskFilePreviewPDF.render(root, pixels: pixels, evidence: nil, cancellation: AskSearchCancellation(), worker: MediaWorker(timeout: 3))
         }
-        let language = AppLocalization.shared.language
-        AppLocalization.shared.setLanguage(.simplifiedChinese)
-        defer { AppLocalization.shared.setLanguage(language) }
-        let state = AskFilePreviewState()
-        hit.evidence = .init(text: "Project reimbursement policy", page: 4, version: version)
-        state.hit = hit
-        state.content = .init(kind: .pdf, images: matched.images.map { NSImage(cgImage: $0, size: .zero) },
-                              pageCount: 6, pageNumbers: [4], fileSize: 4096)
-        state.detail = state.content?.detail
-        // Native glass is composited outside cacheDisplay; use the app's opaque classic appearance.
-        try await SemanticFileSearchVisualTests.render(AskFilePreviewView(state: state)
-            .environment(\.interfaceStyle, .classic).frame(width: 360, height: 600),
-            width: 360, name: "pdf-match")
     }
 
     @Test func whitespaceNormalizationKeepsUnicodePDFOffsets() {

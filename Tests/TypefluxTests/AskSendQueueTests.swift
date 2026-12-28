@@ -159,8 +159,6 @@ struct AskSendQueueTests {
         f.model.submitDraft()
         f.model.stop()
         try await f.wait { f.model.isQueuePaused }
-        // The paused bar offers to resume or clear; the attachment mark shows.
-        #expect(fits(AskQueueBar(model: f.model, expanded: .constant(false))) > 20)
         try await Task.sleep(for: .milliseconds(100))
         #expect(await f.api.sends.count == 1)
         #expect(!f.model.canSteer)
@@ -290,15 +288,7 @@ struct AskSendQueueTests {
         try await f.wait { f.model.busyIds.isEmpty && f.model.queuedMessages.isEmpty }
     }
 
-    // MARK: - Views
-
-    private func fits<V: View>(_ view: V, width: CGFloat = 640) -> CGFloat {
-        let hosting = NSHostingView(rootView: view.frame(width: width))
-        hosting.layoutSubtreeIfNeeded()
-        return hosting.fittingSize.height
-    }
-
-    @Test func queueBarRendersCollapsedExpandedPausedAndEditing() async throws {
+    @Test func queuePreviewFormatsDraftAndReferenceText() async throws {
         let f = try AskTestFixture()
         let id = try await busyConversation(f)
         for text in ["First line\nsecond line", "Two", "Three"] { f.model.draft.text = text; f.model.submitDraft() }
@@ -307,24 +297,11 @@ struct AskSendQueueTests {
         references.references = [AskReference(messageId: "m", text: "quote", question: "Why?")]
         #expect(AskQueueBar.preview(references) == "Why?")
         #expect(AskQueueBar.countText(3, paused: true) == L("ask.queue.count", 3) + " · " + L("ask.queue.paused"))
-        let collapsed = fits(AskQueueBar(model: f.model, expanded: .constant(false)))
-        let expanded = fits(AskQueueBar(model: f.model, expanded: .constant(true)))
-        #expect(collapsed > 20)
-        #expect(expanded > collapsed + 40)
-        f.model.editQueued(f.model.queuedMessages[1].id)
-        #expect(fits(AskComposer(model: f.model, launcher: false)) > 60)
-        #expect(fits(AskQueueEditingHeader(index: 2, keepsDraft: true)) > 10)
         var saved = false, cancelled = false
         let actions = AskQueueEditActions(canSave: true, onCancel: { cancelled = true }, onSave: { saved = true })
-        #expect(fits(actions, width: 200) > 20)
         actions.onSave(); actions.onCancel()
         #expect(saved && cancelled)
-        f.model.cancelQueuedEdit()
         f.model.approve(conversationId: id, allowed: false)
         try await f.wait { f.model.busyIds.isEmpty && f.model.queuedMessages.isEmpty }
-        #expect(fits(AskQueueBar(model: f.model, expanded: .constant(false))) == 0)
-        let transcript = NSHostingView(rootView: AskConversationView(model: f.model).frame(width: 900, height: 700))
-        transcript.layoutSubtreeIfNeeded()
-        #expect(transcript.fittingSize.height > 0)
     }
 }

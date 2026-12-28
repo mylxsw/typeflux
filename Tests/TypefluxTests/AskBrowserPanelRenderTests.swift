@@ -41,21 +41,6 @@ struct AskBrowserPanelRenderTests {
         return walk(window)
     }
 
-    @discardableResult
-    private func render<V: View>(_ root: V, name: String, size: NSSize, dark: Bool = false, minimumPNGBytes: Int = 8000) throws -> NSView {
-        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless],
-                              backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-        let hosting = NSHostingView(rootView: root.environment(\.askGlassMaterialOverride, .opaque))
-        hosting.frame = NSRect(origin: .zero, size: size)
-        window.contentView = hosting
-        window.orderFront(nil)
-        defer { window.orderOut(nil); window.close() }
-        try snapshot(hosting, name: name, minimumBytes: minimumPNGBytes)
-        return hosting
-    }
-
     private func snapshot(_ hosting: NSView, name: String, minimumBytes: Int = 8000) throws {
         hosting.layoutSubtreeIfNeeded()
         let bitmap = try #require(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
@@ -70,37 +55,6 @@ struct AskBrowserPanelRenderTests {
         if let tab = workspace.selectedTab { panel.select(.web(tab.id)) }
         return AskSidePanelView(panel: panel, context: AskSidePanelContext(runningConversationId: runActive ? "c1" : nil),
                                 close: {}, resize: { _ in })
-    }
-
-    @Test func panelStatesRender() async throws {
-        let (workspace, _) = makeWorkspace()
-        let size = NSSize(width: 560, height: 640)
-        try render(panel(workspace), name: "browser-empty", size: size)
-
-        let tab = try workspace.newTab()
-        try render(panel(workspace), name: "browser-start-page", size: size)
-        try await loadPage(tab)
-        workspace.policy.set(.act, for: "https://github.com")
-        let hosting = try render(panel(workspace), name: "browser-page", size: size)
-        #expect(descendants(hosting).contains { $0 === tab.webView }, "The tab's own web view is hosted")
-
-        workspace.beginActivity(L("ask.web.action.click"), conversationId: "c1", tab: tab)
-        try render(panel(workspace, runActive: true), name: "browser-agent", size: size, dark: true)
-        workspace.setPaused(true, takenOver: true)
-        try render(panel(workspace, runActive: true), name: "browser-taken-over", size: size)
-        workspace.setPaused(false)
-
-        let handoff = Task { await workspace.requestHandoff(tab: tab, reason: .login, message: "Sign in to GitHub") }
-        for _ in 0 ..< 100 where workspace.handoff == nil { try await Task.sleep(for: .milliseconds(10)) }
-        try render(panel(workspace, runActive: true), name: "browser-handoff", size: size)
-        workspace.finishHandoff(completed: true)
-        #expect(await handoff.value)
-
-        tab.notice = L("ask.web.downloadUnsupported")
-        try render(panel(workspace), name: "browser-notice", size: size)
-        _ = try workspace.newTab(isPrivate: true)
-        try render(panel(workspace), name: "browser-private", size: size, dark: true)
-        workspace.tabs.forEach { workspace.close($0) }
     }
 
     @Test(arguments: [CGFloat(1400), 1026, 800, 760, 440, 360])

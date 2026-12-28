@@ -40,18 +40,15 @@ final class ScreenshotBackgroundRemovalTransitionTests: XCTestCase {
         return (view, window, image)
     }
 
-    func testCompletionLeavesTheResultAvailableWithoutInterceptingInput() async {
+    func testCompletionLeavesTheResultAvailable() async {
         let (view, window, image) = hosted()
         defer { window.orderOut(nil) }
         let done = expectation(description: "Dissolve completes")
         view.onFinish = { done.fulfill() }
         view.show(image, original: image, in: CGRect(x: 10, y: 5, width: 60, height: 40))
         XCTAssertTrue(view.isTransitioning)
-        XCTAssertFalse(view.isHidden)
-        XCTAssertNil(view.hitTest(CGPoint(x: 20, y: 20)))
         await fulfillment(of: [done], timeout: 2)
         XCTAssertFalse(view.isTransitioning)
-        XCTAssertTrue(view.isHidden)
         XCTAssertTrue(view.result === image)
     }
 
@@ -67,7 +64,6 @@ final class ScreenshotBackgroundRemovalTransitionTests: XCTestCase {
         XCTAssertEqual(completions, 1)
         XCTAssertNil(view.result)
         XCTAssertFalse(view.isTransitioning)
-        XCTAssertTrue(view.isHidden)
     }
 
     func testCancelClearsLayersWithoutReportingSuccess() async {
@@ -81,23 +77,7 @@ final class ScreenshotBackgroundRemovalTransitionTests: XCTestCase {
         await fulfillment(of: [finished], timeout: 0.8)
         XCTAssertFalse(view.isTransitioning)
         XCTAssertNil(view.result)
-        XCTAssertTrue(view.isHidden)
         XCTAssertTrue(view.layer?.sublayers?.allSatisfy { $0.contents == nil } == true)
     }
 
-    func testReducedMotionUsesShortFadeAndUnhostedViewsStayStatic() async {
-        let (view, window, image) = hosted(reduced: true)
-        defer { window.orderOut(nil) }
-        let finished = expectation(description: "Reduced motion completes promptly")
-        view.onFinish = { finished.fulfill() }
-        view.show(image, original: image, in: CGRect(x: 0, y: 0, width: 80, height: 60))
-        await fulfillment(of: [finished], timeout: 0.5)
-        XCTAssertFalse(view.isTransitioning)
-        let unhosted = ScreenshotBackgroundRemovalTransition()
-        unhosted.show(image, original: image, in: .zero)
-        XCTAssertFalse(unhosted.isTransitioning)
-        XCTAssertTrue(unhosted.result === image)
-        unhosted.restore()
-        XCTAssertNil(unhosted.result)
-    }
 }

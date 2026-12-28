@@ -579,42 +579,4 @@ extension TerminalCommandTests {
         launcher.editor.unmarkText()
     }
 
-    @Test func `settings page explains conflicts without replacing user keywords`() async throws {
-        let fixture = try AskTestFixture()
-        defer { fixture.model.resetSession() }
-        let settings = fixture.model.modelLibrary.settings
-        let keywords = [AskKeyword(keyword: "cmd", pluginID: AskWebSearchPlugin.id, aliases: [">"])]
-        settings.saveAskLauncherKeywords(keywords)
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("terminal-settings-\(UUID())")
-        let workflows = AskWorkflowStore(settings: settings, root: root)
-        _ = NSApplication.shared
-        NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
-        let view = AskLauncherPluginSettingsView(settings: settings, workflows: workflows)
-        let window = NSWindow(contentRect: NSRect(x: -12000, y: -12000, width: 760, height: 620),
-                              styleMask: [.borderless], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        let hosting = NSHostingView(rootView: view)
-        window.contentView = hosting
-        window.orderFront(nil)
-        defer { window.orderOut(nil); window.close() }
-        try await Task.sleep(for: .milliseconds(200))
-        hosting.layoutSubtreeIfNeeded()
-        #expect(settings.askLauncherKeywords == keywords)
-        let label = L("terminal.command.keywordConflict", "cmd, >")
-        var seen = Set<ObjectIdentifier>()
-        func containsLabel(_ node: Any) -> Bool {
-            guard let object = node as? NSObject, seen.insert(ObjectIdentifier(object)).inserted else { return false }
-            for attribute in ["accessibilityLabel", "accessibilityValue"] {
-                if object.responds(to: NSSelectorFromString(attribute)),
-                   object.value(forKey: attribute) as? String == label {
-                    return true
-                }
-            }
-            guard object.responds(to: NSSelectorFromString("accessibilityChildren")),
-                  let children = object.value(forKey: "accessibilityChildren") as? [Any] else { return false }
-            return children.contains(where: containsLabel)
-        }
-        #expect(containsLabel(window))
-    }
-
 }

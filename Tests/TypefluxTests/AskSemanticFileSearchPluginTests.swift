@@ -206,26 +206,6 @@ struct AskSemanticFileSearchPluginTests {
         #expect(session.currentOutput?.selected?.fileHit == hit)
         try await launcher.press(AskQuickResultsInteractionTests.down)
         #expect(session.currentOutput?.selected?.fileHit == second)
-        if let folder = ProcessInfo.processInfo.environment["TYPEFLUX_SEMANTIC_SCREENSHOTS"] {
-            let row = try #require(AskKeywordListPresentation.rows(keywords: [keyword], interface: .simplifiedChinese,
-                                                                   secondLanguage: "en").first)
-            try await SemanticFileSearchVisualTests.render(
-                AskKeywordRowView(row: row, toggle: {}, open: {}).padding(24),
-                width: 640,
-                name: "semantic-keyword-settings"
-            )
-            try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
-            for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
-                launcher.window.appearance = NSAppearance(named: appearance)
-                try await Task.sleep(for: .milliseconds(150))
-                let host = try #require(launcher.window.contentView)
-                host.layoutSubtreeIfNeeded()
-                let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-                host.cacheDisplay(in: host.bounds, to: bitmap)
-                let data = try #require(bitmap.representation(using: .png, properties: [:]))
-                try data.write(to: URL(fileURLWithPath: folder).appendingPathComponent("semantic-keyword-\(name).png"))
-            }
-        }
         try await launcher.press(AskQuickResultsInteractionTests.returnKey)
         #expect(launcher.opened == [second.url] && launcher.dismissed == 1)
         #expect(await launcher.fixture.api.sends.isEmpty)

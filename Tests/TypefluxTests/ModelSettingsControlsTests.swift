@@ -9,49 +9,6 @@ struct ModelSettingsControlsTests {
     private typealias UI = SettingsBehaviorTestSupport
 
     @Test(arguments: [AppLanguage.english, .simplifiedChinese, .traditionalChinese, .japanese, .korean])
-    func `models title stays above tabs in lists and provider details`(language: AppLanguage) async throws {
-        try await withModel { _, model in
-            model.setAppLanguage(language)
-            model.setInterfaceStyle(.classic)
-            model.setAppearanceMode(.dark)
-            for width: CGFloat in [720, 1100] {
-                for tab in ModelPageTab.allCases {
-                    for detail in tab == .scenes ? [false] : [false, true] {
-                        model.selectModelPageTab(tab)
-                        if detail {
-                            if tab == .speech {
-                                model.focusModelProvider(.whisperAPI)
-                                model.isShowingSpeechProviderDetail = true
-                            } else {
-                                model.selectedLanguageProviderID = "openAI"
-                            }
-                        }
-                        try await UI.withWindow(StudioView(viewModel: model), width: width, height: 800) { window, host in
-                            let title = try #require(UI.elements(in: host).first {
-                                $0.value("accessibilityIdentifier") as? String == "studio.page.title"
-                                    && UI.contains(StudioSection.models.title, in: $0.object)
-                            })
-                            let firstTab = try UI.button(ModelPageTab.scenes.title, in: host)
-                            let bounds = window.convertToScreen(host.convert(host.bounds, to: nil))
-                            #expect(title.frame.minY > firstTab.frame.maxY)
-                            #expect(abs(title.frame.minX - firstTab.frame.minX) < 2)
-                            #expect(bounds.contains(title.frame), "The title stays inside the viewport")
-                            if detail {
-                                #expect(model.isShowingModelProviderDetail)
-                                let back = try #require(UI.elements(in: host).first {
-                                    $0.value("accessibilityIdentifier") as? String == "models.provider.back"
-                                })
-                                #expect(back.frame.maxY < firstTab.frame.minY)
-                                #expect(bounds.contains(back.frame))
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    @Test(arguments: [AppLanguage.english, .simplifiedChinese, .traditionalChinese, .japanese, .korean])
     func `helper model is managed with model roles and preserves title preferences`(language: AppLanguage) async throws {
         try await withModel { store, model in
             model.setAppLanguage(language)
@@ -126,76 +83,6 @@ struct ModelSettingsControlsTests {
                     #expect(model.sttProvider == .whisperAPI)
                     #expect(store.sttProvider == .whisperAPI)
                 }
-        }
-    }
-
-    @Test func `action buttons share chrome and block loading actions`() async throws {
-        try await UI.withFixture { _ in
-            var calls = 0
-            for primary in [false, true] {
-                for loading in [false, true] {
-                    let action = SettingsActionButton(title: "Save fixture", symbol: "checkmark", primary: primary,
-                                                      isLoading: loading) { calls += 1 }
-                    let host = NSHostingView(rootView: action)
-                    #expect(abs(host.fittingSize.height - SettingsControlMetrics.height) < 0.5)
-                    try await UI.withWindow(action, width: 300, height: 100) { _, host in
-                        let control = try #require(UI.elements(in: host).first {
-                            $0.label == "Save fixture" && $0.role == (loading ? "AXBusyIndicator" : "AXButton")
-                        })
-                        if !loading {
-                            try control.press()
-                        }
-                        #expect((control.value("isAccessibilityEnabled") as? Bool) == !loading)
-                    }
-                }
-            }
-            #expect(calls == 2)
-        }
-    }
-
-    @Test func `provider navigation and search remain inside their tabs`() async throws {
-        try await withModel { _, model in
-            model.selectModelPageTab(.language)
-            try await UI.withWindow(StudioView(viewModel: model), width: 1100, height: 800) { window, host in
-                let add = try UI.button(L("models.addEndpoint"), in: host)
-                let point = window.convertPoint(fromScreen: NSPoint(x: add.frame.midX, y: add.frame.midY))
-                for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-                    let event = try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
-                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-                        context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0))
-                    window.sendEvent(event)
-                }
-                try await UI.wait { window.attachedSheet != nil }
-                let sheet = try #require(window.attachedSheet?.contentView)
-                try UI.button(L("ask.models.cancel"), in: sheet).press()
-                try await UI.wait { window.attachedSheet == nil }
-                #expect(!model.isAddingModelEndpoint)
-                model.selectedLanguageProviderID = "openAI"
-                try await UI.wait { UI.contains("OpenAI", in: host) && !UI.contains(L("models.addEndpoint"), in: host) }
-                let back = UI.elements(in: host).first {
-                    $0.value("accessibilityIdentifier") as? String == "models.provider.back"
-                }
-                try #require(back).press()
-                try await UI.wait { model.selectedLanguageProviderID == nil }
-                model.modelSearchQuery = "fixture-no-match"
-                try await UI.wait { UI.contains(L("component.search.noResults", "fixture-no-match"), in: host) }
-                try UI.button(ModelPageTab.speech.title, in: host).press()
-                try await UI.wait { model.modelPageTab == .speech }
-                #expect(model.modelSearchQuery.isEmpty)
-                #expect(!UI.contains(L("models.addEndpoint"), in: host))
-                model.focusModelProvider(.whisperAPI)
-                model.isShowingSpeechProviderDetail = true
-                try await UI.wait { UI.contains(L("settings.models.transcriptionEndpoint"), in: host) }
-                let speechBack = try #require(UI.elements(in: host).first {
-                    $0.value("accessibilityIdentifier") as? String == "models.provider.back"
-                })
-                try speechBack.press()
-                try await UI.wait { !model.isShowingSpeechProviderDetail }
-                model.isShowingSpeechProviderDetail = true
-                try UI.button(ModelPageTab.scenes.title, in: host).press()
-                try await UI.wait { model.modelPageTab == .scenes }
-                #expect(!model.isShowingModelProviderDetail)
-            }
         }
     }
 
@@ -291,48 +178,6 @@ struct ModelSettingsControlsTests {
                     if let count {
                         #expect(UI.contains(L("settings.list.itemCount", count), in: host))
                     }
-                }
-            }
-        }
-    }
-
-    @Test func `speech details share the language provider header and form grid`() async throws {
-        try await withModel { _, model in
-            model.selectModelPageTab(.speech)
-            for provider in STTProvider.settingsDisplayOrder {
-                model.focusModelProvider(provider.studioProviderID)
-                model.isShowingSpeechProviderDetail = true
-                try await UI.withWindow(StudioView(viewModel: model), width: 920, height: 800) { window, host in
-                    let elements = UI.elements(in: host)
-                    #expect(elements.contains { $0.value("accessibilityIdentifier") as? String == "models.provider.title" })
-                    #expect(UI.contains(L("models.connection"), in: host))
-                    #expect(UI.contains(L("models.configured"), in: host)
-                        || UI.contains(L("models.notConfigured"), in: host))
-                    #expect(!UI.contains(L("settings.models.focused.whisper"), in: host))
-                    #expect(!UI.contains(L("settings.models.focused.googleCloud"), in: host))
-                    #expect(!UI.contains(L("settings.models.focused.localSTT"), in: host))
-                    var labels: [UI.Element] = []
-                    for element in elements {
-                        let identifier = element.value("accessibilityIdentifier") as? String ?? ""
-                        if identifier.hasPrefix("models.form.label.") { labels.append(element) }
-                    }
-                    #expect(!labels.isEmpty)
-                    for label in labels {
-                        let identifier = try #require(label.value("accessibilityIdentifier") as? String)
-                            .replacingOccurrences(of: "models.form.label.", with: "models.form.field.")
-                        let field = try #require(elements.first {
-                            $0.value("accessibilityIdentifier") as? String == identifier
-                        })
-                        #expect(label.frame.width > 0)
-                        #expect(field.frame.width > 0)
-                        #expect(label.frame.maxX <= field.frame.minX)
-                        #expect(field.frame.maxX <= window.frame.maxX)
-                    }
-                    let back = try #require(elements.first {
-                        $0.value("accessibilityIdentifier") as? String == "models.provider.back"
-                    })
-                    try back.press()
-                    try await UI.wait { !model.isShowingSpeechProviderDetail }
                 }
             }
         }

@@ -109,34 +109,6 @@ final class ScreenshotBackgroundRemovalTests: XCTestCase {
         }
     }
 
-    func testPreviewCoversOriginalWithGridAndMosaicsReadForeground() throws {
-        let original = ScreenCaptureTestSupport.image(width: 160, height: 120, gray: 0)
-        let foreground = ScreenCaptureTestSupport.image(width: 80, height: 60, gray: 1)
-        let canvas = ScreenshotAnnotationCanvasView(frame: CGRect(x: 0, y: 0, width: 80, height: 60), source: original)
-        let crop = CGRect(x: 10, y: 10, width: 40, height: 30)
-        canvas.backgroundRemovedImage = foreground
-        canvas.model = .init(crop: crop, annotations: [ScreenshotAnnotation(kind: .mosaic(ScreenshotMosaic(
-            shape: .rect(crop), effect: .pixelate)))])
-        let context = try XCTUnwrap(CGContext(data: nil, width: 80, height: 60, bitsPerComponent: 8, bytesPerRow: 320,
-                                              space: CGColorSpaceCreateDeviceRGB(),
-                                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-        canvas.drawContents(in: context)
-        let data = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
-        XCTAssertEqual(data[(20 * 80 + 20) * 4], 255, "Mosaic must use the white foreground, not the black original")
-        let transparent = try XCTUnwrap(CGContext(data: nil, width: 80, height: 60, bitsPerComponent: 8, bytesPerRow: 0,
-                                                space: CGColorSpaceCreateDeviceRGB(),
-                                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.makeImage())
-        canvas.backgroundRemovedImage = transparent
-        canvas.model = .init(crop: crop)
-        context.clear(CGRect(x: 0, y: 0, width: 80, height: 60))
-        canvas.drawContents(in: context)
-        XCTAssertGreaterThan(data[(20 * 80 + 20) * 4], 150, "Transparent pixels show the grid, not the original screenshot")
-        XCTAssertEqual(data[(20 * 80 + 20) * 4 + 3], 255)
-        XCTAssertEqual(data[3], 0, "Preview stays clipped to the selection")
-        canvas.releaseImage()
-        XCTAssertNil(canvas.backgroundRemovedImage)
-    }
-
     func testMissingRegionDoesNotStartProcessing() {
         let state = ScreenshotBackgroundRemovalState(process: { _ in XCTFail("No region"); throw CancellationError() })
         state.toggle(source: ScreenCaptureTestSupport.image(width: 40, height: 30))

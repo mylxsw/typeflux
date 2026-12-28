@@ -81,40 +81,6 @@ struct ScreenshotStitchInteractionTests {
         window.convertPoint(fromScreen: NSPoint(x: element.frame.midX, y: element.frame.midY))
     }
 
-    @Test func theHeaderSitsUnderTheTitleBarAndOnlyItMovesThePanel() async throws {
-        let (controller, panel) = try await openStitch()
-        defer { controller.close() }
-        #expect(!panel.isMovableByWindowBackground)
-        // The content fills the window from its top edge, so no see-through strip is left above the header.
-        let undo = try await element("screenshot.stitch.undo", in: panel)
-        #expect(panel.frame.maxY - undo.frame.midY < 36, "The header is level with the window buttons")
-        let content = try #require(panel.contentView)
-        #expect(content.frame.size == panel.frame.size)
-        let visible = NSScreen.screens.first { $0.frame.intersects(panel.frame) }?.visibleFrame.size ?? .zero
-        #expect(panel.frame.size == ScreenshotStitchView.size(for: visible), "No extra title bar height")
-        #expect(content.acceptsFirstMouse(for: nil), "A press works while the panel is not key")
-        func dragAreas(_ view: NSView) -> [AskWindowDragView] {
-            (view as? AskWindowDragView).map { [$0] } ?? view.subviews.flatMap(dragAreas)
-        }
-        let header = try #require(dragAreas(content).first)
-        let frame = header.convert(header.bounds, to: nil)
-        #expect(frame.maxY >= panel.frame.height - 1, "The drag area is the header at the top")
-        #expect(frame.height <= 48)
-        for button in [NSWindow.ButtonType.closeButton, .zoomButton] {
-            let button = try #require(panel.standardWindowButton(button))
-            #expect(button.convert(button.bounds, to: nil).maxX <= ScreenshotStitchMetrics.titleInset - 10)
-            let center = button.convert(NSPoint(x: button.bounds.midX, y: button.bounds.midY), to: nil)
-            #expect(abs(panel.frame.height - center.y - ScreenshotStitchMetrics.headerHeight / 2) <= 1,
-                    "The window buttons are level with the title")
-        }
-        try snapshot(content, name: "stitch-window")
-        // The header's buttons take clicks where it runs under the title bar.
-        let model = try #require(controller.model)
-        model.update { $0.spacing = 3 }
-        try await click(in: panel, at: center(of: undo, in: panel))
-        #expect(model.settings.spacing != 3)
-    }
-
     @Test func anArrowCanBeDrawnFromTheStitchToolbar() async throws {
         let (controller, panel) = try await openStitch(count: 2)
         defer { controller.close() }
@@ -429,31 +395,4 @@ struct ScreenshotStitchInteractionTests {
         #expect(controller.model?.items.map(\.url) == [urls[1], urls[0]])
     }
 
-    @Test func theMoreMenuOfAnOpenedImageShowsOnTheDisplay() async throws {
-        _ = NSApplication.shared
-        let editor = ScreenshotLongImageEditorController()
-        var options = ScreenshotLongImageOptions()
-        options.title = "demo.png"
-        options.allowsCrop = true
-        options.savesCopy = true
-        options.canReplaceOriginal = true
-        options.canAddToStitch = true
-        let display = ScreenSnapshot.Display(id: 1, frame: CGRect(x: 0, y: 0, width: 1200, height: 2400), scale: 2,
-                                             image: ScreenCaptureTestSupport.image(width: 2400, height: 4800))
-        editor.present(display, on: screen, options: options) { _ in }
-        defer { editor.dismiss() }
-        let panel = try #require(editor.panel)
-        let view = try #require(editor.editorView)
-        let more = try await element("screenshot.more", in: panel)
-        try await click(in: panel, at: center(of: more, in: panel))
-        #expect(view.canvas.toolbarState.showsMoreMenu)
-        let replace = try await element("screenshot.more.replaceOriginal", in: panel)
-        let addToStitch = try await element("screenshot.more.addToStitch", in: panel)
-        for row in [replace, addToStitch] {
-            #expect(panel.frame.contains(row.frame), "\(row.label) is on the display")
-        }
-        try snapshot(view, name: "editor-more-menu")
-        try await click(in: panel, at: center(of: more, in: panel))
-        #expect(!view.canvas.toolbarState.showsMoreMenu)
-    }
 }

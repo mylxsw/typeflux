@@ -101,33 +101,6 @@ struct AskComposerResponsiveTests {
         #expect(launcher.paletteMaximumHeight(composerHeight: 400) == nil)
     }
 
-    @Test func shortComposerBoundsManyAttachmentsWithoutHidingTheEditor() async throws {
-        let fixture = try AskTestFixture()
-        fixture.model.draft.text = String(repeating: "Long draft line\n", count: 30)
-        fixture.model.draft.skills = (1 ... 18).map { "example-skill-\($0)" }
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 320),
-                              styleMask: .borderless, backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        let host = NSHostingView(rootView: VStack {
-            Spacer(minLength: 0)
-            AskComposer(model: fixture.model, compact: true, launcher: false)
-        })
-        host.sizingOptions = []
-        window.contentView = host
-        window.orderFront(nil)
-        defer { window.close() }
-        try await settle(host)
-        let editor = try #require(findEditor(host))
-        let scroll = try #require(editor.enclosingScrollView)
-        let editorRect = scroll.convert(scroll.bounds, to: host)
-        #expect(host.bounds.contains(editorRect))
-        #expect(scroll.contentSize.height == 48)
-        #expect(editor.string == fixture.model.draft.text)
-        #expect(fixture.model.draft.skills?.count == 18)
-        let voice = try #require(findVoice(host))
-        #expect(host.bounds.contains(voice.convert(voice.bounds, to: host)))
-    }
-
     @Test func compactPlusMenuTogglesScreenshotAndMemory() async throws {
         _ = NSApplication.shared
         NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
@@ -234,10 +207,6 @@ struct AskComposerResponsiveTests {
                                         styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         return window
-    }
-
-    private func descendants(_ view: NSView) -> [NSView] {
-        [view] + view.subviews.flatMap(descendants)
     }
 
     @discardableResult

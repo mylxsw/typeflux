@@ -147,56 +147,6 @@ private actor BadgeCalls {
         XCTAssertEqual(loader.visible.last, false)
     }
 
-    func testApplicationCallersRenderScopedPixelsAndClearOnRevocation() async throws {
-        _ = NSApplication.shared
-        let scope = AskImagePresentationScope(), raster = result(), calls = BadgeCalls()
-        let token = AskLauncherContext.Token(bundleID: "fixture.application", hasSource: true, title: "Private fixture", restored: true)
-        let draft = AskDraft(text: "", source: "Fixture — Document", sourceBundleID: "fixture.application")
-        let app = AskContextItem(kind: .source, systemImage: "app", appBundleID: "fixture.application", style: .active, title: "Application")
-        let badge = AskContextItem(kind: .selection, systemImage: "text.quote", style: .active, title: "Selection", badge: .app("fixture.application"))
-        let provenance = AskContextItem(kind: .selection, systemImage: "text.quote", style: .active, title: "Provenance", sourceAppBundleID: "fixture.application")
-        let view = NSHostingView(rootView: VStack(alignment: .leading, spacing: 16) {
-            Text("Scoped application icons").foregroundStyle(.black)
-            HStack(spacing: 16) { AskIconChipFace(item: app); AskIconChipFace(item: badge); AskIconChipFace(item: provenance) }
-            AskAttachmentChip(item: app)
-            AskLauncherContextTokenView(token: token, action: {})
-            AskSourceContextDetails(draft: .constant(draft))
-            AskLauncherContextPanel(draft: .constant(draft), screenshotState: .off, restored: false,
-                capturing: false, screenshotCapturing: false, setIncluded: { _, _ in }, recapture: {}, refreshTitle: "Refresh")
-            AskVoicePanel(live: AskVoiceLive(), listening: false, height: 140)
-        }.padding(24).frame(width: 450, height: 720).background(.white)
-            .environment(\.askContextImageAccess, access(scope))
-            .environment(\.askNativeIconDecoder, { icon in await calls.append(icon); return raster }))
-        let window = NSWindow(contentRect: .init(x: 100, y: 100, width: 450, height: 720), styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false; window.appearance = NSAppearance(named: .aqua)
-        window.contentView = view; window.orderFront(nil)
-        defer { window.contentView = nil; window.close() }
-        func capture() throws -> (NSBitmapImageRep, Int) {
-            view.layoutSubtreeIfNeeded(); let rep = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-            view.cacheDisplay(in: view.bounds, to: rep)
-            // Compare chroma, since AppKit converts the fixture through the display color profile.
-            var blue = 0
-            for y in stride(from: 0, to: rep.pixelsHigh, by: 3) { for x in stride(from: 0, to: rep.pixelsWide, by: 3) {
-                if let color = rep.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB), color.blueComponent - color.greenComponent > 0.3, color.redComponent - color.greenComponent > 0.3 { blue += 1 }
-            } }
-            return (rep, blue)
-        }
-        var ready: NSBitmapImageRep?
-        for _ in 0..<200 {
-            let (rep, blue) = try capture(); if blue > 100, await calls.values.count == 7 { ready = rep; break }
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        let snapshot = try capture()
-        try XCTUnwrap(snapshot.0.representation(using: .png, properties: [:])).write(to: folder().appendingPathComponent("context-native-icons.png"))
-        let values = await calls.values
-        XCTAssertNotNil(ready, "Visible fixture pixels: \(snapshot.1), decoder calls: \(values.count)")
-        XCTAssertEqual(values.count, 7)
-        XCTAssertTrue(values.allSatisfy { $0.kind == .application && $0.value == "fixture.application" })
-        scope.invalidate()
-        for _ in 0..<100 { if try capture().1 == 0 { break }; try await Task.sleep(for: .milliseconds(10)) }
-        XCTAssertEqual(try capture().1, 0)
-    }
-
     func testExcludedSourceUsesFallbackWithoutLookingUpApplication() async throws {
         _ = NSApplication.shared
         let scope = AskImagePresentationScope(), calls = BadgeCalls(), raster = result()

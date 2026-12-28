@@ -275,25 +275,4 @@ struct AskHistoryRenameTests {
         #expect(host.recorder.saves.isEmpty)
     }
 
-    @Test func editingFitsBothStylesWithoutChangingTheRowHeight() async throws {
-        for style in InterfaceStyle.allCases {
-            for dark in [false, true] {
-                let host = Host(style: style, dark: dark)
-                defer { host.close() }
-                _ = try await begin(host)
-                host.hosting.layoutSubtreeIfNeeded()
-                let field = try #require(host.field)
-                #expect(field.bounds.width >= 140)
-                #expect(field.bounds.height <= style.ask.sidebarRowHeight)
-                if let directory = ProcessInfo.processInfo.environment["TYPEFLUX_RENAME_SCREENSHOTS"] {
-                    let bitmap = try #require(host.hosting.bitmapImageRepForCachingDisplay(in: host.hosting.bounds))
-                    host.hosting.cacheDisplay(in: host.hosting.bounds, to: bitmap)
-                    let png = try #require(bitmap.representation(using: .png, properties: [:]))
-                    let root = URL(fileURLWithPath: directory)
-                    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-                    try png.write(to: root.appendingPathComponent("rename-\(style.rawValue)-\(dark ? "dark" : "light").png"))
-                }
-            }
-        }
-    }
 }

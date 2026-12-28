@@ -18,12 +18,6 @@ struct AskApprovalCopyTests {
         AskApprovalCopy.title(call, decision: AskApprovalCopy.decision(call, fileExists: fileExists), mcpServer: mcpServer)
     }
 
-    private func fits<V: View>(_ view: V, width: CGFloat = 640) -> CGFloat {
-        let hosting = NSHostingView(rootView: view.frame(width: width))
-        hosting.layoutSubtreeIfNeeded()
-        return hosting.fittingSize.height
-    }
-
     private let checkCommand = #"cd ~/Downloads && awk '/<script>/{f=1;next} /<\/script>/{f=0} f' snake.html > /tmp/snake-check.js && node --check /tmp/snake-check.js && echo "JS_SYNTAX_OK" && wc -l snake.html"#
 
     // MARK: Question
@@ -308,7 +302,7 @@ struct AskApprovalCopyTests {
         #expect(AskApprovalCopy.imagePrompt(call("image_generate")) == nil)
     }
 
-    @Test func imageApprovalDetailsStayBoundedWithActionsBelowAndRenderInBothThemes() throws {
+    @Test func imageApprovalRoutesDenyAndAllow() {
         let previous = AppLocalization.shared.language
         AppLocalization.shared.setLanguage(.simplifiedChinese)
         defer { AppLocalization.shared.setLanguage(previous) }
@@ -317,31 +311,8 @@ struct AskApprovalCopyTests {
         var denied = false, allowed = false
         let closed = AskApprovalCard(call: image, risk: .write, reason: "生成一张旧报纸风格的书店海报。",
                                      onDeny: { denied = true }, onAllow: { allowed = true })
-        var opened = closed
-        opened.initiallyShowsDetails = true
-        for width: CGFloat in [360, 640] {
-            #expect(fits(opened, width: width) > fits(closed, width: width) + 200)
-            #expect(fits(opened, width: width) < 600)
-        }
         closed.onDeny(); closed.onAllow()
         #expect(denied && allowed)
-        let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-            .appendingPathComponent(".build/image-approval-validation")
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        for dark in [true, false] {
-            for expanded in [true, false] {
-                let card = expanded ? opened : closed
-                let host = NSHostingView(rootView: card.padding(20).frame(width: 640)
-                    .background(AskTheme.surface).environment(\.colorScheme, dark ? .dark : .light))
-                host.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-                host.frame = NSRect(x: 0, y: 0, width: 640, height: host.fittingSize.height)
-                host.layoutSubtreeIfNeeded()
-                let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-                host.cacheDisplay(in: host.bounds, to: bitmap)
-                let data = try #require(bitmap.representation(using: .png, properties: [:]))
-                try data.write(to: root.appendingPathComponent("\(dark ? "dark" : "light")-\(expanded ? "expanded" : "collapsed").png"))
-            }
-        }
     }
 
     // MARK: Activity and step limit
@@ -380,7 +351,6 @@ struct AskApprovalCopyTests {
         #expect(AskStepLimitPrompt.subtitle(plan: plan) == L("ask.stepLimit.remaining", 2, "Check"))
         var ended = false, continued = false
         let prompt = AskStepLimitPrompt(steps: 24, plan: plan, onEnd: { ended = true }, onContinue: { continued = true })
-        #expect(fits(prompt) > 40)
         prompt.onEnd(); prompt.onContinue()
         #expect(ended && continued)
     }

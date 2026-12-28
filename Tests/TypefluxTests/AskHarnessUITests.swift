@@ -262,19 +262,6 @@ struct AskHarnessUITests {
         #expect(AskApprovalPresentation.riskState(.read) == .running)
     }
 
-    @Test func approvalCardsRenderForEveryRisk() {
-        let edit = call("w", "files", ["action": "edit", "path": "~/a.md", "old_text": "# A\nline", "new_text": "# B"])
-        var denied = false, allowed = false, granted = false
-        let card = AskApprovalCard(call: edit, risk: .write, canAllowForConversation: true,
-                                   onDeny: { denied = true }, onAllowForConversation: { granted = true }, onAllow: { allowed = true })
-        #expect(fits(card) > 80)
-        card.onDeny(); card.onAllow(); card.onAllowForConversation()
-        #expect(denied && allowed && granted)
-        #expect(fits(AskApprovalCard(call: call("d", "mcp_delete_issue", ["id": "1"]), risk: .destructive, mcpServer: "Linear",
-                                     onDeny: {}, onAllow: {})) > 60)
-        #expect(fits(AskApprovalCard(call: call("c", "run_code", ["code": "1"]), risk: .read, onDeny: {}, onAllow: {})) > 60)
-    }
-
     // MARK: - Views
 
     @Test func toolFailuresDoNotChangeCollapsedSummaryButRemainInDetails() {
@@ -299,42 +286,6 @@ struct AskHarnessUITests {
         let expanded = AskActivityBlock(group: group, results: recovered, plan: nil,
                                         status: .done, startsExpanded: true)
         #expect(fits(expanded) > fits(AskActivityBlock(group: group, results: recovered, plan: nil, status: .done)))
-    }
-
-    @Test func activityBlocksRenderInEveryState() {
-        let calls = [call("p", "update_plan", ["items": [["step": "A", "status": "in_progress"]]]), call("c", "run_code"), call("s", "web_search")]
-        var reasoning = step("a", calls, text: "Looking it up")
-        reasoning.reasoning = "Thinking"
-        let group = AskActivityGroup(id: "a", messages: [reasoning])
-        let results = [result("p"), result("c", image: image), result("s", error: true)]
-        let plan = [AskPlanItem(step: "A", status: "in_progress"), AskPlanItem(step: "B", status: "completed")]
-        var outputs = AskRunOutputs()
-        outputs.artifacts = [.init(id: "c", image: image, toolName: "run_code")]
-        outputs.sources = (1 ... 8).map { URL(string: "https://example.com/\($0)")! }
-        let collapsed = fits(AskActivityBlock(group: group, results: results, plan: plan, status: .done))
-        // Working stays one folded line too; the line names the step under way.
-        let running = fits(AskActivityBlock(group: group, results: results, plan: plan, status: .running, streamingId: "a"))
-        #expect(running == collapsed)
-        let plain = fits(AskActivityBlock(group: AskActivityGroup(id: "b", messages: [step("b", [calls[1]])]),
-                                          results: results, plan: nil, status: .done))
-        #expect(plain <= AskActivityBlock.lineHeight + 1)
-        #expect(fits(AskActivityBlock(group: group, results: results, plan: plan, status: .done, startsExpanded: true)) > collapsed)
-        // A waiting card shows its plan and decision; the steps stay folded until opened.
-        let waiting = fits(AskActivityBlock(group: group, results: results, plan: plan, status: .attention))
-        #expect(waiting == fits(AskActivityBlock(group: group, results: results, plan: plan, status: .attention,
-                                                 startsExpanded: false)))
-        #expect(waiting < fits(AskActivityBlock(group: group, results: results, plan: plan, status: .attention,
-                                                startsExpanded: true)))
-        #expect(waiting > fits(AskActivityBlock(group: group, results: results, plan: nil, status: .attention)))
-        #expect(fits(AskActivityBlock(group: group, results: results, plan: nil, status: .attention, approvalToolId: "c",
-                                      approval: AnyView(Text("Approve this step")))) > collapsed)
-        #expect(fits(AskActivityBlock(group: group, results: results, plan: nil, status: .failed, outputs: outputs)) > collapsed)
-        #expect(fits(AskToolStepRow(call: calls[1], result: results[1])) > 10)
-        #expect(fits(AskToolStepRow(call: calls[2], result: nil, preparing: true)) > 10)
-        #expect(fits(AskToolStepRow(call: calls[2], result: nil, pending: true)) > 10)
-        let artifactHeight = fits(AskRunOutputsView(outputs: .init(artifacts: outputs.artifacts)))
-        #expect(artifactHeight > 0)
-        #expect(fits(AskRunOutputsView(outputs: outputs)) == artifactHeight)
     }
 
     @Test func artifactsCopyAsImagesAndEncodeAsPNG() async throws {

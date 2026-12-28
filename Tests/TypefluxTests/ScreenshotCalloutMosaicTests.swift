@@ -319,22 +319,7 @@ final class ScreenshotCalloutMosaicTests: XCTestCase {
         view.releaseImage()
     }
 
-    func testCalloutAndScopeOptionsRenderAndRoundTrip() async throws {
-        func width(_ tool: ScreenshotAnnotationTool, mosaicShape: ScreenshotAnnotationEditor.MosaicShape = .rect)
-            -> CGFloat {
-            var state = ScreenshotEditorToolbarModel.State()
-            state.showsOptions = true
-            state.tool = tool
-            state.optionsTool = tool
-            state.showsMosaicOptions = tool == .mosaic
-            state.mosaicShape = mosaicShape
-            return NSHostingView(rootView: ScreenshotEditorToolbar(state: state) { _ in }.optionsBar).fittingSize.width
-        }
-        XCTAssertGreaterThan(width(.callout), width(.line))
-        XCTAssertNotEqual(width(.mosaic), width(.mosaic, mosaicShape: .brush), "Boxes offer the scope, brushes a size")
-        for anchor in Style.CalloutAnchor.allCases {
-            XCTAssertFalse(ScreenshotEditorToolbarModel.symbol(for: anchor).isEmpty)
-        }
+    func testCalloutStylesRoundTripAndTextBoxesMapToPixels() async throws {
         XCTAssertEqual(ScreenshotEditorToolbarModel.sizeCaption(for: .callout),
                        ScreenshotEditorToolbarModel.sizeCaption(for: .text))
 

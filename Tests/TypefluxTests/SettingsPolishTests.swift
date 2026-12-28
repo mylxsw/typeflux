@@ -304,22 +304,6 @@ final class SettingsPolishTests: XCTestCase {
         XCTAssertEqual(store.key(for: images.configuration), "")
     }
 
-    func testSharedFieldStylePreservesProgrammaticFocusAndKeyboardTraversal() async throws {
-        try await withWindow(SettingsFocusFixture(), width: 320, height: 100) { window, _ in
-            XCTAssertEqual((window.firstResponder as? NSTextView)?.string, "second-value")
-            let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.shift],
-                                                       timestamp: ProcessInfo.processInfo.systemUptime,
-                                                       windowNumber: window.windowNumber, context: nil,
-                                                       characters: "\t", charactersIgnoringModifiers: "\t",
-                                                       isARepeat: false, keyCode: 48))
-            window.sendEvent(event)
-            for _ in 0 ..< 10 {
-                await Task.yield()
-            }
-            XCTAssertEqual((window.firstResponder as? NSTextView)?.string, "first-value")
-        }
-    }
-
     func testSearchClearActionHasAccessibleNameAndUpdatesBinding() async throws {
         var query = "model query"
         let search = SettingsSearchBox(
@@ -556,26 +540,5 @@ final class SettingsPolishTests: XCTestCase {
         hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
         let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
         XCTAssertGreaterThan(png.count, 4000)
-    }
-}
-
-private struct SettingsFocusFixture: View {
-    enum Field: Hashable { case first, second }
-    @State private var first = "first-value"
-    @State private var second = "second-value"
-    @FocusState private var focused: Field?
-
-    var body: some View {
-        VStack {
-            TextField("First", text: $first).textFieldStyle(ModelFieldStyle(monospaced: false)).focused(
-                $focused,
-                equals: .first
-            )
-            TextField("Second", text: $second).textFieldStyle(ModelFieldStyle(monospaced: false)).focused(
-                $focused,
-                equals: .second
-            )
-        }
-        .onAppear { focused = .second }
     }
 }

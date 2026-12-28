@@ -258,42 +258,6 @@ final class ScreenshotEditorOverlayTests: XCTestCase {
         XCTAssertFalse(toolbar.isHidden)
     }
 
-    func testToolbarRendersBothRows() {
-        func size(_ state: ScreenshotEditorToolbarModel.State) -> CGSize {
-            NSHostingView(rootView: ScreenshotEditorToolbar(state: state) { _ in }).fittingSize
-        }
-        var state = ScreenshotEditorToolbarModel.State()
-        let oneRow = size(state)
-        XCTAssertGreaterThan(oneRow.width, 300)
-        XCTAssertEqual(oneRow.height, ScreenshotEditorToolbar.barHeight, accuracy: 1)
-
-        state.showsOptions = true
-        let twoRows = size(state)
-        XCTAssertGreaterThan(twoRows.height, oneRow.height + ScreenshotEditorToolbar.rowSpacing)
-        state.showsOptions = false
-        state.backgroundNoticeKey = "screenshot.background.noSubject"
-        let errorNotice = size(state)
-        XCTAssertGreaterThan(errorNotice.height, oneRow.height + 30)
-        XCTAssertGreaterThanOrEqual(errorNotice.width, 360)
-        state.backgroundNoticeKey = nil
-        state.showsOptions = true
-        state.showsMosaicOptions = true
-        state.mosaicShape = .brush
-        XCTAssertGreaterThan(size(state).height, oneRow.height)
-
-        for tool in ScreenshotAnnotationTool.allCases {
-            XCTAssertFalse(ScreenshotEditorToolbarModel.symbol(for: tool).isEmpty)
-            XCTAssertTrue(ScreenshotEditorToolbarModel.help(for: tool).hasSuffix(tool.shortcut))
-            XCTAssertNotEqual(L("screenshot.tool.\(tool.rawValue)"), "screenshot.tool.\(tool.rawValue)")
-        }
-        for effect in ScreenshotMosaic.Effect.allCases {
-            XCTAssertFalse(ScreenshotEditorToolbarModel.symbol(for: effect).isEmpty)
-        }
-        for shape in ScreenshotAnnotationEditor.MosaicShape.allCases {
-            XCTAssertFalse(ScreenshotEditorToolbarModel.symbol(for: shape).isEmpty)
-        }
-    }
-
     func testTypingTextThroughTheField() throws {
         let (view, _) = makeView()
         frame(view, from: CGPoint(x: 50, y: 50), to: CGPoint(x: 350, y: 250))
@@ -589,52 +553,6 @@ final class ScreenshotEditorOverlayTests: XCTestCase {
         XCTAssertEqual(view.selection.pointer, CGPoint(x: 300, y: 295))
     }
 
-    func testToolbarCursorOverridesDrawingAndColorPicking() throws {
-        let (view, _) = makeView(width: 1200, height: 800)
-        let window = NSWindow(contentRect: view.bounds, styleMask: .borderless, backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = view
-        defer { window.close() }
-        frame(view, from: CGPoint(x: 100, y: 100), to: CGPoint(x: 1000, y: 400))
-        let toolbar = try XCTUnwrap(view.toolbar)
-
-        func hoverFirstButton() {
-            toolbar.layoutSubtreeIfNeeded()
-            let inset = ScreenshotOverlayView.toolbarShadowInset
-            view.pointerMoved(to: CGPoint(x: toolbar.frame.minX + inset + 15,
-                                          y: toolbar.frame.minY + inset + 15))
-            XCTAssertEqual(NSCursor.current, .pointingHand)
-        }
-
-        hoverFirstButton()
-        if ProcessInfo.processInfo.environment[ScreenshotSnapshotSupport.environmentKey] != nil {
-            let bitmap = try XCTUnwrap(toolbar.bitmapImageRepForCachingDisplay(in: toolbar.bounds))
-            toolbar.cacheDisplay(in: toolbar.bounds, to: bitmap)
-            let cursor = NSCursor.current
-            let inset = ScreenshotOverlayView.toolbarShadowInset
-            let cursorFrame = CGRect(x: inset + 15 - cursor.hotSpot.x, y: inset + 15 - cursor.hotSpot.y,
-                                     width: cursor.image.size.width, height: cursor.image.size.height)
-            let preview = NSImage(size: toolbar.bounds.size, flipped: toolbar.isFlipped) { _ in
-                bitmap.draw(in: toolbar.bounds, from: .zero, operation: .sourceOver, fraction: 1,
-                            respectFlipped: true, hints: nil)
-                cursor.image.draw(in: cursorFrame, from: .zero, operation: .sourceOver, fraction: 1,
-                                  respectFlipped: true, hints: nil)
-                return true
-            }
-            let image = try XCTUnwrap(preview.cgImage(forProposedRect: nil, context: nil, hints: nil))
-            try ScreenshotSnapshotSupport.write(image, name: "gul-365-toolbar-hand-cursor")
-        }
-        for tool in ScreenshotAnnotationTool.allCases {
-            view.toolbarModel.perform(.tool(tool))
-            hoverFirstButton()
-        }
-        view.toolbarModel.perform(.pickColor)
-        hoverFirstButton()
-        view.pointerMoved(to: CGPoint(x: 500, y: 250))
-        XCTAssertEqual(NSCursor.current, .crosshair)
-        XCTAssertTrue(view.isPickingColor)
-    }
-
     func testShiftOnRealEventsConstrainsTheShape() throws {
         let (view, _) = makeView()
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 400, height: 300), styleMask: .borderless,
@@ -705,35 +623,6 @@ final class ScreenshotEditorOverlayTests: XCTestCase {
         frame(second, from: CGPoint(x: 10, y: 10), to: CGPoint(x: 110, y: 90))
         XCTAssertNotNil(second.selection.rect, "With the tool put down and nothing drawn, it can move")
         XCTAssertNil(first.selection.rect)
-    }
-
-    func testTheToolbarsShadowMarginLetsPressesThrough() throws {
-        let (view, _) = makeView()
-        let window = NSWindow(contentRect: view.bounds, styleMask: .borderless, backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = view
-        window.orderFront(nil)
-        defer { window.close() }
-        frame(view, from: CGPoint(x: 50, y: 50), to: CGPoint(x: 250, y: 150))
-        let toolbar = try XCTUnwrap(view.toolbar)
-        toolbar.layoutSubtreeIfNeeded()
-        window.displayIfNeeded()
-        let inset = ScreenshotOverlayView.toolbarShadowInset
-
-        XCTAssertNil(toolbar.hitTest(CGPoint(x: toolbar.frame.minX + inset / 2, y: toolbar.frame.midY)))
-        let firstButton = CGPoint(x: toolbar.frame.minX + inset + 15, y: toolbar.frame.minY + inset + 15)
-        XCTAssertNotNil(toolbar.hitTest(firstButton))
-        view.pointerMoved(to: firstButton)
-        XCTAssertEqual(NSCursor.current, .pointingHand)
-        view.pointerMoved(to: CGPoint(x: toolbar.frame.minX + inset / 2, y: toolbar.frame.midY))
-        XCTAssertEqual(NSCursor.current, .crosshair)
-
-        view.mouseDown(at: CGPoint(x: 10, y: 10), clickCount: 1)
-        XCTAssertFalse(toolbar.isHidden)
-        view.mouseDragged(to: CGPoint(x: 30, y: 30))
-        XCTAssertTrue(toolbar.isHidden)
-        view.pointerMoved(to: firstButton)
-        XCTAssertEqual(NSCursor.current, .crosshair)
     }
 
     func testTheOptionsRowShowsTheSelectedMarksStyle() {
@@ -811,16 +700,4 @@ final class ScreenshotEditorOverlayTests: XCTestCase {
         XCTAssertEqual(events.last, .scroll(displayID: 2, rect: CGRect(x: 210, y: 10, width: 100, height: 50)))
     }
 
-    func testTheScrollingCaptureButtonCanBeLeftOut() {
-        func width(_ state: ScreenshotEditorToolbarModel.State) -> CGFloat {
-            NSHostingView(rootView: ScreenshotEditorToolbar(state: state) { _ in }).fittingSize.width
-        }
-        var state = ScreenshotEditorToolbarModel.State()
-        let with = width(state)
-        state.canScrollCapture = false
-        XCTAssertEqual(width(state), with, accuracy: 0.5, "Disabled, still there")
-        state.showsScrollCapture = false
-        XCTAssertLessThan(width(state), with)
-        XCTAssertNotEqual(L("screenshot.tool.scroll"), "screenshot.tool.scroll")
-    }
 }

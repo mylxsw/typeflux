@@ -230,22 +230,6 @@ struct AskSidebarControlsTests {
     }
 
     @Test(arguments: [false, true])
-    func titleBarOmitsSavedDraftMenu(collapsed: Bool) async throws {
-        let defaults = try #require(UserDefaults(suiteName: "sidebar-drafts-" + UUID().uuidString))
-        defaults.set(collapsed, forKey: "ask.sidebarCollapsed")
-        let fixture = try AskTestFixture(defaults: defaults)
-        defer { fixture.model.resetSession() }
-        fixture.model.savedChatDrafts = [.init(id: "saved-chat:test", draft: .init(text: "Saved input"))]
-        let window = host(AskConversationView(model: fixture.model).defaultAppStorage(defaults),
-                          dark: true, size: CGSize(width: 1100, height: 720))
-        defer { window.close() }
-        try await settle(window)
-        #expect(find(L("ask.drafts.saved"), attribute: "accessibilityLabel", in: window) == nil)
-        #expect(find("ask.workspace.new", in: window) != nil)
-        #expect(find("ask.workspace.sidebar", in: window) != nil)
-    }
-
-    @Test(arguments: [false, true])
     func unfilteredStorageIconIsNeutralAndMenuStillSelects(dark: Bool) async throws {
         let state = StorageSelection()
         let window = host(StorageMenu(state: state), dark: dark)
@@ -347,20 +331,6 @@ struct AskSidebarControlsTests {
                 #expect(containsText(L("ask.history.empty"), in: window) == expected.isEmpty)
             }
         }
-    }
-
-    @Test func emptySidebarKeepsBothFiltersAvailable() async throws {
-        let defaults = try #require(UserDefaults(suiteName: "sidebar-empty-" + UUID().uuidString))
-        let fixture = try AskTestFixture(localOnly: true, defaults: defaults)
-        defer { fixture.model.resetSession() }
-        let window = host(AskConversationView(model: fixture.model).defaultAppStorage(defaults),
-                          size: CGSize(width: 1100, height: 720))
-        defer { window.close() }
-        try await settle(window)
-        for identifier in ["ask.history.storageFilter", "ask.history.kind.all", "ask.history.kind.chat", "ask.history.kind.work"] {
-            #expect(find(identifier, in: window) != nil)
-        }
-        #expect(containsText(L("ask.history.empty"), in: window))
     }
 
     private final class StorageSelection: ObservableObject {

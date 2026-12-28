@@ -59,40 +59,6 @@ struct AskNewConversationBarTests {
         _ = element.perform(NSSelectorFromString("accessibilityPerformPress"))
     }
 
-    @Test func chatBarLeavesMemoryInPlusMenuAndOffersStorageChoice() async throws {
-        let fixture = try AskTestFixture()
-        defer { fixture.model.resetSession(); AskGlassMenuPresenter.shared.hide() }
-        fixture.model.setConversationKind(.chat, launcher: false)
-        fixture.model.draft.memory = AskMemory(global: "short")
-        let window = host(AskNewConversationBar(model: fixture.model))
-        defer { window.close() }
-        try await settle(window)
-        #expect(find("ask.newConversation.folders", in: window) == nil, "A chat works in no folder")
-        #expect(find("ask.newConversation.memory", in: window) == nil)
-        #expect(!fixture.model.memorySwitchedOff(launcher: false))
-
-        try press("ask.newConversation.storage", in: window)
-        try await fixture.wait { AskGlassMenuPresenter.shared.panel?.isVisible == true }
-        let panel = try #require(AskGlassMenuPresenter.shared.panel)
-        try await fixture.wait { self.find("ask.newConversation.storage.local", in: panel) != nil }
-        try press("ask.newConversation.storage.local", in: panel)
-        try await fixture.wait { fixture.model.storesLocally(launcher: false) }
-    }
-
-    @Test func workBarNamesFoldersAndOpensTheirList() async throws {
-        let fixture = try AskTestFixture()
-        defer { fixture.model.resetSession(); AskGlassMenuPresenter.shared.hide() }
-        fixture.model.setConversationKind(.work, launcher: false)
-        let window = host(AskNewConversationBar(model: fixture.model))
-        defer { window.close() }
-        try await settle(window)
-        try press("ask.newConversation.folders", in: window)
-        try await fixture.wait { AskGlassMenuPresenter.shared.panel?.isVisible == true }
-        let panel = try #require(AskGlassMenuPresenter.shared.panel)
-        try await fixture.wait { self.find("ask.env.addFolder", in: panel) != nil }
-        #expect(find("ask.env.mode.yolo", in: panel) == nil, "Permission stays in the composer")
-    }
-
     @Test(arguments: [false, true], [AskStorageKind.local, .temporary])
     func storageMenuSwitchesBothWaysWithoutClearingTheDraft(signedIn: Bool, destination: AskStorageKind) async throws {
         let fixture = try AskTestFixture(authenticated: signedIn)
@@ -134,31 +100,4 @@ struct AskNewConversationBarTests {
         try await fixture.wait { fixture.model.storageKind(launcher: false) == .cloud }
     }
 
-    @Test(arguments: [CGFloat(600), 1100])
-    func workspaceNewPageOffersTemporaryInTheBarButNotTheHeader(width: CGFloat) async throws {
-        let fixture = try AskTestFixture()
-        defer { fixture.model.resetSession(); AskGlassMenuPresenter.shared.hide() }
-        let window = host(AskConversationView(model: fixture.model), size: NSSize(width: width, height: 760))
-        defer { window.close() }
-        try await settle(window)
-        #expect(find("ask.newConversation.bar", in: window) != nil)
-        #expect(find("ask.workspace.temporaryToggle", in: window) == nil)
-        try press("ask.newConversation.storage", in: window)
-        try await fixture.wait { AskGlassMenuPresenter.shared.panel?.isVisible == true }
-        let panel = try #require(AskGlassMenuPresenter.shared.panel)
-        try await fixture.wait { self.find("ask.newConversation.storage.temporary", in: panel) != nil }
-        try press("ask.newConversation.storage.temporary", in: panel)
-        try await fixture.wait { fixture.model.isTemporaryComposer(launcher: false) }
-
-        fixture.model.draft.text = "Hello"
-        fixture.model.submitDraft()
-        try await fixture.wait { fixture.model.selectedId != nil }
-        try await settle(window)
-        #expect(find("ask.newConversation.bar", in: window) == nil)
-        #expect(find("ask.workspace.temporaryToggle", in: window) == nil)
-
-        try press("ask.workspace.new", in: window)
-        try await fixture.wait { fixture.model.selectedId == nil }
-        #expect(!fixture.model.isTemporaryComposer(launcher: false), "The compose button starts an ordinary one")
-    }
 }

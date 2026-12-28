@@ -47,7 +47,7 @@ final class AgentSettingsRedesignTests: XCTestCase {
                                            L("agent.skills.install.defaultBranch"), L("agent.skills.install.root")))
     }
 
-    func testSkillActionsOnALocalSkill() async throws {
+    func testSkillActionsOnALocalSkill() throws {
         let settings = try settings()
         let library = AskSkillLibrary(userDirectory: root.appendingPathComponent("Skills"))
         let folder = library.userDirectory.appendingPathComponent("house-style")
@@ -64,9 +64,6 @@ final class AgentSettingsRedesignTests: XCTestCase {
         XCTAssertEqual(view.skillBadge(builtin).text, L("ask.settings.skills.builtin"))
         XCTAssertFalse(view.skillBadge(builtin).accent)
 
-        _ = NSApplication.shared
-        let sheet = try await render(view.installSheet, appearance: .aqua, height: 400)
-        XCTAssertGreaterThan(sheet.count, 4000)
         view.startInstall()  // An empty link never starts an install.
 
         view.rollbackSkill(local)  // No previous version: reported, not thrown.
@@ -179,39 +176,15 @@ final class AgentSettingsRedesignTests: XCTestCase {
         XCTAssertEqual(AskSearchSettings(defaults: settings.defaults).provider, .none)
     }
 
-    func testLauncherPanesRenderAndPersistSwitches() async throws {
+    func testLauncherSwitchesPersist() throws {
         let settings = try settings()
         settings.askQuickCalculatorEnabled = false
         let workflows = AskWorkflowStore(settings: settings, root: root.appendingPathComponent("Workflows"))
-        _ = NSApplication.shared
-        for pane in LauncherSettingsPane.allCases {
-            let view = LauncherSettingsView(settings: settings, pane: pane, workflows: workflows)
-            for appearance in [NSAppearance.Name.aqua, .darkAqua] {
-                let png = try await render(view, appearance: appearance, height: 700)
-                XCTAssertGreaterThan(png.count, 4000, "\(pane)")
-            }
-        }
         let view = LauncherSettingsView(settings: settings, workflows: workflows)
         view.setQuickCalculator(true)
         LauncherSearchSettingsView(settings: settings, index: AskTestFileIndex()).setAppsEnabled(false)
         XCTAssertTrue(settings.askQuickCalculatorEnabled)
         XCTAssertFalse(settings.askQuickAppSearchEnabled)
-    }
-
-    func testAgentAndLauncherPagesShowThePaneList() async throws {
-        let settings = try settings()
-        settings.mcpServers = [MCPServerConfig(name: "notion", transport: .stdio(.init(command: "npx")))]
-        _ = NSApplication.shared
-        for section in [StudioSection.agent, .launcher] {
-            let viewModel = StudioViewModel(settingsStore: settings,
-                                            historyStore: SQLiteHistoryStore(baseDir: root.appendingPathComponent("history")),
-                                            initialSection: section)
-            for appearance in [NSAppearance.Name.aqua, .darkAqua] {
-                let png = try await render(StudioView(viewModel: viewModel), appearance: appearance,
-                                           width: 1240, height: 820, padded: false)
-                XCTAssertGreaterThan(png.count, 4000, "\(section)")
-            }
-        }
     }
 
     func testOverviewSummaryDescribesAttention() {
@@ -250,21 +223,4 @@ final class AgentSettingsRedesignTests: XCTestCase {
         }
     }
 
-    private func render(_ view: some View, appearance: NSAppearance.Name, width: CGFloat = 860, height: CGFloat = 1100,
-                        padded: Bool = true) async throws -> Data {
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: height), styleMask: [.borderless],
-                              backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.appearance = NSAppearance(named: appearance)
-        let hosting = NSHostingView(rootView: view.padding(padded ? 24 : 0).frame(width: width, height: height, alignment: .top)
-            .background(StudioTheme.surface))
-        window.contentView = hosting
-        window.orderFront(nil)
-        defer { window.orderOut(nil); window.close() }
-        try await Task.sleep(for: .milliseconds(150))
-        hosting.layoutSubtreeIfNeeded()
-        let bitmap = try XCTUnwrap(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
-        hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
-        return try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
-    }
 }

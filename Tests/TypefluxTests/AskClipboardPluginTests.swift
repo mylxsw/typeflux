@@ -31,57 +31,6 @@ struct AskClipboardPluginTests {
         #expect(session.output?.items.map(\.id) == [rows[299].id])
     }
 
-    /// Opt-in timing uses synthetic history, never the user's clipboard contents.
-    @Test func `measures first rendering of A large image history`() async throws {
-        guard ProcessInfo.processInfo.environment["TYPEFLUX_CLIP_TIMING"] != nil else { return }
-        _ = NSApplication.shared
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let sample = NSImage(size: CGSize(width: 800, height: 600))
-        sample.lockFocus()
-        NSColor.systemBlue.setFill()
-        NSRect(x: 0, y: 0, width: 800, height: 600).fill()
-        sample.unlockFocus()
-        let tiff = try #require(sample.tiffRepresentation)
-        let bitmap = try #require(NSBitmapImageRep(data: tiff))
-        let png = try #require(bitmap.representation(using: .png, properties: [:]))
-        let rows = try (0 ..< 300).map { index in
-            let date = Date().addingTimeInterval(Double(-index * 600))
-            if index % 5 < 2 {
-                let path = directory.appendingPathComponent("\(index).png")
-                try png.write(to: path)
-                return ClipboardTestSupport.entry(.image, date: date, imagePath: path.path)
-            }
-            return ClipboardTestSupport.entry(.text, date: date, text: "History entry \(index)")
-        }
-        let plugin = AskClipboardPlugin(entries: { rows })
-        let clock = ContinuousClock()
-        let started = clock.now
-        let plan = await plugin.plan(request())
-        let output = try await plugin.run(request(), plan: plan)
-        let prepared = clock.now
-        let display = AskPluginDisplay(title: plugin.title, symbol: plugin.symbol,
-                                       phase: .done(plan, output), offersAskAI: false)
-        let host = NSHostingView(rootView: AskPluginResultsView(
-            display: display, question: "", onMain: {}, onAction: { _ in }, onAskAI: {}, onHighlight: { _ in }
-        ))
-        let frame = NSRect(x: 0, y: 0, width: 620, height: 400)
-        let window = AskTestVoiceWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
-        window.contentView = host
-        window.isReleasedWhenClosed = false
-        defer { window.close() }
-        host.frame = frame
-        window.orderFront(nil)
-        host.layoutSubtreeIfNeeded()
-        let rendered = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-        host.cacheDisplay(in: host.bounds, to: rendered)
-        print(
-            "CLIP_TIMING rows=300 images=120 prepare=\(started.duration(to: prepared)) render=\(prepared.duration(to: clock.now))"
-        )
-        #expect(output.items.count == 300)
-    }
-
     private func request(text: String = "", origin: AskPluginRequest.Origin = .argument) -> AskPluginRequest {
         .init(text: text, origin: origin, keyword: AskClipboardPlugin.keywords[0], options: [:],
               interfaceLanguage: .english, selection: "Unrelated selection")

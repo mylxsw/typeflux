@@ -184,37 +184,6 @@ struct OnboardingBehaviorTests {
         }
     }
 
-    @Test func `every page has fixed stage chrome in both languages and appearances`() async throws {
-        for language in [AppLanguage.english, .simplifiedChinese] {
-            for appearance in [AppearanceMode.light, .dark] {
-                try await fixture(language: language, appearance: appearance) { _, model, host in
-                    for step in OnboardingStep.allCases {
-                        model.chooseRoute(step == .cloud ? .cloud : .custom)
-                        model.currentStep = step
-                        if step != .welcome {
-                            try await UI
-                                .wait { UI.contains(OnboardingStrings.text("title", table: step.table), in: host) }
-                            #expect(try UI.contains(#require(step.pill), in: host))
-                        }
-                        #expect(host.bounds.size == NSSize(width: 960, height: 664))
-                        let primary = try UI.button(OnboardingStrings.text(
-                            step == .welcome ? "start" : step == .recall ? "finish" : "continue"
-                        ), in: host)
-                        #expect(primary.frame.height >= 38)
-                        try await capture(host, name: "\(step.rawValue)-\(language.rawValue)-\(appearance.rawValue)")
-                    }
-                    model.currentStep = .route
-                    model.chooseRoute(.cloud)
-                    try await capture(host, name: "route-cloud-\(language.rawValue)-\(appearance.rawValue)")
-                    try UI.button(OnboardingStrings.text("toolsTitle", table: "OnboardingRoute"), in: host).press()
-                    #expect(model.serviceRoute == .launcherOnly && model.skipConfirmation == nil)
-                    try await capture(host, name: "route-tools-\(language.rawValue)-\(appearance.rawValue)")
-                    model.chooseRoute(.cloud)
-                }
-            }
-        }
-    }
-
     @Test func `inline adapter enables the primary without opening a modal editor`() async throws {
         try await fixture { _, model, host in
             model.chooseRoute(.custom)

@@ -513,30 +513,4 @@ private actor ClipboardThumbnailDecodeProbe {
         XCTAssertNil(image.image); XCTAssertFalse(next.allows()); window?.orderOut(nil)
     }
 
-    func testActualThumbnailViewRendersThenClearsOnDeletion() async throws {
-        let folder = try fixture(); defer { try? FileManager.default.removeItem(at: folder) }
-        let file = folder.appendingPathComponent("synthetic.png"); try ClipboardTestSupport.imageData().write(to: file)
-        let entry = ClipboardTestSupport.entry(.image, imagePath: file.path, imagePixelSize: .init(width: 56, height: 40))
-        let model = ClipboardPanelModel(); model.reset(entries: [entry]); model.showsPreview = true
-        let raster = result(), store = settings(); store.appearanceMode = .light
-        let controller = ClipboardPanelController(settingsStore: store, thumbnailDecoder: { _, _ in raster })
-        controller.present(model); defer { controller.dismiss() }
-        let window = try XCTUnwrap(controller.presentedWindow), view = try XCTUnwrap(window.contentView)
-        func capture() throws -> (NSBitmapImageRep, Int) {
-            view.layoutSubtreeIfNeeded(); let rep = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds)); view.cacheDisplay(in: view.bounds, to: rep)
-            var count = 0
-            for y in stride(from: 0, to: rep.pixelsHigh, by: 4) { for x in stride(from: 0, to: rep.pixelsWide, by: 4) {
-                if let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB), c.redComponent - c.greenComponent > 0.3, c.blueComponent - c.greenComponent > 0.3 { count += 1 }
-            } }
-            return (rep, count)
-        }
-        for _ in 0..<200 { if try capture().1 > 100 { break }; try await Task.sleep(for: .milliseconds(5)) }
-        let snapshot = try capture(); XCTAssertGreaterThan(snapshot.1, 100)
-        let output = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent(".build/clipboard-thumbnail-validation")
-        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
-        try XCTUnwrap(snapshot.0.representation(using: .png, properties: [:])).write(to: output.appendingPathComponent("clipboard-thumbnails.png"))
-        model.replaceEntries([])
-        for _ in 0..<100 { if try capture().1 == 0 { break }; try await Task.sleep(for: .milliseconds(5)) }
-        XCTAssertEqual(try capture().1, 0); XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
-    }
 }

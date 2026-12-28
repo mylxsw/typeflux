@@ -14,32 +14,6 @@ struct FeedbackWindowControllerTests {
         return (FeedbackWindowController(model: model), services)
     }
 
-    @Test func `the window is a normal titled window of the designed size`() async throws {
-        try await UI.withFixture { settings in
-            let (controller, _) = makeController()
-            controller.window?.close()
-            #expect(!controller.isPresented)
-            controller.show(settingsStore: settings)
-            defer { controller.window?.close() }
-
-            let window = try #require(controller.window)
-            #expect(window.isVisible && controller.isPresented)
-            #expect(window.title == L("feedback.direct.title"))
-            #expect(window.styleMask.contains(.titled) && window.styleMask.contains(.resizable))
-            #expect(window.attachedSheet == nil && window.sheetParent == nil)
-            #expect(window.level == .normal)
-            #expect(window.contentMinSize == FeedbackWindowView.minimumSize)
-            #expect(window.contentView != nil)
-            // The pane header reads its title and subtitle as one combined label.
-            try await UI.wait {
-                UI.elements(in: window.contentView!).contains { $0.label.contains(L("feedback.direct.intro")) }
-            }
-            #expect(UI.contains(L("feedback.attachment.add"), in: window.contentView!))
-            #expect(UI.contains(L("feedback.direct.submit"), in: window.contentView!))
-            #expect(UI.contains("me@example.com", in: window.contentView!))
-        }
-    }
-
     @Test func `showing an open window brings the same window forward`() async throws {
         try await UI.withFixture { settings in
             let (controller, _) = makeController()

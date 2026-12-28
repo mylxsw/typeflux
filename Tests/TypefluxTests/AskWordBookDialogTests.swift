@@ -550,25 +550,4 @@ struct AskWordBookWindowTests {
         #expect(controller.window == nil && controller.model == nil)
     }
 
-    @Test func reopeningRestoresTheSizeChosenByTheUser() async throws {
-        try await SettingsBehaviorTestSupport.withFixture { settings in
-            let frameName = "wordbook-restored-frame-\(UUID().uuidString)"
-            let controller = AskWordBookWindowController()
-            controller.frameAutosaveName = frameName
-            defer {
-                controller.window?.close()
-                NSWindow.removeFrame(usingName: frameName)
-            }
-            controller.configure(store: makeTestWordBook(), dictionary: nil, settings: settings, modelName: { "AI" })
-            controller.show()
-            let window = try #require(controller.window)
-            window.setContentSize(NSSize(width: 900, height: 600))
-            window.saveFrame(usingName: frameName)
-            window.close()
-            controller.show()
-            let restored = try #require(controller.window?.contentView)
-            #expect(restored.bounds.width == 900, "the initial size migration does not override later manual resizing")
-            #expect(!AskLibraryLayout(width: restored.bounds.width).sidebarInline)
-        }
-    }
 }

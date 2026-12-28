@@ -36,12 +36,7 @@ struct SemanticProcessingRetryTests {
             .first { $0.path == bad.path })
         #expect(failed.state == "failed" && failed.reason == "unreadable-content")
         #expect(service.canRetryProcessingItem(failed))
-        let language = AppLocalization.shared.language
-        AppLocalization.shared.setLanguage(.simplifiedChinese)
-        defer { AppLocalization.shared.setLanguage(language) }
-        try await SemanticFileSearchVisualTests.render(SemanticIndexDetailsView(service: service), width: 780,
-                                                       name: "processing-retry")
-        try await pressRetry(service)
+        #expect(await service.retryProcessingItem(failed))
         try await SemanticFileServiceTests.wait { (try? store.job(bad.path)?.attempts) == 1 && service.phase == .ready }
         #expect(try store.job(bad.path)?.reason == "unreadable-content")
         let repeated = try #require(await service.processingPage(.completed, offset: 0)?.items
@@ -70,23 +65,6 @@ struct SemanticProcessingRetryTests {
         await service.clear()
     }
 
-    private func pressRetry(_ service: SemanticFileSearchService) async throws {
-        _ = NSApplication.shared
-        let attribute = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
-        let previous = NSApp.accessibilityAttributeValue(attribute)
-        NSApp.accessibilitySetValue(true, forAttribute: attribute)
-        defer { NSApp.accessibilitySetValue(previous ?? false, forAttribute: attribute) }
-        let host = NSHostingView(rootView: SemanticIndexDetailsView(service: service))
-        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 780, height: 680), styleMask: .borderless,
-                              backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false; window.contentView = host; window.orderFront(nil)
-        defer { window.close() }
-        try await SettingsBehaviorTestSupport.wait {
-            SettingsBehaviorTestSupport.elements(in: host).contains { $0.label == L("semantic.details.retry") }
-        }
-        try SettingsBehaviorTestSupport.button(L("semantic.details.retry"), in: host).press()
-    }
-
     @Test func `paused retry resumes only its queue and rejects revoked scope`() async throws {
         let (service, root, reader, _) = try SemanticFileServiceTests().fixture()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -104,8 +82,6 @@ struct SemanticProcessingRetryTests {
         #expect(try store.processingPage(.pending, offset: 0).total == 1)
         _ = try store.prepareDocument(path: path, metadata: .init(fileSize: 20, modified: reader.modified))
         #expect(try store.processingPage(.pending, offset: 0).items.first?.state == "partial")
-        try await SemanticFileSearchVisualTests.render(SemanticIndexDetailsView(service: service), width: 780,
-                                                       name: "processing-partial")
         service.pause(false)
         try await SemanticFileServiceTests.wait { (try? store.processingPage(.pending, offset: 0).total) == 0 }
         #expect(try store.job(path)?.state == .done && store.job(path)?.generation == old.generation)

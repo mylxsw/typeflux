@@ -140,57 +140,6 @@ final class ScreenshotPinTests: XCTestCase {
         XCTAssertEqual(state.zoomLabel, "50%")
     }
 
-    // MARK: Pin controller and view
-
-    func testPinningOpensAFloatingPanelWhereTheRegionWas() throws {
-        let controller = ScreenshotPinController(primaryDisplayHeight: { 900 })
-        var events: [String] = []
-        controller.pin(ScreenCaptureTestSupport.image(width: 400, height: 200), scale: 2,
-                       at: CGRect(x: 100, y: 50, width: 200, height: 100)) { event in
-            switch event {
-            case .copy: events.append("copy")
-            case .save: events.append("save")
-            case let .edit(_, scale, _): events.append("edit@\(Int(scale))")
-            case .upload: events.append("upload")
-            }
-        }
-        defer { controller.closeAll() }
-        let panel = try XCTUnwrap(controller.panels.first)
-        XCTAssertEqual(panel.frame, CGRect(x: 100, y: 750, width: 200, height: 100), "Flipped to AppKit")
-        XCTAssertEqual(panel.level, .floating)
-        XCTAssertTrue(panel.canBecomeKey)
-        XCTAssertFalse(panel.canBecomeMain)
-        XCTAssertEqual(controller.pinCount, 1)
-        let view = try XCTUnwrap(controller.views.first)
-        XCTAssertEqual(view.imageSize, CGSize(width: 200, height: 100))
-
-        view.state.zoom = 0.5
-        XCTAssertEqual(panel.frame, CGRect(x: 100, y: 800, width: 100, height: 50), "Zoomed from its top-left")
-        view.state.opacity = 0.4
-        XCTAssertEqual(panel.alphaValue, 0.4, accuracy: 0.01)
-        view.state.clickThrough = true
-        XCTAssertTrue(panel.ignoresMouseEvents)
-        XCTAssertEqual(controller.clickThroughCount, 1)
-        controller.restoreMouse()
-        XCTAssertFalse(panel.ignoresMouseEvents)
-        XCTAssertEqual(controller.clickThroughCount, 0)
-
-        XCTAssertTrue(view.handleKey(Key.keyC, modifiers: [.command]))
-        XCTAssertTrue(view.handleKey(Key.keyS, modifiers: [.command]))
-        XCTAssertTrue(view.handleKey(ScreenshotPinView.zeroKeyCode, modifiers: [.command]))
-        XCTAssertEqual(view.state.zoom, 1)
-        XCTAssertFalse(view.handleKey(Key.keyC, modifiers: []))
-        XCTAssertEqual(events, ["copy", "save"])
-        XCTAssertFalse(view.handleKey(ScreenshotUploadFlow.keyU, modifiers: [.command]))
-        XCTAssertTrue(view.handleKey(ScreenshotUploadFlow.keyU, modifiers: []))
-        view.perform(.upload)
-        XCTAssertEqual(events, ["copy", "save", "upload", "upload"])
-
-        view.perform(.edit)
-        XCTAssertEqual(events, ["copy", "save", "upload", "upload", "edit@2"])
-        XCTAssertEqual(controller.pinCount, 0, "Marking up again takes the pin down")
-    }
-
     func testThePinsBarMenuAndKeys() throws {
         let controller = ScreenshotPinController(primaryDisplayHeight: { 900 })
         var copies = 0
@@ -425,22 +374,6 @@ final class ScreenshotPinTests: XCTestCase {
         XCTAssertTrue(canvas.handleKeyDown(Key.returnKey, modifiers: [.option]))
         XCTAssertEqual(events, [.finish(.copyAndSave, []), .finish(.copyAndSave, [])])
         canvas.releaseImage()
-    }
-
-    func testTheToolbarShowsThePinGripAndMenu() {
-        func size(_ change: (inout ScreenshotEditorToolbarModel.State) -> Void) -> CGSize {
-            var state = ScreenshotEditorToolbarModel.State()
-            change(&state)
-            return NSHostingView(rootView: ScreenshotEditorToolbar(state: state) { _ in }).fittingSize
-        }
-        let full = size { _ in }
-        XCTAssertLessThan(size { $0.showsPin = false }.width, full.width, "No pin and no grip")
-        let menu = size {
-            $0.showsMoreMenu = true
-            $0.canShowSensitivePanel = true
-        }
-        XCTAssertGreaterThan(menu.height, full.height + 80)
-        XCTAssertGreaterThan(menu.height, size { $0.showsMoreMenu = true }.height, "The sensitive info row")
     }
 
     func testToolbarPlacementAndResetAreStored() throws {

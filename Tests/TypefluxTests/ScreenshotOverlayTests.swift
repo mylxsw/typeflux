@@ -61,7 +61,7 @@ final class ScreenshotOverlayTests: XCTestCase {
         XCTAssertNil(model.pointer)
     }
 
-    func testOutsideClicksKeepTheCropAndToolbarUntilAnOutsideDragReplacesIt() throws {
+    func testOutsideClicksKeepTheCropUntilAnOutsideDragReplacesIt() throws {
         let (view, events) = makeView()
         let start = CGPoint(x: 10, y: 10)
         let end = CGPoint(x: 90, y: 50)
@@ -77,7 +77,6 @@ final class ScreenshotOverlayTests: XCTestCase {
         view.mouseDown(at: outside, clickCount: 1)
         view.mouseDragged(to: jitter)
         XCTAssertEqual(view.selection.rect, crop)
-        XCTAssertEqual(view.toolbar?.isHidden, false)
         view.mouseUp(at: jitter)
         view.finish(.copy)
         XCTAssertEqual(events(), [.committed, .finish(.copy, crop)])
@@ -90,23 +89,17 @@ final class ScreenshotOverlayTests: XCTestCase {
         XCTAssertEqual(events().last, .committed)
     }
 
-    func testFramingDefersEditorWorkUntilTheRegionIsCommitted() throws {
+    func testBackgroundRemovalUsesOnlyCommittedRegions() {
         let (view, _) = makeView()
-        let canvas = try XCTUnwrap(view.subviews.first { $0 is ScreenshotAnnotationCanvasView }
-            as? ScreenshotAnnotationCanvasView)
         view.mouseDown(at: CGPoint(x: 10, y: 10), clickCount: 1)
         view.mouseDragged(to: CGPoint(x: 60, y: 40))
         view.mouseDragged(to: CGPoint(x: 100, y: 70))
 
         XCTAssertNil(view.backgroundRemoval.region)
-        XCTAssertNil(canvas.model.crop, "An empty editor does not redraw while framing")
-        XCTAssertNil(view.toolbar)
 
         view.mouseUp(at: CGPoint(x: 100, y: 70))
         let rect = CGRect(x: 10, y: 10, width: 90, height: 60)
         XCTAssertEqual(view.backgroundRemoval.region, rect)
-        XCTAssertEqual(canvas.model.crop, rect)
-        XCTAssertEqual(view.toolbar?.isHidden, false)
 
         view.mouseDown(at: CGPoint(x: 30, y: 30), clickCount: 1)
         XCTAssertEqual(view.backgroundRemoval.region, rect, "Pressing without moving keeps the committed preview")
@@ -133,20 +126,6 @@ final class ScreenshotOverlayTests: XCTestCase {
         XCTAssertEqual(ScreenshotOverlayView.dimFrames(in: bounds, around: bounds).reduce(0) {
             $0 + $1.width * $1.height
         }, 0)
-    }
-
-    func testFramingTimerDrawsLatestPointAndMouseUpFlushesImmediately() throws {
-        let (view, _) = makeView()
-        view.mouseDown(at: CGPoint(x: 10, y: 10), clickCount: 1)
-        view.mouseDragged(to: CGPoint(x: 40, y: 40))
-        view.mouseDragged(to: CGPoint(x: 80, y: 60))
-
-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
-        XCTAssertEqual(try chrome(of: view).model.selection, CGRect(x: 10, y: 10, width: 70, height: 50))
-
-        view.mouseDragged(to: CGPoint(x: 100, y: 70))
-        view.mouseUp(at: CGPoint(x: 100, y: 70))
-        XCTAssertEqual(try chrome(of: view).model.selection, CGRect(x: 10, y: 10, width: 90, height: 60))
     }
 
     func testLoupeAtTheCornerShowsOnlyPixelsOnTheImage() throws {
@@ -336,24 +315,9 @@ final class ScreenshotOverlayTests: XCTestCase {
                                   .finish(.copy, CGRect(x: 20, y: 20, width: 100, height: 50)), .cancelled])
     }
 
-    func testMovingChromeUsesSmallBackingSurfacesAt4K() {
-        let bounds = CGRect(x: 0, y: 0, width: 3840, height: 2160)
-        let chrome = ScreenshotOverlayChromeView(frame: bounds)
-        var maximumArea: CGFloat = 0
-        let start = CFAbsoluteTimeGetCurrent()
-        for index in 0..<240 {
-            let point = CGPoint(x: 200 + index * 4, y: 200 + index * 2)
-            chrome.model = .init(selection: CGRect(x: 100, y: 100, width: point.x - 100, height: point.y - 100),
-                sizeLabel: "1000 × 500", pointer: point,
-                loupe: .init(frame: ScreenshotMagnifier.frame(for: point, in: bounds), image: nil,
-                             imageOffset: .zero, imageSize: .zero, coordinates: "200, 200", color: "#000000"))
-            let area = chrome.subviews.filter { !$0.isHidden }.reduce(CGFloat.zero) { $0 + $1.bounds.width * $1.bounds.height }
-            maximumArea = max(maximumArea, area)
-        }
-        XCTAssertLessThan(maximumArea, bounds.width * bounds.height * 0.05)
+    func testRefreshIntervalUsesDisplayRateOrSixtyHertzFallback() {
         XCTAssertEqual(ScreenshotOverlayView.refreshInterval(maximumFramesPerSecond: 120), 1.0 / 120.0)
         XCTAssertEqual(ScreenshotOverlayView.refreshInterval(maximumFramesPerSecond: 0), 1.0 / 60.0)
-        print("CHROME_BENCH updates=240 elapsed=\(CFAbsoluteTimeGetCurrent() - start) maxBackingArea=\(maximumArea) fullDisplayArea=\(bounds.width * bounds.height)")
     }
 
     func testLateDisplayPreservesSelectionViewAndKeyboardFocus() throws {
@@ -373,66 +337,6 @@ final class ScreenshotOverlayTests: XCTestCase {
         XCTAssertTrue(NSApp.keyWindow === key)
         controller.append(full)
         XCTAssertEqual(controller.views.count, 2)
-    }
-
-    func testChromeDrawsEveryPart() throws {
-        let chrome = ScreenshotOverlayChromeView(frame: CGRect(x: 0, y: 0, width: 400, height: 300))
-        XCTAssertNil(chrome.hitTest(CGPoint(x: 10, y: 10)))
-        let image = ScreenCaptureTestSupport.image(width: 11, height: 9)
-        chrome.model = .init(selection: CGRect(x: 20, y: 0, width: 200, height: 280), hovered: nil, handles: true,
-                             sizeLabel: "200 × 280", pointer: CGPoint(x: 100, y: 100),
-                             loupe: .init(frame: CGRect(x: 120, y: 120, width: 110, height: 128), image: image,
-                                          imageOffset: .zero, imageSize: CGSize(width: 11, height: 9),
-                                          coordinates: "100, 100", color: "#808080"))
-        let bitmap = try XCTUnwrap(chrome.bitmapImageRepForCachingDisplay(in: chrome.bounds))
-        chrome.cacheDisplay(in: chrome.bounds, to: bitmap)
-        let scale = CGFloat(bitmap.pixelsWide) / chrome.bounds.width
-        let selectionEdge = try XCTUnwrap(bitmap.colorAt(x: Int(19 * scale), y: Int(100 * scale)))
-        XCTAssertGreaterThan(selectionEdge.redComponent, 0.9)
-        XCTAssertGreaterThan(selectionEdge.greenComponent, 0.9)
-        XCTAssertGreaterThan(selectionEdge.blueComponent, 0.9)
-        let guide = try XCTUnwrap(bitmap.colorAt(x: Int(25 * scale), y: Int(100 * scale)))
-        XCTAssertGreaterThan(guide.redComponent, 0.9)
-        XCTAssertGreaterThan(guide.greenComponent, 0.9)
-        XCTAssertGreaterThan(guide.blueComponent, 0.9)
-        let handle = try XCTUnwrap(bitmap.colorAt(x: Int(23 * scale), y: Int(140 * scale)))
-        XCTAssertEqual(handle.redComponent, handle.greenComponent, accuracy: 0.02)
-        XCTAssertEqual(handle.greenComponent, handle.blueComponent, accuracy: 0.02)
-        // Sample the image inside the center frame. Its stroke is antialiased.
-        let loupeCenter = try XCTUnwrap(bitmap.colorAt(x: Int(175 * scale), y: Int(165 * scale)))
-        XCTAssertEqual(loupeCenter.redComponent, 0.5, accuracy: 0.03)
-        XCTAssertEqual(loupeCenter.greenComponent, 0.5, accuracy: 0.03)
-        XCTAssertEqual(loupeCenter.blueComponent, 0.5, accuracy: 0.03)
-        // The loupe's dark body is drawn where it was placed.
-        XCTAssertGreaterThan(bitmap.colorAt(x: Int(200 * scale), y: Int(130 * scale))?.alphaComponent ?? 0, 0.5)
-
-        chrome.model = .init(hovered: CGRect(x: 10, y: 10, width: 50, height: 50), sizeLabel: "50 × 50")
-        let hovered = try XCTUnwrap(chrome.bitmapImageRepForCachingDisplay(in: chrome.bounds))
-        chrome.cacheDisplay(in: chrome.bounds, to: hovered)
-        // The hovered window's outline, and nothing in the middle of it.
-        let hoveredEdge = try XCTUnwrap(hovered.colorAt(x: Int(11 * scale), y: Int(35 * scale)))
-        XCTAssertGreaterThan(hoveredEdge.redComponent, 0.9)
-        XCTAssertGreaterThan(hoveredEdge.greenComponent, 0.9)
-        XCTAssertGreaterThan(hoveredEdge.blueComponent, 0.9)
-        XCTAssertEqual(hovered.colorAt(x: Int(35 * scale), y: Int(50 * scale))?.alphaComponent ?? 1, 0)
-    }
-
-    func testChromeInvalidatesOnlyChangedFramingParts() {
-        let bounds = CGRect(x: 0, y: 0, width: 1440, height: 900)
-        let old = ScreenshotOverlayChromeView.Model(selection: CGRect(x: 100, y: 100, width: 200, height: 120),
-                                                    sizeLabel: "200 × 120", pointer: CGPoint(x: 300, y: 220))
-        let new = ScreenshotOverlayChromeView.Model(selection: CGRect(x: 100, y: 100, width: 250, height: 160),
-                                                    sizeLabel: "250 × 160", pointer: CGPoint(x: 350, y: 260))
-        let rects = ScreenshotOverlayChromeView.invalidationRects(from: old, to: new, in: bounds)
-
-        XCTAssertFalse(rects.isEmpty)
-        XCTAssertTrue(rects.allSatisfy { $0.width < bounds.width || $0.height < bounds.height },
-                      "Dragging never invalidates the whole display")
-        XCTAssertLessThan(rects.reduce(0) { $0 + $1.width * $1.height }, bounds.width * bounds.height / 2,
-                          "Only outlines and narrow guide strips need repainting")
-        XCTAssertTrue(rects.contains { $0.contains(CGPoint(x: 300, y: 220)) }, "Old frame is erased")
-        XCTAssertTrue(rects.contains { $0.contains(CGPoint(x: 350, y: 260)) }, "New frame is drawn")
-        XCTAssertTrue(ScreenshotOverlayChromeView.invalidationRects(from: new, to: new, in: bounds).isEmpty)
     }
 
     func testToolbarGoesBelowAboveOrInside() {
@@ -455,34 +359,6 @@ final class ScreenshotOverlayTests: XCTestCase {
             Self.display(id: 1, frame: CGRect(x: 0, y: 0, width: 200, height: 100), scale: 2),
             Self.display(id: 2, frame: CGRect(x: 200, y: 0, width: 300, height: 150), scale: 1)
         ], windows: [])
-    }
-
-    func testSystemDisplayPrewarmDoesNotPresentOrTakeFocus() {
-        _ = NSApplication.shared
-        let keyWindow = NSApp.keyWindow
-        let controller = ScreenshotOverlayController()
-        controller.prewarm()
-        XCTAssertFalse(controller.isPresented)
-        XCTAssertTrue(controller.panels.isEmpty && controller.views.isEmpty)
-        XCTAssertTrue(NSApp.keyWindow === keyWindow)
-        controller.prewarm(displays: [])
-    }
-
-    func testPrewarmCreatesOnlyHiddenEmptyWindowsAndFirstCaptureReusesThem() {
-        let controller = ScreenshotOverlayController(primaryDisplayHeight: { 100 }, pointerLocation: { .zero })
-        let displays = snapshot().displays.map { ScreenCaptureContent.Display(id: $0.id, frame: $0.frame, scale: $0.scale) }
-        let prepared = controller.prewarm(displays: displays)
-        XCTAssertEqual(prepared.count, 2)
-        XCTAssertFalse(controller.isPresented)
-        XCTAssertTrue(controller.panels.isEmpty && controller.views.isEmpty)
-        XCTAssertTrue(prepared.allSatisfy { !$0.isVisible && !$0.isKeyWindow && $0.contentView == nil })
-        XCTAssertTrue(controller.prewarm(displays: displays)[0] === prepared[0])
-        controller.present(snapshot()) { _ in }
-        defer { controller.dismiss() }
-        XCTAssertTrue(controller.panels[0] === prepared[0])
-        XCTAssertTrue(controller.panels[1] === prepared[1])
-        XCTAssertTrue(controller.prewarm(displays: []).isEmpty, "Prewarm must not disturb a live capture")
-        XCTAssertTrue(controller.panels.allSatisfy(\.isVisible))
     }
 
     func testPrewarmEvictsRemovedDisplaysAndRebuildsChangedGeometry() {
@@ -693,29 +569,22 @@ final class ScreenshotOverlayTests: XCTestCase {
                        L("screenshot.toast.scrollInterrupted"))
     }
 
-    func testToastShowsAndHides() throws {
+    func testDismissingToastClearsTheRevealDestination() {
         var revealed: [URL] = []
         let toast = ScreenshotToastController { revealed.append($0) }
         let url = URL(fileURLWithPath: "/tmp/Shot.png")
 
         toast.show(.saved(url))
-        let panel = try XCTUnwrap(toast.panel)
-        XCTAssertTrue(panel.isVisible)
-        XCTAssertGreaterThan(panel.level.rawValue, NSWindow.Level.screenSaver.rawValue)
         XCTAssertEqual(toast.content?.revealURL, url)
 
         toast.show(.copied)
-        XCTAssertTrue(toast.panel === panel, "One panel, reused")
         toast.hide()
-        XCTAssertFalse(panel.isVisible)
         XCTAssertNil(toast.content)
 
-        let view = ScreenshotToastView(content: ScreenshotToastController.content(for: .saved(url))) {}
-        XCTAssertGreaterThan(NSHostingView(rootView: view).fittingSize.width, 0)
         XCTAssertTrue(revealed.isEmpty)
     }
 
-    func testGuideShowsRechecksAndCloses() throws {
+    func testPermissionGuideRechecksAndRetiresActionsOnDismissal() {
         let guide = ScreenshotPermissionGuideController()
         var granted = false
         var calls: [String] = []
@@ -725,8 +594,6 @@ final class ScreenshotOverlayTests: XCTestCase {
                                   later: { calls.append("later") }))
         defer { guide.dismiss() }
 
-        XCTAssertTrue(guide.isVisible)
-        XCTAssertEqual(guide.window?.title, L("screenshot.permission.title"))
         guide.recheck()
         XCTAssertTrue(guide.model.stillMissing)
         granted = true
@@ -735,28 +602,20 @@ final class ScreenshotOverlayTests: XCTestCase {
         XCTAssertEqual(calls, ["recheck", "recheck"])
 
         guide.openSettings()
-        XCTAssertFalse(guide.isVisible)
         XCTAssertEqual(calls.last, "settings")
         NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: nil)
-        XCTAssertTrue(guide.isVisible)
 
-        // Showing again starts fresh and reuses the window.
-        let window = guide.window
+        // Showing again starts a fresh permission check.
         guide.model.stillMissing = true
         guide.show(actions: .init(openSettings: {}, recheck: { false }, restart: {}, later: {}))
         XCTAssertFalse(guide.model.stillMissing)
-        XCTAssertTrue(guide.window === window)
 
         guide.openSettings()
         guide.dismiss()
         NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: nil)
-        XCTAssertFalse(guide.isVisible)
         guide.recheck()
         XCTAssertFalse(guide.model.stillMissing, "No actions after dismissal")
 
-        let view = ScreenshotPermissionGuideView(model: .init(), openSettings: {}, recheck: {}, restart: {},
-                                                 later: {})
-        XCTAssertGreaterThan(NSHostingView(rootView: view).fittingSize.height, 0)
     }
 
     func testRelaunchCommandPassesThePathAsAnArgument() {

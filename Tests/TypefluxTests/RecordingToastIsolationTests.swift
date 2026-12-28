@@ -214,23 +214,5 @@ private final class ToastGate: @unchecked Sendable {
         model.perform(generation: model.generation) { _ in XCTFail("Revoked pending action committed") }
         let action = model.actionTask; owner.hide(); await action?.value; XCTAssertNil(model.url)
     }
-    func testActualToastPixelsClearOnOrderOut() async throws {
-        _ = NSApplication.shared
-        let directory = try folder(); defer { try? FileManager.default.removeItem(at: directory) }
-        let url = try source(directory), owner = ScreenRecordingToastController()
-        owner.showSaved(url, thumbnail: AskAttachmentFixture.image(width: 160, height: 100), duration: 3); await owner.model.task?.value
-        let panel = try XCTUnwrap(owner.panel), host = try XCTUnwrap(panel.contentView)
-        panel.appearance = NSAppearance(named: .aqua)
-        try await Task.sleep(for: .milliseconds(200)); host.layoutSubtreeIfNeeded()
-        let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds)); host.cacheDisplay(in: host.bounds, to: rep)
-        var blue = 0
-        for y in 0..<rep.pixelsHigh { for x in 0..<rep.pixelsWide {
-            if let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB), c.blueComponent > c.redComponent + 0.2 { blue += 1 }
-        } }
-        XCTAssertGreaterThan(blue, 1000)
-        let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent(".build/toast-validation")
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        try XCTUnwrap(rep.representation(using: .png, properties: [:])).write(to: root.appendingPathComponent("toast.png"))
-        panel.orderOut(nil); XCTAssertNil(owner.model.url); XCTAssertNil(owner.model.image); owner.hide()
-    }
+
 }

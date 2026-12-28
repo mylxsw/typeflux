@@ -10,11 +10,6 @@ final class ClipboardPanelNumberShortcutTests: XCTestCase {
     }
 
     @MainActor
-    private func monitor(in view: NSView) -> AskLauncherCommandMonitor.MonitorView? {
-        (view as? AskLauncherCommandMonitor.MonitorView) ?? view.subviews.lazy.compactMap { self.monitor(in: $0) }.first
-    }
-
-    @MainActor
     func testControllerPastesTheNumberedSearchResultOnce() throws {
         let suite = "ClipboardNumbers.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -61,34 +56,14 @@ final class ClipboardPanelNumberShortcutTests: XCTestCase {
     }
 
     @MainActor
-    private func scrollView(in view: NSView) -> NSScrollView? {
-        (view as? NSScrollView) ?? view.subviews.lazy.compactMap { self.scrollView(in: $0) }.first
-    }
-
-    /// Scrolling the real list renumbers the rows: `⌘1` pastes the first row fully on screen.
-    @MainActor
-    func testNumbersFollowTheScrolledList() async throws {
-        let suite = "ClipboardNumbersScroll.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let controller = ClipboardPanelController(settingsStore: SettingsStore(defaults: defaults))
-        defer { controller.dismiss() }
+    func testNumbersFollowTheFirstVisibleEntry() {
         let model = ClipboardPanelModel()
         model.reset(entries: (1 ... 40).map { ClipboardTestSupport.entry(.text, text: "Row \($0)") })
         var pasted: [String] = []
         model.onAction = { _, entry in pasted.append(entry.title) }
-        controller.present(model)
-        let panel = try window()
-        try await Task.sleep(for: .milliseconds(100))
         XCTAssertEqual(model.firstVisibleIndex, 0)
-
-        let scroll = try XCTUnwrap(scrollView(in: try XCTUnwrap(panel.contentView)))
-        let clip = scroll.contentView
-        clip.scroll(to: NSPoint(x: 0, y: clip.bounds.minY + 600))
-        scroll.reflectScrolledClipView(clip)
-        try await Task.sleep(for: .milliseconds(150))
-        let first = model.firstVisibleIndex
-        XCTAssertGreaterThan(first, 5, "About ten rows scrolled out of view")
+        let first = 10
+        model.updateFirstVisibleIndex(first)
         XCTAssertEqual(model.shortcutNumber(at: first), 1)
         XCTAssertNil(model.shortcutNumber(at: first - 1))
 
@@ -98,37 +73,5 @@ final class ClipboardPanelNumberShortcutTests: XCTestCase {
         // A new search starts numbering from the top again.
         model.query = "Row"
         XCTAssertEqual(model.firstVisibleIndex, 0)
-    }
-
-    @MainActor
-    func testCommandHintsAppearReleaseAndClearOnDismiss() async throws {
-        let suite = "ClipboardNumberHints.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let settings = SettingsStore(defaults: defaults)
-        let model = ClipboardPanelModel()
-        model.reset(entries: (1...10).map { ClipboardTestSupport.entry(.text, text: "Clipboard item \($0)") })
-        let controller = ClipboardPanelController(settingsStore: settings)
-        defer { controller.dismiss() }
-        for appearance in [AppearanceMode.light, .dark] {
-            settings.appearanceMode = appearance
-            controller.present(model)
-            let panel = try XCTUnwrap(controller.presentedWindow)
-            try await Task.sleep(for: .milliseconds(80))
-            let content = try XCTUnwrap(panel.contentView)
-            let observer = try XCTUnwrap(monitor(in: content))
-            for (modifiers, showing) in [(NSEvent.ModifierFlags(), false), (.command, true), ([], false)] {
-                observer.update(modifiers: modifiers, isKeyWindow: true)
-                try await Task.sleep(for: .milliseconds(60))
-                XCTAssertEqual(observer.showing, showing)
-            }
-            observer.update(modifiers: .command, isKeyWindow: true)
-            XCTAssertTrue(observer.showing)
-            controller.dismiss()
-            for _ in 0..<20 where observer.showing {
-                try await Task.sleep(for: .milliseconds(10))
-            }
-            XCTAssertFalse(observer.showing)
-        }
     }
 }

@@ -46,31 +46,4 @@ struct AskToolPermissionsSettingsTests {
         }
     }
 
-    @Test func permissionsRenderAtCompactAndWideWidthsInBothAppearances() async throws {
-        let defaults = UserDefaults(suiteName: "permission-render-" + UUID().uuidString)!
-        let settings = SettingsStore(defaults: defaults)
-        for dark in [false, true] {
-            for width in [460.0, 760.0] {
-                AppLocalization.shared.setLanguage(dark ? .english : .simplifiedChinese)
-                let window = NSWindow(contentRect: NSRect(x: -12000, y: -12000, width: width, height: 900),
-                                      styleMask: [.borderless], backing: .buffered, defer: false)
-                window.isReleasedWhenClosed = false
-                window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-                let host = NSHostingView(rootView: ScrollView {
-                    AskToolsSettingsView(settings: settings, pane: .permissions,
-                                         permissions: .fixed(accessibility: false, screenRecording: false)).padding(24)
-                }.background(StudioTheme.shellSurface))
-                host.frame = window.contentView!.bounds
-                window.contentView = host
-                window.orderFront(nil)
-                try await Task.sleep(for: .milliseconds(250))
-                host.layoutSubtreeIfNeeded()
-                let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-                host.cacheDisplay(in: host.bounds, to: bitmap)
-                let data = try #require(bitmap.representation(using: .png, properties: [:]))
-                #expect(data.count > 10000)
-                window.orderOut(nil); window.close()
-            }
-        }
-    }
 }

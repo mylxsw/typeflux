@@ -32,38 +32,6 @@ struct LiquidGlassIntensityTests {
         #expect(settings.liquidGlassIntensity == 0)
     }
 
-    @Test func `existing roots and detached menus follow changes from another store`() async throws {
-        _ = NSApplication.shared
-        let defaults = try #require(UserDefaults(suiteName: "glass-live-" + UUID().uuidString))
-        let settings = SettingsStore(defaults: defaults)
-        let observer = InterfaceStyleObserver(settings: settings)
-        let holder = AskHoverAnchor.Holder()
-        let parent = NSHostingView(rootView: AskHoverAnchor(holder: holder).interfaceStyle(following: observer))
-        parent.frame = .init(x: 0, y: 0, width: 20, height: 20)
-        parent.layoutSubtreeIfNeeded()
-        let anchor = try #require(holder.view)
-        var seen: [Double] = []
-        let child = NSHostingView(rootView: AskHoverAnchor.styled(IntensityProbe { seen.append($0) }, of: anchor))
-        child.frame = parent.frame
-        child.layoutSubtreeIfNeeded()
-        #expect(seen.last == LiquidGlassIntensity.defaultValue)
-        var updates = 0
-        let subscription = observer.objectWillChange.sink { updates += 1 }
-        let otherStore = SettingsStore(defaults: defaults)
-        otherStore.liquidGlassIntensity = 0.8
-        otherStore.liquidGlassIntensity = 0.8
-        for _ in 0 ..< 50 where seen.last != 0.8 {
-            parent.layoutSubtreeIfNeeded()
-            child.layoutSubtreeIfNeeded()
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(observer.style == .liquidGlass)
-        #expect(updates == 1)
-        #expect(seen.last == 0.8)
-        #expect(AskHoverAnchor.intensity(of: anchor).value == 0.8)
-        subscription.cancel()
-    }
-
     @Test func `settings persist the slider value`() throws {
         let defaults = try #require(UserDefaults(suiteName: "glass-settings-" + UUID().uuidString))
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -127,13 +95,5 @@ struct LiquidGlassIntensityTests {
             return (identifier.map { [$0] } ?? []) + children.flatMap(walk)
         }
         return walk(root)
-    }
-}
-
-private struct IntensityProbe: View {
-    @Environment(\.liquidGlassIntensity) private var intensity
-    var report: (Double) -> Void
-    var body: some View {
-        Color.clear.onAppear { report(intensity.value) }.onChange(of: intensity) { report($0.value) }
     }
 }

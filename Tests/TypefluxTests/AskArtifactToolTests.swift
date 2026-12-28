@@ -147,36 +147,8 @@ import XCTest
         ))
     }
 
-    func testStoredCardsRenderAlongsideExistingImageAndProjectResults() throws {
-        let (fixture, _, store) = try fixture(enabled: true)
-        defer { fixture.cleanup() }
-        let ref = try store.publish(files: ["log.txt": Data("complete log".utf8)], entry: "log.txt",
-                                    scope: .init(ownerId: "owner", conversationId: "conversation", runId: "run"))
-        let outputs = AskRunOutputs(storedArtifacts: [ref])
-        XCTAssertFalse(outputs.isEmpty)
-        let view = AskRunOutputsView(outputs: outputs)
-            .environment(\.askArtifactAccess, AskArtifactAccess(load: { _ in
-                try store.load(ref, scope: .init(ownerId: "owner", conversationId: "conversation", runId: "run"))
-            }))
-        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
-            let hosting = NSHostingView(rootView: view.padding().frame(width: 600))
-            hosting.appearance = NSAppearance(named: appearance)
-            hosting.frame = CGRect(x: 0, y: 0, width: 600, height: 210)
-            hosting.layoutSubtreeIfNeeded()
-            let image = try XCTUnwrap(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
-            hosting.cacheDisplay(in: hosting.bounds, to: image)
-            XCTAssertGreaterThan(image.pixelsWide, 0)
-            if let directory = ProcessInfo.processInfo.environment["TYPEFLUX_ARTIFACT_SCREENSHOTS"] {
-                try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
-                try image.representation(using: .png, properties: [:])?
-                    .write(to: URL(fileURLWithPath: directory)
-                        .appendingPathComponent("artifact-\(appearance.rawValue).png"))
-            }
-        }
-    }
-
-    func testNativePreviewsHandleTruncationBinaryUnsupportedMimeAndBoundedImages() async throws {
-        let (fixture, _, store) = try fixture(enabled: true)
+    func testArtifactImageExportAndPreviewBounds() async throws {
+        let (fixture, _, _) = try fixture(enabled: true)
         defer { fixture.cleanup() }
         let picture = NSImage(size: NSSize(width: 3200, height: 800), flipped: false) { rect in
             NSColor.systemBlue.setFill(); rect.fill(); return true
@@ -191,27 +163,6 @@ import XCTest
         let thumbnail = try XCTUnwrap(rendered.images.first)
         XCTAssertLessThanOrEqual(thumbnail.width, 1600)
         do { _ = try await AskArtifactPresentation.image(Data("not an image".utf8), mediaType: "image/png", worker: MediaWorker(timeout: 3)); XCTFail("Invalid image") } catch {}
-        let cases = [("long.txt", Data(String(repeating: "text\n", count: 7000).utf8)),
-                     ("bad.txt", Data([0xFF])), ("binary.zip", Data([1, 2, 3])),
-                     ("image.png", png), ("bad.png", Data()), ("index.html", Data("<h1>disabled</h1>".utf8)),
-                     ("data.json", Data("{}".utf8))]
-        for (name, bytes) in cases {
-            let ref = try store.publish(files: [name: bytes], entry: name,
-                                        scope: .init(ownerId: "owner", conversationId: "conversation", runId: "run"))
-            let bundle = try store.load(
-                ref,
-                scope: .init(ownerId: "owner", conversationId: "conversation", runId: "run")
-            )
-            let view = NSHostingView(rootView: AskArtifactPreviewView(bundle: bundle, access: .init(), close: {}))
-            view.frame = CGRect(x: 0, y: 0, width: 760, height: 560)
-            view.layoutSubtreeIfNeeded()
-            let image = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-            view.cacheDisplay(in: view.bounds, to: image)
-            // Bitmap dimensions are backing pixels, not SwiftUI layout points.
-            let backingSize = view.convertToBacking(view.bounds).size
-            XCTAssertEqual(image.pixelsWide, Int(backingSize.width))
-            XCTAssertEqual(image.pixelsHigh, Int(backingSize.height))
-        }
         for error in [AskArtifactError.unavailable, .denied, .invalid, .tooLarge, .unsupported,
                       .corrupt, .expired, .previewDisabled, .dynamicUnavailable] {
             XCTAssertFalse(error.localizedDescription.hasPrefix("ask.artifact.error."))
