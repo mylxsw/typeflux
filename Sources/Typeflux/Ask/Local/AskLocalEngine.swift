@@ -1239,7 +1239,6 @@ actor AskLocalEngine: AskAPI, AskRunRouteAccess {
                 throw AskLocalError.message(L("ask.local.notFound"))
             }
             _ = try resolveTurn(latest)
-            try refreshBudget(&latest)
             guard latest.conversation.run?.id == original.conversation.run?.id,
                   latest.conversation.run?.deviceId == original.conversation.run?.deviceId,
                   latest.conversation.run?.agentBinding == original.conversation.run?.agentBinding,
@@ -1251,8 +1250,13 @@ actor AskLocalEngine: AskAPI, AskRunRouteAccess {
                     }
                 }
                 if let accountingError { throw accountingError }
-                return records[original.conversation.id]?.conversation ?? latest.conversation
+                // A late image receipt can update the saved conversation. Read
+                // those updates before projecting the journal we just settled.
+                latest = records[original.conversation.id] ?? latest
+                try refreshBudget(&latest)
+                return latest.conversation
             }
+            try refreshBudget(&latest)
             record = latest
             for ((call, target), result) in zip(zip(calls, targets), outputs) {
                 if let plan = result.plan {

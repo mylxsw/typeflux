@@ -35,13 +35,19 @@ final class AskLocalWebToolsTests: XCTestCase {
         for allowed in ["8.8.8.8", "93.184.216.34", "2606:4700:4700::1111", "::ffff:8.8.8.8"] {
             XCTAssertTrue(AskLocalWebTools.isPublic(allowed), allowed)
         }
-        let tools = AskLocalWebTools(resolve: { $0 == "example.com" ? ["93.184.216.34"] : ["10.0.0.1"] })
+        let tools = AskLocalWebTools(resolve: { host in
+            switch host {
+            case "intranet.corp": ["10.0.0.1"]
+            case "unresolved.invalid": []
+            default: ["93.184.216.34"]
+            }
+        })
         XCTAssertNoThrow(try tools.checkPublic(URL(string: "https://example.com/a")!))
-        for bad in ["https://intranet.corp/a", "ftp://example.com", "https://user:pw@example.com", "http://localhost:8080", "http://printer.local"] {
+        for bad in ["https://intranet.corp/a", "https://unresolved.invalid", "ftp://example.com",
+                    "https://user:pw@example.com", "http://localhost:8080", "http://printer.local"] {
             XCTAssertThrowsError(try tools.checkPublic(URL(string: bad)!), bad)
         }
-        XCTAssertFalse(AskLocalWebTools.addresses(of: "localhost").isEmpty)
-        XCTAssertTrue(AskLocalWebTools.addresses(of: "definitely-not-a-host.invalid").isEmpty)
+        XCTAssertTrue(AskLocalWebTools.addresses(of: "127.0.0.1").contains("127.0.0.1"))
     }
 
     func testHTMLExtractionAndEntities() {
