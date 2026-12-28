@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 @testable import Typeflux
 import XCTest
@@ -99,16 +100,24 @@ final class AgentSettingsRedesignTests: XCTestCase {
         let success = AskCloudflareConnectionTest { _ in }
         XCTAssertNil(success.succeeded)
         success.start(config)
-        for _ in 0 ..< 100 where success.testing { await Task.yield() }
+        await waitForSearchOutcome(success)
         XCTAssertEqual(success.succeeded, true)
         success.reset()
         XCTAssertNil(success.succeeded)
         let failure = AskCloudflareConnectionTest { _ in throw AskLocalError.message("nope") }
         failure.start(config)
-        for _ in 0 ..< 100 where failure.testing { await Task.yield() }
+        await waitForSearchOutcome(failure)
         XCTAssertEqual(failure.succeeded, false)
+        failure.reset()
         failure.start(.init(provider: .brave))
         XCTAssertEqual(failure.succeeded, false, "An incomplete configuration fails without searching")
+    }
+
+    private func waitForSearchOutcome(_ connection: AskCloudflareConnectionTest) async {
+        let outcome = expectation(description: "Search connection publishes its outcome")
+        let observation = connection.$succeeded.compactMap { $0 }.first().sink { _ in outcome.fulfill() }
+        defer { observation.cancel() }
+        await fulfillment(of: [outcome], timeout: 2)
     }
 
     func testMCPImportDuplicateAndRemoval() throws {

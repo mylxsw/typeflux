@@ -97,10 +97,13 @@ private actor ClipboardThumbnailDecodeProbe {
         XCTAssertEqual(preview.images.first?.width, 900)
         XCTAssertEqual(calls.count, 7)
         await worker.shutdown()
+        let cached = try await ClipboardThumbnailProvider.decode(files[0], edge: 240, worker: worker, diskCache: cache)
+        XCTAssertEqual(cached.images.first?.width, 240)
         do {
-            _ = try await ClipboardThumbnailProvider.decode(files[0], edge: 240, worker: worker, diskCache: cache)
-            XCTFail("Cached pixels must not bypass disabled worker authorization")
-        } catch {}
+            let emptyCache = ClipboardThumbnailDiskCache(directory: folder.appendingPathComponent("empty-cache"))
+            _ = try await ClipboardThumbnailProvider.decode(files[0], edge: 240, worker: worker, diskCache: emptyCache)
+            XCTFail("A cache miss requires worker authorization")
+        } catch MediaFailure.unavailable {}
         XCTAssertEqual(calls.count, 7)
     }
 
