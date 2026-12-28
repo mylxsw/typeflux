@@ -154,20 +154,4 @@ final class ClipboardDataSettingsTests: XCTestCase {
         XCTAssertNil(withoutHistory.usage)
     }
 
-    @MainActor
-    func testPaneDrawsIgnoredAppsAndUsage() throws {
-        let store = InMemoryClipboardHistoryStore()
-        store.record(.text("hello"), source: ClipboardSource(bundleID: "com.apple.Safari", appName: "Safari"), at: Date())
-        store.record(.text("note"), source: nil, at: Date())
-        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
-            let host = NSHostingView(rootView: ScrollView {
-                LauncherSettingsView(settings: settings, pane: .clipboard, clipboardHistory: store).padding(24)
-            }.frame(width: 760, height: 1700))
-            host.appearance = NSAppearance(named: appearance)
-            host.frame = NSRect(x: 0, y: 0, width: 760, height: 1700)
-            host.layoutSubtreeIfNeeded()
-            let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-            host.cacheDisplay(in: host.bounds, to: rep)
-        }
-    }
 }

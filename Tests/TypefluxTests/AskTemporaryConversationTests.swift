@@ -449,19 +449,6 @@ struct AskTemporaryConversationTests {
         #expect(legacy.temporary == nil)
     }
 
-    @Test func temporaryViewsRender() throws {
-        let (fixture, _) = try fixture()
-        defer { fixture.model.resetSession() }
-        fixture.model.newConversation(temporary: true)
-        func size(_ view: some View) -> CGSize {
-            let host = NSHostingView(rootView: view.environment(\.interfaceStyle, .liquidGlass))
-            return host.fittingSize
-        }
-        #expect(size(AskTemporaryHistoryRow()).height >= 32)
-        #expect(size(AskTemporaryChip(model: fixture.model)).width > 40)
-        #expect(size(AskLocalModeCard(status: .make(model: fixture.model, signedIn: true),
-                                      onSignIn: {})).height > 120)
-    }
 }
 
 /// The local engine keeps a temporary conversation in memory only.

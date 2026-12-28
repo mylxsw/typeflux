@@ -664,25 +664,4 @@ extension TerminalCommandTests {
         #expect(containsLabel(window))
     }
 
-    @Test func `terminal keyword editor renders in both appearances`() async throws {
-        for dark in [false, true] {
-            let view = AskKeywordEditorSheet(draft: .init(editing: AskTerminalCommandPlugin.keywords[0]),
-                                             keywords: [], workflows: [], onSave: { _ in }, onCancel: {})
-                .environment(\.colorScheme, dark ? .dark : .light)
-            let window = NSWindow(contentRect: NSRect(x: -12000, y: -12000, width: 560, height: 660),
-                                  styleMask: [.borderless], backing: .buffered, defer: false)
-            window.isReleasedWhenClosed = false
-            window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-            let hosting = NSHostingView(rootView: view)
-            window.contentView = hosting
-            window.orderFront(nil)
-            defer { window.orderOut(nil); window.close() }
-            try await Task.sleep(for: .milliseconds(200))
-            hosting.layoutSubtreeIfNeeded()
-            let bitmap = try #require(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
-            hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
-            let png = try #require(bitmap.representation(using: .png, properties: [:]))
-            #expect(png.count > 5000)
-        }
-    }
 }

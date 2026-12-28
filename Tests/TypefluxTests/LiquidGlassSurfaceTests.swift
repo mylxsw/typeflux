@@ -45,17 +45,6 @@ struct LiquidGlassSurfaceTests {
         return window
     }
 
-    private func captureRegion(_ window: NSWindow, to file: URL) throws {
-        let frame = window.frame
-        let top = NSScreen.screens[0].frame.maxY - frame.maxY
-        let capture = Process()
-        capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-        capture.arguments = ["-x", "-R", "\(Int(frame.minX)),\(Int(top)),\(Int(frame.width)),\(Int(frame.height))", file.path]
-        try capture.run()
-        capture.waitUntilExit()
-        #expect(capture.terminationStatus == 0)
-    }
-
     private func descendants(_ view: NSView) -> [NSView] {
         [view] + view.subviews.flatMap(descendants)
     }

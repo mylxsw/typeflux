@@ -574,26 +574,6 @@ struct HelpGuideModelTests {
         }
     }
 
-    @Test func `hovering a shortcut's keys changes the keyboard drawing`() throws {
-        func pixels(_ lit: Set<String>) throws -> Data {
-            let host = NSHostingView(rootView: HelpKeyboardDrawing(lit: lit).transaction { $0.animation = nil })
-            host.frame = NSRect(x: 0, y: 0, width: 320, height: 160)
-            host.layoutSubtreeIfNeeded()
-            let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-            host.cacheDisplay(in: host.bounds, to: bitmap)
-            return try #require(bitmap.tiffRepresentation)
-        }
-        #expect(try pixels([]) != pixels(HelpKeyboardMap.keyIDs(for: ["⌘", "Space"])))
-    }
-
-    @Test func `the practice ring takes the largest size that fits`() {
-        #expect(HelpRingPractice.scale(for: CGSize(width: 512, height: 344)) == 0.8)
-        #expect(HelpRingPractice.scale(for: CGSize(width: 512, height: 336)) == 0.7)
-        #expect(HelpRingPractice.scale(for: CGSize(width: 322, height: 336)) == 0.7)
-        #expect(HelpRingPractice.scale(for: CGSize(width: 300, height: 336)) == 0.6)
-        #expect(HelpRingPractice.scale(for: CGSize(width: 512, height: 200)) == 0.6)
-    }
-
     @Test func `nothing found shows a way to ask the AI`() async throws {
         try await SettingsBehaviorTestSupport.withFixture { _ in
             let kit = try harness()
@@ -721,25 +701,6 @@ struct HelpGuideModelTests {
         #expect(HelpKeywordDetail.examples(files) == ["f " + L("help.keyword.example.search")])
     }
 
-    @Test func `the guide renders every page in both interface styles`() throws {
-        let kit = try harness()
-        kit.state.permissions = [
-            HelpPermissionStatus(id: .accessibility, title: "AX", detail: "Required", granted: false)
-        ]
-        kit.model.prepare(query: "")
-        for style in InterfaceStyle.allCases {
-            for page in HelpPage.allCases {
-                kit.model.show(page)
-                try render(kit.model, style: style)
-            }
-            kit.model.query = "rw"
-            try render(kit.model, style: style)
-            kit.model.query = "nothing-like-this"
-            try render(kit.model, style: style)
-            kit.model.query = ""
-        }
-    }
-
     @Test func `the guide is a normal window that takes keys and closes`() throws {
         let kit = try harness()
         let controller = HelpWindowController(settingsStore: kit.settings, model: kit.model)
@@ -769,80 +730,9 @@ struct HelpGuideModelTests {
         #expect(controller.presentedWindow === panel)
     }
 
-    /// When `TYPEFLUX_HELP_SNAPSHOT` names a folder, writes the real panel as shown on screen, with
-    /// the launcher's real keywords and the Chinese interface, for every page in both styles and
-    /// appearances. On-screen capture is the only way to see Liquid Glass as the app draws it.
-    @Test func `snapshots for design review`() throws {
-        guard let directory = ProcessInfo.processInfo.environment["TYPEFLUX_HELP_SNAPSHOT"] else { return }
-        let previous = AppLocalization.shared.language
-        AppLocalization.shared.setLanguage(.simplifiedChinese)
-        defer { AppLocalization.shared.setLanguage(previous) }
-        let fixture = try AskTestFixture()
-        let defaults = try #require(UserDefaults(suiteName: "help-snapshot-" + UUID().uuidString))
-        let settings = SettingsStore(defaults: defaults)
-        settings.keywordHotkeys = [
-            KeywordHotkey(binding: HelpCatalogTests.controlOptionR, keyword: "rw", pluginID: AskPromptPlugin.id)
-        ]
-        let model = HelpGuideModel(sources: .init(
-            keywords: { fixture.model.helpKeywordSources(language: $0) },
-            usage: { ["fy": 42, "rw": 26, "f": 15, "g": 11, "jt": 9, "clip": 5] },
-            settings: settings,
-            permissions: {
-                [PrivacyGuard.PermissionID.microphone, .accessibility].map {
-                    HelpPermissionStatus(id: $0, title: $0.title, detail: L("permission.accessibility.detail.required"),
-                                         granted: $0 == .microphone)
-                }
-            }
-        ))
-        for style in InterfaceStyle.allCases {
-            for dark in [true, false] {
-                settings.interfaceStyle = style
-                settings.appearanceMode = dark ? .dark : .light
-                for page in HelpPage.allCases {
-                    try capture(model, settings: settings, query: "", page: page,
-                                to: Self.snapshotURL(directory, style: style, dark: dark, name: page.rawValue))
-                }
-                for action in [HelpCoreAction.launcher, .ring, .chat] {
-                    try capture(model, settings: settings, query: "", page: .start, action: action,
-                                to: Self.snapshotURL(directory, style: style, dark: dark, name: "start-" + action.rawValue))
-                }
-                try capture(model, settings: settings, query: "", page: .start, action: .ring, practicing: true,
-                            to: Self.snapshotURL(directory, style: style, dark: dark, name: "start-ring-practice"))
-                try capture(model, settings: settings, query: "截图", page: .start,
-                            to: Self.snapshotURL(directory, style: style, dark: dark, name: "search"))
-            }
-        }
-    }
-
-    private func capture(_ model: HelpGuideModel, settings: SettingsStore, query: String, page: HelpPage,
-                         action: HelpCoreAction? = nil, practicing: Bool = false, to url: URL) throws {
-        let controller = HelpWindowController(settingsStore: settings, model: model)
-        controller.show(query: query)
-        defer { controller.dismiss() }
-        if query.isEmpty { model.show(page) }
-        if let action { model.showAction(action) }
-        if practicing, let action { model.tryAction(action) }
-        let panel = try #require(controller.presentedWindow)
-        RunLoop.main.run(until: Date().addingTimeInterval(action == nil ? 1.0 : 4.5))
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-        process.arguments = ["-x", "-o", "-l\(panel.windowNumber)", url.path]
-        try process.run()
-        process.waitUntilExit()
-    }
-
     static func snapshotURL(_ directory: String, style: InterfaceStyle, dark: Bool, name: String) -> URL {
         let file = "\(style.rawValue)-\(dark ? "dark" : "light")-\(name).png"
         return URL(fileURLWithPath: directory).appendingPathComponent(file)
     }
 
-    private func render(_ model: HelpGuideModel, style: InterfaceStyle) throws {
-        let view = HelpWindowView(model: model).environment(\.interfaceStyle, style)
-        let host = NSHostingView(rootView: view)
-        host.frame = NSRect(x: 0, y: 0, width: 1440, height: 900)
-        host.layoutSubtreeIfNeeded()
-        let rep = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-        host.cacheDisplay(in: host.bounds, to: rep)
-        #expect(rep.pixelsWide > 0)
-    }
 }

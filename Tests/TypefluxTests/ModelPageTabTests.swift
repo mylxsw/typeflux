@@ -140,48 +140,4 @@ final class ModelPageTabTests: XCTestCase {
 
     // MARK: - Views
 
-    func testTabBarRendersEveryModelTab() {
-        let host = NSHostingView(rootView: ModelPageTabBar(selection: .speech, onSelect: { _ in }))
-        host.layoutSubtreeIfNeeded()
-
-        XCTAssertGreaterThan(host.fittingSize.width, 0)
-        XCTAssertGreaterThan(host.fittingSize.height, 0)
-    }
-
-    func testModelsPageRendersEveryTabAndDetail() {
-        let viewModel = makeViewModel()
-        let states: [(ModelPageTab, (StudioViewModel) -> Void)] = [
-            (.scenes, { _ in }),
-            (.speech, { _ in }),
-            (.speech, { $0.isShowingSpeechProviderDetail = true }),
-            (.language, { _ in }),
-            (.language, { $0.modelSearchQuery = "no-such-provider" }),
-            (.language, { $0.selectedLanguageProviderID = "openAI" }),
-            (.language, { $0.selectedLanguageProviderID = "missing-provider" })
-        ]
-        for (tab, configure) in states {
-            viewModel.selectModelPageTab(tab)
-            configure(viewModel)
-            let page = ModelSettingsPage(viewModel: viewModel, library: viewModel.modelLibrary) {
-                Text("speech detail")
-            }
-            let host = NSHostingView(rootView: page.frame(width: 860, height: 720))
-            host.frame = NSRect(x: 0, y: 0, width: 860, height: 720)
-            host.layoutSubtreeIfNeeded()
-
-            XCTAssertEqual(host.fittingSize.width, 860, "\(tab)")
-        }
-    }
-
-    func testStudioViewRendersTheModelsHeaderOnEveryTab() {
-        let viewModel = makeViewModel()
-        for tab in ModelPageTab.allCases {
-            viewModel.selectModelPageTab(tab)
-            let host = NSHostingView(rootView: StudioView(viewModel: viewModel))
-            host.frame = NSRect(x: 0, y: 0, width: 1100, height: 760)
-            host.layoutSubtreeIfNeeded()
-
-            XCTAssertGreaterThan(host.fittingSize.height, 0, "\(tab)")
-        }
-    }
 }

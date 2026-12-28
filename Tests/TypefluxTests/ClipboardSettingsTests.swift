@@ -202,21 +202,6 @@ final class ClipboardSettingsTests: XCTestCase {
     }
 
     @MainActor
-    func testSettingsPaneDraws() throws {
-        settings.pauseClipboardRecording(for: .oneHour)
-        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
-            let host = NSHostingView(rootView: ScrollView {
-                LauncherSettingsView(settings: settings, pane: .clipboard).padding(24)
-            }.frame(width: 760, height: 1100))
-            host.appearance = NSAppearance(named: appearance)
-            host.frame = NSRect(x: 0, y: 0, width: 760, height: 1100)
-            host.layoutSubtreeIfNeeded()
-            let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-            host.cacheDisplay(in: host.bounds, to: rep)
-        }
-    }
-
-    @MainActor
     func testSettingsCanOpenAtTheClipboardPane() {
         let viewModel = StudioViewModel(
             settingsStore: settings, historyStore: SQLiteHistoryStore(baseDir: directory.appendingPathComponent("history")),

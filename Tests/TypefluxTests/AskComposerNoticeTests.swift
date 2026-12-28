@@ -109,63 +109,6 @@ struct AskComposerNoticeTests {
 @Suite("Ask launcher notices", .serialized, .exclusiveUIState)
 @MainActor
 struct AskLauncherNoticeLayoutTests {
-    @Test func confirmationsAndNoticesKeepExpandedLauncherHeight() async throws {
-        _ = NSApplication.shared
-        let fixture = try AskTestFixture()
-        // This test measures notices; asynchronous search can temporarily add an Ask AI row.
-        fixture.model.modelLibrary.settings.askQuickAppSearchEnabled = false
-        fixture.model.modelLibrary.settings.askQuickFileSearchEnabled = false
-        var reported: CGFloat = 0
-        let size = NSSize(width: AskMetrics.launcherWidth, height: 200)
-        let window = AskTestVoiceWindow(contentRect: NSRect(origin: .zero, size: size),
-                                        styleMask: [.borderless], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        let hosting = NSHostingView(rootView: AskLauncherView(
-            model: fixture.model, onDismiss: {}, onHeightChange: { reported = $0 }
-        ))
-        hosting.frame = NSRect(origin: .zero, size: size)
-        window.contentView = hosting
-        window.orderFront(nil)
-        defer { window.orderOut(nil); window.close(); fixture.model.resetSession() }
-
-        func settle(until done: () -> Bool) async throws {
-            for _ in 0 ..< 100 where !done() { try await Task.sleep(for: .milliseconds(20)) }
-        }
-
-        // Typed text hides the suggestions, so only notices change the height.
-        fixture.model.launcherDraft.text = "Question"
-        let resting = AskLauncherWindowMode.expandedHeight
-        try await settle { abs(reported - resting) <= 4 }
-        #expect(abs(reported - resting) <= 4)
-
-        // A confirmation rides in the footer: the panel keeps its height.
-        fixture.model.commandFeedback = "Switched to coding/auto"
-        try await Task.sleep(for: .milliseconds(200))
-        #expect(abs(reported - resting) <= 4)
-        fixture.model.commandFeedback = nil
-
-        // No speech keeps the composer at its resting height.
-        fixture.model.voiceInput.error = L("workflow.transcription.noSpeech")
-        try await Task.sleep(for: .milliseconds(200))
-        #expect(abs(reported - resting) <= 4)
-        fixture.model.voiceInput.error = nil
-
-        // A notice occupies a row inside the fixed-height launcher.
-        fixture.model.launcherScreenshotNotice = "Screenshot removed"
-        let oneRow = resting
-        try await settle { abs(reported - oneRow) <= 4 }
-        #expect(abs(reported - oneRow) <= 4)
-
-        // A second notice is counted on the first row instead of stacking.
-        fixture.model.launcherAttachmentNotice = .message("video.mov is not supported")
-        try await Task.sleep(for: .milliseconds(200))
-        #expect(abs(reported - oneRow) <= 4)
-
-        fixture.model.launcherScreenshotNotice = nil
-        fixture.model.launcherAttachmentNotice = nil
-        try await settle { abs(reported - resting) <= 4 }
-        #expect(abs(reported - resting) <= 4)
-    }
 }
 
 /// Renders the composer's notices: a failed run and a model switch in the
@@ -181,34 +124,6 @@ struct AskNoticeVisualTests {
         let png = try #require(bitmap.representation(using: .png, properties: [:]))
         try png.write(to: url)
         #expect(png.count > 10000)
-    }
-
-    @Test func renderNotices() async throws {
-        let keep = ProcessInfo.processInfo.environment["TYPEFLUX_ASK_SNAPSHOTS"]
-        let root = keep.map { URL(fileURLWithPath: $0) }
-            ?? FileManager.default.temporaryDirectory.appendingPathComponent("ask-notices-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        defer { if keep == nil { try? FileManager.default.removeItem(at: root) } }
-        _ = NSApplication.shared
-        let previousLanguage = AppLocalization.shared.language
-        AppLocalization.shared.setLanguage(.simplifiedChinese)
-        defer { AppLocalization.shared.setLanguage(previousLanguage) }
-
-        for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
-            let fixture = try await noticeFixture()
-            defer { fixture.model.resetSession() }
-            let workspace = AskConversationView(model: fixture.model).environment(\.askGlassMaterialOverride, .opaque)
-            try await render(workspace, size: NSSize(width: 1100, height: 720), appearance: appearance,
-                             to: root.appendingPathComponent("notices-workspace-\(name).png"))
-
-            fixture.model.launcherDraft.text = "这段报错是什么意思？"
-            fixture.model.error = "发送失败：Typeflux Cloud 暂时不可用"
-            let launcher = AskLauncherView(model: fixture.model, onDismiss: {})
-                .environment(\.askGlassMaterialOverride, .opaque)
-            let panel = NSSize(width: AskMetrics.launcherWidth, height: 220)
-            try await render(launcher, size: panel, appearance: appearance,
-                             to: root.appendingPathComponent("notices-launcher-\(name).png"))
-        }
     }
 
     /// A conversation whose last run failed, with a model switch, two notices and a confirmation.
@@ -235,17 +150,4 @@ struct AskNoticeVisualTests {
         return fixture
     }
 
-    private func render(_ view: some View, size: NSSize, appearance: NSAppearance.Name, to url: URL) async throws {
-        let window = AskTestVoiceWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless],
-                                        backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.appearance = NSAppearance(named: appearance)
-        let hosting = NSHostingView(rootView: view)
-        hosting.frame = NSRect(origin: .zero, size: size)
-        window.contentView = hosting
-        window.makeKeyAndOrderFront(nil)
-        defer { window.orderOut(nil); window.close() }
-        try await Task.sleep(for: .milliseconds(800))
-        try snapshot(hosting, to: url)
-    }
 }

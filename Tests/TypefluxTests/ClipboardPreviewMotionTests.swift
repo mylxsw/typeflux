@@ -56,23 +56,6 @@ struct ClipboardPreviewMotionTests {
         #expect(controller.contentViewportWidth == panel.frame.width)
     }
 
-    private func snapshot(_ host: NSHostingView<AnyView>, name: String) throws {
-        guard let output = ProcessInfo.processInfo.environment["TYPEFLUX_CLIPBOARD_SNAPSHOT_DIR"] else { return }
-        host.layoutSubtreeIfNeeded()
-        let rep = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-        host.cacheDisplay(in: host.bounds, to: rep)
-        let canvas = NSImage(size: ClipboardPanelView.size(showsPreview: true))
-        canvas.lockFocus()
-        NSColor(white: 0.08, alpha: 1).setFill()
-        NSRect(origin: .zero, size: canvas.size).fill()
-        rep.draw(in: NSRect(x: (canvas.size.width - host.bounds.width) / 2, y: 0,
-                            width: host.bounds.width, height: host.bounds.height))
-        canvas.unlockFocus()
-        let tiff = try #require(canvas.tiffRepresentation)
-        let png = try #require(NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]))
-        try png.write(to: URL(fileURLWithPath: output).appendingPathComponent("clipboard-motion-\(name).png"))
-    }
-
     private func withPanel(
         _ body: (ClipboardPanelController, ClipboardPanelModel, NSWindow, NSHostingView<AnyView>) async throws -> Void
     ) async throws {

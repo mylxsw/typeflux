@@ -115,13 +115,4 @@ struct TFComponentRenderTests {
         allPopUpButtons(in: view).first
     }
 
-    private func render(_ view: some View, size: NSSize, appearance: NSAppearance.Name, name: String) async throws {
-        let (window, hosting) = host(view, size: size, appearance: appearance)
-        defer { close(window) }
-        try await settle(hosting)
-        let bitmap = try #require(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
-        hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
-        let data = try #require(bitmap.representation(using: .png, properties: [:]))
-        #expect(data.count > 4000, "\(name) rendered blank")
-    }
 }

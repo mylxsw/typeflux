@@ -131,34 +131,4 @@ final class ScreenshotBeautificationViewTests: XCTestCase {
         XCTAssertGreaterThan(png.count, 5000)
     }
 
-    private func sampleScreenshot() throws -> CGImage {
-        let size = CGSize(width: 680, height: 360)
-        let context = try XCTUnwrap(CGContext(data: nil, width: Int(size.width), height: Int(size.height),
-            bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
-        defer { NSGraphicsContext.restoreGraphicsState() }
-        NSColor(srgbRed: 0.09, green: 0.10, blue: 0.12, alpha: 1).setFill()
-        NSRect(origin: .zero, size: size).fill()
-        let font = NSFont.monospacedSystemFont(ofSize: 16, weight: .regular)
-        let lines: [(String, NSColor)] = [
-            ("// A little space makes a difference.", NSColor(white: 0.55, alpha: 1)),
-            ("let screenshot = capture(region)", .white),
-            ("", .white),
-            ("screenshot.beautify(", .white),
-            ("    background: .mint,", .systemMint),
-            ("    padding: 48,", .systemMint),
-            ("    cornerRadius: 12", .systemMint),
-            (")", .white)
-        ]
-        for (index, line) in lines.enumerated() {
-            (line.0 as NSString).draw(at: CGPoint(x: 36, y: 270 - index * 28),
-                withAttributes: [.font: font, .foregroundColor: line.1])
-        }
-        ("Typeflux  /  Screenshot" as NSString).draw(at: CGPoint(x: 36, y: 322),
-            withAttributes: [.font: NSFont.systemFont(ofSize: 12, weight: .medium),
-                             .foregroundColor: NSColor(white: 0.6, alpha: 1)])
-        return try XCTUnwrap(context.makeImage())
-    }
 }

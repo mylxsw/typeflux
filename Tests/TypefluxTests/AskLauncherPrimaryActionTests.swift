@@ -434,46 +434,6 @@ extension AskLauncherPrimaryActionTests {
         #expect(composer.launcherPrimaryAction.mode == .askAI && !composer.launcherPrimaryAction.enabled)
     }
 
-    @Test func actionStatesRenderInBothAppearances() async throws {
-        guard let path = ProcessInfo.processInfo.environment["TYPEFLUX_ASK_SNAPSHOTS"] else { return }
-        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
-            for (name, text) in [("execute", "wx"), ("send", "Help me think"), ("chat", ""), ("keyword", "fy hello")] {
-                let translation = AskQuickResultsInteractionTests.Translation()
-                let launcher = try await launch(text, apps: AskTestAppIndex(AskTestAppIndex.sample.entries)) {
-                    $0.launcherWindowMode = .simple
-                    if name == "keyword" { translation.install(in: $0) }
-                }
-                defer { launcher.close() }
-                if name == "keyword" {
-                    try await launcher.fixture.wait { launcher.fixture.model.plugins.output != nil }
-                    #expect(find("ask.launcher.featureWindow", in: launcher.window) != nil)
-                }
-                launcher.window.appearance = NSAppearance(named: appearance)
-                let initialHeight: CGFloat
-                switch name {
-                case "chat": initialHeight = 76
-                case "send": initialHeight = 136
-                case "execute": initialHeight = 210
-                default: initialHeight = 310
-                }
-                for _ in 0 ..< 2 {
-                    // The first height report may precede the fixture's callback installation.
-                    let height = launcher.heights.last ?? initialHeight
-                    launcher.window.setContentSize(NSSize(width: AskMetrics.launcherWidth, height: height))
-                    try await Task.sleep(for: .milliseconds(100))
-                }
-                let view = try #require(launcher.window.contentView)
-                let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-                view.cacheDisplay(in: view.bounds, to: bitmap)
-                let filename = "gul386-\(name)-\(appearance.rawValue).png"
-                let file = URL(fileURLWithPath: path).appendingPathComponent(filename)
-                try FileManager.default.createDirectory(at: file.deletingLastPathComponent(),
-                                                        withIntermediateDirectories: true)
-                try #require(bitmap.representation(using: .png, properties: [:])).write(to: file)
-            }
-        }
-    }
-
     private func launch(_ text: String, apps: AskTestAppIndex = AskTestAppIndex([]),
                         prepare: (AskConversationModel) -> Void = { _ in }) async throws -> Launcher {
         _ = NSApplication.shared

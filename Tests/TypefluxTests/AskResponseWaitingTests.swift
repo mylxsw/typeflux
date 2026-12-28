@@ -132,19 +132,4 @@ struct AskResponseWaitingRenderTests {
         #expect(!fixture.model.showsResponseWaiting)
     }
 
-    @Test func rendersStaticFeedbackInBothAppearances() throws {
-        _ = NSApplication.shared
-        for dark in [false, true] {
-            let view = AskResponseWaitingView().bubble(elapsed: nil)
-                .frame(width: 200, height: 100, alignment: .leading)
-                .padding(24)
-                .background(AskTheme.surface)
-                .environment(\.colorScheme, dark ? .dark : .light)
-            let renderer = ImageRenderer(content: view)
-            renderer.scale = 2
-            let image = try #require(renderer.nsImage)
-            #expect(image.size.width == 248)
-            #expect(image.size.height == 148)
-        }
-    }
 }

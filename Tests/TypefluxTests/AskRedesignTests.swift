@@ -64,28 +64,6 @@ struct AskPresentationTests {
 @Suite("Ask redesign layout", .serialized, .exclusiveUIState)
 @MainActor
 struct AskRedesignLayoutTests {
-    private func pixel(_ bitmap: NSBitmapImageRep, x: Int, y: Int) throws -> NSColor {
-        let scale = CGFloat(bitmap.pixelsWide) / bitmap.size.width
-        return try #require(bitmap.colorAt(x: Int(CGFloat(x) * scale), y: Int(CGFloat(y) * scale))?.usingColorSpace(.sRGB))
-    }
-
-    private func render<V: View>(_ view: V, size: NSSize, appearance: NSAppearance.Name) async throws -> NSBitmapImageRep {
-        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
-                              backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.isOpaque = false
-        window.backgroundColor = .clear
-        window.appearance = NSAppearance(named: appearance)
-        let hosting = NSHostingView(rootView: view)
-        window.contentView = hosting
-        window.orderFront(nil)
-        defer { window.orderOut(nil); window.close() }
-        try await Task.sleep(for: .milliseconds(120))
-        hosting.layoutSubtreeIfNeeded()
-        let bitmap = try #require(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
-        hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
-        return bitmap
-    }
 }
 
 @Suite("Ask redesign fidelity helpers", .exclusiveUIState)
