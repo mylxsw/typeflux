@@ -41,6 +41,7 @@ final class ScreenshotOverlayController: ScreenshotOverlayPresenting {
     private var cachedPanels: [CGDirectDisplayID: CachedPanel] = [:]
     private var onEvent: ((ScreenshotOverlayEvent) -> Void)?
     private let primaryDisplayHeight: () -> CGFloat
+    private let connectedDisplayIDs: () -> Set<CGDirectDisplayID>
     /// The pointer in global Quartz points.
     private let pointerLocation: () -> CGPoint
     private let modifierFlags: () -> NSEvent.ModifierFlags
@@ -62,8 +63,14 @@ final class ScreenshotOverlayController: ScreenshotOverlayPresenting {
          textMeasurer: (any ScreenshotTextHeightMeasuring)? = nil,
          sensitiveScanner: (any ScreenshotSensitiveInfoScanning)? = nil,
          toolStyles: ScreenshotToolStyleStore = ScreenshotToolStyleStore(),
-         analytics: FeatureUsageAnalytics = FeatureUsageAnalytics()) {
+         analytics: FeatureUsageAnalytics = FeatureUsageAnalytics(),
+         connectedDisplayIDs: @escaping () -> Set<CGDirectDisplayID> = {
+             Set(NSScreen.screens.compactMap {
+                 ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
+             })
+         }) {
         self.primaryDisplayHeight = primaryDisplayHeight
+        self.connectedDisplayIDs = connectedDisplayIDs
         self.pointerLocation = pointerLocation
         self.modifierFlags = modifierFlags
         self.textMeasurer = textMeasurer
@@ -124,10 +131,7 @@ final class ScreenshotOverlayController: ScreenshotOverlayPresenting {
         dismiss()
         ShortcutLatency.record(.oldOverlayRetired)
         self.onEvent = onEvent
-        let connected = NSScreen.screens.compactMap {
-            ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
-        }
-        retireDisconnectedPanels(keeping: Set(connected).union(snapshot.displays.map(\.id)))
+        retireDisconnectedPanels(keeping: connectedDisplayIDs().union(snapshot.displays.map(\.id)))
         append(snapshot)
         if let view = viewUnderPointer() {
             // Show the loupe at once, before the pointer moves.

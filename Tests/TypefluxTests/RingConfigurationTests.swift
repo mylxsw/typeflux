@@ -126,7 +126,7 @@ final class RingConfigurationTests: XCTestCase {
         let store = SettingsStore(defaults: defaults)
         let migrated = store.ringConfiguration
         var expected = original
-        for index in legacyNames.indices { expected.actions[index].title = "对话" }
+        for index in legacyNames.indices { expected.actions[index].title = RingFeature.ask.title }
         XCTAssertEqual(migrated, expected)
         let saved = try XCTUnwrap(defaults.data(forKey: "ring.configuration.json"))
         XCTAssertEqual(try JSONDecoder().decode(RingConfiguration.self, from: saved), expected)

@@ -515,7 +515,7 @@ final class WorkflowControllerProcessingTests: XCTestCase {
         XCTAssertEqual(clipboard.storedText, "Manual copy fallback")
     }
 
-    func testCancelledSelectionApplyDoesNotCommitLateReplacement() async {
+    @MainActor func testCancelledSelectionApplyDoesNotCommitLateReplacement() async {
         let injector = MockProcessingTextInjector()
         let controller = makeWorkflowController(textInjector: injector)
         let task = Task {
@@ -533,6 +533,7 @@ final class WorkflowControllerProcessingTests: XCTestCase {
             )
         }
 
+        // The task inherits the main actor, so it observes cancellation before applying text.
         task.cancel()
         let (outcome, _) = await task.value
 
@@ -5161,11 +5162,17 @@ extension WorkflowControllerProcessingTests {
     }
 
     @MainActor func testFailedPasteboardWriteDoesNotSendPaste() async {
-        let harness = makeClipboardPanelHarness(configure: seed)
+        let directory = ClipboardTestSupport.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = ClipboardTestSupport.makeFile(named: "report.pdf", in: directory)
+        let harness = makeClipboardPanelHarness { store in
+            store.record(.files([file]), source: nil, at: Date())
+        }
         harness.actions.writeSucceeds = false
         harness.controller.handleHistoryPickerRequested()
         harness.model.perform(.paste, at: harness.index(of: "report.pdf"))
-        try? await Task.sleep(for: .milliseconds(50))
+        await waitUntil { harness.model.notice != nil }
+        XCTAssertEqual(harness.actions.writes.map(\.title), ["report.pdf"])
         XCTAssertEqual(harness.actions.pasteShortcutCount, 0)
         XCTAssertTrue(harness.controller.isHistoryPickerPresented)
         XCTAssertEqual(harness.model.notice, L("ask.plugin.clip.unavailable"))
