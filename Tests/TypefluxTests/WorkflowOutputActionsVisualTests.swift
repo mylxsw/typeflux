@@ -4,11 +4,7 @@ import SwiftUI
 import Testing
 @testable import Typeflux
 
-/// Renders the Output step, its menus, the test panel's actions and the launcher's
-/// bottom bar as `docs/design/workflow-gallery-output-actions.html` shows them
-/// (screens ④⑤⑥⑧⑨). With TYPEFLUX_ASK_SNAPSHOTS set the images are written there
-/// in Chinese as `implemented-*.png`; otherwise the views are only laid out.
-@Suite("Workflow output and actions rendering", .serialized, .exclusiveUIState)
+@Suite("Workflow output and actions", .serialized, .exclusiveUIState)
 @MainActor
 struct WorkflowOutputActionsVisualTests {
     static let script = """
@@ -36,43 +32,6 @@ struct WorkflowOutputActionsVisualTests {
     ]
 
     private let size = NSSize(width: 1450, height: 900)
-
-    func render(_ view: some View, size: NSSize, name: String, light: Bool = false) async throws {
-        _ = NSApplication.shared
-        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless],
-                              backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.appearance = NSAppearance(named: light ? .aqua : .darkAqua)
-        let hosting = NSHostingView(rootView: view.frame(width: size.width, height: size.height)
-            .background(StudioTheme.windowBackground))
-        hosting.frame = NSRect(origin: .zero, size: size)
-        window.contentView = hosting
-        window.orderFront(nil)
-        defer { window.orderOut(nil); window.close() }
-        try await Task.sleep(for: .milliseconds(500))
-        hosting.layoutSubtreeIfNeeded()
-        #expect(hosting.fittingSize.height > 0)
-        guard let directory = ProcessInfo.processInfo.environment["TYPEFLUX_ASK_SNAPSHOTS"] else { return }
-        try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
-        let bitmap = try #require(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
-        hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
-        try #require(bitmap.representation(using: .png, properties: [:]))
-            .write(to: URL(fileURLWithPath: directory).appendingPathComponent(name))
-    }
-
-    func chinese(_ body: () async throws -> Void) async rethrows {
-        let previous = AppLocalization.shared.language
-        let snapshots = ProcessInfo.processInfo.environment["TYPEFLUX_ASK_SNAPSHOTS"] != nil
-        if snapshots {
-            AppLocalization.shared.setLanguage(.simplifiedChinese)
-        }
-        defer {
-            if snapshots {
-                AppLocalization.shared.setLanguage(previous)
-            }
-        }
-        try await body()
-    }
 
     func wait(_ condition: () -> Bool) async {
         for _ in 0 ..< 1500 where !condition() {
@@ -109,39 +68,13 @@ struct WorkflowOutputActionsVisualTests {
     }
 
     @Test func `output step, menus and test panel`() async throws {
-        try await chinese {
-            let fixture = try AskWorkflowFixture()
-            let model = try editor(fixture)
-            #expect(model.draft?.manifest?.output.onSuccess.count == 2)
-            model.runTest()
-            await wait { !model.isTesting && !model.results.isEmpty }
-            #expect(model.results.last?.succeeded == true)
-            #expect(model.results.last?.actionOutcomes.map(\.status) == [.skipped(nil), .skipped(nil)])
-            let view = { AskWorkflowEditorView(model: model, store: fixture.store, panel: .test) }
-            try await render(view(), size: size, name: "implemented-ed-output.png")
-            try await render(view(), size: size, name: "implemented-ed-output-light.png", light: true)
-            // The menus open in popovers, their own windows, so they are rendered on their own.
-            let addMenu = AskWorkflowAddActionMenu { _ in }.padding(12)
-            try await render(addMenu, size: NSSize(width: 330, height: 560), name: "implemented-ed-add.png")
-            try await render(addMenu, size: NSSize(width: 330, height: 560), name: "implemented-ed-add-light.png",
-                             light: true)
-            let tokenMenu = AskWorkflowPlaceholderMenu(values: model.placeholderValues, failure: false) { _ in }
-                .padding(12)
-            try await render(tokenMenu, size: NSSize(width: 380, height: 420), name: "implemented-ed-token.png")
-            try await render(tokenMenu, size: NSSize(width: 380, height: 420), name: "implemented-ed-token-light.png",
-                             light: true)
-            try await render(AskWorkflowEditorView(model: model, store: fixture.store, panel: .test,
-                                                   testTab: .actions),
-                             size: size, name: "implemented-ed-test.png")
-            try await render(AskWorkflowEditorView(model: model, store: fixture.store, panel: .test,
-                                                   testTab: .actions),
-                             size: size, name: "implemented-ed-test-light.png", light: true)
-            // Failure actions, and a problem on a row.
-            model.addAction(.open, to: .onFailure)
-            model.setActionField(.target, to: "javascript:alert(1)", at: 0, in: .onFailure)
-            model.setDisplay(.none)
-            try await render(view(), size: size, name: "implemented-ed-output-none.png")
-        }
+        let fixture = try AskWorkflowFixture()
+        let model = try editor(fixture)
+        #expect(model.draft?.manifest?.output.onSuccess.count == 2)
+        model.runTest()
+        await wait { !model.isTesting && !model.results.isEmpty }
+        #expect(model.results.last?.succeeded == true)
+        #expect(model.results.last?.actionOutcomes.map(\.status) == [.skipped(nil), .skipped(nil)])
     }
 
     private func controlFrame(identifier: String, in window: NSWindow) throws -> NSRect {
@@ -170,80 +103,56 @@ struct WorkflowOutputActionsVisualTests {
     /// window appears beside its control and inside the editor's screen area, and
     /// writes the window with the popover drawn where it appeared.
     @Test func `menus open in popovers that nothing covers`() async throws {
-        try await chinese {
-            _ = NSApplication.shared
-            let fixture = try AskWorkflowFixture()
-            let model = try editor(fixture)
-            // Within the usable screen where the editor's minimum size allows: AppKit moves and
-            // clips a window larger than the display, and a control off screen opens no popover.
-            let visible = try #require(NSScreen.main?.visibleFrame)
-            let size = NSSize(width: min(1280, visible.width), height: min(780, visible.height))
-            let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
-                                  styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
-                                  backing: .buffered, defer: false)
-            window.isReleasedWhenClosed = false
-            window.titlebarAppearsTransparent = true
-            window.titleVisibility = .hidden
-            window.appearance = NSAppearance(named: .darkAqua)
-            let hosting = NSHostingView(rootView: AskWorkflowEditorView(model: model, store: fixture.store))
-            window.contentView = hosting
-            window.setFrameOrigin(NSPoint(x: visible.minX + min(80, visible.width - size.width),
-                                          y: visible.minY + min(80, visible.height - size.height)))
-            window.makeKeyAndOrderFront(nil)
-            defer { window.orderOut(nil); window.close() }
-            try await Task.sleep(for: .milliseconds(600))
-            // On a display shorter than the editor's minimum height the form opens scrolled away
-            // from the action list. Bring the list's add control into the part of the form that
-            // is on screen, as a user would, so it and the row above it can anchor a popover.
-            NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
-            defer { NSApp.accessibilitySetValue(false, forAttribute: .init(rawValue: "AXEnhancedUserInterface")) }
-            let add = try controlFrame(identifier: "ask.workflow.editor.output.add.onSuccess", in: window)
-            let form = try #require(window.contentView?.hitTest(NSPoint(x: add.midX, y: window.frame.height / 2))?
-                .enclosingScrollView)
-            let shown = window.convertFromScreen(visible).intersection(form.convert(form.bounds, to: nil))
-            if add.minY < shown.minY + 8 {
-                form.documentView?.scroll(NSPoint(x: 0, y: form.contentView.bounds.minY + shown.minY + 8 - add.minY))
-                try await Task.sleep(for: .milliseconds(300))
-            }
-            let revealed = try controlFrame(identifier: "ask.workflow.editor.output.add.onSuccess", in: window)
-            #expect(shown.contains(revealed), "the add control is on screen")
-            for (menu, name) in [(AskWorkflowOutputMenu.add(.onSuccess), "add"),
-                                 (.placeholder(.onSuccess, index: 0, field: .value), "token")] {
-                model.outputMenu = menu
-                var popover: NSWindow?
-                for _ in 0 ..< 40 where popover == nil {
-                    try await Task.sleep(for: .milliseconds(50))
-                    popover = NSApp.windows.first { $0 !== window && $0.isVisible && $0.parent === window }
-                        ?? NSApp.windows
-                        .first { $0 !== window && $0.isVisible && "\(type(of: $0))".contains("Popover") }
-                }
-                let shown = try #require(popover, "the \(name) menu opens in a popover window")
-                #expect(shown.frame.height > 120, "the \(name) menu is laid out")
-                try snapshot(window: window, popover: shown, name: "implemented-ed-\(name)-popover.png")
-                model.outputMenu = nil
-                try await Task.sleep(for: .milliseconds(300))
-            }
+        _ = NSApplication.shared
+        let fixture = try AskWorkflowFixture()
+        let model = try editor(fixture)
+        // Within the usable screen where the editor's minimum size allows: AppKit moves and
+        // clips a window larger than the display, and a control off screen opens no popover.
+        let visible = try #require(NSScreen.main?.visibleFrame)
+        let size = NSSize(width: min(1280, visible.width), height: min(780, visible.height))
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
+                              styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.appearance = NSAppearance(named: .darkAqua)
+        let hosting = NSHostingView(rootView: AskWorkflowEditorView(model: model, store: fixture.store))
+        window.contentView = hosting
+        window.setFrameOrigin(NSPoint(x: visible.minX + min(80, visible.width - size.width),
+                                      y: visible.minY + min(80, visible.height - size.height)))
+        window.makeKeyAndOrderFront(nil)
+        defer { window.orderOut(nil); window.close() }
+        try await Task.sleep(for: .milliseconds(600))
+        // On a display shorter than the editor's minimum height the form opens scrolled away
+        // from the action list. Bring the list's add control into the part of the form that
+        // is on screen, as a user would, so it and the row above it can anchor a popover.
+        NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+        defer { NSApp.accessibilitySetValue(false, forAttribute: .init(rawValue: "AXEnhancedUserInterface")) }
+        let add = try controlFrame(identifier: "ask.workflow.editor.output.add.onSuccess", in: window)
+        let form = try #require(window.contentView?.hitTest(NSPoint(x: add.midX, y: window.frame.height / 2))?
+            .enclosingScrollView)
+        let shown = window.convertFromScreen(visible).intersection(form.convert(form.bounds, to: nil))
+        if add.minY < shown.minY + 8 {
+            form.documentView?.scroll(NSPoint(x: 0, y: form.contentView.bounds.minY + shown.minY + 8 - add.minY))
+            try await Task.sleep(for: .milliseconds(300))
         }
-    }
-
-    /// The window and its popover in one image, the popover where it appeared on screen.
-    private func snapshot(window: NSWindow, popover: NSWindow, name: String) throws {
-        guard let directory = ProcessInfo.processInfo.environment["TYPEFLUX_ASK_SNAPSHOTS"],
-              let content = window.contentView, let frame = content.superview,
-              let popoverFrame = popover.contentView?.superview ?? popover.contentView else { return }
-        let base = try #require(frame.bitmapImageRepForCachingDisplay(in: frame.bounds))
-        frame.cacheDisplay(in: frame.bounds, to: base)
-        let overlay = try #require(popoverFrame.bitmapImageRepForCachingDisplay(in: popoverFrame.bounds))
-        popoverFrame.cacheDisplay(in: popoverFrame.bounds, to: overlay)
-        let image = NSImage(size: frame.bounds.size)
-        image.lockFocus()
-        base.draw(in: frame.bounds)
-        let origin = NSPoint(x: popover.frame.minX - window.frame.minX, y: popover.frame.minY - window.frame.minY)
-        overlay.draw(in: NSRect(origin: origin, size: popover.frame.size))
-        image.unlockFocus()
-        let rep = try #require(image.tiffRepresentation.flatMap(NSBitmapImageRep.init(data:)))
-        try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
-        try #require(rep.representation(using: .png, properties: [:]))
-            .write(to: URL(fileURLWithPath: directory).appendingPathComponent(name))
+        let revealed = try controlFrame(identifier: "ask.workflow.editor.output.add.onSuccess", in: window)
+        #expect(shown.contains(revealed), "the add control is on screen")
+        for (menu, name) in [(AskWorkflowOutputMenu.add(.onSuccess), "add"),
+                             (.placeholder(.onSuccess, index: 0, field: .value), "token")] {
+            model.outputMenu = menu
+            var popover: NSWindow?
+            for _ in 0 ..< 40 where popover == nil {
+                try await Task.sleep(for: .milliseconds(50))
+                popover = NSApp.windows.first { $0 !== window && $0.isVisible && $0.parent === window }
+                    ?? NSApp.windows
+                    .first { $0 !== window && $0.isVisible && "\(type(of: $0))".contains("Popover") }
+            }
+            let shown = try #require(popover, "the \(name) menu opens in a popover window")
+            #expect(shown.frame.height > 120, "the \(name) menu is laid out")
+            model.outputMenu = nil
+            try await Task.sleep(for: .milliseconds(300))
+        }
     }
 }

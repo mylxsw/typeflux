@@ -163,8 +163,7 @@ extension AskQuickResultsInteractionTests {
         }
     }
 
-    @Test func renderFileContextMenu() async throws {
-        guard let directory = ProcessInfo.processInfo.environment["TYPEFLUX_ASK_SNAPSHOTS"] else { return }
+    @Test func openingFileContextMenuKeepsLauncherOpen() async throws {
         try await withPasteboard { _ in
             let files = (0 ..< 6).map { ("/Users/test/Documents/invoice-\($0).pdf", AskFileRecord.Kind.file, Double($0)) }
             let host = FileHost(AskTestFileIndex(files))
@@ -173,14 +172,6 @@ extension AskQuickResultsInteractionTests {
             launcher.window.setContentSize(NSSize(width: AskMetrics.launcherWidth, height: 520))
             try await clickFile(1, in: launcher)
             #expect(host.urls.isEmpty && launcher.dismissed == 0)
-            let root = try #require(launcher.window.contentView)
-            root.layoutSubtreeIfNeeded()
-            let bitmap = try #require(root.bitmapImageRepForCachingDisplay(in: root.bounds))
-            root.cacheDisplay(in: root.bounds, to: bitmap)
-            let png = try #require(bitmap.representation(using: .png, properties: [:]))
-            let folder = URL(fileURLWithPath: directory)
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            try png.write(to: folder.appendingPathComponent("launcher-file-context-menu.png"))
         }
     }
 }

@@ -114,19 +114,6 @@ struct LiquidGlassIntensityTests {
                     "Style \(style); identifiers: \(identifiers)")
             #expect(model.liquidGlassIntensity == 0.8)
         }
-        if let directory = ProcessInfo.processInfo.environment["TYPEFLUX_GLASS_INTENSITY_SNAPSHOTS"] {
-            try FileManager.default.createDirectory(
-                at: URL(fileURLWithPath: directory),
-                withIntermediateDirectories: true
-            )
-            let capture = Process()
-            capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-            capture.arguments = ["-x", "-o", "-l", String(window.windowNumber),
-                                 URL(fileURLWithPath: directory).appendingPathComponent("settings-intensity.png").path]
-            try capture.run()
-            capture.waitUntilExit()
-            #expect(capture.terminationStatus == 0)
-        }
     }
 
     private func accessibilityIdentifiers(_ root: NSObject) -> [String] {

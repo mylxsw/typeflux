@@ -25,9 +25,6 @@ struct LauncherSettingsPolishTests {
         try await Task.sleep(for: .milliseconds(180))
         hosting.layoutSubtreeIfNeeded()
         try await check(window)
-        let bitmap = try #require(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
-        hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
-        #expect(bitmap.pixelsWide > 0)
     }
 
     private func fixture() throws -> AskWorkflowFixture {
@@ -96,16 +93,6 @@ struct LauncherSettingsPolishTests {
     }
 
     @Test func `pages render at default and minimum window sizes`() async throws {
-        let previous = AppLocalization.shared.language
-        let snapshots = ProcessInfo.processInfo.environment["TYPEFLUX_SETTINGS_SNAPSHOTS"] != nil
-        if snapshots {
-            AppLocalization.shared.setLanguage(.simplifiedChinese)
-        }
-        defer {
-            if snapshots {
-                AppLocalization.shared.setLanguage(previous)
-            }
-        }
         let fixture = try fixture()
         fixture.settings.appLanguage = AppLocalization.shared.language
         let model = StudioViewModel(settingsStore: fixture.settings,

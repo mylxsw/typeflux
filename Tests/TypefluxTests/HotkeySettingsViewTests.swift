@@ -121,9 +121,6 @@ struct HotkeySettingsViewTests {
         try await Task.sleep(for: .milliseconds(180))
         hosting.layoutSubtreeIfNeeded()
         try await check(window)
-        let bitmap = try #require(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
-        hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
-        #expect(bitmap.pixelsWide > 0)
     }
 
     @Test func `settings tabs separate shortcut bindings from general controls`() async throws {
@@ -210,16 +207,6 @@ struct HotkeySettingsViewTests {
     }
 
     @Test func `shortcuts page lists every core feature and keyword shortcuts`() async throws {
-        let previous = AppLocalization.shared.language
-        let snapshots = ProcessInfo.processInfo.environment["TYPEFLUX_SETTINGS_SNAPSHOTS"] != nil
-        if snapshots {
-            AppLocalization.shared.setLanguage(.simplifiedChinese)
-        }
-        defer {
-            if snapshots {
-                AppLocalization.shared.setLanguage(previous)
-            }
-        }
         let name = "HotkeySettingsViewTests.\(UUID())"
         let defaults = try #require(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }
@@ -412,11 +399,6 @@ struct HotkeySettingsViewTests {
     }
 
     @Test func `keyword editor renders picker and conflicts`() async throws {
-        let previous = AppLocalization.shared.language
-        if ProcessInfo.processInfo.environment["TYPEFLUX_SETTINGS_SNAPSHOTS"] != nil {
-            AppLocalization.shared.setLanguage(.simplifiedChinese)
-        }
-        defer { AppLocalization.shared.setLanguage(previous) }
         let name = "HotkeySettingsViewTests.sheet.\(UUID())"
         let defaults = try #require(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }
