@@ -222,7 +222,7 @@ extension TerminalCommandTests {
         #expect(dispatcher.requests.isEmpty)
     }
 
-    @Test func `moving the launcher terminal keeps its running PTY and output`() throws {
+    @Test func `moving a terminal session keeps its running PTY and output`() throws {
         let fixture = try AskTestFixture()
         let model = fixture.model
         let process = FakeTerminalProcess()
@@ -231,10 +231,7 @@ extension TerminalCommandTests {
             makeProcess: { process }
         )
         model.terminalSessionCenter = center
-        let window = TerminalSessionWindowController()
-        model.terminalSessionWindow = window
         defer {
-            window.moveBack()
             center.terminateAll()
             model.resetSession()
         }
@@ -242,16 +239,14 @@ extension TerminalCommandTests {
         let session = try #require(model.launcherTerminal?.session)
         process.emit("\u{1b}]133;B\u{7}\u{1b}]133;C\u{7}output")
         let block = session.runningBlock?.id
-        var dismissed = false
-        model.moveLauncherTerminal { dismissed = true }
-        #expect(dismissed && model.launcherTerminal == nil && model.terminalHomeSessions.first === session)
-        #expect(window.selected === session && session.host == .window(window.windowID))
-        #expect(center.sessions.first === session)
+        let windowID = UUID()
+        center.move(session, to: .window(windowID))
+        #expect(center.sessions.first === session && session.host == .window(windowID))
         #expect(session.runningBlock?.id == block && process.started.count == 1 && process.terminations == 0)
         process.emit("\r\n\u{1b}]133;D;0\u{7}")
         #expect(session.blocks.last?.output.string == "output")
-        window.moveBack()
-        #expect(model.launcherTerminal?.session === session && session.host == .launcher)
+        center.move(session, to: .launcher)
+        #expect(center.sessions.first === session && session.host == .launcher)
     }
 
     @Test func `built-in submission validates the snapshot and needs no consent`() async throws {

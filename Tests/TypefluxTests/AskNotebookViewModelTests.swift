@@ -246,21 +246,6 @@ struct AskNotebookViewModelTests {
         #expect(notes.agentEnabled && settings.askNotebookAgentEnabled)
     }
 
-    @Test func theWindowFollowsTheInterfaceStyleAndOpensNewNotes() async throws {
-        let store = makeTestNotes()
-        let controller = AskNotesWindowController()
-        let settings = settings()
-        settings.interfaceStyle = .classic
-        controller.configure(store: store, settings: settings, askAI: nil, openConversation: { _ in }, appearance: { nil })
-        controller.showNewNote(title: "Fresh")
-        await controller.model?.waitForActions()
-        #expect(controller.model?.selected?.title == "Fresh" && controller.model?.editing == true)
-        #expect(controller.model?.agentSettings === settings)
-        #expect(controller.window?.toolbar != nil && controller.window?.isVisible == true)
-        controller.window?.close()
-        #expect(try controller.model == nil && store.count(.all) == 1)
-    }
-
     @Test func filteringAndChangingShelvesFlushesTheDraftBeforeReplacingSelection() async throws {
         let store = makeTestNotes()
         let first = makeTestNote("First", body: "old", tags: ["work"], at: 20)

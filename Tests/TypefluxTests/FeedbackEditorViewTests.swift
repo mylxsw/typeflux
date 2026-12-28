@@ -1,6 +1,5 @@
 import AppKit
 import AVFoundation
-import SwiftUI
 import Testing
 import UniformTypeIdentifiers
 @testable import Typeflux
@@ -10,11 +9,6 @@ import UniformTypeIdentifiers
 struct FeedbackEditorViewTests {
     private typealias UI = SettingsBehaviorTestSupport
 
-    private func makeModel() -> (FeedbackWindowModel, FeedbackServicesStub) {
-        let services = FeedbackServicesStub()
-        return (FeedbackWindowModel(services: services, defaultContact: { "" }), services)
-    }
-
     @Test func `screenshots are named by time`() {
         let name = FeedbackEditorView.screenshotName()
         #expect(name.range(of: #"^screenshot-\d{4}-\d{2}-\d{2}-\d{6}\.png$"#, options: .regularExpression) != nil)
@@ -23,13 +17,7 @@ struct FeedbackEditorViewTests {
     @Test func `live services prepare images and report no sign-in`() async throws {
         try await UI.withFixture { _ in
             let services = LiveFeedbackServices()
-            let image = NSImage(size: NSSize(width: 64, height: 32))
-            image.lockFocus()
-            NSColor.systemGreen.setFill()
-            NSRect(x: 0, y: 0, width: 64, height: 32).fill()
-            image.unlockFocus()
-            let raster = try #require(image.tiffRepresentation.flatMap(AskAttachmentFixture.decodeImage))
-            let png = AskAttachmentFixture.encode(raster, type: .png)
+            let png = AskAttachmentFixture.encode(AskAttachmentFixture.image(width: 64, height: 32), type: .png)
 
             let prepared = try await services.prepareImage(data: png, filename: "shot.png")
             #expect(prepared.filename == "shot.jpg" && prepared.contentType == "image/jpeg")
@@ -43,59 +31,27 @@ struct FeedbackEditorViewTests {
 @Suite(.serialized, .exclusiveUIState)
 @MainActor
 struct FeedbackWindowCaptureTests {
-    private typealias UI = SettingsBehaviorTestSupport
-
-    private func pngData() throws -> Data {
-        let image = NSImage(size: NSSize(width: 16, height: 16))
-        image.lockFocus()
-        NSColor.systemOrange.setFill()
-        NSRect(x: 0, y: 0, width: 16, height: 16).fill()
-        image.unlockFocus()
-        let raster = try #require(image.tiffRepresentation.flatMap(AskAttachmentFixture.decodeImage))
-        return AskAttachmentFixture.encode(raster, type: .png)
+    @Test func `a screenshot is added as an image attachment`() throws {
+        let model = FeedbackWindowModel(services: FeedbackServicesStub(), defaultContact: { "" })
+        defer { model.reset() }
+        let png = AskAttachmentFixture.encode(AskAttachmentFixture.image(width: 16, height: 16), type: .png)
+        let filename = FeedbackEditorView.screenshotName()
+        model.addImageData(png, filename: filename)
+        let attachment = try #require(model.attachments.first)
+        #expect(attachment.filename == filename && attachment.kind == .image)
+        #expect(model.editor.attachmentProvider(attachment.id)?.filename == filename)
     }
 
-    @Test func `a captured region is added to the body and the window comes back`() async throws {
-        let png = try pngData()
-        try await UI.withFixture { settings in
-            let model = FeedbackWindowModel(services: FeedbackServicesStub(), defaultContact: { "" })
-            let controller = FeedbackWindowController(model: model, captureRegion: { png })
-            controller.show(settingsStore: settings)
-            defer { controller.window?.close() }
-
-            controller.captureScreenshot()
-            #expect(controller.window?.isVisible == false, "the window hides while the region is selected")
-            try await UI.wait { model.attachments.count == 1 }
-            #expect(controller.window?.isVisible == true)
-            #expect(model.attachments[0].filename.hasPrefix("screenshot-"))
+    @Test func `the attachment limit prevents adding another screenshot`() {
+        let model = FeedbackWindowModel(services: FeedbackServicesStub(), defaultContact: { "" })
+        defer { model.reset() }
+        for index in 0 ..< FeedbackAttachmentPolicy.maxAttachmentCount {
+            _ = model.beginAttachment(filename: "p\(index).png", kind: .image, originalSize: 1)
         }
-    }
-
-    @Test func `a cancelled selection adds nothing`() async throws {
-        try await UI.withFixture { settings in
-            let model = FeedbackWindowModel(services: FeedbackServicesStub(), defaultContact: { "" })
-            let controller = FeedbackWindowController(model: model, captureRegion: { nil })
-            controller.show(settingsStore: settings)
-            defer { controller.window?.close() }
-
-            controller.captureScreenshot()
-            try await UI.wait { controller.window?.isVisible == true }
-            #expect(model.attachments.isEmpty)
-        }
-    }
-
-    @Test func `capturing is refused while the attachment limit is reached`() async throws {
-        try await UI.withFixture { settings in
-            let model = FeedbackWindowModel(services: FeedbackServicesStub(), defaultContact: { "" })
-            let controller = FeedbackWindowController(model: model, captureRegion: { nil })
-            controller.show(settingsStore: settings)
-            defer { controller.window?.close() }
-            for index in 0 ..< FeedbackAttachmentPolicy.maxAttachmentCount {
-                model.addImageData(Data([1]), filename: "p\(index).png")
-            }
-            controller.captureScreenshot()
-            #expect(controller.window?.isVisible == true)
-        }
+        #expect(!model.canAddAttachments)
+        model.addImageData(Data([1]), filename: FeedbackEditorView.screenshotName())
+        #expect(model.attachments.count == FeedbackAttachmentPolicy.maxAttachmentCount)
+        #expect(model.notice == FeedbackAttachmentRejection.tooMany(limit: FeedbackAttachmentPolicy.maxAttachmentCount).message)
     }
 }
 

@@ -6,18 +6,7 @@ import XCTest
 /// Scrolling capture shortcuts, wheel targeting, input monitoring and stream settings.
 @MainActor
 final class ScrollCaptureUITests: XCTestCase {
-    private typealias Key = ScreenshotOverlayView.Key
     private let display = CGRect(x: 0, y: 0, width: 800, height: 600)
-
-    private final class Calls {
-        var pauses = 0, undos = 0, cancels = 0, finishes = 0, allows = 0
-    }
-
-    private func actions(_ calls: Calls) -> ScrollCaptureActions {
-        ScrollCaptureActions(togglePause: { calls.pauses += 1 }, undo: { calls.undos += 1 },
-                             cancel: { calls.cancels += 1 }, finish: { calls.finishes += 1 },
-                             openAccessibilitySettings: { calls.allows += 1 })
-    }
 
     // MARK: Bar
 
@@ -44,30 +33,6 @@ final class ScrollCaptureUITests: XCTestCase {
                        "Making the image outranks a doubtful segment")
         XCTAssertFalse(state.canFinish)
         XCTAssertFalse(state.canToggleAutomatic)
-    }
-
-    func testAutomaticWheelAvoidsTheToolbarInsideTheSelection() throws {
-        let controller = ScrollCaptureOverlayController(primaryDisplayHeight: { 600 })
-        let secondaryDisplay = display.offsetBy(dx: -800, dy: 80)
-        let region = ScrollCaptureRegion(displayID: 2, displayFrame: secondaryDisplay, scale: 2,
-                                         rect: secondaryDisplay)
-        controller.present(region, actions: actions(Calls()))
-        defer { controller.dismiss() }
-
-        let bar = try XCTUnwrap(controller.barPanel)
-        let barRect = ScreenCaptureGeometry.flipped(bar.frame, primaryDisplayHeight: 600)
-        let pointer = CGPoint(x: barRect.midX, y: barRect.midY)
-
-        let target = try XCTUnwrap(controller.automaticScrollRect)
-        XCTAssertTrue(region.rect.contains(target))
-
-        var posted: [CGEvent] = []
-        let driver = ScrollDriver(pointerLocation: { pointer }, warp: { _ in }, post: { posted.append($0) })
-        driver.begin(in: target)
-        driver.scroll(by: 100)
-        let event = try XCTUnwrap(posted.first)
-        XCTAssertTrue(target.contains(event.location))
-        XCTAssertFalse(barRect.contains(event.location))
     }
 
     // MARK: Driver

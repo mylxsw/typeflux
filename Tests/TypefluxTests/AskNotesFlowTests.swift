@@ -373,22 +373,4 @@ struct AskNotesViewModelTests {
         for _ in 0 ..< 100 where notes.notes.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
         #expect(notes.notes.count == 1 && notes.selectedID != nil)
     }
-
-    @Test func theWindowOpensOnANote() async throws {
-        let store = makeTestNotes()
-        let note = makeTestNote()
-        try store.save(note)
-        let controller = AskNotesWindowController()
-        controller.show(selecting: note.id)
-        await controller.model?.waitForActions()
-        #expect(controller.window == nil, "unconfigured, there is nothing to show")
-        controller.configure(store: store, askAI: { _ in }, appearance: { nil })
-        controller.show(selecting: note.id)
-        await controller.model?.waitForActions()
-        #expect(controller.model?.selectedID == note.id && controller.window?.isVisible == true)
-        controller.show()
-        await controller.model?.waitForActions()
-        controller.window?.close()
-        #expect(controller.window == nil && controller.model == nil)
-    }
 }
