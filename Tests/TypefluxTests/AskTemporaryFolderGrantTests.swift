@@ -2,6 +2,7 @@ import Foundation
 import Testing
 @testable import Typeflux
 
+@Suite(.exclusiveUIState)
 @MainActor
 struct AskTemporaryFolderGrantTests {
     @Test func revokingTemporaryGrantLeavesSettingsFolderAvailable() async throws {

@@ -3,6 +3,7 @@ import Testing
 import UniformTypeIdentifiers
 @testable import Typeflux
 
+@Suite(.exclusiveUIState)
 @MainActor
 struct AskDroppedAttachmentTests {
 
