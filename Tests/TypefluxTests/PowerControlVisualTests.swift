@@ -87,7 +87,7 @@ struct PowerControlVisualTests {
 
     @Test func `the toast shows one at a time and fades away`() async throws {
         try await withSystemMonitorLanguageAsync {
-            func toasts() -> [NSWindow] {
+            @MainActor func toasts() -> [NSWindow] {
                 NSApp.windows.filter { $0.identifier == PowerControlToast.identifier && $0.isVisible }
             }
             PowerControlToast.show(.init(symbol: "cup.and.saucer.fill", title: L("power.keepAwake.toast.on"),
@@ -96,6 +96,7 @@ struct PowerControlVisualTests {
                                          subtitle: L("power.keepAwake.toast.offDetail")))
             #expect(toasts().count == 1)
             let toast = try #require(toasts().first)
+            defer { toast.orderOut(nil) }
             #expect(toast.ignoresMouseEvents && !toast.canBecomeKey)
             for _ in 0 ..< 100 where !toasts().isEmpty {
                 try await Task.sleep(for: .milliseconds(50))
