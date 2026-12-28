@@ -1,4 +1,8 @@
 [
+  {"table": "Localizable", "key": "screenshot.crop.aspect.square", "languages": ["ja", "ko", "zh-Hant", "zh-Hans"], "reason": "Numeric aspect ratio."},
+  {"table": "Localizable", "key": "screenshot.crop.aspect.fourThree", "languages": ["ja", "ko", "zh-Hant", "zh-Hans"], "reason": "Numeric aspect ratio."},
+  {"table": "Localizable", "key": "screenshot.crop.aspect.sixteenNine", "languages": ["ja", "ko", "zh-Hant", "zh-Hans"], "reason": "Numeric aspect ratio."},
+  {"table": "Localizable", "key": "window.gap.value", "languages": ["ja", "ko", "zh-Hant", "zh-Hans"], "reason": "Numeric placeholder and standard abbreviation for points."},
   {"table": "Localizable", "key": "language.option.english", "languages": ["ja", "ko", "zh-Hant", "zh-Hans"], "reason": "Language picker shows each language in its own name."},
   {"table": "Localizable", "key": "language.option.simplifiedChinese", "languages": ["ja", "ko", "zh-Hant", "zh-Hans"], "reason": "Language picker shows each language in its own name."},
   {"table": "Localizable", "key": "language.option.traditionalChinese", "languages": ["ja", "ko", "zh-Hant", "zh-Hans"], "reason": "Language picker shows each language in its own name."},

@@ -524,7 +524,10 @@ final class ScreenshotOverlayTests: XCTestCase {
     }
 
     func testControllerRebuildsChangedDisplaysAndEvictsDisconnectedPanels() {
-        let controller = ScreenshotOverlayController(primaryDisplayHeight: { 100 }, pointerLocation: { .zero })
+        var connectedDisplays: Set<CGDirectDisplayID> = [1, 2]
+        let controller = ScreenshotOverlayController(primaryDisplayHeight: { 100 }, pointerLocation: { .zero },
+                                                     connectedDisplayIDs: { connectedDisplays })
+        defer { controller.dismiss() }
         controller.present(snapshot()) { _ in }
         let original = controller.panels
         let resized = ScreenSnapshot(displays: [Self.display(id: 1, frame: CGRect(x: 0, y: 0, width: 100, height: 100), scale: 1)], windows: [])
@@ -534,8 +537,13 @@ final class ScreenshotOverlayTests: XCTestCase {
         XCTAssertFalse(original[0].isVisible)
         XCTAssertFalse(original[1].isVisible)
         controller.present(snapshot()) { _ in }
+        XCTAssertTrue(controller.panels[1] === original[1], "A partial capture retains connected displays in the pool")
+
+        connectedDisplays = [1]
+        controller.present(resized) { _ in }
+        connectedDisplays.insert(2)
+        controller.present(snapshot()) { _ in }
         XCTAssertFalse(controller.panels[1] === original[1], "A disconnected display must not stay in the pool")
-        controller.dismiss()
     }
 
     func testControllerShowsOnePanelPerDisplayAndConvertsRegions() throws {

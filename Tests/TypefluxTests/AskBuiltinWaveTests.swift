@@ -153,7 +153,10 @@ final class AskBuiltinWaveTests: XCTestCase {
         let result = try await task.value
         XCTAssertEqual(host.active, 0)
         XCTAssertEqual(result.run?.status, "cancelled")
-        XCTAssertEqual(result.run?.budget?.events?.filter { $0.kind == "web_search" && $0.state == "settled" }.count, 3)
+        let webEvents = try XCTUnwrap(result.run?.budget?.events?.filter { $0.kind == "web_search" })
+        XCTAssertEqual(Set(webEvents.map(\.callId)), Set(["0", "1", "2"]))
+        XCTAssertEqual(webEvents.map(\.state), Array(repeating: "settled", count: 3))
+        XCTAssertEqual(result.run?.budget?.actual.webRequests, 3)
         XCTAssertFalse(result.messages.contains { $0.text.hasPrefix("result-") })
     }
     func testPurgeDuringWavePreservesLatestMemoryAndOrderedResults() async throws {
