@@ -76,7 +76,6 @@ struct HelpGuideModelTests {
                     try await SettingsBehaviorTestSupport.wait {
                         SettingsBehaviorTestSupport.contains(L("help.action.chat.step2.title"), in: host)
                     }
-                    try SettingsBehaviorTestSupport.snapshot(host, name: "help-chat-\(dark ? "dark" : "light")")
                 }
             }
         }

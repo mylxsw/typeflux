@@ -154,7 +154,6 @@ struct WindowHotkeyTests {
 
                 try #require(shortcutControl(.leftHalf, in: window)).press()
                 try await waitForLeftShortcut(L("hotkeys.recording"), in: window)
-                try SettingsBehaviorTestSupport.snapshot(host, name: "window-shortcut-recording")
                 try #require(shortcutControl(.leftHalf, in: window)).press()
                 try await waitForLeftShortcut(HotkeyFormat.display(left), in: window)
                 #expect(store.windowHotkeys[.leftHalf] == left)
@@ -167,7 +166,6 @@ struct WindowHotkeyTests {
                 try selectShortcutAction("settings.shortcuts.unset", for: .leftHalf, in: host)
                 try await waitForLeftShortcut(L("settings.shortcuts.none"), in: window)
                 #expect(store.windowHotkeys[.leftHalf] == nil)
-                try SettingsBehaviorTestSupport.snapshot(host, name: "window-shortcuts-after-clearing")
 
                 try #require(shortcutControl(.leftHalf, in: window)).press()
                 try await SettingsBehaviorTestSupport.wait { recorder.isRecording }

@@ -171,7 +171,6 @@ struct SemanticProcessingRetryTests {
             }
             #expect(!DetailUI.contains(L(SemanticProcessingPresentation.reasonKey(reason)), in: host))
             #expect(!DetailUI.contains(L("semantic.details.retry"), in: host))
-            try DetailUI.snapshot(host, name: name)
         }
     }
 

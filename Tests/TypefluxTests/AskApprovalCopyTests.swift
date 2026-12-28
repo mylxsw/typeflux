@@ -370,7 +370,6 @@ struct AskApprovalCopyTests {
                     let host = NSHostingView(rootView: view)
                     host.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
                     host.frame.size = host.fittingSize
-                    try SettingsBehaviorTestSupport.snapshot(host, name: name)
                 }
             }
         }

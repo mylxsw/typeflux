@@ -44,7 +44,6 @@ struct ModelSettingsControlsTests {
                                 #expect(back.frame.maxY < firstTab.frame.minY)
                                 #expect(bounds.contains(back.frame))
                             }
-                            try UI.snapshot(host, name: "models-title-\(tab.rawValue)-\(detail)-\(language.rawValue)-\(Int(width))")
                         }
                     }
                 }
@@ -82,7 +81,6 @@ struct ModelSettingsControlsTests {
                 try await UI.wait { store.askAuxiliaryModelReference == profile.reference }
                 #expect(abs(popup.bounds.width - 240) < 1)
                 #expect(!store.askAutomaticTitles)
-                try UI.snapshot(host, name: "models-helper-\(language.rawValue)")
             }
             try await UI.withWindow(AskTitleSettingsView(settings: store)) { _, host in
                 #expect(UI.contains(L("ask.title.enabled"), in: host))
@@ -359,7 +357,6 @@ struct ModelSettingsControlsTests {
                 let button = try UI.button(L("ask.models.test"), in: host)
                 #expect(name.frame.maxX < button.frame.minX)
                 #expect((button.frame.minY...button.frame.maxY).contains(name.frame.midY))
-                try UI.snapshot(host, name: "cloud-speech-account")
             }
         }
     }

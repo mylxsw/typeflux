@@ -44,12 +44,10 @@ struct AppearanceSettingsTests {
                         $0.text == L("settings.launchAtLogin.title")
                     })
                     #expect(launchLabel.frame.minX - general.frame.minX < SettingsPaneMetrics.listWidth)
-                    try UI.snapshot(host, name: "settings-tabs-general-\(Int(width))")
                     try appearance.press()
                     try await UI.wait { UI.contains(L("settings.interfaceStyle.title"), in: host) }
                     #expect(!UI.contains(L("settings.launchAtLogin.title"), in: host))
                     #expect(UI.contains(L("ask.settings.windowMode.title"), in: host))
-                    try UI.snapshot(host, name: "settings-tabs-appearance-\(Int(width))")
                     try UI.button(AppSettingsPane.general.title, in: host).press()
                     try await UI.wait { UI.contains(L("settings.launchAtLogin.title"), in: host) }
                 }
@@ -123,7 +121,6 @@ struct AppearanceSettingsTests {
                 #expect(SettingsStore(defaults: settings.defaults).appIconStyle == .violetInfinity)
                 #expect(AppIconController.apply(.violetInfinity))
                 #expect(NSApp.applicationIconImage != nil)
-                try UI.snapshot(host, name: "appearance-violet-infinity")
                 try UI.button(AppIconStyle.glassFrosted.displayName, in: host).press()
                 #expect(settings.appIconStyle == .glassFrosted)
             }

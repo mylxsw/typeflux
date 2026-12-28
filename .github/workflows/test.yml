@@ -52,6 +52,10 @@ jobs:
         if: matrix.group == 'unit'
         run: git fetch --no-tags --depth=1 origin refs/tags/v0.4.0
 
+      - name: Install Xcode project parser
+        if: matrix.group == 'unit'
+        run: /usr/bin/gem install --user-install --no-document xcodeproj --version 1.27.0
+
       - name: Test development scripts
         if: matrix.group == 'unit'
         run: make test-scripts

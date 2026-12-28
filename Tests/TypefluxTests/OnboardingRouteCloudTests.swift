@@ -597,10 +597,6 @@ extension OnboardingRouteCloudTests {
                                 try await Task.sleep(for: .milliseconds(500))
                                 let sheet = try #require(window.attachedSheet)
                                 sheet.displayIfNeeded()
-                                try TestUI.snapshotNativeWindow(
-                                    window, overlays: [sheet],
-                                    name: "route-skip-\(language.rawValue)-\(dark ? "dark" : "light")"
-                                )
                             }
                         }
                     }
@@ -705,10 +701,6 @@ extension OnboardingRouteCloudTests {
         try await withNativeWindow(session, dark: dark) { _, host in
             try await prepare?(host)
             #expect(TestUI.contains(session.currentStep == .route ? "Typeflux Cloud" : modelTitle, in: host))
-            try TestUI.snapshot(
-                #require(host.superview),
-                name: "\(name)-\(AppLocalization.shared.language.rawValue)-\(dark ? "dark" : "light")"
-            )
         }
     }
 

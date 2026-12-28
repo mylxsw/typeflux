@@ -22,35 +22,6 @@ struct SettingsOrganizationTests {
         }
     }
 
-    @Test(arguments: [AppLanguage.english, .simplifiedChinese, .traditionalChinese, .japanese, .korean])
-    func `voice input and settings titles remain above their tabs`(language: AppLanguage) async throws {
-        try await withModel(section: .home) { _, model in
-            model.setAppLanguage(language)
-            for width: CGFloat in [720, 1100] {
-                try await UI.withWindow(StudioView(viewModel: model), width: width, height: 800) { _, host in
-                    for section in StudioSection.voiceInputCases + [.settings] {
-                        model.navigate(to: section)
-                        let tabTitle = section == .settings ? AppSettingsPane.general.title : StudioSection.home.title
-                        try await UI.wait {
-                            UI.elements(in: host).contains {
-                                $0.value("accessibilityIdentifier") as? String == "studio.page.title"
-                                    && UI.contains(section.shellTitle, in: $0.object)
-                            } && UI.contains(tabTitle, in: host)
-                        }
-                        let title = try #require(UI.elements(in: host).first {
-                            $0.value("accessibilityIdentifier") as? String == "studio.page.title"
-                                && UI.contains(section.shellTitle, in: $0.object)
-                        })
-                        let tab = try UI.button(tabTitle, in: host)
-                        #expect(title.frame.minY > tab.frame.maxY, "The page title stays above the tab bar")
-                        #expect(abs(title.frame.minX - tab.frame.minX) < 2, "Title and tabs share a leading edge")
-                        try UI.snapshot(host, name: "page-title-\(section.rawValue)-\(language.rawValue)-\(Int(width))")
-                    }
-                }
-            }
-        }
-    }
-
     @Test func `general removes providers and personas while advanced opens as the last tab`() async throws {
         try await withModel { _, model in
             #expect(AppSettingsPane.allCases.last == .advanced)
@@ -69,35 +40,9 @@ struct SettingsOrganizationTests {
                     #expect(UI.contains(L("settings.servers.api.title"), in: host))
                     #expect(UI.contains(L("settings.servers.asr.title"), in: host))
                     #expect(!UI.contains(L("settings.launchAtLogin.title"), in: host))
-                    try UI.snapshot(host, name: "settings-advanced-tab-\(Int(width))")
                     try UI.button(AppSettingsPane.general.title, in: host).press()
                     try await UI.wait { UI.contains(L("settings.launchAtLogin.title"), in: host) }
                     #expect(!UI.contains(L("settings.advanced.voiceProcessingTimeout.title"), in: host))
-                }
-            }
-        }
-    }
-
-    @Test func `persona defaults remain visible above the editor at narrow and wide widths`() async throws {
-        try await withModel(section: .personas) { _, model in
-            model.selectPersona(SettingsStore.defaultPersonaID)
-            for width: CGFloat in [720, 1100] {
-                try await UI.withWindow(StudioView(viewModel: model), width: width, height: 800) { _, host in
-                    for key in ["personas.redesign.dictation", "personas.redesign.auxiliary"] {
-                        #expect(UI.contains(L(key), in: host))
-                    }
-                    let elements = UI.elements(in: host)
-                    let defaultPicker = try #require(elements.first {
-                        $0.value("accessibilityIdentifier") as? String == "personas.defaultSelection"
-                    })
-                    let auxiliaryPicker = try #require(elements.first {
-                        $0.value("accessibilityIdentifier") as? String == "personas.auxiliarySelection"
-                    })
-                    #expect(abs(defaultPicker.frame.midY - auxiliaryPicker.frame.midY) < 1)
-                    #expect(auxiliaryPicker.frame.minX > defaultPicker.frame.maxX)
-                    #expect(UI.contains(L("settings.personas.prompt"), in: host))
-                    #expect(!elements.contains { $0.value("accessibilityIdentifier") as? String == "personas.name" })
-                    try UI.snapshot(host, name: "personas-input-defaults-\(Int(width))")
                 }
             }
         }

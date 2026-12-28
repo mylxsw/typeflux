@@ -281,7 +281,7 @@ struct OnboardingShortcutsTests {
                             $0.accessibilityIdentifier() == "onboarding.shortcuts.activation"
                         })
                         let menu = try #require(button.menu)
-                        let name = "shortcuts-menu-\(language.rawValue)-\(dark ? "dark" : "light")"
+
                         let previousWindows = Set(NSApp.windows.filter(\.isVisible).map(\.windowNumber))
                         var captureError: Error?
                         var captured = false
@@ -289,7 +289,7 @@ struct OnboardingShortcutsTests {
                             MainActor.assumeIsolated {
                                 defer { button.menu?.cancelTracking() }
                                 do {
-                                    try UI.snapshotMenuWindows(host, excluding: previousWindows, name: name)
+                                    try UI.requireVisibleMenu(in: host, excluding: previousWindows)
                                     captured = true
                                 } catch { captureError = error }
                             }
@@ -363,10 +363,6 @@ struct OnboardingShortcutsTests {
                             }
                             try await Task.sleep(for: .milliseconds(200))
                             #expect(UI.contains(OnboardingShortcutsModel.text("title"), in: host))
-                            try UI.snapshot(
-                                host,
-                                name: "shortcuts-\(state)-\(language.rawValue)-\(dark ? "dark" : "light")"
-                            )
                             model.stopRecording()
                         }
                     }

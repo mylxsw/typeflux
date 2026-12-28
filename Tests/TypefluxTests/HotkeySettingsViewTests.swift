@@ -154,8 +154,6 @@ struct HotkeySettingsViewTests {
                     #expect(!SettingsBehaviorTestSupport.elements(in: window).contains {
                         ($0.value("accessibilityIdentifier") as? String ?? "").hasPrefix("hotkeys.binding.")
                     })
-                    try SettingsBehaviorTestSupport.snapshot(try #require(window.contentView),
-                                                             name: "settings-general-\(Int(width))")
                     try element("studio.settings.tab.hotkeys").press()
                     try await SettingsBehaviorTestSupport.wait {
                         SettingsBehaviorTestSupport.contains(BuiltInHotkey.activation.title, in: window)

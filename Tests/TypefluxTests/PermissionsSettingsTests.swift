@@ -245,7 +245,6 @@ struct PermissionsSettingsTests {
                     for permission in SettingsPermission.allCases {
                         #expect(UI.contains(permission.title, in: host))
                     }
-                    try UI.snapshot(host, name: "permissions-navigation-\(Int(width))")
                     try UI.button(AppSettingsPane.general.title, in: host).press()
                     try await UI.wait { UI.contains(L("settings.launchAtLogin.title"), in: host) }
                     #expect(!UI.contains(L("settings.permissionStatus.title"), in: host))
@@ -287,10 +286,6 @@ struct PermissionsSettingsTests {
                                 #expect(button.frame.width > 30 && button.frame.minX >= bounds.minX - 1)
                                 #expect(button.frame.maxX <= bounds.maxX + 1)
                             }
-                            try UI.snapshot(
-                                host,
-                                name: "permissions-\(language.rawValue)-\(dark ? "dark" : "light")-\(Int(width))"
-                            )
                         }
                     }
                 }
@@ -333,7 +328,6 @@ struct PermissionsSettingsTests {
                     L("settings.permissions.requestFailed", SettingsPermission.calendar.title),
                     in: host
                 ) }
-                try UI.snapshot(host, name: "permissions-error")
             }
         }
     }

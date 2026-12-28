@@ -50,7 +50,6 @@ struct SettingsSidebarChromeTests {
                         let previousSettings = settingsOpened
                         try UI.button(L("sidebar.settingsAccessibility"), in: host).press()
                         #expect(settingsOpened == previousSettings + 1)
-                        try UI.snapshot(host, name: "chat-sign-in-\(style.rawValue)-\(Int(width))-\(compact)-\(appearance.rawValue)")
                     }
                 }
             }
@@ -198,7 +197,6 @@ struct SettingsSidebarChromeTests {
                 #expect(settingsButton.frame.maxY <= launcher.frame.minY)
                 try settingsButton.press()
                 #expect(selected == .settings)
-                try UI.snapshot(navigationHost, name: "settings-navigation-\(style.rawValue)-\(Int(width))")
                 if width < 1040 {
                     try UI.button(L("ask.sidebar.toggle"), in: host).press()
                     try await UI.wait { (window.childWindows ?? []).isEmpty }
