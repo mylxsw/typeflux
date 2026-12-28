@@ -3,9 +3,7 @@ import SwiftUI
 import Testing
 @testable import Typeflux
 
-/// Renders the production feedback window while editing (text, a file, a refused file and a
-/// submit error) and after submitting, in light and dark. Set `TYPEFLUX_FEEDBACK_SNAPSHOTS=<dir>`
-/// to keep the PNGs for visual review against `docs/design/feedback-window.html`.
+/// Feedback attachment validation and submission states.
 @Suite("Feedback window rendering", .serialized, .exclusiveUIState)
 @MainActor
 struct FeedbackWindowRenderTests {

@@ -3,9 +3,7 @@ import SwiftUI
 import Testing
 @testable import Typeflux
 
-/// Hosts the shared components and the component gallery in real windows: every view body
-/// renders in light and dark, native menus drive their bindings, and the gallery window opens
-/// and closes cleanly. Set `TYPEFLUX_COMPONENT_SNAPSHOTS=<dir>` to keep PNGs of each page.
+/// Native component interactions and gallery window lifecycle.
 @Suite("Shared component rendering", .serialized, .exclusiveUIState)
 @MainActor
 struct TFComponentRenderTests {

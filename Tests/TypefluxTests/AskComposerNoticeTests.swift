@@ -111,9 +111,7 @@ struct AskComposerNoticeTests {
 struct AskLauncherNoticeLayoutTests {
 }
 
-/// Renders the composer's notices: a failed run and a model switch in the
-/// transcript, a notice row and a confirmation in the card. The PNGs land in
-/// TYPEFLUX_ASK_SNAPSHOTS when it is set, otherwise in a temporary directory.
+/// Composer notices and their actions.
 @Suite("Ask notice snapshots", .serialized, .exclusiveUIState)
 @MainActor
 struct AskNoticeVisualTests {

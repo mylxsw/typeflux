@@ -252,9 +252,8 @@ struct OnboardingShortcutsTests {
         }
     }
 
-    @Test func `native menu capture includes its popup`() async throws {
+    @Test func `native shortcut menu opens its popup`() async throws {
         guard ProcessInfo.processInfo.environment["TYPEFLUX_NATIVE_MENU_CAPTURE"] == "1" else { return }
-        guard let directory = ProcessInfo.processInfo.environment["TYPEFLUX_GUL303_SNAPSHOTS"] else { return }
         try await UI.withFixture { settings in
             let session = OnboardingViewModel(settingsStore: settings, onComplete: {})
             session.currentStep = .shortcuts

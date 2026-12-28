@@ -232,7 +232,7 @@ struct AskPluginViewTests {
 
 }
 
-/// Opt-in renders of the launcher in keyword mode (set TYPEFLUX_ASK_SNAPSHOTS).
+/// Launcher behavior in keyword mode.
 @Suite("Ask plugin snapshots", .serialized, .exclusiveUIState)
 @MainActor
 struct AskPluginVisualTests {

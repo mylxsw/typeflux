@@ -4,8 +4,7 @@ import Testing
 import WebKit
 @testable import Typeflux
 
-/// Renders the embedded browser panel and the window that hosts it.
-/// Set `TYPEFLUX_BROWSER_SNAPSHOTS=<dir>` to keep the PNGs.
+/// Native browser panel actions and content.
 @Suite("Ask embedded browser rendering", .serialized, .exclusiveUIState)
 @MainActor
 struct AskBrowserPanelRenderTests {

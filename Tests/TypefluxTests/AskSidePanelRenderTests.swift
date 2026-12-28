@@ -3,8 +3,7 @@ import SwiftUI
 import Testing
 @testable import Typeflux
 
-/// Renders the side panel's Files tab and each kind of file tab.
-/// Set `TYPEFLUX_BROWSER_SNAPSHOTS=<dir>` to keep the PNGs.
+/// Side panel file groups, previews, and actions.
 @Suite("Ask side panel rendering", .serialized, .exclusiveUIState)
 @MainActor
 struct AskSidePanelRenderTests {

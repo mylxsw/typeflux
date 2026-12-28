@@ -4,9 +4,7 @@ import SwiftUI
 import Testing
 @testable import Typeflux
 
-/// Opens the real notes window with sample notes and, when TYPEFLUX_NOTEBOOK_SNAPSHOTS
-/// names a folder, captures it with `screencapture` so the glass backdrop is included
-/// (`docs/design/notebook-redesign/`). Without the variable it only checks the window builds.
+/// Tests note and result windows using sample content.
 @Suite("Notebook window visuals", .serialized, .exclusiveUIState)
 @MainActor
 struct AskNotebookVisualTests {
