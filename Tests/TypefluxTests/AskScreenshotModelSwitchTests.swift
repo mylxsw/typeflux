@@ -2,6 +2,7 @@ import AppKit
 import Testing
 @testable import Typeflux
 
+@Suite(.exclusiveUIState)
 @MainActor
 struct AskScreenshotModelSwitchTests {
     @Test func switchingModelsPreservesTheQuestionAndSendsBothImages() async throws {

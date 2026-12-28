@@ -1,6 +1,7 @@
 import Testing
 @testable import Typeflux
 
+@Suite(.exclusiveUIState)
 @MainActor
 struct AskConversationWindowServicesTests {
     @Test func restoresSavedInputWithoutOverwritingNewerEdits() async throws {
