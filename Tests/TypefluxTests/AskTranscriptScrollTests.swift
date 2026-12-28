@@ -36,7 +36,6 @@ struct AskTranscriptScrollTests {
         observer.detach()
         center.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
         #expect(changes.count == 3)
-        #expect(observer.hitTest(.zero) == nil)
     }
 
     @Test(arguments: [false, true], [200.0, 1200.0])

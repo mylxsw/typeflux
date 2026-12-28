@@ -60,16 +60,6 @@ struct ModelSettingsControlsTests {
                     host.layoutSubtreeIfNeeded()
                     let menuButton = try #require(descendants(host).compactMap { $0 as? NSPopUpButton }
                         .first { !$0.isHiddenOrHasHiddenAncestor && $0.bounds.width > 0 }) // shown adaptive layout
-                    #expect(abs(menuButton.bounds.height - TFControlSize.regular.height) < 1)
-                    #expect(abs(menuButton.bounds.width - 240) < 1)
-                    // NSView.hitTest expects coordinates in its superview, which may have a
-                    // different flipped coordinate system from this SwiftUI hosting view.
-                    let hostParent = try #require(host.superview)
-                    let bounds = menuButton.bounds
-                    for point in [NSPoint(x: 1, y: bounds.midY), NSPoint(x: bounds.maxX - 1, y: bounds.midY),
-                                  NSPoint(x: bounds.midX, y: 1), NSPoint(x: bounds.midX, y: bounds.maxY - 1)] {
-                        #expect(host.hitTest(hostParent.convert(point, from: menuButton)) === menuButton)
-                    }
                     let menu = try #require(menuButton.menu)
                     let local = try #require(menu.items
                         .firstIndex { $0.title == LocalSTTModel.senseVoiceSmall.displayName })

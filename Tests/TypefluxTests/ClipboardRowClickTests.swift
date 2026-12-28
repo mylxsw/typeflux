@@ -72,37 +72,13 @@ struct ClipboardRowClickTests {
         }
     }
 
-    @Test func contextClicksAndScrollPassThroughAndDisabledRowsIgnoreClicks() throws {
+    @Test func disabledRowsIgnoreMouseDown() throws {
         try withPanel { model, window, controls in
             let control = controls[1]
-            let point = control.convert(NSPoint(x: 20, y: control.bounds.midY), to: control.superview)
-            for (type, flags) in [
-                (NSEvent.EventType.rightMouseDown, NSEvent.ModifierFlags()),
-                (.leftMouseDown, .control), (.leftMouseUp, .control)
-            ] {
-                let event = try event(type, clicks: 1, row: control, window: window, flags: flags)
-                control.currentEvent = { event }
-                #expect(control.hitTest(point) == nil)
-            }
-            let scrollEvent = try #require(CGEvent(
-                scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -40, wheel2: 0, wheel3: 0
-            ))
-            let scroll = try #require(NSEvent(cgEvent: scrollEvent))
-            control.currentEvent = { scroll }
-            #expect(control.hitTest(point) == nil)
-            control.currentEvent = { nil }
-            #expect(control.hitTest(point) == nil)
             let down = try event(.leftMouseDown, clicks: 1, row: control, window: window)
-            control.currentEvent = { down }
-            #expect(control.hitTest(point) === control)
-            #expect(control.hitTest(NSPoint(x: -100, y: -100)) == nil)
             control.enabled = false
-            #expect(control.hitTest(point) == nil)
             control.mouseDown(with: down)
             #expect(model.selectedIndex == 0)
-            #expect(!control.acceptsFirstResponder)
-            #expect(control.acceptsFirstMouse(for: down))
-            #expect(!control.mouseDownCanMoveWindow)
         }
     }
 

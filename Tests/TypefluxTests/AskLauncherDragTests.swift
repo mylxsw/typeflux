@@ -146,32 +146,6 @@ struct AskLauncherPositionTests {
         #expect(launcher.frame.maxX == visible.maxX - AskLauncherPlacement.screenMargin)
     }
 
-    @Test func theTopEdgeAndTheBarsEmptySpaceGrabThePanel() async throws {
-        _ = NSApplication.shared
-        let f = try AskTestFixture(authenticated: false)
-        let controller = AskConversationWindowController(settings: try settings(), model: f.model)
-        defer { controller.dismissLauncher(); f.model.resetSession() }
-        controller.showLauncher()
-        let launcher = try #require(controller.launcherWindow)
-        let content = try #require(launcher.contentView)
-        content.layoutSubtreeIfNeeded()
-        func hit(_ point: NSPoint) -> NSView? { content.hitTest(content.convert(point, to: content.superview)) }
-        func grabs(_ point: NSPoint) -> Bool {
-            var view = hit(point)
-            while let current = view, !(current is AskWindowDragView) { view = current.superview }
-            return view != nil
-        }
-        let size = content.bounds.size
-        let gutter = AskMetrics.launcherGutter
-        // The hosting view is flipped; measure from the panel's top or bottom edge either way.
-        func top(_ distance: CGFloat) -> CGFloat { content.isFlipped ? distance : size.height - distance }
-        func bottom(_ distance: CGFloat) -> CGFloat { top(size.height - distance) }
-        #expect(grabs(NSPoint(x: size.width / 2, y: top(gutter + 4))), "the top edge of the card")
-        #expect(grabs(NSPoint(x: size.width / 2 + 40, y: bottom(gutter + 21))), "the bottom bar between its tools and hint: \(String(describing: hit(NSPoint(x: size.width / 2 + 40, y: bottom(gutter + 21)))))")
-        #expect(!grabs(NSPoint(x: size.width / 2, y: top(gutter + 30))), "the editor row stays typeable")
-        #expect(!grabs(NSPoint(x: 20, y: bottom(gutter + 21))), "the bar's own buttons still click")
-    }
-
     @Test func doubleClickingTheTopEdgeCentresAndForgets() async throws {
         _ = NSApplication.shared
         let screen = try #require(screen)

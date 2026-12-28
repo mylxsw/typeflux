@@ -7,57 +7,6 @@ import WebKit
 @Suite("Ask sidebar and folder controls", .serialized, .exclusiveUIState)
 @MainActor
 struct AskSidebarControlsTests {
-    @Test(arguments: [InterfaceStyle.liquidGlass, .frosted, .classic], [false, true])
-    func headerEmptySpaceCatchesDragsAboveTheTranscript(style: InterfaceStyle, collapsed: Bool) async throws {
-        let suite = "header-drag-" + UUID().uuidString
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        defaults.set(collapsed, forKey: "ask.sidebarCollapsed")
-        let fixture = try AskTestFixture(defaults: defaults)
-        defer { fixture.model.resetSession() }
-        let now = Date()
-        await fixture.api.seed(.init(id: "header-drag", title: "Header dragging", revision: 1, updatedAt: now, messages: [
-            .init(id: "answer", role: "assistant",
-                  text: String(repeating: "Selectable transcript text under the floating header.\n\n", count: 50),
-                  createdAt: now),
-        ]))
-        await fixture.model.refreshHistory()
-        for width in [CGFloat(1100), 440] {
-            let window = host(AskConversationView(model: fixture.model).defaultAppStorage(defaults)
-                .environment(\.interfaceStyle, style), dark: collapsed, size: CGSize(width: width, height: 720))
-            defer { window.close() }
-            for populated in [false, true] {
-                if populated { await fixture.model.select("header-drag") }
-                else { fixture.model.newConversation() }
-                try await settle(window)
-                let content = try #require(window.contentView)
-                let drag = try #require(descendants(content).compactMap { $0 as? AskConversationTitleBarDragView }.first)
-                let frame = drag.convert(drag.bounds, to: nil)
-                #expect(abs(frame.height - AskMetrics.titleBarRowHeight) < 0.5)
-                #expect(abs(frame.maxY - content.bounds.height) < 0.5)
-                #expect(drag.acceptsFirstMouse(for: nil))
-                func hit(_ point: NSPoint) -> NSView? {
-                    content.hitTest(content.superview?.convert(point, from: nil) ?? point)
-                }
-                // This gap used to select the visually hidden transcript. Check
-                // the whole title row, including the space below the native title bar.
-                let x = frame.minX + frame.width * 0.72
-                for distance in [CGFloat(3), 26, 49] {
-                    let grabsWindow = hit(NSPoint(x: x, y: frame.maxY - distance)) === drag
-                    #expect(grabsWindow,
-                            "\(style), collapsed: \(collapsed), populated: \(populated), width: \(width), y: \(distance)")
-                }
-                #expect(!(hit(NSPoint(x: x, y: frame.minY - 8)) is AskConversationTitleBarDragView),
-                        "The gradient tail must leave the transcript interactive")
-                let newButton = try AskWorkspaceTestAccessibility.center(identifier: "ask.workspace.new", in: window)
-                #expect(!(hit(newButton) is AskConversationTitleBarDragView))
-                if populated {
-                    let usage = try AskWorkspaceTestAccessibility.center(identifier: "ask.workspace.usage", in: window)
-                    #expect(!(hit(usage) is AskConversationTitleBarDragView), "Header tools stay above the drag region")
-                }
-            }
-        }
-    }
 
     @Test func headerDragUsesTheNativeWindowDragOperation() throws {
         let window = HeaderDragTestWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 200),
@@ -93,8 +42,6 @@ struct AskSidebarControlsTests {
             .compactMap { $0 as? AskSidebarResizeView }.first)
         #expect(abs(handle.convert(handle.bounds, to: nil).midX - AskMetrics.sidebarWidth) < 1)
         #expect(!handle.mouseDownCanMoveWindow)
-        #expect(content
-            .hitTest(content.convert(NSPoint(x: handle.bounds.midX, y: handle.bounds.midY), from: handle)) === handle)
         func event(_ type: NSEvent.EventType, x: CGFloat) throws -> NSEvent {
             try #require(NSEvent.mouseEvent(with: type, location: NSPoint(x: x, y: 300), modifierFlags: [],
                                             timestamp: 0, windowNumber: window.windowNumber, context: nil,

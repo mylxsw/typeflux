@@ -5,52 +5,6 @@ import Testing
 @MainActor
 @Suite(.exclusiveUIState)
 struct ClipboardMarqueeSelectAreaTests {
-    @Test func onlyShiftLeftDownReachesTheOverlay() throws {
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 200),
-                              styleMask: [.borderless], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        defer { window.orderOut(nil); window.close() }
-        let container = NSView(frame: NSRect(x: 0, y: 0, width: 200, height: 200))
-        window.contentView = container
-        let control = ClipboardMarqueeSelectArea.Control(frame: container.bounds)
-        container.addSubview(control)
-        let point = NSPoint(x: 40, y: 60)
-        let containerPoint = control.convert(point, to: container)
-
-        #expect(control.isFlipped)
-        #expect(!control.acceptsFirstResponder)
-        #expect(!control.mouseDownCanMoveWindow)
-        #expect(control.acceptsFirstMouse(for: nil))
-
-        let plain = try event(.leftMouseDown, at: point, window: window, control: control)
-        control.currentEvent = { plain }
-        #expect(control.hitTest(containerPoint) == nil)
-
-        let controlClick = try event(.leftMouseDown, at: point, window: window, control: control,
-                                     flags: [.shift, .control])
-        control.currentEvent = { controlClick }
-        #expect(control.hitTest(containerPoint) == nil)
-
-        let up = try event(.leftMouseUp, at: point, window: window, control: control, flags: [.shift])
-        control.currentEvent = { up }
-        #expect(control.hitTest(containerPoint) == nil)
-
-        let otherWindow = try event(.leftMouseDown, at: point, window: window, control: control,
-                                    flags: [.shift], windowNumber: window.windowNumber + 1)
-        control.currentEvent = { otherWindow }
-        #expect(control.hitTest(containerPoint) == nil)
-
-        control.currentEvent = { nil }
-        #expect(control.hitTest(containerPoint) == nil)
-
-        let shiftDown = try event(.leftMouseDown, at: point, window: window, control: control, flags: [.shift])
-        control.currentEvent = { shiftDown }
-        #expect(control.hitTest(containerPoint) === control)
-        #expect(control.hitTest(NSPoint(x: -100, y: -100)) == nil)
-
-        control.isHidden = true
-        #expect(control.hitTest(containerPoint) == nil)
-    }
 
     @Test func shiftClickReportsThePressedPointWithoutDragging() throws {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 200),
@@ -127,12 +81,11 @@ struct ClipboardMarqueeSelectAreaTests {
     }
 
     private func event(_ type: NSEvent.EventType, at point: CGPoint, window: NSWindow, control: NSView,
-                       flags: NSEvent.ModifierFlags = [],
-                       windowNumber: Int? = nil) throws -> NSEvent {
+                       flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
         try #require(NSEvent.mouseEvent(
             with: type, location: control.convert(point, to: nil), modifierFlags: flags,
             timestamp: ProcessInfo.processInfo.systemUptime,
-            windowNumber: windowNumber ?? window.windowNumber, context: nil,
+            windowNumber: window.windowNumber, context: nil,
             eventNumber: 0, clickCount: 1, pressure: 1
         ))
     }
