@@ -169,10 +169,6 @@ struct AskSidePanelRenderTests {
         let view = AskFilesTabView(panel: panel, context: context, open: { _ in Issue.record("Unexpected file open") })
             .defaultAppStorage(defaults)
             .background(AskTheme.surface)
-        // An exported hover snapshot needs a WindowServer mouse transition for SwiftUI's onHover.
-        let capturesHover = ProcessInfo.processInfo.environment["TYPEFLUX_BROWSER_SNAPSHOTS"] != nil
-        let previousPointer = capturesHover ? CGEvent(source: nil)?.location : nil
-        defer { if let previousPointer { CGWarpMouseCursorPosition(previousPointer) } }
         try await render(view, name: "files-list-row-actions", size: NSSize(width: 560, height: 220), dark: true) { window in
             let locate = try AskWorkspaceTestAccessibility.center(identifier: "ask.sidePanel.files.locate", in: window)
             func send(_ type: NSEvent.EventType, to point: NSPoint) throws {
@@ -184,20 +180,6 @@ struct AskSidePanelRenderTests {
             try send(.leftMouseDown, to: locate)
             try send(.leftMouseUp, to: locate)
             #expect(located == "m1")
-            if capturesHover, let screen = NSScreen.screens.first {
-                NSApp.activate(ignoringOtherApps: true)
-                window.center()
-                window.orderFrontRegardless()
-                window.acceptsMouseMovedEvents = true
-                for point in [locate, NSPoint(x: 160, y: locate.y - 36)] {
-                    let p = window.convertPoint(toScreen: point)
-                    CGEvent(mouseEventSource: nil, mouseType: .mouseMoved,
-                            mouseCursorPosition: CGPoint(x: p.x, y: screen.frame.maxY - p.y),
-                            mouseButton: .left)?.post(tap: .cghidEventTap)
-                    try await Task.sleep(for: .milliseconds(160))
-                }
-            }
-            window.contentView?.layoutSubtreeIfNeeded()
         }
     }
 

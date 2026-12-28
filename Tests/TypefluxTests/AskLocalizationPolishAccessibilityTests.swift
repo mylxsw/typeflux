@@ -27,7 +27,6 @@ struct AskLocalizationPolishAccessibilityTests {
                 #expect(value(menu, "accessibilityLabel") as? String == L("ask.mode.title") + ": " + mode.title)
                 #expect(!text(tree).contains("Mostly Cloudy"))
                 #expect(!text(tree).contains(mode.symbol))
-                try record(tree, name: "permission-" + mode.rawValue)
             }
         }
     }
@@ -59,7 +58,6 @@ struct AskLocalizationPolishAccessibilityTests {
                     .joined().trimmingCharacters(in: .whitespacesAndNewlines)
                 #expect(!name.isEmpty, "Unnamed native button: \(value(button, "accessibilityIdentifier") ?? "no identifier")")
             }
-            try record(tree, name: "composer")
         }
     }
 
@@ -71,7 +69,6 @@ struct AskLocalizationPolishAccessibilityTests {
             let tree = nodes(window)
             let row = try #require(tree.first { value($0, "accessibilityIdentifier") as? String == "ask.plugin.item" })
             #expect(value(row, "isAccessibilityEnabled") as? Bool == false)
-            try record(tree, name: "invalid-row")
         }
     }
 
@@ -113,15 +110,6 @@ struct AskLocalizationPolishAccessibilityTests {
                 }, "Missing control: \(name)")
                 element.perform(NSSelectorFromString("accessibilityPerformPress"))
             }
-            @MainActor func snapshot(_ name: String) throws {
-                guard let directory = ProcessInfo.processInfo.environment["TYPEFLUX_ASK_SNAPSHOTS"] else { return }
-                let content = try #require(window.contentView)
-                content.layoutSubtreeIfNeeded()
-                let bitmap = try #require(content.bitmapImageRepForCachingDisplay(in: content.bounds))
-                content.cacheDisplay(in: content.bounds, to: bitmap)
-                let png = try #require(bitmap.representation(using: .png, properties: [:]))
-                try png.write(to: URL(fileURLWithPath: directory).appendingPathComponent(name + ".png"))
-            }
             let label = L("ask.readPages.many", urls.count)
             #expect(!text(nodes(window)).contains(label))
             #expect(!text(nodes(window)).contains(L("ask.activity.results")))
@@ -133,14 +121,12 @@ struct AskLocalizationPolishAccessibilityTests {
             let expanded = text(nodes(window))
             for url in urls { #expect(expanded.contains(String(url.absoluteString.dropFirst(8)))) }
             #expect(expanded.contains("Formula 1"))
-            try snapshot("news-expanded")
             try press(containing: "www.bbc.com/sport/formula1")
             #expect(opened == urls[2])
             try press(containing: L("ask.activity.process"))
             try await Task.sleep(for: .milliseconds(100))
             #expect(!text(nodes(window)).contains(label))
             #expect(!text(nodes(window)).contains("Hacker News"))
-            try snapshot("news-collapsed")
         }
     }
 
@@ -199,16 +185,4 @@ struct AskLocalizationPolishAccessibilityTests {
         }.joined(separator: "\n")
     }
 
-    private func record(_ tree: [NSObject], name: String) throws {
-        guard let directory = ProcessInfo.processInfo.environment["TYPEFLUX_ASK_SNAPSHOTS"] else { return }
-        let output = tree.map { node in
-            ["accessibilityRole", "accessibilityIdentifier", "accessibilityLabel", "accessibilityValue", "accessibilityTitle", "isAccessibilityEnabled"]
-                .reduce(into: [String: String]()) { fields, key in
-                    if let field = value(node, key) { fields[key] = String(describing: field) }
-                }
-        }
-        try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
-        try JSONSerialization.data(withJSONObject: output, options: [.prettyPrinted, .sortedKeys])
-            .write(to: URL(fileURLWithPath: directory).appendingPathComponent(name + "-asserted.ax.json"))
-    }
 }
