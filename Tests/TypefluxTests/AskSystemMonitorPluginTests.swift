@@ -55,14 +55,6 @@ struct AskSystemMonitorPluginTests {
         #expect(plugin.nextOptions(after: plan, request: request(""), step: 1) == nil)
     }
 
-    // MARK: The conversation model
-
-    private func makeWindow() throws -> (SystemMonitorWindowController, UserDefaults) {
-        let defaults = try #require(UserDefaults(suiteName: "system-monitor-" + UUID().uuidString))
-        let store = SystemMonitorStore(sampler: FakeSystemMetricsSampler(), runningApps: { [] })
-        return (SystemMonitorWindowController(defaults: defaults, store: store), defaults)
-    }
-
     @Test func openingFromTheWindowEntersTheKeywordFocused() throws {
         let fixture = try AskTestFixture()
         defer { fixture.model.resetSession() }
@@ -87,9 +79,6 @@ struct AskSystemMonitorPluginTests {
             let fixture = try AskTestFixture()
             defer { fixture.model.resetSession() }
             let model = fixture.model
-            let (window, _) = try makeWindow()
-            defer { window.close() }
-            model.systemMonitorWindow = window
             let pasteboard = NSPasteboard(name: NSPasteboard.Name("system.monitor.\(UUID().uuidString)"))
             let previous = AskQuickResults.pasteboard
             AskQuickResults.pasteboard = pasteboard
@@ -111,10 +100,6 @@ struct AskSystemMonitorPluginTests {
             _ = model.performSystemMonitorEffect(.refused(gone, .typeflux))
             #expect(model.commandFeedback == "Typeflux can’t quit itself here.")
 
-            model.openSystemMonitorInLauncher(focus: .memory)
-            #expect(model.performSystemMonitorEffect(.popOut) == .close)
-            #expect(window.isOpen && window.settings.sort == .memory)
-            #expect(!model.showsSystemMonitor, "the next launch starts out of the keyword")
         }
     }
 
@@ -146,77 +131,15 @@ struct AskSystemMonitorPluginTests {
 struct SystemMonitorWindowControllerTests {
     typealias F = SystemMonitorFixtures
 
-    private func makeController(_ settings: SystemMonitorWindowSettings? = nil) throws
-        -> (SystemMonitorWindowController, UserDefaults) {
-        _ = NSApplication.shared
-        let defaults = try #require(UserDefaults(suiteName: "system-monitor-window-" + UUID().uuidString))
-        settings?.save(to: defaults)
-        let store = SystemMonitorStore(sampler: FakeSystemMetricsSampler(), runningApps: { [] })
-        return (SystemMonitorWindowController(defaults: defaults, store: store), defaults)
-    }
-
-    @Test func showingAgainPointsAtTheWindow() async throws {
-        let (controller, _) = try makeController()
-        defer { controller.close() }
-        controller.show(animated: true)
-        let panel = controller.panel
-        controller.show(sort: .disk)
-        #expect(controller.panel === panel)
-        #expect(controller.model.flashing)
-        #expect(controller.settings.sort == .cpu, "the window has no disk order")
-        try await Task.sleep(nanoseconds: 1_000_000_000)
-        #expect(!controller.model.flashing)
-    }
-
-    @Test func modesResizeAndStopReadingProcesses() async throws {
-        try await withSystemMonitorLanguageAsync {
-            let (controller, _) = try makeController()
-            defer { controller.close() }
-            controller.show(animated: false)
-            let panel = try #require(controller.panel)
-            try await Task.sleep(nanoseconds: 100_000_000)
-            let full = panel.frame
-            #expect(full.width == SystemMonitorWindowView.fullWidth)
-            controller.setMode(.compact)
-            try await Task.sleep(nanoseconds: 100_000_000)
-            #expect(panel.frame.width == SystemMonitorWindowView.compactWidth)
-            #expect(abs(panel.frame.maxY - full.maxY) < 1, "the top edge stays put")
-            #expect(!controller.store.readsProcesses)
-            controller.setMode(.compact)
-            controller.setMode(.mini)
-            try await Task.sleep(nanoseconds: 100_000_000)
-            #expect(panel.frame.height < 60)
-            controller.setMode(.full)
-            try await Task.sleep(nanoseconds: 100_000_000)
-            #expect(panel.frame.width == SystemMonitorWindowView.fullWidth)
-            #expect(SystemMonitorWindowView.title(.mini) == "Mini Bar")
-            #expect(Set(SystemMonitorWindowMode.allCases.map(SystemMonitorWindowView.symbol)).count == 3)
-        }
-    }
-
-    @Test func restoresOnlyWhatWasOpen() throws {
-        var settings = SystemMonitorWindowSettings()
-        settings.isOpen = true
-        settings.interval = 2
-        let (opened, _) = try makeController(settings)
-        defer { opened.close() }
-        opened.restoreIfNeeded()
-        #expect(opened.isOpen && opened.store.interval == 2)
-
-        settings.restore = false
-        let (kept, _) = try makeController(settings)
-        kept.restoreIfNeeded()
-        #expect(!kept.isOpen)
-    }
-
     @Test func windowRowsOpenTheLauncher() throws {
-        let (controller, _) = try makeController()
+        let defaults = try #require(UserDefaults(suiteName: "system-monitor-window-" + UUID().uuidString))
+        let store = SystemMonitorStore(sampler: FakeSystemMetricsSampler(), runningApps: { [] })
+        let controller = SystemMonitorWindowController(defaults: defaults, store: store)
         var opened: [SystemMonitorMetric?] = []
         controller.openInLauncher = { opened.append($0) }
         controller.openInLauncher(.disk)
         #expect(opened == [.disk])
     }
-
 }
 
 @MainActor

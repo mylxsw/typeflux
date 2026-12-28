@@ -124,12 +124,6 @@ private actor ClipboardThumbnailDecodeProbe {
         XCTAssertNil(ClipboardThumbnailProvider.prepare([]))
         XCTAssertNil(ClipboardThumbnailProvider.prepare([ClipboardTestSupport.entry(.text, text: "text")]))
     }
-    private func settings() -> SettingsStore {
-        let suite = "ClipboardThumbnailIsolationTests.\(UUID().uuidString)"
-        addTeardownBlock { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
-        return SettingsStore(defaults: UserDefaults(suiteName: suite)!)
-    }
-
     func testRealImageHelperRereadsChangedBytesAndRefusesMalformedInput() async throws {
         let folder = try fixture(); defer { try? FileManager.default.removeItem(at: folder) }
         let file = folder.appendingPathComponent("image.png"), worker = try worker()
@@ -473,10 +467,11 @@ private actor ClipboardThumbnailDecodeProbe {
     func testChangingSelectionKeepsVisibleRowPixels() async throws {
         let panel = ClipboardPanelModel(), entry = ClipboardTestSupport.entry(.image, imagePath: "/private/a.png")
         panel.reset(entries: [entry, ClipboardTestSupport.entry(.text, text: "next")])
-        let controller = ClipboardPanelController(settingsStore: settings(), thumbnailDecoder: { _, _ in throw MediaFailure.unavailable })
-        controller.present(panel); defer { controller.dismiss() }
+        let session = ClipboardThumbnailSession()
+        session.begin(panel)
+        defer { session.end() }
         let raster = result()
-        let access = controller.thumbnails.access(for: entry), image = AskContextImageModel(decode: { _ in raster })
+        let access = session.access(for: entry), image = AskContextImageModel(decode: { _ in raster })
         await image.load("image", access: access)
         panel.select(index: 1)
         XCTAssertTrue(access.allows()); XCTAssertNotNil(image.displayed("image", access: access))

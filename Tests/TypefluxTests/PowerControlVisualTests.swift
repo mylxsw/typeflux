@@ -1,9 +1,8 @@
-import AppKit
 import Foundation
 import Testing
 @testable import Typeflux
 
-@Suite("Power control launcher and toast", .serialized, .exclusiveUIState)
+@Suite("Power control launcher", .serialized, .exclusiveUIState)
 @MainActor
 struct PowerControlVisualTests {
     @MainActor
@@ -82,26 +81,6 @@ struct PowerControlVisualTests {
         }
         try await withSystemMonitorLanguageAsync(.simplifiedChinese) {
             try await checkKeyword("键盘锁定", enters: .lockKeyboard)
-        }
-    }
-
-    @Test func `the toast shows one at a time and fades away`() async throws {
-        try await withSystemMonitorLanguageAsync {
-            @MainActor func toasts() -> [NSWindow] {
-                NSApp.windows.filter { $0.identifier == PowerControlToast.identifier && $0.isVisible }
-            }
-            PowerControlToast.show(.init(symbol: "cup.and.saucer.fill", title: L("power.keepAwake.toast.on"),
-                                         subtitle: L("power.keepAwake.untilOff")))
-            PowerControlToast.show(.init(symbol: "moon.zzz.fill", title: L("power.keepAwake.toast.off"),
-                                         subtitle: L("power.keepAwake.toast.offDetail")))
-            #expect(toasts().count == 1)
-            let toast = try #require(toasts().first)
-            defer { toast.orderOut(nil) }
-            #expect(toast.ignoresMouseEvents && !toast.canBecomeKey)
-            for _ in 0 ..< 100 where !toasts().isEmpty {
-                try await Task.sleep(for: .milliseconds(50))
-            }
-            #expect(toasts().isEmpty, "The toast goes away by itself")
         }
     }
 

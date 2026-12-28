@@ -77,21 +77,17 @@ func translationPanelImage() -> ScreenshotFollowUpImage {
     return .init(image: AskAttachmentFixture.decodeImage(image.tiffRepresentation!)!, scale: 1, isLongImage: false)
 }
 
-@Suite("Translation panel entry points", .exclusiveUIState)
+@Suite("Translation results transferred from the launcher", .exclusiveUIState)
 @MainActor
 struct AskTranslationPanelCoordinatorTests {
 }
 
 extension AskTranslationPanelCoordinatorTests {
-    @Test func `a completed submitted launcher run moves its output without calling providers again`() async {
-        _ = NSApplication.shared
+    @Test func `a completed submitted launcher run moves its output without calling providers again`() async throws {
         let fixture = TranslationPanelFixture()
         defer { fixture.clean() }
-        let controller = AskTranslationPanelController(model: fixture.model)
-        let entry = AskTranslationPanelCoordinator(model: fixture.model, controller: controller,
-                                                   injector: TranslationPanelInjector(),
-                                                   recognizer: TranslationPanelRecognizer())
         let session = AskPluginSession(plugins: [fixture.model.plugin]) { AskTranslatePlugin.keywords }
+        defer { session.deactivate() }
         session.debounce = .zero
         session.enter(AskTranslatePlugin.keywords[0])
         session.update(text: "A submitted launcher sentence.", selection: nil, language: .english, runWhenPlanned: true)
@@ -100,7 +96,7 @@ extension AskTranslationPanelCoordinatorTests {
         }
         let before = fixture.ai.requests.count
         #expect(session.output?.translation?.submitted == true)
-        #expect(entry.moveFromLauncher(session, closeLauncher: {}))
+        fixture.model.importLauncher(try #require(session.currentOutput))
         #expect(fixture.model.output?.original == "A submitted launcher sentence.")
         #expect(fixture.model.pinned && !fixture.model.isDirty && fixture.ai.requests.count == before)
         let deviceCalls = fixture.device.requests.count
@@ -109,7 +105,6 @@ extension AskTranslationPanelCoordinatorTests {
         await fixture.model.waitForTranslation()
         #expect(fixture.device.requests.count == deviceCalls && fixture.ai.requests.count == before + 1)
         #expect(fixture.model.stack.results.count == 2)
-        session.deactivate()
     }
 }
 
@@ -134,25 +129,31 @@ extension AskScreenshotFollowUpTests {
 }
 
 extension AskTranslationPanelCoordinatorTests {
-    @Test func `private preview continues after moving and waits for return before calling AI`() async {
-        _ = NSApplication.shared
+    @Test func `private preview continues after moving and waits for return before calling AI`() async throws {
         let fixture = TranslationPanelFixture()
         defer { fixture.clean() }
         fixture.device.delay = .milliseconds(80)
-        let controller = AskTranslationPanelController(model: fixture.model)
-        let entry = AskTranslationPanelCoordinator(model: fixture.model, controller: controller,
-                                                   injector: TranslationPanelInjector(),
-                                                   recognizer: TranslationPanelRecognizer())
         var plugin = fixture.model.plugin
         plugin.fanout = AskTranslationFanout()
         let session = AskPluginSession(plugins: [plugin]) { AskTranslatePlugin.keywords }
+        defer { session.deactivate() }
         session.debounce = .zero
         session.enter(AskTranslatePlugin.keywords[0])
         session.update(text: "The private launcher sentence.", selection: nil, language: .english)
         for _ in 0 ..< 200 where !session.isRunning {
             try? await Task.sleep(for: .milliseconds(5))
         }
-        #expect(entry.moveFromLauncher(session, closeLauncher: { session.deactivate() }))
+        let model = fixture.model
+        let transfer = UUID()
+        let pendingHandoff = session.handOff(to: { [weak model] event in model?.receiveHandoff(event, id: transfer) })
+        let handoff = try #require(pendingHandoff)
+        if let output = handoff.output {
+            model.importLauncher(output)
+        } else {
+            model.open(source: .launcher, text: handoff.request.text)
+        }
+        model.adoptHandoff(handoff, id: transfer)
+        session.deactivate()
         for _ in 0 ..< 200 where fixture.model.running {
             try? await Task.sleep(for: .milliseconds(5))
         }

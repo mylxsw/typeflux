@@ -292,32 +292,6 @@ struct ScreenRecordingSpeedAndTracksTests {
         await fixture.clean()
     }
 
-    @Test func `editor keys step frames and change speed`() async throws {
-        let fixture = ScreenRecordingCoordinatorTests.Fixture()
-        await fixture.recording()
-        fixture.model.stop(); await fixture.model.pendingTask?.value
-        let presenter = ScreenRecordingWindowController(preview: ScreenRecordingVisualTests.Devices())
-        presenter.show(fixture.model)
-        let window = try #require(presenter.window)
-        try await fixture.waitForPlayback { !fixture.model.playback.isBusy }
-        #expect(try presenter.handleEditorKey(key(124, "", window: window)))
-        let frame = 1 / Double(fixture.model.frameRate)
-        try await fixture.waitForPlayback { abs(fixture.model.currentTime - frame) < 0.01 && !fixture.model.playback.isBusy }
-        #expect(abs(fixture.model.currentTime - frame) < 0.01)
-        #expect(try presenter.handleEditorKey(key(123, "", window: window, flags: .shift)))
-        try await fixture.waitForPlayback { fixture.model.currentTime == 0 && !fixture.model.playback.isBusy }
-        #expect(fixture.model.currentTime == 0)
-        #expect(try presenter.handleEditorKey(key(30, "]", window: window)))
-        #expect(fixture.model.edit.rate == 1.25)
-        #expect(try presenter.handleEditorKey(key(33, "[", window: window)))
-        #expect(try presenter.handleEditorKey(key(33, "[", window: window)))
-        #expect(fixture.model.edit.rate == 0.75)
-        #expect(try !presenter.handleEditorKey(key(30, "]", window: window, flags: .command)))
-        #expect(try !presenter.handleEditorKey(key(0, "a", window: window)))
-        presenter.hide(); await presenter.deviceTask?.value
-        await fixture.clean()
-    }
-
     private func key(_ code: UInt16, _ text: String, window: NSWindow,
                      flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
         try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,

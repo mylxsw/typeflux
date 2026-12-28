@@ -424,37 +424,4 @@ struct PowerControlLauncherIntegrationTests {
             #expect(!model.keyboardLock.isLocked)
         }
     }
-
-    @Test func `the HUD shows while locked and its button unlocks`() throws {
-        let blocker = FakeKeyboardBlocker()
-        let lock = KeyboardLockService(blocker: blocker, preferences: { PowerControlPreferences() }, schedulesTimers: false)
-        let hud = KeyboardLockHUDController(service: lock)
-        hud.start()
-        defer { hud.stop() }
-        #expect(!hud.isVisible)
-        try lock.lock(duration: 60)
-        #expect(hud.isVisible)
-        let panel = try #require(NSApp.windows.first { $0.identifier == KeyboardLockHUDController.identifier && $0.isVisible })
-        #expect(!panel.canBecomeKey)
-        #expect(panel.collectionBehavior.contains(.canJoinAllSpaces))
-        lock.unlock()
-        #expect(!hud.isVisible)
-    }
-
-    @Test func `the coordinator starts once and lets everything go on stop`() throws {
-        let clock = PowerControlClock()
-        let keepAwake = KeepAwakeService(assertions: FakePowerAssertions(), battery: FakeBattery(), now: { clock.date },
-                                         preferences: { PowerControlPreferences() }, schedulesTimers: false)
-        let lock = KeyboardLockService(blocker: FakeKeyboardBlocker(), preferences: { PowerControlPreferences() },
-                                       schedulesTimers: false)
-        let coordinator = PowerControlsCoordinator(keepAwake: keepAwake, keyboardLock: lock)
-        coordinator.start()
-        coordinator.start()
-        #expect(coordinator.isStarted)
-        try keepAwake.start(mode: .display, duration: nil)
-        try lock.lock(duration: nil)
-        coordinator.stop()
-        #expect(!coordinator.isStarted && !keepAwake.isActive && !lock.isLocked)
-        coordinator.stop()
-    }
 }

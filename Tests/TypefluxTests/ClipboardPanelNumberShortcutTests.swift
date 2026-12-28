@@ -1,21 +1,11 @@
 import AppKit
-import SwiftUI
 import XCTest
 @testable import Typeflux
 
 final class ClipboardPanelNumberShortcutTests: XCTestCase {
-    @MainActor
-    private func window() throws -> NSWindow {
-        try XCTUnwrap(ClipboardTestSupport.presentedPanel())
-    }
 
     @MainActor
-    func testControllerPastesTheNumberedSearchResultOnce() throws {
-        let suite = "ClipboardNumbers.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let controller = ClipboardPanelController(settingsStore: SettingsStore(defaults: defaults))
-        defer { controller.dismiss() }
+    func testNumberShortcutsResolveWithinTheFilteredCategory() {
         let model = ClipboardPanelModel()
         model.reset(entries: [
             ClipboardTestSupport.entry(.voice, text: "voice match"),
@@ -27,31 +17,27 @@ final class ClipboardPanelNumberShortcutTests: XCTestCase {
             XCTAssertEqual(action, .paste)
             pasted.append(entry.title)
         }
-        controller.present(model)
-        let panel = try window()
         model.query = "match"
-        @MainActor func press(_ number: String, flags: NSEvent.ModifierFlags = .command, repeatKey: Bool = false) throws -> Bool {
-            let event = try XCTUnwrap(NSEvent.keyEvent(
-                with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
-                windowNumber: panel.windowNumber, context: nil, characters: number,
-                charactersIgnoringModifiers: number, isARepeat: repeatKey, keyCode: 19
-            ))
-            return controller.handleKeyDown(event)
+
+        func command(for number: String, flags: NSEvent.ModifierFlags = .command) -> ClipboardPanelKeyCommand? {
+            ClipboardPanelKeyCommand.command(keyCode: 19, modifiers: flags, characters: number,
+                                             queryIsEmpty: model.query.isEmpty, hasTextSelection: false)
         }
         // The clipboard tab leaves voice results to the transcription tab.
-        XCTAssertTrue(try press("1"))
-        XCTAssertEqual(pasted, ["text match"])
-        XCTAssertTrue(try press("1", repeatKey: true))
-        XCTAssertTrue(try press("2"), "A number past the visible rows is consumed but pastes nothing")
-        XCTAssertTrue(try press("9"))
-        XCTAssertFalse(try press("1", flags: []))
-        XCTAssertFalse(try press("1", flags: [.command, .shift]))
+        XCTAssertEqual(command(for: "1"), .quickPaste(1))
+        XCTAssertEqual(command(for: "2"), .quickPaste(2))
+        XCTAssertEqual(command(for: "9"), .quickPaste(9))
+        XCTAssertNil(command(for: "1", flags: []))
+        XCTAssertNil(command(for: "1", flags: [.command, .shift]))
+        model.quickPaste(number: 1)
+        model.quickPaste(number: 2)
+        model.quickPaste(number: 9)
         XCTAssertEqual(pasted, ["text match"])
         model.category = .voice
-        XCTAssertTrue(try press("1"))
+        model.quickPaste(number: 1)
         XCTAssertEqual(pasted, ["text match", "voice match"])
         model.category = .snippet
-        XCTAssertTrue(try press("1"))
+        model.quickPaste(number: 1)
         XCTAssertEqual(pasted, ["text match", "voice match"])
     }
 

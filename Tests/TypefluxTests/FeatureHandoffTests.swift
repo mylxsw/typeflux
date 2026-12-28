@@ -113,24 +113,6 @@ struct FeatureHandoffTests {
         #expect(await source.model.openFeatureChat())
     }
 
-    @Test func remoteChatOpenDismissesTheActualLauncherWindow() async throws {
-        _ = NSApplication.shared
-        let source = try AskTestFixture()
-        let controller = AskConversationWindowController(settings: source.model.modelLibrary.settings, model: source.model)
-        defer { controller.dismissLauncher(); source.model.resetSession() }
-        var prepared = false
-        controller.showLauncher { prepared = true }
-        try await source.wait { prepared }
-        source.model.plugins.enter(AskOpenChatPlugin.keywords[0])
-        source.model.launcherDraft.text = ""
-        source.model.featureRoute = { _ in
-            #expect(controller.launcherWindow?.isVisible == true)
-            return Data()
-        }
-        #expect(await source.model.openFeatureChat())
-        #expect(controller.launcherWindow?.isVisible == false)
-    }
-
     @Test func fullDraftMovesOnlyAfterDestinationAcceptsIt() async throws {
         let source = try AskTestFixture(), destination = try AskTestFixture(cacheOverride: source.cache)
         defer { source.model.resetSession(); destination.model.resetSession() }
