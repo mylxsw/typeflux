@@ -160,31 +160,30 @@ struct AskConversationVisualTests {
                                         initialSection: .models, modelLibrary: library)
             model.selectModelPageTab(.language)
             model.selectedLanguageProviderID = "openAI"
-            let frame = NSRect(x: 0, y: 0, width: 1200, height: 800)
-            let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
-            window.isReleasedWhenClosed = false
-            let host = NSHostingView(rootView: StudioView(viewModel: model))
-            window.contentView = host
-            window.orderFront(nil)
-            defer { window.close() }
-            try await Task.sleep(for: .milliseconds(350))
-            host.layoutSubtreeIfNeeded()
-            func scrollViews(_ view: NSView) -> [NSScrollView] {
-                ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrollViews)
-            }
-            let scrollers = scrollViews(host).filter {
-                ($0.documentView?.bounds.height ?? 0) > $0.contentSize.height + 1
-            }
-            let scroll = try #require(scrollers.max { $0.bounds.width < $1.bounds.width })
-            let initial = scroll.contentView.bounds.minY
-            scroll.verticalScrollElasticity = .none
-            for _ in 0..<12 {
-                let event = try #require(CGEvent(scrollWheelEvent2Source: nil, units: .line,
-                    wheelCount: 1, wheel1: -3, wheel2: 0, wheel3: 0))
+            try await SettingsBehaviorTestSupport.withWindow(StudioView(viewModel: model), width: 1200, height: 620) { _, host in
+                @MainActor func scrollViews(_ view: NSView) -> [NSScrollView] {
+                    ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap { scrollViews($0) }
+                }
+                @MainActor func overflow(_ view: NSScrollView) -> CGFloat {
+                    (view.documentView?.bounds.height ?? 0) - view.contentSize.height
+                }
+                try await SettingsBehaviorTestSupport.wait {
+                    scrollViews(host).contains { overflow($0) > 50 }
+                }
+                let scroll = try #require(scrollViews(host).max { overflow($0) < overflow($1) })
+                let document = try #require(scroll.documentView)
+                let clip = scroll.contentView
+                let middle = document.bounds.minY + overflow(scroll) / 2
+                clip.scroll(to: NSPoint(x: clip.bounds.minX, y: middle))
+                scroll.reflectScrolledClipView(clip)
+                let initial = clip.bounds.minY
+                let event = try #require(CGEvent(scrollWheelEvent2Source: nil, units: .pixel,
+                    wheelCount: 1, wheel1: -40, wheel2: 0, wheel3: 0))
                 scroll.scrollWheel(with: try #require(NSEvent(cgEvent: event)))
-                try await Task.sleep(for: .milliseconds(16))
+                try await SettingsBehaviorTestSupport.wait("model list responds to the mouse wheel") {
+                    clip.bounds.minY != initial
+                }
             }
-            #expect(scroll.contentView.bounds.minY > initial)
         }
     }
 

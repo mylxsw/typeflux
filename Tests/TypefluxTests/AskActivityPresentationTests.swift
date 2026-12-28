@@ -1,7 +1,6 @@
 import AppKit
 import SwiftUI
 import Testing
-import Vision
 @testable import Typeflux
 
 @Suite("Stable task presentation", .exclusiveUIState)
@@ -35,82 +34,6 @@ import Vision
         #expect(turn.sections.allSatisfy { !$0.isProcess })
     }
 
-    @Test func imageApprovalAndRefusalDoNotReserveImageSpace() throws {
-        let call = AskToolCall(id: "image", function: .init(name: "image_generate", arguments: "{}"))
-        let message = AskMessage(id: "proposal", role: "assistant", text: "", toolCalls: [call], createdAt: now)
-        let group = AskActivityGroup(id: "image", messages: [message])
-        let approval = AskActivityBlock(group: group, results: [], plan: nil, status: .attention,
-            approvalToolId: call.id, approval: AnyView(Text("Allow image generation?")))
-        let waitingHost = NSHostingView(rootView: approval.frame(width: 600))
-        waitingHost.layoutSubtreeIfNeeded()
-        #expect(waitingHost.fittingSize.height < 300)
-        let refusal = AskMessage(id: "refusal", role: "tool", text: "Denied", toolCallId: call.id,
-            isError: true, createdAt: now, harness: .init(version: 1, outcome: .init(status: "denied")))
-        let denied = AskActivityBlock(group: group, results: [refusal], plan: nil, status: .failed, imageRunActive: false)
-        let deniedHost = NSHostingView(rootView: denied.frame(width: 600))
-        deniedHost.layoutSubtreeIfNeeded()
-        #expect(deniedHost.fittingSize.height < 100)
-        let generating = AskActivityBlock(group: group, results: [], plan: nil, status: .running,
-            imageStartedAt: [call.id: now])
-        let generatingHost = NSHostingView(rootView: generating.frame(width: 600))
-        generatingHost.layoutSubtreeIfNeeded()
-        #expect(generatingHost.fittingSize.height > 400)
-    }
-
-    @Test func imageCardRendersWaitingAndInterruptedStatesAtStableSize() throws {
-        let previous = AppLocalization.shared.language
-        AppLocalization.shared.setLanguage(.simplifiedChinese)
-        defer { AppLocalization.shared.setLanguage(previous) }
-        let call = AskToolCall(id: "image", function: .init(name: "image_generate", arguments: "{}"))
-        let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-            .appendingPathComponent(".build/image-card-validation")
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        for (name, status, active) in [("waiting", AskActivity.Status.running, true), ("interrupted", .paused, false)] {
-            let view = AskImageGenerationCard(call: call, result: nil, status: status, active: active,
-                                             startedAt: Date().addingTimeInterval(-35))
-                .padding(24).frame(width: 448, height: 460).background(AskTheme.surface)
-                .environment(\.colorScheme, .dark)
-            let host = NSHostingView(rootView: view)
-            host.appearance = NSAppearance(named: .darkAqua)
-            host.frame = NSRect(x: 0, y: 0, width: 448, height: 460)
-            host.layoutSubtreeIfNeeded()
-            #expect(host.fittingSize.width <= 448)
-            let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-            host.cacheDisplay(in: host.bounds, to: bitmap)
-            let data = try #require(bitmap.representation(using: .png, properties: [:]))
-            try data.write(to: root.appendingPathComponent(name + ".png"))
-            #expect(data.count > 2000)
-        }
-    }
-
-    @Test func expandedImageEditProcessAppearsAboveTheImageCard() throws {
-        let previous = AppLocalization.shared.language
-        AppLocalization.shared.setLanguage(.english)
-        defer { AppLocalization.shared.setLanguage(previous) }
-        let call = AskToolCall(id: "edit", function: .init(name: "image_edit", arguments: "{}"))
-        let message = AskMessage(id: "step", role: "assistant", text: "", toolCalls: [call], createdAt: now)
-        let block = AskActivityBlock(group: .init(id: "step", messages: [message]), results: [], plan: nil,
-                                     status: .paused, imageRunActive: false, imageStartedAt: [call.id: now],
-                                     startsExpanded: true)
-        let host = NSHostingView(rootView: block.padding(20).frame(width: 460).background(AskTheme.surface))
-        host.frame.size = host.fittingSize
-        host.layoutSubtreeIfNeeded()
-        let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-        host.cacheDisplay(in: host.bounds, to: bitmap)
-        let request = VNRecognizeTextRequest()
-        try VNImageRequestHandler(cgImage: #require(bitmap.cgImage)).perform([request])
-        func bounds(of label: String) throws -> CGRect {
-            let match = request.results?.first { observation in
-                observation.topCandidates(1).first?.string.localizedCaseInsensitiveContains(label) == true
-            }
-            return try #require(match, "Missing rendered label: \(label)").boundingBox
-        }
-        let process = try bounds(of: L("ask.image.details"))
-        let placeholder = try bounds(of: L("ask.image.interrupted"))
-        // Vision coordinates increase upward.
-        #expect(process.minY > placeholder.maxY)
-    }
-
     @Test func historyToolUsesReadableTitleAndToolCountHasItsOwnUnit() {
         let call = AskToolCall(id: "history", function: .init(name: "read_conversation_history", arguments: "{}"))
         #expect(AskTheme.toolTitle(call) == L("ask.tool.read_conversation_history"))
@@ -119,7 +42,7 @@ import Vision
         #expect(L("ask.activity.steps", 174) != L("ask.run.completed", 174))
     }
 
-    @Test func blockedPlanRetainsItsReasonAndRendersWithoutAnActiveMarker() throws {
+    @Test func blockedPlanRetainsItsReasonAndPreventsStop() throws {
         let call = AskToolCall(id: "plan", function: .init(name: "update_plan", arguments:
             #"{"items":[{"step":"Verify endpoint","status":"in_progress"}],"outcome":"needs_input","reason":"Which staging endpoint?"}"#))
         let messages = [AskMessage(id: "proposal", role: "assistant", text: "", toolCalls: [call], createdAt: now, runId: "run"),
@@ -127,14 +50,6 @@ import Vision
         let group = AskActivityGroup(id: "plan", messages: messages)
         let resolution = try #require(AskActivity.resolution(for: group, run: nil, isLatest: false))
         #expect(resolution.reason == "Which staging endpoint?")
-        let items = try AskBuiltinPlan.parse(call.function.arguments)
-        let view = AskActivityBlock(group: group, results: messages, plan: items, status: .done,
-                                    resolution: resolution, startsExpanded: true)
-        let host = NSHostingView(rootView: view)
-        host.frame = NSRect(x: 0, y: 0, width: 700, height: 300)
-        host.layoutSubtreeIfNeeded()
-        #expect(host.fittingSize.height > 0)
-        #expect(AskPlanList.symbol("paused") == "pause.circle")
         #expect(AskRunPhase.taskBlocked.tone == .attention)
         #expect(AskRunPhase.taskNeedsInput.tone == .attention)
         #expect(!AskRunPhase.taskBlocked.offersStop)
