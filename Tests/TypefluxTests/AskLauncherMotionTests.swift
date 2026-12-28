@@ -64,7 +64,7 @@ struct AskLauncherMotionTests {
         let window = try #require(controller.launcherWindow)
         let content = try #require(window.contentView)
         try await fixture.wait { !fixture.model.capturing && fixture.model.quickSearch.results?.apps.count == 1 }
-        let editor = try #require(editor(in: content))
+        let editor = try #require(self.editor(in: content))
         editor.selectAll(nil)
         editor.insertText("alph", replacementRange: NSRange(location: NSNotFound, length: 0))
         try await fixture.wait { fixture.model.quickSearch.pendingResults != nil }

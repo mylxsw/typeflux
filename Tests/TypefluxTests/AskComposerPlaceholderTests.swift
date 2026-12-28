@@ -44,7 +44,7 @@ struct AskComposerPlaceholderTests {
             window.orderFront(nil)
             defer { window.close(); fixture.model.resetSession() }
             try await settle(host)
-            let editor = try #require(editor(in: host))
+            let editor = try #require(self.editor(in: host))
             #expect(!editor.placeholder.isEmpty)
             #expect(editor.showsPlaceholder)
             func draft() -> String { launcher ? fixture.model.launcherDraft.text : fixture.model.draft.text }
