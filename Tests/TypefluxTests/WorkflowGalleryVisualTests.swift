@@ -83,15 +83,8 @@ struct WorkflowGalleryVisualTests {
         #expect(AskWorkflowGallerySheet.actions(exchange) == kinds.map(\.title))
     }
 
-    @Test func `settings empty state and gallery button`() async throws {
+    @Test func `starter gallery keeps three entries after installing an example`() throws {
         let fixture = try AskWorkflowFixture()
-        let page = {
-            ScrollView {
-                AskWorkflowSettingsView(store: fixture.store, settings: fixture.settings)
-                    .background(ModelVisualStyle.surface, in: RoundedRectangle(cornerRadius: 12))
-                    .padding(20)
-            }
-        }
         try fixture.store.add(#require(AskWorkflowGallery.bundled.item("wc")), builtIn: [])
         #expect(AskWorkflowGalleryStarter.count == 3)
     }
