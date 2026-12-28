@@ -32,36 +32,39 @@ jobs:
       contains(github.event.comment.body, '@autotest') &&
       contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association))
     runs-on: macos-latest
-    name: macOS / ${{ matrix.group }}
-    strategy:
-      fail-fast: false
-      matrix:
-        group: [unit, integration]
+    name: macOS
 
     steps:
       - name: Checkout
+        id: checkout
         uses: actions/checkout@v4
         with:
           ref: ${{ github.event_name == 'issue_comment' && format('refs/pull/{0}/merge', github.event.issue.number) || github.ref }}
 
       - uses: actions/setup-python@v5
+        id: python
         with:
           python-version: '3.12'
 
       - name: Fetch Classic baseline
-        if: matrix.group == 'unit'
         run: git fetch --no-tags --depth=1 origin refs/tags/v0.4.0
 
       - name: Install Xcode project parser
-        if: matrix.group == 'unit'
         run: /usr/bin/gem install --user-install --no-document xcodeproj --version 1.27.0
 
       - name: Test development scripts
-        if: matrix.group == 'unit'
         run: make test-scripts
 
-      - name: Run macOS tests
-        run: python3 scripts/test_groups.py ${{ matrix.group }}
+      - name: Run macOS test groups
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.python.outcome == 'success' }}
+        run: |
+          status=0
+          for group in unit integration; do
+            echo "::group::macOS $group"
+            python3 scripts/test_groups.py "$group" || status=1
+            echo "::endgroup::"
+          done
+          exit "$status"
 
   ios:
     if: >-

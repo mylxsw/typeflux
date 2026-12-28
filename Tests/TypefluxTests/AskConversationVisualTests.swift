@@ -12,12 +12,15 @@ struct AskConversationVisualTests {
         let fixture = try AskTestFixture()
         let suite = "ask-window-tests-" + UUID().uuidString
         let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            NSWindow.removeFrame(usingName: suite)
+        }
         defer { fixture.model.resetSession() }
         let policy = AskWindowActivationPolicy()
         let dock = DockVisibilityController(app: policy)
         let controller = AskConversationWindowController(settings: SettingsStore(defaults: defaults), model: fixture.model,
-                                                        dockVisibility: dock)
+                                                        dockVisibility: dock, conversationFrameAutosaveName: suite)
         func window(_ suffix: String) -> NSWindow? {
             if suffix == "launcher" { return controller.launcherWindow }
             return NSApp.windows.first { $0.delegate === controller && $0.identifier?.rawValue == "ai.gulu.app.typeflux.window.ask-" + suffix }

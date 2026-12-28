@@ -145,10 +145,11 @@ have isolated desktops and may run resource groups concurrently.
 
 ## CI and performance work
 
-The macOS `unit` and `integration` matrix runs on pull requests and can be
-rerun by a collaborator with `@autotest`. The iOS and shared-chat job still
-uses `@autotest`. Each macOS job audits the complete discovered inventory.
-Synthetic benchmarks stay opt-in.
+The macOS job runs `unit` and `integration` on one runner on pull requests.
+Both groups execute even when the first reports a failure, and they can reuse
+the same verified build. A collaborator can also rerun the job with
+`@autotest`. The iOS and shared-chat job uses `@autotest`. Each macOS group
+audits the complete discovered inventory. Synthetic benchmarks stay opt-in.
 
 Real desktop capture uses `TYPEFLUX_REAL_SCREEN_CAPTURE_TESTS=1` through
 `make test-screen-capture`. This integration test checks the pixels returned
@@ -156,12 +157,10 @@ by the capture service and requires screen recording permission.
 `CGPreflightScreenCaptureAccess()` can report access while ScreenCaptureKit
 rejects capture. Synthetic capture-policy tests run in the integration group.
 
-Grouping shortens local feedback by selecting fewer tests and lets CI execute
-independent resource groups on separate machines. It does not reduce a cold
-Swift build: all tests still depend on the large application target. CI matrix
-jobs also compile independently, increasing total runner work. Compare measured
-execution times separately from cold compilation before splitting package
-targets or adding more workers.
+Grouping shortens local feedback by selecting fewer tests. A cold Swift build
+still compiles the application target. Compare measured execution times
+separately from cold compilation before splitting package targets or adding
+more workers.
 
 For further runtime optimization, start with the slow tests reported by the test
 runner. Replace unconditional waits with completion signals or bounded condition
