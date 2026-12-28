@@ -1,5 +1,4 @@
 import AppKit
-import SwiftUI
 import Testing
 @testable import Typeflux
 
@@ -152,39 +151,15 @@ struct AskScreenshotPermissionTests {
         #expect(probe.requests == 2 && probe.captures == 2)
     }
 
-    @Test func renderPermissionSurfaces() async throws {
-        guard let directory = ProcessInfo.processInfo.environment["TYPEFLUX_ASK_SNAPSHOTS"] else { return }
-        let root = URL(fileURLWithPath: directory)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        _ = NSApplication.shared
-        let language = AppLocalization.shared.language
-        AppLocalization.shared.setLanguage(.simplifiedChinese)
-        defer { AppLocalization.shared.setLanguage(language) }
+    @Test func launcherAndWorkspaceRequestPermissionWithoutCapturingWhenDenied() async throws {
         let probe = ScreenshotPermissionProbe()
         let fixture = try AskTestFixture(captureOverride: probe.capture)
         defer { fixture.model.resetSession() }
         await fixture.model.prepareLauncher()
         fixture.model.newConversation()
-        fixture.model.launcherDraft.text = "帮我解释这段内容"
-        fixture.model.draft.text = "帮我解释这段内容"
-        for enabled in [false, true] {
-            if enabled {
-                fixture.model.restoreCapturedContent(.screenshot, launcher: true)
-                await fixture.model.refreshScreenshot(launcher: true)
-                fixture.model.restoreCapturedContent(.screenshot, launcher: false)
-                await fixture.model.refreshScreenshot(launcher: false)
-            }
-            for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
-                for launcher in [true, false] {
-                    try await AskConversationVisualTests().render(
-                        AskComposer(model: fixture.model, launcher: launcher, onDismiss: {})
-                            .padding(12).background(Color(nsColor: .windowBackgroundColor))
-                            .environment(\.askGlassMaterialOverride, .opaque),
-                        size: NSSize(width: launcher ? 680 : 800, height: 240), appearance: appearance,
-                        file: root.appendingPathComponent("\(launcher ? "launcher" : "chat")-\(enabled ? "denied" : "off")-\(name).png"),
-                        minimumPNGBytes: 3000)
-                }
-            }
+        for launcher in [true, false] {
+            fixture.model.restoreCapturedContent(.screenshot, launcher: launcher)
+            await fixture.model.refreshScreenshot(launcher: launcher)
         }
         #expect(probe.captures == 0 && probe.requests == 2)
     }
