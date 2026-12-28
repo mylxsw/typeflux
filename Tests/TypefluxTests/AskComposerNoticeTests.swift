@@ -91,14 +91,6 @@ struct AskLauncherNoticeLayoutTests {
 @Suite("Ask notice snapshots", .serialized, .exclusiveUIState)
 @MainActor
 struct AskNoticeVisualTests {
-    private func snapshot(_ hosting: NSView, to url: URL) throws {
-        hosting.layoutSubtreeIfNeeded()
-        let bitmap = try #require(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
-        hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
-        let png = try #require(bitmap.representation(using: .png, properties: [:]))
-        try png.write(to: url)
-        #expect(png.count > 10000)
-    }
 
     /// A conversation whose last run failed, with a model switch, two notices and a confirmation.
     private func noticeFixture() async throws -> AskTestFixture {

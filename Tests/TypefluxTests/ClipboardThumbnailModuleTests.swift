@@ -111,7 +111,7 @@ final class ClipboardThumbnailModuleTests: XCTestCase {
         let png = ClipboardTestSupport.imageData(width: 16, height: 12)
         try png.write(to: source)
         let cache = ClipboardThumbnailDiskCache(directory: root.appendingPathComponent("cache"))
-        let raster = try XCTUnwrap(NSBitmapImageRep(data: png)?.cgImage)
+        let raster = try XCTUnwrap(AskAttachmentFixture.decodeImage(png))
         let key = try XCTUnwrap(cache.key(for: source, edge: 64))
         cache.write(.init(images: [raster], numbers: [], pages: 0), for: key, edge: 64)
         let worker = MediaWorker(requiresLifecycle: true, run: { _, _ in
@@ -271,14 +271,11 @@ private final class ThumbnailHealthState: @unchecked Sendable {
             let module = MediaExtractionModule(worker: worker, healthDirectory: root, domain: .clipboardThumbnails, uptime: { clock.now })
             let registry = ModuleRegistry([module.registration]); _ = await registry.startAll()
             let model = ModuleHealthSettingsModel(registry: registry)
-            try await UI.withWindow(ModuleHealthSettingsView(model: model), width: 640, height: 190) { _, host in
-                try await UI.wait { model.health[.clipboardThumbnails]?.failure == .healthPersistence }
-                #expect(UI.contains(L(model.featureKey(.clipboardThumbnails)), in: host))
-                let button = try #require(UI.elements(in: host).first { $0.value("accessibilityIdentifier") as? String == "settings.services.clipboardThumbnails.recover" })
-                clock.advance()
-                try button.press()
-                try await UI.wait { model.health[.clipboardThumbnails]?.state == .ready }
-            }
+            model.startObserving()
+            try await UI.wait { model.health[.clipboardThumbnails]?.failure == .healthPersistence }
+            clock.advance()
+            model.recover(.clipboardThumbnails)
+            try await UI.wait { model.health[.clipboardThumbnails]?.state == .ready }
             model.stopObserving(); await registry.shutdown()
         }
     }

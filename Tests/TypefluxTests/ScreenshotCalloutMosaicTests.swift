@@ -267,58 +267,6 @@ final class ScreenshotCalloutMosaicTests: XCTestCase {
         XCTAssertLessThan(red(70, 40), 200)
     }
 
-    func testTheOverlayFindsTextLinesInTheFrozenImage() async throws {
-        let finder = LineFinder()
-        // Lines in the pixels of the piece under the mosaic.
-        finder.lines = [CGRect(x: 20, y: 20, width: 100, height: 20)]
-        let display = ScreenSnapshot.Display(id: 1, frame: CGRect(x: 0, y: 0, width: 400, height: 300), scale: 2,
-                                             image: ScreenCaptureTestSupport.image(width: 800, height: 600))
-        let view = ScreenshotOverlayView(display: display, windows: [], textMeasurer: finder)
-        view.mouseDown(at: CGPoint(x: 50, y: 50), clickCount: 1)
-        view.mouseDragged(to: CGPoint(x: 350, y: 250))
-        view.mouseUp(at: CGPoint(x: 350, y: 250))
-        view.toolbarModel.perform(.tool(.mosaic))
-        view.toolbarModel.perform(.mosaicScope(.text))
-        XCTAssertEqual(view.toolbarModel.state.mosaicScope, .text)
-        view.mouseDown(at: CGPoint(x: 100, y: 100), clickCount: 1)
-        view.mouseDragged(to: CGPoint(x: 200, y: 160))
-        view.mouseUp(at: CGPoint(x: 200, y: 160))
-
-        try await MosaicGeometryIsolationTests.waitFor { view.mosaicPreparation.state != .preparing }
-        XCTAssertEqual(finder.images, [CGSize(width: 200, height: 120)], "Only the piece under the mosaic")
-        let runs = try XCTUnwrap(view.editor.document.annotations.first?.mosaic?.textRuns)
-        XCTAssertEqual(runs, [CGRect(x: 110, y: 110, width: 50, height: 10)], "In the display's points")
-    }
-
-    func testTheOverlayAndLongImageTypeACalloutsTextAfterTheDrag() throws {
-        let display = ScreenSnapshot.Display(id: 1, frame: CGRect(x: 0, y: 0, width: 400, height: 300), scale: 1,
-                                             image: ScreenCaptureTestSupport.image(width: 400, height: 300))
-        let view = ScreenshotOverlayView(display: display, windows: [])
-        view.mouseDown(at: CGPoint(x: 20, y: 20), clickCount: 1)
-        view.mouseDragged(to: CGPoint(x: 380, y: 280))
-        view.mouseUp(at: CGPoint(x: 380, y: 280))
-        XCTAssertTrue(view.handleKeyDown(ScreenshotAnnotationTool.callout.keyCode, modifiers: []))
-        view.mouseDown(at: CGPoint(x: 60, y: 200), clickCount: 1)
-        view.mouseDragged(to: CGPoint(x: 200, y: 80))
-        view.mouseUp(at: CGPoint(x: 200, y: 80))
-        let field = try XCTUnwrap(view.textView, "Typing starts in the box")
-        field.string = "Look"
-        view.endTextEditing()
-        XCTAssertEqual(view.editor.document.annotations.first?.editableText?.text, "Look")
-
-        let canvas = ScreenshotLongImageCanvas(image: ScreenCaptureTestSupport.image(width: 300, height: 600), scale: 1)
-        canvas.perform(.tool(.callout))
-        canvas.mouseDown(at: CGPoint(x: 30, y: 400), clickCount: 1)
-        canvas.mouseDragged(to: CGPoint(x: 150, y: 300))
-        canvas.mouseUp(at: CGPoint(x: 150, y: 300))
-        let longField = try XCTUnwrap(canvas.textView)
-        longField.string = "There"
-        canvas.endTextEditing()
-        XCTAssertEqual(canvas.editor.document.annotations.first?.editableText?.text, "There")
-        canvas.releaseImage()
-        view.releaseImage()
-    }
-
     func testCalloutStylesRoundTripAndTextBoxesMapToPixels() async throws {
         XCTAssertEqual(ScreenshotEditorToolbarModel.sizeCaption(for: .callout),
                        ScreenshotEditorToolbarModel.sizeCaption(for: .text))

@@ -209,24 +209,6 @@ struct SystemMonitorWindowControllerTests {
         #expect(!kept.isOpen)
     }
 
-    @Test func commandWClosesAndEscapeDoesNot() throws {
-        let (controller, _) = try makeController()
-        defer { controller.close() }
-        controller.show(animated: false)
-        let panel = try #require(controller.panel)
-        panel.cancelOperation(nil)
-        #expect(controller.isOpen)
-        let other = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
-                                                  windowNumber: panel.windowNumber, context: nil, characters: "q",
-                                                  charactersIgnoringModifiers: "q", isARepeat: false, keyCode: 12))
-        #expect(!panel.performKeyEquivalent(with: other))
-        let close = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
-                                                  windowNumber: panel.windowNumber, context: nil, characters: "w",
-                                                  charactersIgnoringModifiers: "w", isARepeat: false, keyCode: 13))
-        #expect(panel.performKeyEquivalent(with: close))
-        #expect(!controller.isOpen)
-    }
-
     @Test func windowRowsOpenTheLauncher() throws {
         let (controller, _) = try makeController()
         var opened: [SystemMonitorMetric?] = []

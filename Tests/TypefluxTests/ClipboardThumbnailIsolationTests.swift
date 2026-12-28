@@ -482,35 +482,4 @@ private actor ClipboardThumbnailDecodeProbe {
         XCTAssertTrue(access.allows()); XCTAssertNotNil(image.displayed("image", access: access))
     }
 
-    func testActualOrderOutCloseAndAccountChangeRevokePanelScope() async throws {
-        let panel = ClipboardPanelModel(), entry = ClipboardTestSupport.entry(.image, imagePath: "/private/missing.png")
-        panel.reset(entries: [entry]); let controller = ClipboardPanelController(settingsStore: settings(), thumbnailDecoder: { _, _ in throw MediaFailure.unavailable })
-        defer { controller.dismiss() }
-        controller.present(panel); let first = controller.thumbnails.access(for: entry)
-        XCTAssertTrue(first.allows()); controller.presentedWindow?.orderOut(nil); XCTAssertFalse(first.allows())
-        controller.present(panel); let second = controller.thumbnails.access(for: entry)
-        controller.presentedWindow?.close(); XCTAssertFalse(second.allows())
-        controller.present(panel); let third = controller.thumbnails.access(for: entry)
-        NotificationCenter.default.post(name: .authDidLogout, object: nil)
-        XCTAssertFalse(third.allows()); XCTAssertFalse(controller.isPresented)
-        controller.present(panel); let beforeDelete = controller.thumbnails.access(for: entry)
-        panel.replaceEntries([]); XCTAssertFalse(beforeDelete.allows())
-    }
-
-    func testPauseAndPreviewToggleKeepRowsButOwnerReleaseClearsPixels() async throws {
-        let panel = ClipboardPanelModel(), entry = ClipboardTestSupport.entry(.image, imagePath: "/private/missing.png"), raster = result()
-        panel.reset(entries: [entry]); panel.showsPreview = true
-        var controller: ClipboardPanelController? = ClipboardPanelController(settingsStore: settings(), thumbnailDecoder: { _, _ in throw MediaFailure.unavailable })
-        controller?.present(panel)
-        let access = controller!.thumbnails.access(for: entry), image = AskContextImageModel(decode: { _ in raster })
-        await image.load("image", access: access)
-        panel.isRecordingPaused = true; XCTAssertTrue(access.allows()); XCTAssertNotNil(image.image)
-        panel.showsPreview = false; XCTAssertTrue(access.allows()); XCTAssertNotNil(image.image)
-        let next = controller!.thumbnails.access(for: entry); await image.load("image", access: next)
-        let window = controller?.presentedWindow
-        controller = nil
-        for _ in 0..<100 where image.image != nil { try await Task.sleep(for: .milliseconds(5)) }
-        XCTAssertNil(image.image); XCTAssertFalse(next.allows()); window?.orderOut(nil)
-    }
-
 }

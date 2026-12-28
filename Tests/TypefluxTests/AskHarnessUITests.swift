@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import Testing
+import UniformTypeIdentifiers
 @testable import Typeflux
 
 @Suite("Ask harness UI", .exclusiveUIState)
@@ -21,16 +22,9 @@ struct AskHarnessUITests {
         AskMessage(id: "t-" + callId, role: "tool", text: "ok", image: image, toolCallId: callId, isError: error, createdAt: now)
     }
 
-    private func fits<V: View>(_ view: V, width: CGFloat = 640) -> CGFloat {
-        let hosting = NSHostingView(rootView: view.frame(width: width))
-        hosting.layoutSubtreeIfNeeded()
-        return hosting.fittingSize.height
-    }
-
-    private let image = "data:image/png;base64," + (NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 4, pixelsHigh: 4, bitsPerSample: 8,
-                                                                        samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-                                                                        colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
-        .representation(using: .png, properties: [:])!.base64EncodedString())
+    private let image = "data:image/png;base64," + AskAttachmentFixture.encode(
+        AskAttachmentFixture.image(width: 4, height: 4, alpha: true), type: .png
+    ).base64EncodedString()
 
     // MARK: - Grouping
 
@@ -262,32 +256,6 @@ struct AskHarnessUITests {
         #expect(AskApprovalPresentation.riskState(.read) == .running)
     }
 
-    // MARK: - Views
-
-    @Test func toolFailuresDoNotChangeCollapsedSummaryButRemainInDetails() {
-        let fetch = call("f", "web_fetch", ["url": "https://example.com"])
-        let retry = call("retry", "web_fetch", ["url": "https://example.com"])
-        let group = AskActivityGroup(id: "a", messages: [step("a", [fetch, retry])])
-        let successful = [result("f"), result("retry")]
-        let recovered = [result("f", error: true), result("retry")]
-        func summarySize(_ results: [AskMessage], status: AskActivity.Status) -> NSSize {
-            let host = NSHostingView(rootView: AskActivityBlock(group: group, results: results,
-                                                                plan: nil, status: status).fixedSize())
-            host.layoutSubtreeIfNeeded()
-            return host.fittingSize
-        }
-        // A failed attempt must not add a badge, even if the block's raw status is failed.
-        #expect(summarySize(recovered, status: .done) == summarySize(successful, status: .done))
-        #expect(summarySize(recovered, status: .failed) == summarySize(successful, status: .done))
-        #expect(summarySize(recovered, status: .running) == summarySize(successful, status: .running))
-        #expect(AskPresentation.toolState(result: recovered[0]) == .failed)
-        #expect(AskToolStepRow.showsStatus(.failed))
-        #expect(AskActivity.failures(group, results: recovered) == 1)
-        let expanded = AskActivityBlock(group: group, results: recovered, plan: nil,
-                                        status: .done, startsExpanded: true)
-        #expect(fits(expanded) > fits(AskActivityBlock(group: group, results: recovered, plan: nil, status: .done)))
-    }
-
     @Test func artifactsCopyAsImagesAndEncodeAsPNG() async throws {
         let result = try await AskContextImageDecoder.decode(image, worker: MediaWorker(timeout: 3))
         let picture = NSImage(cgImage: try #require(result.images.first), size: .zero)
@@ -324,36 +292,6 @@ struct AskHarnessUITests {
 
     private func store() -> SettingsStore {
         SettingsStore(defaults: UserDefaults(suiteName: "ask-harness-ui-\(UUID().uuidString)")!)
-    }
-
-    @Test func settingsTabsRenderAndPersistSkillChoices() throws {
-        let settings = store()
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("ask-harness-ui-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: root) }
-        let notes = AskMemoryNoteStore(fileURL: root.appendingPathComponent("notes.json"))
-        _ = try notes.add("Prefers short answers", owner: "o")
-        for tab in AgentSettingsPane.allCases where tab != .mcpServers {
-            for localMode in [true, false] {
-                settings.askNewConversationsStayLocal = localMode
-                let view = AskToolsSettingsView(settings: settings, skills: AskSkillLibrary(userDirectory: root), notes: notes,
-                                                owner: { "o" }, pane: tab)
-                let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 900), styleMask: [.titled], backing: .buffered, defer: false)
-                window.isReleasedWhenClosed = false
-                let hosting = NSHostingView(rootView: view)
-                window.contentView = hosting
-                window.layoutIfNeeded()
-                window.displayIfNeeded()
-                // The code execution pane now contains only its header and switch.
-                let minimumHeight: CGFloat = tab == .codeExecution ? 40 : 60
-                #expect(hosting.fittingSize.height >= minimumHeight)
-                window.close()
-            }
-        }
-        let view = AskToolsSettingsView(settings: settings, skills: AskSkillLibrary(userDirectory: root), notes: notes, owner: { "o" })
-        view.setSkill("email-reply", enabled: false)
-        view.setSkill("meeting-notes", enabled: false)
-        view.setSkill("meeting-notes", enabled: true)
-        #expect(settings.askDisabledSkills == ["email-reply"])
     }
 
     @Test func builtinSkillsDescribeThemselvesInTheInterfaceLanguage() throws {

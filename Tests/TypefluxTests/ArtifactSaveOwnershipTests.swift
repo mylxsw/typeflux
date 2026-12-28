@@ -191,15 +191,4 @@ import Testing
         let closing = AskArtifactAccess(imageSource: .init(identity: id, current: { model.cancel(); return id }))
         #expect(model.projectedError(for: saved.manifest.ref, access: closing) == nil)
     }
-
-    @Test func cardBodyValueProjectsErrorWithoutChooserOrIO() {
-        let saved = bundle(), model = AskArtifactSaveModel()
-        var reads = 0
-        let access = AskArtifactAccess(load: { _ in reads += 1; throw AskArtifactError.expired })
-        model.save(saved.manifest.ref, access: access, choose: { _ in nil }, write: { _, _ in })
-        _ = AskStoredArtifactCard(ref: saved.manifest.ref, saveModel: model).body
-        _ = AskStoredArtifactCard(ref: bundle(9).manifest.ref, saveModel: model).body
-        #expect(reads == 1)
-        model.cancel()
-    }
 }

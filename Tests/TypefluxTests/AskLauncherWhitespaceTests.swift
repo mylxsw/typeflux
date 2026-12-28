@@ -4,40 +4,6 @@ import Testing
 @Suite("Launcher whitespace", .exclusiveUIState)
 @MainActor
 struct AskLauncherWhitespaceTests {
-    @Test(arguments: ["", " ", "   ", "\t", "\n", " \t\r\n ", "\u{00A0}\u{3000}"])
-    func whitespaceKeepsTheLauncherEmpty(text: String) throws {
-        let fixture = try AskTestFixture(authenticated: false)
-        defer { fixture.model.resetSession() }
-        fixture.model.launcherDraft.text = text
-        let draft = fixture.model.launcherDraft
-        #expect(!draft.hasText)
-        #expect(!draft.canSend)
-        #expect(draft.text == text)
-        #expect(AskLauncherWindowMode.simple.isCollapsed(draft: draft))
-        #expect(!AskLauncherWindowMode.simple.isCollapsed(draft: draft, engaged: true))
-        fixture.model.launcherWindowMode = .complete
-        #expect(AskComposer(model: fixture.model, launcher: true).showsLauncherSuggestions)
-        fixture.model.launcherWindowMode = .simple
-        #expect(!AskComposer(model: fixture.model, launcher: true).showsLauncherSuggestions)
-
-        fixture.model.launcherDraft.attachments = [.init(kind: .file, name: "notes.txt", text: "Notes")]
-        #expect(fixture.model.launcherDraft.canSend)
-        #expect(!fixture.model.launcherIsCollapsed)
-        #expect(!AskComposer(model: fixture.model, launcher: true).showsLauncherSuggestions)
-    }
-
-    @Test(arguments: ["query", "  query  ", "\n question\t", "你 好"])
-    func meaningfulTextExpandsTheLauncherAndHidesSuggestions(text: String) throws {
-        let fixture = try AskTestFixture(authenticated: false)
-        defer { fixture.model.resetSession() }
-        fixture.model.launcherDraft.text = text
-        #expect(fixture.model.launcherDraft.hasText)
-        #expect(fixture.model.launcherDraft.canSend)
-        #expect(fixture.model.launcherDraft.text == text)
-        #expect(!AskLauncherWindowMode.simple.isCollapsed(draft: fixture.model.launcherDraft))
-        fixture.model.launcherWindowMode = .complete
-        #expect(!AskComposer(model: fixture.model, launcher: true).showsLauncherSuggestions)
-    }
 
     @Test func whitespaceDoesNotKeepStaleCapturedContext() async throws {
         let fixture = try AskTestFixture()

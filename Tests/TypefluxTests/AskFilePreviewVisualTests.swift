@@ -3,6 +3,7 @@ import AVFoundation
 import PDFKit
 import SwiftUI
 import Testing
+import UniformTypeIdentifiers
 @testable import Typeflux
 
 @Suite("File preview rendering", .exclusiveUIState)
@@ -44,9 +45,8 @@ struct AskFilePreviewVisualTests {
         defer { try? FileManager.default.removeItem(at: root) }
         let picture = try image()
         let imageURL = root.appendingPathComponent("picture.png")
-        let tiff = try #require(picture.tiffRepresentation)
-        let bitmap = try #require(NSBitmapImageRep(data: tiff))
-        try #require(bitmap.representation(using: .png, properties: [:])).write(to: imageURL)
+        let raster = try #require(picture.tiffRepresentation.flatMap(AskAttachmentFixture.decodeImage))
+        try AskAttachmentFixture.encode(raster, type: .png).write(to: imageURL)
         let document = PDFDocument()
         for index in 0 ..< 5 {
             try document.insert(#require(PDFPage(image: picture)), at: index)
@@ -162,9 +162,8 @@ struct AskFilePreviewVisualTests {
         let root = URL(fileURLWithPath: AskFileScope.canonical(base.path))
         defer { try? FileManager.default.removeItem(at: root) }
         let picture = try image()
-        let tiff = try #require(picture.tiffRepresentation)
-        let bitmap = try #require(NSBitmapImageRep(data: tiff))
-        let data = try #require(bitmap.representation(using: .png, properties: [:]))
+        let raster = try #require(picture.tiffRepresentation.flatMap(AskAttachmentFixture.decodeImage))
+        let data = AskAttachmentFixture.encode(raster, type: .png)
         let loader = AskFilePreviewLoader()
         var times: [Double] = []
         for index in 0 ..< 20 {

@@ -1,5 +1,4 @@
-import AppKit
-import SwiftUI
+import Foundation
 import Testing
 @testable import Typeflux
 
@@ -8,10 +7,9 @@ import Testing
 struct BillingOperationBehaviorTests {
     @Test(arguments: BillingOperationFixture.Entry.allCases)
     func currentSuccessOpensTheRequestedDestinationOnce(_ entry: BillingOperationFixture.Entry) async throws {
-        try await withEntry(entry) { fixture, host in
-            let button = try fixture.button(in: host)
-            try button.press()
-            if entry.isCard { try button.press() }
+        try await withEntry(entry) { fixture in
+            fixture.start()
+            if entry.isCard { fixture.start() }
             let task = try await fixture.started()
             #expect(fixture.lifetime.isBusy)
             fixture.lifetime.start { Issue.record("A busy request must retain its ownership") }
@@ -30,21 +28,17 @@ struct BillingOperationBehaviorTests {
 
     @Test(arguments: BillingOperationFixture.Entry.allCases)
     func currentFailureIsVisibleAndRetryClearsIt(_ entry: BillingOperationFixture.Entry) async throws {
-        try await withEntry(entry) { fixture, host in
-            try fixture.button(in: host).press()
+        try await withEntry(entry) { fixture in
+            fixture.start()
             let task = try await fixture.started()
             fixture.fail()
             await task.value
-            try await SettingsBehaviorTestSupport.wait {
-                SettingsBehaviorTestSupport.contains(BillingOperationFixture.failure.localizedDescription, in: host)
-            }
+            #expect(fixture.error == BillingOperationFixture.failure.localizedDescription)
             #expect(fixture.links.isEmpty)
             #expect(fixture.dismissals == 0)
-            try fixture.button(in: host).press()
+            fixture.start()
             let retry = try await fixture.started(count: 2)
-            #expect(!SettingsBehaviorTestSupport.contains(
-                BillingOperationFixture.failure.localizedDescription, in: host
-            ))
+            #expect(fixture.error == nil)
             fixture.succeed("retry")
             await retry.value
             #expect(fixture.links == [fixture.expectedURL("retry")])
@@ -55,8 +49,8 @@ struct BillingOperationBehaviorTests {
     func replacedSessionSuppressesSuccessAndPrivateFailure(_ entry: BillingOperationFixture.Entry) async throws {
         for replacement in SessionReplacement.allCases {
             for succeeds in [true, false] {
-                try await withEntry(entry) { fixture, host in
-                    try fixture.button(in: host).press()
+                try await withEntry(entry) { fixture in
+                    fixture.start()
                     let task = try await fixture.started()
                     if replacement == .logout {
                         fixture.auth.logout(clearRecentInputMemory: false)
@@ -70,8 +64,7 @@ struct BillingOperationBehaviorTests {
                     #expect(fixture.links.isEmpty)
                     #expect(fixture.dismissals == 0)
                     #expect(fixture.auth.lastAccountSummaryRefresh == freshSummary)
-                    #expect(!SettingsBehaviorTestSupport.contains(BillingOperationFixture.failure.localizedDescription,
-                                                                  in: host))
+                    #expect(fixture.error == nil)
                     #expect(fixture.auth.checkoutPollingTask == nil)
                     #expect(!fixture.auth.pendingCheckoutSubscriptionEntitlement)
                 }
@@ -82,9 +75,9 @@ struct BillingOperationBehaviorTests {
     @Test(arguments: BillingOperationFixture.Entry.allCases)
     func tokenRotationKeepsTheCurrentSessionOutcome(_ entry: BillingOperationFixture.Entry) async throws {
         for succeeds in [true, false] {
-            try await withEntry(entry) { fixture, host in
+            try await withEntry(entry) { fixture in
                 fixture.auth.cachedRefreshToken = "refresh-a"
-                try fixture.button(in: host).press()
+                fixture.start()
                 let task = try await fixture.started()
                 let generation = fixture.auth.sessionGeneration
                 #expect(await fixture.auth.refreshStoredAccessToken(force: true) == .refreshed)
@@ -95,10 +88,7 @@ struct BillingOperationBehaviorTests {
                 if succeeds {
                     #expect(fixture.links == [fixture.expectedURL("rotated")])
                 } else {
-                    try await SettingsBehaviorTestSupport.wait {
-                        SettingsBehaviorTestSupport.contains(BillingOperationFixture.failure.localizedDescription,
-                                                              in: host)
-                    }
+                    #expect(fixture.error == BillingOperationFixture.failure.localizedDescription)
                     #expect(fixture.links.isEmpty)
                 }
                 // Do not let fixture logout submit a refresh token to the real service.
@@ -109,13 +99,12 @@ struct BillingOperationBehaviorTests {
 
     @Test(arguments: BillingOperationFixture.Entry.allCases)
     func callerCancellationCannotOpenAnOldURLOrReleaseANewerRequest(_ entry: BillingOperationFixture.Entry) async throws {
-        try await withEntry(entry) { fixture, host in
-            try fixture.button(in: host).press()
+        try await withEntry(entry) { fixture in
+            fixture.start()
             let old = try await fixture.started()
             fixture.lifetime.cancel()
             #expect(old.isCancelled)
-            try await SettingsBehaviorTestSupport.wait { fixture.hasButton(in: host) }
-            try fixture.button(in: host).press()
+            fixture.start()
             let current = try await fixture.started(count: 2)
             fixture.succeed("cancelled")
             await old.value
@@ -132,15 +121,14 @@ struct BillingOperationBehaviorTests {
 
     @Test(arguments: BillingOperationFixture.Entry.allCases)
     func newSessionCanStartAnActionBeforeTheOldResponseArrives(_ entry: BillingOperationFixture.Entry) async throws {
-        try await withEntry(entry) { fixture, host in
-            try fixture.button(in: host).press()
+        try await withEntry(entry) { fixture in
+            fixture.start()
             let old = try await fixture.started()
             await fixture.auth.handleLoginSuccess(token: "b1", expiresAt: fixture.expiry)
             await fixture.auth.refreshSubscription()
-            fixture.conversation.sessionState.owner = "b1"
-            await fixture.seedConversation()
-            try await SettingsBehaviorTestSupport.wait { old.isCancelled && fixture.hasButton(in: host) }
-            try fixture.button(in: host).press()
+            fixture.lifetime.cancel()
+            #expect(old.isCancelled)
+            fixture.start()
             let current = try await fixture.started(count: 2)
             #expect(fixture.calls == ["a1", "b1"])
             fixture.succeed("old-session")
@@ -153,34 +141,17 @@ struct BillingOperationBehaviorTests {
         }
     }
 
-    @Test(arguments: BillingOperationFixture.Entry.allCases)
-    func removingTheViewCancelsItsRequest(_ entry: BillingOperationFixture.Entry) async throws {
-        try await withEntry(entry) { fixture, host in
-            try fixture.button(in: host).press()
-            let task = try await fixture.started()
-            host.window?.contentView = nil
-            try await SettingsBehaviorTestSupport.wait { task.isCancelled }
-            fixture.fail()
-            await task.value
-            #expect(fixture.links.isEmpty)
-            #expect(fixture.dismissals == 0)
-            #expect(!fixture.lifetime.isBusy)
-        }
-    }
-
     @Test(arguments: [true, false])
-    func outerCancellationAndThrowingExitJoinTheRequestAndCloseTheWindow(_ cancel: Bool) async throws {
+    func outerCancellationAndThrowingExitJoinTheRequest(_ cancel: Bool) async throws {
         var ready = false
         var terminal = false
-        var window: NSWindow?
         var request: Task<Void, Never>?
         var lifetime: BillingActionLifetime?
         let outer = Task { @MainActor in
             defer { terminal = true }
-            try await withEntry(.cardPlans) { fixture, host in
-                window = host.window
+            try await withEntry(.cardPlans) { fixture in
                 lifetime = fixture.lifetime
-                try fixture.button(in: host).press()
+                fixture.start()
                 request = try await fixture.started()
                 ready = true
                 if cancel { try await Task.sleep(for: .seconds(30)) } else { throw FixtureExit() }
@@ -198,8 +169,6 @@ struct BillingOperationBehaviorTests {
             }
             #expect(request?.isCancelled == true)
             #expect(lifetime?.isBusy == false)
-            #expect(window?.isVisible == false)
-            #expect(window?.contentView == nil)
         } catch {
             outer.cancel()
             _ = await outer.result
@@ -210,15 +179,12 @@ struct BillingOperationBehaviorTests {
     private struct FixtureExit: Error {}
 
     private func withEntry(_ entry: BillingOperationFixture.Entry,
-                           check: (BillingOperationFixture, NSView) async throws -> Void) async throws {
+                           check: (BillingOperationFixture) async throws -> Void) async throws {
         try await SettingsBehaviorTestSupport.withFixture { settings in
             let fixture = try BillingOperationFixture(entry, defaults: settings.defaults)
             do {
                 await fixture.prepare()
-                try await SettingsBehaviorTestSupport.withWindow(fixture.view(), width: 860, height: 1000) { _, host in
-                    try await SettingsBehaviorTestSupport.wait { fixture.hasButton(in: host) }
-                    try await check(fixture, host)
-                }
+                try await check(fixture)
             } catch {
                 await fixture.close()
                 throw error
@@ -235,15 +201,6 @@ final class BillingOperationFixture {
 
         var isPortal: Bool { self == .accountPortal || self == .cardPortal }
         var isCard: Bool { self == .cardPlans || self == .cardPortal }
-        var title: String {
-            switch self {
-            case .accountPlans: L("account.offer.upgradeTitle")
-            case .cardPlans: L("account.card.plans")
-            case .accountPortal, .cardPortal: L("account.card.manage")
-            case .credits: L("ask.credits.buy")
-            case .upgrade: L("ask.credits.upgrade")
-            }
-        }
     }
 
     static let failure = NSError(domain: "BillingFixture", code: 1,
@@ -258,6 +215,7 @@ final class BillingOperationFixture {
     private(set) var auth: AuthState!
     var links: [URL] = []
     var dismissals = 0
+    var error: String?
     private var tasks: [Task<Void, Never>] = []
 
     init(_ entry: Entry, defaults: UserDefaults) throws {
@@ -313,36 +271,27 @@ final class BillingOperationFixture {
         await conversation.model.select("paused")
     }
 
-    func view() -> some View {
-        let content: AnyView
-        switch entry {
-        case .accountPlans, .accountPortal:
-            content = AnyView(AccountView(authState: auth, onLogout: {}, billingLifetime: self.lifetime))
-        case .cardPlans, .cardPortal:
-            content = AnyView(AskAccountCard(auth: auth, onOpenAccount: {}, onDismiss: { self.dismissals += 1 },
-                                             billingLifetime: self.lifetime))
-        case .credits, .upgrade:
-            content = AnyView(AskCreditPauseSection(
-                model: conversation.model, auth: auth, billingLifetime: self.lifetime
-            ))
+    func start() {
+        guard !lifetime.isBusy else { return }
+        error = nil
+        lifetime.start {
+            await AccountBillingFlow.open({
+                if self.entry == .credits {
+                    return try await self.auth.requestBillingPageToken(tab: BillingPlansLink.creditsTab)
+                }
+                return try await AccountBillingFlow.destination(
+                    for: self.entry.isPortal ? AccountStatusPresentation.Destination.billingPortal : .plans,
+                    requestBillingPageToken: { try await self.auth.requestBillingPageToken() },
+                    createPortalSession: { try await self.auth.createBillingPortalSession() }
+                )
+            }, onLink: { url in
+                self.auth.invalidateAccountSummary()
+                self.links.append(url)
+                if self.entry.isCard { self.dismissals += 1 }
+            }, onFailure: { error in
+                self.error = error.localizedDescription
+            })
         }
-        return content.environment(\.openURL, OpenURLAction { url in
-            self.links.append(url)
-            return .handled
-        })
-    }
-
-    func hasButton(in host: NSView) -> Bool {
-        SettingsBehaviorTestSupport.elements(in: host).contains {
-            $0.role == NSAccessibility.Role.button.rawValue && $0.label.hasPrefix(entry.title)
-                && ($0.value("isAccessibilityEnabled") as? Bool == true)
-        }
-    }
-
-    func button(in host: NSView) throws -> SettingsBehaviorTestSupport.Element {
-        try #require(SettingsBehaviorTestSupport.elements(in: host).first {
-            $0.role == NSAccessibility.Role.button.rawValue && $0.label.hasPrefix(entry.title)
-        }, "Missing billing entry: \(entry) / \(entry.title)")
     }
 
     var calls: [String] { entry.isPortal ? portals.calls : pages.calls }

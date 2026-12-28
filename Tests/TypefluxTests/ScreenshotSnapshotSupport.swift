@@ -1,5 +1,5 @@
 import AppKit
-import SwiftUI
+import UniformTypeIdentifiers
 @testable import Typeflux
 
 /// Pictures of the screenshot editor for reviews: a made-up app window marked up with the real
@@ -80,81 +80,11 @@ enum ScreenshotSnapshotSupport {
         ScreenSnapshot.Display(id: 1, frame: CGRect(origin: .zero, size: screenSize), scale: 1, image: sampleScreen())
     }
 
-    /// A SwiftUI view drawn in a borderless window in the dark or light appearance.
-    static func bitmap(of view: some View, dark: Bool = true,
-                       wait: Duration = .milliseconds(120)) async throws -> NSBitmapImageRep {
-        _ = NSApplication.shared
-        let hosting = NSHostingView(rootView: AnyView(view))
-        let size = hosting.fittingSize
-        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
-                              backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.backgroundColor = .clear
-        window.isOpaque = false
-        window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-        hosting.frame = NSRect(origin: .zero, size: size)
-        window.contentView = hosting
-        window.orderFront(nil)
-        defer {
-            window.orderOut(nil)
-            window.close()
-        }
-        try await Task.sleep(for: wait)
-        hosting.layoutSubtreeIfNeeded()
-        guard let bitmap = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) else {
-            throw CocoaError(.fileWriteUnknown)
-        }
-        hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
-        return bitmap
-    }
-
-    /// The toolbar in a state, with room around it for its shadow.
-    static func toolbar(_ state: ScreenshotEditorToolbarModel.State, dark: Bool = true) async throws
-        -> NSBitmapImageRep {
-        try await bitmap(of: ScreenshotEditorToolbar(state: state) { _ in }.padding(14), dark: dark)
-    }
-
-    /// The marked-up window inside a dark backdrop with the region's outline, and the toolbar
-    /// right-aligned under it, as the overlay shows them.
-    static func composite(annotations: [ScreenshotAnnotation], toolbar: NSBitmapImageRep,
-                          extra: ((CGContext) -> Void)? = nil) throws -> CGImage {
-        let display = sampleDisplay()
-        let marked = try ScreenshotRenderer.render(display, crop: display.frame, annotations: annotations)
-        let margin: CGFloat = 40
-        let toolbarSize = toolbar.size
-        let width = max(screenSize.width + margin * 2, toolbarSize.width + margin)
-        let height = margin + screenSize.height + 4 + toolbarSize.height + margin / 2
-        let scale: CGFloat = 2
-        let context = CGContext(data: nil, width: Int(width * scale), height: Int(height * scale), bitsPerComponent: 8,
-                                bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-        context.scaleBy(x: scale, y: scale)
-        context.translateBy(x: 0, y: height)
-        context.scaleBy(x: 1, y: -1)
-        context.setFillColor(CGColor(srgbRed: 0.06, green: 0.07, blue: 0.09, alpha: 1))
-        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
-        let region = CGRect(x: margin, y: margin, width: screenSize.width, height: screenSize.height)
-        ScreenshotRenderer.drawImage(marked, in: region, context: context)
-        context.setStrokeColor(ScreenshotOverlayChromeView.frameColor.cgColor)
-        context.setLineWidth(1.5)
-        context.stroke(region)
-        extra?(context)
-        if let toolbarImage = toolbar.cgImage {
-            // Right-aligned under the region, kept on the picture as the overlay keeps it on the display.
-            let frame = CGRect(x: max(region.maxX - toolbarSize.width + 14, margin / 2), y: region.maxY + 4 - 14,
-                               width: toolbarSize.width, height: toolbarSize.height)
-            ScreenshotRenderer.drawImage(toolbarImage, in: frame, context: context)
-        }
-        return context.makeImage()!
-    }
-
-    /// Writes the picture when snapshots are asked for.
+    /// Writes a raster produced by the screenshot algorithm for opt-in diagnostics.
     static func write(_ image: CGImage, name: String) throws {
         guard let directory = ProcessInfo.processInfo.environment[environmentKey] else { return }
         try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
-        guard let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {
-            throw CocoaError(.fileWriteUnknown)
-        }
+        let png = AskAttachmentFixture.encode(image, type: .png)
         try png.write(to: URL(fileURLWithPath: directory).appendingPathComponent(name + ".png"))
     }
 }

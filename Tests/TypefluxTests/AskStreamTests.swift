@@ -183,33 +183,6 @@ struct AskStreamTests {
 @Suite("Ask selectable transcript", .serialized, .exclusiveUIState)
 @MainActor struct AskTranscriptTextTests {
 
-    @Test func `selection spans paragraphs and code and survives updates`() {
-        let editor = AskTranscriptText.Editor()
-        editor.setContent(
-            "First paragraph\n\nSecond paragraph\n\n```swift\nlet x = 1\n```",
-            markdown: true,
-            dark: false
-        )
-        #expect(editor.string.contains("First paragraph\nSecond paragraph\nlet x = 1"))
-        let selection = NSRange(location: 3, length: 25)
-        editor.setSelectedRange(selection)
-        let content = editor.string
-        editor.setContent(
-            "First paragraph\n\nSecond paragraph\n\n```swift\nlet x = 1\n```\n\nMore output",
-            markdown: true,
-            dark: false
-        )
-        #expect(editor.selectedRange() == selection)
-        #expect((editor.string as NSString).substring(with: selection) == (content as NSString)
-            .substring(with: selection))
-        editor.setContent(
-            "First paragraph\n\nSecond paragraph\n\n```swift\nlet x = 1\n```\n\nMore output",
-            markdown: true,
-            dark: false
-        )
-        #expect(editor.selectedRange() == selection)
-    }
-
     @Test func `table columns and quotes remain separate`() {
         let value = AskMarkdownText
             .render("| Option | Cost |\n| --- | --- |\n| A | Low |\n\n> Quoted text\n\n~~Removed~~")

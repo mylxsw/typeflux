@@ -44,13 +44,6 @@ struct AskLauncherViewportTests {
 
 }
 
-private final class ViewportActivationPolicy: ActivationPolicyControlling {
-    var currentActivationPolicy: NSApplication.ActivationPolicy = .accessory
-    func applyActivationPolicy(_ policy: NSApplication.ActivationPolicy) {
-        currentActivationPolicy = policy
-    }
-}
-
 @MainActor
 private struct ViewportInputSource: AskLauncherInputSourceSelecting {
     func select(sourceID _: String) {}

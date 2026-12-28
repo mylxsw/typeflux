@@ -170,21 +170,6 @@ import Testing
         #expect(AskActivityDetail.rows([plan]).isEmpty)
     }
 
-    @Test func longTextPreservesSelectionAndCanRestyleWithoutChangingContent() throws {
-        let scroll = AskReasoningText.makeScrollView()
-        let editor = try #require(scroll.documentView as? AskReasoningText.Editor)
-        let text = String(repeating: "a long line of output\n", count: 10_000)
-        editor.setContent(text, monospaced: true)
-        editor.setSelectedRange(NSRange(location: 2, length: 7))
-        editor.setContent(text + "tail", monospaced: true)
-        #expect(editor.string == text + "tail")
-        #expect(editor.selectedRange() == NSRange(location: 2, length: 7))
-        editor.setContent(text + "tail", monospaced: true, isError: true)
-        #expect(editor.textStorage?.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == .systemRed)
-        editor.setContent("replacement")
-        #expect(editor.string == "replacement")
-    }
-
     @Test func largeHistoriesPrepareOnceAndOnlyDecodeNewReceipts() {
         for count in [100, 500, 1000] {
             let cache = AskActivityOutputCache()

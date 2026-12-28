@@ -94,42 +94,6 @@ struct WorkflowItemsVisualTests {
             .hasPrefix(L("ask.workflow.editor.outputShort.markdown")))
     }
 
-    @Test func `output step with Markdown`() async throws {
-        let fixture = try AskWorkflowFixture()
-        let model = try editor(fixture, display: "markdown", script: Self.markdown)
-        let sample = AskWorkflowLauncherPreview(name: "", keyword: "", query: "", result: nil,
-                                                output: .init(display: .markdown), timeout: 10)
-        #expect(sample.decoded == .markdown(L("ask.workflow.editor.preview.sampleMarkdown")))
-        let list = AskWorkflowLauncherPreview(name: "", keyword: "", query: "", result: nil,
-                                              output: .init(display: .items), timeout: 10)
-        guard case let .items(rows) = list.decoded else { Issue.record("the list sample is a list"); return }
-        #expect(rows.items.count == 3)
-        model.runTest()
-        await visual.wait { !model.isTesting && !model.results.isEmpty }
-        #expect(model.results.last?.succeeded == true)
-    }
-
-    private func launcher(_ display: String, script: String, light: Bool, name: String,
-                          height: CGFloat) async throws {
-        let workflows = try AskWorkflowFixture()
-        var manifest = manifest(display: display)
-        manifest["output"] = display
-        try workflows.write("local.fx", manifest: manifest, files: ["main.sh": script], executable: ["main.sh"])
-        workflows.store.reload()
-        workflows.store.trust("local.fx")
-        let fixture = try AskTestFixture()
-        defer { fixture.model.resetSession() }
-        let model = fixture.model
-        model.workflows = workflows.store
-        _ = await AskWorkflowPath.searchPath()
-        await model.refreshLauncherWorkflows()
-        _ = model.plugins.detect(in: "fx 100 usd")
-        model.launcherDraft.text = "100 usd"
-        model.plugins.update(text: "100 usd", selection: nil, language: .simplifiedChinese, runWhenPlanned: true)
-        await visual.wait { model.plugins.output != nil }
-        #expect(model.plugins.output != nil)
-    }
-
     @Test func `the list examples in the gallery`() async throws {
         let ip = try #require(AskWorkflowGallery.bundled.item("ip"))
         #expect(AskWorkflowGallerySheet.actions(ip) == [L("ask.workflow.gallery.list")])

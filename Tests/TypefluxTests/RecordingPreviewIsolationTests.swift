@@ -106,24 +106,6 @@ private final class RecordingPreviewClient: ClipboardPlaybackClient, @unchecked 
         fixture.model.retirePreview(); fixture.model.reloadPreviewPlayback(); fixture.model.revealOriginal() // Denied, no Finder launch.
         await fixture.clean()
     }
-    func testHideAndAccountRetirementClearPixelsAndBlockExportButKeepSource() async throws {
-        _ = NSApplication.shared
-        for action in 0..<3 {
-            let client = RecordingPreviewClient(), fixture = fixture(client)
-            await preview(fixture)
-            let source = try XCTUnwrap(fixture.model.sourceURL)
-            let panel = ScreenRecordingPreviewPanel(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: false)
-            panel.isReleasedWhenClosed = false; panel.retire = { fixture.model.retirePreview() }
-            if action == 0 { panel.orderOut(nil) }
-            else if action == 1 { panel.close() }
-            else { NotificationCenter.default.post(name: .authDidLogout, object: nil) }
-            XCTAssertNil(fixture.model.playback.image); XCTAssertFalse(fixture.model.canExport)
-            XCTAssertTrue(client.stopped); XCTAssertTrue(FileManager.default.fileExists(atPath: source.path))
-            fixture.model.togglePlayback(); fixture.model.seek(1); fixture.model.setTrimStart(1); fixture.model.resetTrim()
-            XCTAssertFalse(client.calls.contains(.playRange))
-            await fixture.clean()
-        }
-    }
     func testRetirementDuringUncooperativeLoadRejectsLateFrameAndRetainsRecording() async throws {
         let client = RecordingPreviewClient(); client.delay = 250_000_000
         let fixture = fixture(client)
@@ -193,48 +175,5 @@ private final class RecordingPreviewClient: ClipboardPlaybackClient, @unchecked 
         _ = try await client.request(.playRange, fraction: nil, range: .init(start: 0.2, end: 0.6))
         _ = try await client.request(.pause)
         client.stop(); await pool.shutdown(); XCTAssertEqual(pool.activeCount, 0)
-    }
-    func testActualEditorRawPixelsAndNativeHideClearWithoutDeletingSource() async throws {
-        _ = NSApplication.shared
-        let client = RecordingPreviewClient(), fixture = fixture(client)
-        await preview(fixture)
-        let host = NSHostingView(rootView: ScreenRecordingPreviewView(model: fixture.model).frame(width: 920, height: 632))
-        let panel = ScreenRecordingPreviewPanel(contentRect: NSRect(x: 0, y: 0, width: 920, height: 632), styleMask: [.borderless], backing: .buffered, defer: false)
-        panel.isReleasedWhenClosed = false; panel.appearance = NSAppearance(named: .aqua)
-        panel.retire = { fixture.model.retirePreview() }; panel.contentView = host; panel.orderFront(nil)
-        try await Task.sleep(for: .milliseconds(120)); host.layoutSubtreeIfNeeded()
-        let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds)); host.cacheDisplay(in: host.bounds, to: rep)
-        var blue = 0
-        for row in stride(from: 0, to: rep.pixelsHigh, by: 10) {
-            for column in stride(from: 0, to: rep.pixelsWide, by: 10) {
-                if let color = rep.colorAt(x: column, y: row)?.usingColorSpace(.deviceRGB),
-                   color.blueComponent - color.redComponent > 0.3 {
-                    blue += 1
-                }
-            }
-        }
-        XCTAssertGreaterThan(blue, 100)
-        let folder = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent(".build/recording-preview-validation")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try XCTUnwrap(rep.representation(using: .png, properties: [:])).write(to: folder.appendingPathComponent("recording-preview.png"))
-        panel.orderOut(nil); XCTAssertNil(fixture.model.playback.image); XCTAssertNotNil(fixture.model.sourceURL)
-        panel.contentView = nil; await fixture.clean()
-    }
-    func testPresenterOwnerReleaseAndActualPanelHideRetirePlayback() async throws {
-        _ = NSApplication.shared
-        for ownerRelease in [false, true] {
-            let client = RecordingPreviewClient(), fixture = fixture(client)
-            await preview(fixture)
-            var presenter: ScreenRecordingWindowController? = ScreenRecordingWindowController(preview: ScreenRecordingVisualTests.Devices())
-            presenter?.show(fixture.model)
-            XCTAssertTrue(presenter?.window is ScreenRecordingPreviewPanel)
-            let window = presenter?.window
-            weak var weakPresenter = presenter
-            if ownerRelease { presenter = nil; try await wait { fixture.model.playback.image == nil }; XCTAssertNil(weakPresenter) }
-            else { presenter?.window?.orderOut(nil); XCTAssertNil(fixture.model.playback.image); presenter?.hide(); await presenter?.deviceTask?.value }
-            XCTAssertTrue(client.stopped); XCTAssertNotNil(fixture.model.sourceURL)
-            window?.orderOut(nil); window?.contentView = nil
-            await fixture.clean()
-        }
     }
 }

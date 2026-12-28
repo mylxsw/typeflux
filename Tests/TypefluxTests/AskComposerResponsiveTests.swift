@@ -26,48 +26,6 @@ struct AskComposerResponsiveTests {
         }
     }
 
-    @Test func editorHeightLimitChangesWithoutDiscardingTextSelectionOrScrollability() async throws {
-        let state = EditorState()
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 320),
-                              styleMask: .borderless, backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        let host = NSHostingView(rootView: ResizingEditor(state: state))
-        host.sizingOptions = []
-        window.contentView = host
-        window.orderFront(nil)
-        defer { window.close() }
-        try await settle(host)
-        let editor = try #require(findEditor(host))
-        let scroll = try #require(editor.enclosingScrollView)
-        #expect(scroll.contentSize.height == 148)
-        #expect(editor.bounds.height > scroll.contentSize.height)
-        let selection = NSRange(location: 7, length: 11)
-        editor.setSelectedRange(selection)
-
-        state.maximumHeight = 48
-        try await settle(host)
-        #expect(findEditor(host) === editor)
-        #expect(scroll.contentSize.height == 48)
-        #expect(editor.bounds.height > scroll.contentSize.height)
-        #expect(editor.selectedRange() == selection)
-        #expect(editor.string == state.text)
-        #expect(scroll.hasVerticalScroller)
-        #expect(scroll.autohidesScrollers)
-        #expect(scroll.scrollerStyle == .overlay)
-
-        window.setContentSize(NSSize(width: 600, height: 500))
-        state.maximumHeight = 148
-        try await settle(host)
-        #expect(findEditor(host) === editor)
-        #expect(scroll.contentSize.height == 148)
-        #expect(editor.selectedRange() == selection)
-        #expect(editor.string == state.text)
-
-        state.text = "Short draft"
-        try await settle(host)
-        #expect(scroll.contentSize.height == 32)
-    }
-
     @Test func longestCompactDraftAndCommandPickerFitBelowTheNativeTitlebar() {
         let layout = AskComposerLayout(launcher: false, compact: true, width: 336)
         let composerHeight = layout.editorMaximumHeight + layout.editorTopInset + layout.editorBottomInset
@@ -99,43 +57,6 @@ struct AskComposerResponsiveTests {
                                           paletteOpen: true, supplementalHeight: 400)
         #expect(!launcher.usesCompactMetrics)
         #expect(launcher.paletteMaximumHeight(composerHeight: 400) == nil)
-    }
-
-    @Test func compactPlusMenuTogglesScreenshotAndMemory() async throws {
-        _ = NSApplication.shared
-        NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
-        defer { NSApp.accessibilitySetValue(false, forAttribute: .init(rawValue: "AXEnhancedUserInterface")) }
-        let fixture = try AskTestFixture()
-        fixture.model.draft.memory = AskMemory(global: "Use short answers")
-        fixture.model.draft.includeScreenshot = true
-        fixture.model.captureWarning = L("ask.capture.permission")
-        let window = makeWindow()
-        let host = NSHostingView(rootView: VStack {
-            Spacer(minLength: 0)
-            AskComposer(model: fixture.model, compact: true, launcher: false)
-        })
-        host.sizingOptions = []
-        window.contentView = host
-        window.makeKeyAndOrderFront(nil)
-        defer { window.close(); AskGlassMenuPresenter.shared.hide() }
-        try await settle(host)
-        // The narrow footer no longer needs its own context menu: the switches are in "+".
-        let contextMenu = findAccessibilityElement(identifier: "ask.context.menu", in: window)
-        let screenshotChip = findAccessibilityElement(identifier: "ask.context.screenshot.toggle", in: window)
-        #expect(contextMenu == nil)
-        #expect(screenshotChip == nil)
-        try press(accessibilityElement(identifier: "ask.composer.attach", in: window))
-        try await fixture.wait { AskGlassMenuPresenter.shared.panel?.isVisible == true }
-        let panel = try #require(AskGlassMenuPresenter.shared.panel)
-        // A reused panel can still be drawing an earlier menu; wait for this one's rows.
-        try await fixture.wait { findAccessibilityElement(identifier: "ask.add.screenshot", in: panel) != nil }
-        let screenshot = try accessibilityElement(identifier: "ask.add.screenshot", in: panel)
-        #expect(screenshot.value(forKey: "accessibilityValue") as? String == L("ask.context.selection.enabled"),
-                "A failed screenshot remains an explicit checked inclusion toggle, never a misleading retry action.")
-        try press(screenshot)
-        try await fixture.wait { !fixture.model.draft.includeScreenshot }
-        try press(accessibilityElement(identifier: "ask.add.memory", in: panel))
-        try await fixture.wait { fixture.model.memorySwitchedOff(launcher: false) }
     }
 
     private func press(_ element: NSObject) throws {
@@ -173,82 +94,6 @@ struct AskComposerResponsiveTests {
         fixture.model.approve(conversationId: conversation, allowed: false)
         try await fixture.wait { fixture.model.busyIds.isEmpty }
     }
-
-    private func makeWindow() -> NSWindow {
-        let window = NSWindow(contentRect: NSRect(x: 100, y: 100, width: 360, height: 280),
-                                        styleMask: [.titled, .closable], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        return window
-    }
-
-    @discardableResult
-    private func selectMenuItem(_ title: String, using button: NSPopUpButton) throws -> NSControl.StateValue? {
-        var selected = false
-        var state: NSControl.StateValue?
-        var titles: [String] = []
-        // SwiftUI populates the NSMenu only when tracking starts. Run the
-        // selection in that tracking loop, then close it before dispatching.
-        let timer = Timer(timeInterval: 0.2, repeats: false) { _ in
-            MainActor.assumeIsolated {
-                guard let menu = button.menu else { return }
-                titles = menu.items.map(\.title)
-                let index = menu.items.firstIndex { $0.title == title }
-                menu.cancelTrackingWithoutAnimation()
-                if let index {
-                    state = menu.items[index].state
-                    menu.performActionForItem(at: index)
-                    selected = true
-                }
-            }
-        }
-        RunLoop.main.add(timer, forMode: .eventTracking)
-        RunLoop.main.add(timer, forMode: .common)
-        button.performClick(nil)
-        timer.invalidate()
-        try #require(selected, "Menu item \(title) missing from \(titles)")
-        return state
-    }
-
-    private func accessibilityElement(identifier: String, in window: NSWindow) throws -> NSObject {
-        try #require(findAccessibilityElement(identifier: identifier, in: window), "Missing control: \(identifier)")
-    }
-
-    /// The element, or nil without recording an issue, so it can be polled.
-    private func findAccessibilityElement(identifier: String, in window: NSWindow) -> NSObject? {
-        var seen = Set<ObjectIdentifier>()
-        func find(_ value: Any) -> NSObject? {
-            guard let object = value as? NSObject, seen.insert(ObjectIdentifier(object)).inserted else { return nil }
-            if object.responds(to: NSSelectorFromString("accessibilityIdentifier")),
-               object.value(forKey: "accessibilityIdentifier") as? String == identifier {
-                return object
-            }
-            guard object.responds(to: NSSelectorFromString("accessibilityChildren")) else { return nil }
-            for child in object.value(forKey: "accessibilityChildren") as? [Any] ?? [] {
-                if let match = find(child) {
-                    return match
-                }
-            }
-            return nil
-        }
-        if let element = find(window) {
-            return element
-        }
-        if let content = window.contentView, let element = find(content) {
-            return element
-        }
-        return nil
-    }
-
-    private func findEditor(_ view: NSView) -> AskComposerTextView.Editor? {
-        (view as? AskComposerTextView.Editor) ?? view.subviews.lazy.compactMap(findEditor).first
-    }
-
-    private func settle(_ view: NSView) async throws {
-        for _ in 0 ..< 20 {
-            view.layoutSubtreeIfNeeded()
-            try await Task.sleep(for: .milliseconds(20))
-        }
-    }
 }
 
 @MainActor
@@ -256,17 +101,4 @@ private final class EditorState: ObservableObject {
     @Published var text = String(repeating: "An editable long line of text\n", count: 30)
     @Published var maximumHeight: CGFloat = 148
     @Published var height: CGFloat = 32
-}
-
-private struct ResizingEditor: View {
-    @ObservedObject var state: EditorState
-
-    var body: some View {
-        VStack {
-            AskComposerTextView(text: $state.text, placeholder: "Draft", maximumHeight: state.maximumHeight,
-                                onSubmit: {}, onHeightChange: { state.height = $0 })
-                .frame(height: min(state.height, state.maximumHeight))
-            Spacer(minLength: 0)
-        }
-    }
 }

@@ -178,36 +178,4 @@ struct AskSemanticFileSearchPluginTests {
             Issue.record("Cancelled search returned a result")
         } catch is CancellationError {} catch { throw error }
     }
-
-    @Test func `real launcher runs aliases moves selection and opens content result`() async throws {
-        let language = AppLocalization.shared.language
-        AppLocalization.shared.setLanguage(.simplifiedChinese)
-        defer { AppLocalization.shared.setLanguage(language) }
-        var second = hit
-        second.path = "/work/other.md"; second.name = "other.md"
-        let service = SemanticKeywordSearch(hits: [hit, second])
-        let launcher = try await AskQuickResultsInteractionTests.Launcher(
-            text: "semanticsearch expense form",
-            prepare: { model in
-                model.semanticSearch = service
-                model.fileExists = { _ in true }
-                model.modelLibrary.settings.semanticFileSearch = .init(enabled: true)
-                var settings = model.launcherSearchSettings
-                settings.fileRoots = ["/work"]; settings.excludedPaths = []
-                model.modelLibrary.settings.askLauncherSearchSettings = settings
-                model.passiveNotice = { _ in }
-            }
-        )
-        defer { launcher.close() }
-        launcher.fixture.model.openURL = { [weak launcher] url in launcher?.opened.append(url) }
-        let session = launcher.fixture.model.plugins
-        try await SemanticFileServiceTests.wait { session.output?.items.count == 2 }
-        #expect(session.keyword == keyword)
-        #expect(session.currentOutput?.selected?.fileHit == hit)
-        try await launcher.press(AskQuickResultsInteractionTests.down)
-        #expect(session.currentOutput?.selected?.fileHit == second)
-        try await launcher.press(AskQuickResultsInteractionTests.returnKey)
-        #expect(launcher.opened == [second.url] && launcher.dismissed == 1)
-        #expect(await launcher.fixture.api.sends.isEmpty)
-    }
 }

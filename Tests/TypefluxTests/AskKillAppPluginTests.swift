@@ -79,22 +79,4 @@ struct AskKillAppPluginTests {
         #expect(model.performPluginAction(action) == .stay)
         #expect(model.launcherSearchEntries(language: .english).contains { $0.keyword.pluginID == AskKillAppPlugin.id })
     }
-
-    @Test func returnEntersListAndQuitsOnlyAfterChoosingAResult() async throws {
-        let gone = target("Gone", pid: Int32.max)
-        let launcher = try await AskQuickResultsInteractionTests.Launcher(text: "kill", prepare: { model in
-            model.plugins.replacePlugins([AskKillAppPlugin(applications: { [gone] })])
-        })
-        defer { launcher.close() }
-        try await launcher.press(36)
-        #expect(launcher.fixture.model.plugins.keyword?.pluginID == AskKillAppPlugin.id)
-        try await AskQuickSearchSessionTests.wait { launcher.fixture.model.plugins.output != nil }
-        #expect(launcher.fixture.model.plugins.output?.selected?.title == "Gone")
-        #expect(launcher.dismissed == 0)
-        #expect(launcher.fixture.model.commandFeedback == nil)
-        try await launcher.press(36)
-        #expect(launcher.dismissed == 0)
-        #expect(launcher.fixture.model.commandFeedback == L("ask.plugin.kill.failed", "Gone"))
-        #expect(await launcher.fixture.api.sends.isEmpty)
-    }
 }

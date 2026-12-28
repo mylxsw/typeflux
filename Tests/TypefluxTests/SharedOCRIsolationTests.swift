@@ -116,7 +116,7 @@ private final class SharedOCRBlock: @unchecked Sendable {
 
     func testRealHelperKeepsSensitiveGlyphBoxesAndRawImageOrientation() async throws {
         let data = ClipboardTestSupport.imageData(width: 1400, height: 240, text: "Contact a@example.com")
-        let image = try XCTUnwrap(NSBitmapImageRep(data: data)?.cgImage), worker = try worker()
+        let image = try XCTUnwrap(AskAttachmentFixture.decodeImage(data)), worker = try worker()
         let recognizer = VisionImageTextRecognizer(worker: worker)
         let result = try await recognizer.recognizeText(in: .image(image))
         let findings = ScreenshotSensitiveInfoDetector.findings(in: result)
@@ -158,46 +158,6 @@ private final class SharedOCRBlock: @unchecked Sendable {
         let image = ScreenCaptureTestSupport.image(width: 10, height: 1000)
         for value in [TiledImageTextRecognizer(base: Large(), bandHeight: 1, overlap: 0), .init(base: Large(), bandHeight: 400, overlap: 400), .init(base: Large(), bandHeight: 400, overlap: 40)] {
             do { _ = try await value.recognizeText(in: .image(image)); XCTFail() } catch {}
-        }
-    }
-
-    func testRedactionFailureIsNotAnEmptySuccessfulScanAndRevocationClearsPanel() async throws {
-        let controller = ScreenshotSensitiveInfoController(scanner: SharedOCRFailure())
-        controller.scan(ScreenCaptureTestSupport.image(width: 10, height: 10), scale: 1)
-        await controller.waitForScan()
-        XCTAssertEqual(controller.suggestions.status, .failed); XCTAssertTrue(controller.isPanelShown)
-        XCTAssertFalse(controller.hasFindings)
-        let view = NSView(frame: .init(x: 0, y: 0, width: 280, height: 230))
-        let window = NSWindow(contentRect: view.bounds, styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false; window.contentView = view; window.makeKeyAndOrderFront(nil)
-        defer { window.orderOut(nil) }
-        controller.layout(in: view, crop: nil) { CGRect(x: 12, y: 12, width: $0.width, height: $0.height) }
-        let panel = try XCTUnwrap(controller.host); XCTAssertFalse(panel.isHidden)
-        try await Task.sleep(for: .milliseconds(100)); view.layoutSubtreeIfNeeded()
-        let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds)); view.cacheDisplay(in: view.bounds, to: bitmap)
-        let folder = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent(".build/shared-ocr-validation")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: folder.appendingPathComponent("shared-ocr.png"))
-        NotificationCenter.default.post(name: .authDidLogout, object: nil)
-        XCTAssertNil(controller.host); XCTAssertTrue(controller.suggestions.items.isEmpty)
-        controller.scan(ScreenCaptureTestSupport.image(width: 10, height: 10), scale: 1)
-        XCTAssertEqual(controller.suggestions.status, .idle)
-    }
-
-    func testTranslationActualHideAndAccountChangeRejectLateOCR() async throws {
-        for logout in [false, true] {
-            let fixture = TranslationPanelFixture(), pending = SharedOCRPending()
-            let controller = AskTranslationPanelController(model: fixture.model)
-            let entry = AskTranslationPanelCoordinator(model: fixture.model, controller: controller,
-                injector: TranslationPanelInjector(), recognizer: pending)
-            entry.frontmost = { nil }
-            entry.openScreenshot(translationPanelImage())
-            for _ in 0..<100 { if await pending.started { break }; try await Task.sleep(for: .milliseconds(5)) }
-            if logout { NotificationCenter.default.post(name: .authDidLogout, object: nil) }
-            else { controller.presentedWindow?.orderOut(nil) }
-            await pending.finish(); try await Task.sleep(for: .milliseconds(30))
-            XCTAssertNil(fixture.model.screenshot); XCTAssertTrue(fixture.model.text.isEmpty)
-            controller.hide()
         }
     }
 

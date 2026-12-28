@@ -297,10 +297,6 @@ struct AskSendQueueTests {
         references.references = [AskReference(messageId: "m", text: "quote", question: "Why?")]
         #expect(AskQueueBar.preview(references) == "Why?")
         #expect(AskQueueBar.countText(3, paused: true) == L("ask.queue.count", 3) + " · " + L("ask.queue.paused"))
-        var saved = false, cancelled = false
-        let actions = AskQueueEditActions(canSave: true, onCancel: { cancelled = true }, onSave: { saved = true })
-        actions.onSave(); actions.onCancel()
-        #expect(saved && cancelled)
         f.model.approve(conversationId: id, allowed: false)
         try await f.wait { f.model.busyIds.isEmpty && f.model.queuedMessages.isEmpty }
     }

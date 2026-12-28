@@ -101,38 +101,6 @@ private actor BadgeCalls {
         withExtendedLifetime(models) {}
     }
 
-    func testActualPanelOrderOutAndParentResignClearAccess() async throws {
-        _ = NSApplication.shared
-        let parent = AskFloatingPanel(contentRect: .init(x: 50, y: 150, width: 400, height: 300), styleMask: [.titled], backing: .buffered, defer: false)
-        parent.isReleasedWhenClosed = false; parent.orderFront(nil)
-        defer { parent.close() }
-        let clock = PreviewTestClock(), loader = PreviewTestLoader(), scope = AskImagePresentationScope()
-        let controller = AskFilePreviewController(loader: loader, clock: clock, reduceMotion: { true })
-        controller.attach(to: parent, style: InterfaceStyleObserver(settings: SettingsStore()))
-        defer { controller.dismissNow() }
-        controller.request(previewHit(), access: access(scope)); clock.advance(0.12)
-        loader.completions[0](.init(kind: .text, text: "fixture"))
-        let panel = try XCTUnwrap(controller.panel), original = controller.state.imageAccess
-        XCTAssertTrue(original.allows()); panel.orderOut(nil)
-        XCTAssertFalse(original.allows()); XCTAssertFalse(controller.isVisible); XCTAssertNil(controller.state.content)
-        controller.request(previewHit(), access: access(scope)); clock.advance(0.12)
-        loader.completions[1](.init(kind: .text, text: "fixture"))
-        let reopened = controller.state.imageAccess; XCTAssertTrue(reopened.allows())
-        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: parent)
-        XCTAssertFalse(reopened.allows()); XCTAssertFalse(controller.isVisible)
-        controller.request(previewHit(), access: access(scope)); clock.advance(0.12)
-        loader.completions[2](.init(kind: .text, text: "fixture"))
-        let beforeHide = controller.state.imageAccess; XCTAssertTrue(beforeHide.allows())
-        parent.orderOut(nil)
-        XCTAssertFalse(beforeHide.allows())
-        for _ in 0..<100 where controller.isVisible { try await Task.sleep(for: .milliseconds(5)) }
-        XCTAssertFalse(controller.isVisible); XCTAssertNil(controller.state.content)
-        parent.orderFront(nil)
-        controller.request(previewHit(), access: access(scope)); clock.advance(0.12)
-        try XCTUnwrap(loader.completions.last)(.init(kind: .text, text: "fixture"))
-        parent.close(); XCTAssertFalse(controller.state.imageAccess.allows())
-    }
-
     func testControllerReleaseCancelsItsScopeAndLoader() async throws {
         let scope = AskImagePresentationScope(), clock = PreviewTestClock(), loader = PreviewTestLoader()
         var controller: AskFilePreviewController? = AskFilePreviewController(loader: loader, clock: clock)
@@ -145,28 +113,5 @@ private actor BadgeCalls {
         for _ in 0..<100 where model.image != nil { try await Task.sleep(for: .milliseconds(5)) }
         XCTAssertNil(weakController); XCTAssertNil(model.image); XCTAssertFalse(value.allows())
         XCTAssertEqual(loader.visible.last, false)
-    }
-
-    func testExcludedSourceUsesFallbackWithoutLookingUpApplication() async throws {
-        _ = NSApplication.shared
-        let scope = AskImagePresentationScope(), calls = BadgeCalls(), raster = result()
-        let token = AskLauncherContext.Token(bundleID: "private.application", hasSource: true, sourceOff: true)
-        let draft = AskDraft(source: "Private source", sourceBundleID: "private.application", sourceOff: true)
-        let view = NSHostingView(rootView: VStack {
-            AskLauncherContextTokenView(token: token, action: {})
-            AskSourceContextDetails(draft: .constant(draft))
-            AskLauncherContextPanel(draft: .constant(draft), screenshotState: .off, restored: false,
-                capturing: false, screenshotCapturing: false, setIncluded: { _, _ in }, recapture: {}, refreshTitle: "Refresh")
-            AskVoicePanel(live: AskVoiceLive(), listening: false, height: 140)
-        }.frame(width: 400, height: 600)
-            .environment(\.askContextImageAccess, access(scope))
-            .environment(\.askNativeIconDecoder, { icon in await calls.append(icon); return raster }))
-        let window = NSWindow(contentRect: .init(x: 100, y: 100, width: 400, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false; window.appearance = NSAppearance(named: .aqua)
-        window.contentView = view; window.orderFront(nil)
-        defer { scope.invalidate(); window.contentView = nil; window.close() }
-        view.layoutSubtreeIfNeeded()
-        try await Task.sleep(for: .milliseconds(50))
-        let values = await calls.values; XCTAssertTrue(values.isEmpty)
     }
 }

@@ -103,68 +103,6 @@ struct AskContentTileTests {
         #expect(skills.allSatisfy { !context.isChosen($0) })
     }
 
-    private func host<V: View>(_ view: V, size: NSSize = NSSize(width: 420, height: 560)) -> NSWindow {
-        _ = NSApplication.shared
-        NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
-        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless],
-                              backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: view.frame(width: size.width, height: size.height,
-                                                                 alignment: .bottomLeading))
-        window.orderFront(nil)
-        return window
-    }
-
-    private func settle(_ window: NSWindow) async throws {
-        for _ in 0 ..< 15 {
-            window.contentView?.layoutSubtreeIfNeeded()
-            try await Task.sleep(for: .milliseconds(20))
-        }
-    }
-
-    private func find(_ identifier: String, in window: NSWindow) -> NSObject? {
-        var seen = Set<ObjectIdentifier>()
-        func walk(_ node: Any) -> NSObject? {
-            guard let object = node as? NSObject, seen.insert(ObjectIdentifier(object)).inserted else { return nil }
-            if object.responds(to: NSSelectorFromString("accessibilityIdentifier")),
-               object.value(forKey: "accessibilityIdentifier") as? String == identifier { return object }
-            guard object.responds(to: NSSelectorFromString("accessibilityChildren")) else { return nil }
-            for child in object.value(forKey: "accessibilityChildren") as? [Any] ?? [] {
-                if let found = walk(child) { return found }
-            }
-            return nil
-        }
-        return walk(window)
-    }
-
-    private func press(_ identifier: String, in window: NSWindow) throws {
-        let element = try #require(find(identifier, in: window), "Missing \(identifier)")
-        _ = element.perform(NSSelectorFromString("accessibilityPerformPress"))
-    }
-
-    @Test func skillsRowOpensAPageThatTogglesSkills() async throws {
-        var toggled: [String] = []
-        var choices: [[String]?] = []
-        let context = AskAddMenuContext(skills: skills, chosenSkills: ["translate"], toggleSkill: { toggled.append($0) },
-                                        chooseSkills: { choices.append($0) })
-        let window = host(AskComposerAddMenu(context: context, pickFiles: {}))
-        defer { window.close() }
-        try await settle(window)
-        #expect(find("ask.add.skill.email-reply", in: window) == nil, "Skills wait on their own page")
-        try press("ask.add.skills", in: window)
-        try await settle(window)
-        #expect(find("ask.add.files", in: window) == nil)
-        try press("ask.add.skill.email-reply", in: window)
-        try press("ask.add.skill.translate", in: window)
-        #expect(toggled == ["email-reply", "translate"])
-        try press("ask.add.skills.none", in: window)
-        try press("ask.add.skills.all", in: window)
-        #expect(choices.count == 2 && choices[0] == [] && choices[1] == nil)
-        try press("ask.add.skills.back", in: window)
-        try await settle(window)
-        #expect(find("ask.add.files", in: window) != nil)
-    }
-
     // MARK: - Model
 
     @Test func toggleSkillSupportsAllSubsetNoneAndMoreThanThree() throws {

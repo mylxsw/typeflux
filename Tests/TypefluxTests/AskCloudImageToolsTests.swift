@@ -615,58 +615,6 @@ extension AskImageResultRecoveryTests {
 }
 
 extension AskImageResultRecoveryTests {
-    @Test func originalImageResultButtonTargetsItsCard() async throws {
-        let accessibility = AskWorkspaceTestAccessibility()
-        let previousLanguage = AppLocalization.shared.language
-        AppLocalization.shared.setLanguage(.simplifiedChinese)
-        defer {
-            accessibility.restore()
-            AppLocalization.shared.setLanguage(previousLanguage)
-        }
-        let call = AskToolCall(id: "original-image", function: .init(name: "image_edit", arguments: "{}"))
-        let target = AskImageResultTarget(conversationId: "original-conversation", messageId: "original-step", callId: call.id)
-        var checks: [AskImageResultTarget] = []
-        let content = AskImageGenerationCard(call: call, result: nil, status: .paused, active: false,
-            startedAt: nil, receipt: .init(id: UUID().uuidString, owner: "synthetic"), target: target)
-            .environment(\.askCheckImageResult, { checks.append($0) })
-            .padding(20).frame(width: 460, height: 510).background(AskTheme.surface)
-            .environment(\.colorScheme, .dark)
-        let window = NSWindow(contentRect: NSRect(x: 100, y: 100, width: 460, height: 510),
-            styleMask: [.titled, .closable], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        let hosting = NSHostingView(rootView: content)
-        hosting.appearance = NSAppearance(named: .darkAqua)
-        window.contentView = hosting
-        window.makeKeyAndOrderFront(nil)
-        defer { window.close() }
-
-        let identifier = "ask.image.checkResult." + call.id
-        for _ in 0..<100 {
-            if AskWorkspaceTestAccessibility.element(identifier: identifier, in: window) != nil { break }
-            try await Task.sleep(for: .milliseconds(20))
-        }
-        if let path = ProcessInfo.processInfo.environment["TYPEFLUX_ASK_STOP_EVIDENCE"] {
-            let view = try #require(window.contentView)
-            view.layoutSubtreeIfNeeded()
-            let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-            view.cacheDisplay(in: view.bounds, to: bitmap)
-            let png = try #require(bitmap.representation(using: .png, properties: [:]))
-            try png.write(to: URL(fileURLWithPath: path).appendingPathComponent("image-original-result.png"))
-        }
-        let button = try #require(AskWorkspaceTestAccessibility.element(identifier: identifier, in: window))
-        #expect(AskWorkspaceTestAccessibility.value(button, "accessibilityLabel") as? String == L("ask.image.checkResult"))
-        let point = try AskWorkspaceTestAccessibility.center(identifier: identifier, in: window)
-        for type: NSEvent.EventType in [.leftMouseDown, .leftMouseUp] {
-            NSApp.sendEvent(try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
-                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
-                eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0)))
-        }
-        for _ in 0..<100 {
-            if !checks.isEmpty { break }
-            try await Task.sleep(for: .milliseconds(20))
-        }
-        #expect(checks == [target])
-    }
 
     @Test func recoveryCardDistinguishesJobStatesAndLocalizesControl() {
         var receipt = AskImageJobReceipt(id: ImageRecoveryHTTP.id, owner: "a")

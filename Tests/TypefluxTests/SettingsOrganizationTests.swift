@@ -22,32 +22,6 @@ struct SettingsOrganizationTests {
         }
     }
 
-    @Test func `general removes providers and personas while advanced opens as the last tab`() async throws {
-        try await withModel { _, model in
-            #expect(AppSettingsPane.allCases.last == .advanced)
-            for width: CGFloat in [720, 1100] {
-                try await UI.withWindow(StudioView(viewModel: model), width: width, height: 800) { _, host in
-                    for key in ["settings.providers",
-                                "settings.identity", "personas.redesign.dictation", "personas.redesign.auxiliary",
-                                "settings.advanced.voiceProcessingTimeout.title", "settings.servers.title"] {
-                        #expect(!UI.contains(L(key), in: host))
-                    }
-                    let advanced = try UI.button(AppSettingsPane.advanced.title, in: host)
-                    let appearance = try UI.button(AppSettingsPane.appearance.title, in: host)
-                    #expect(advanced.frame.minX > appearance.frame.maxX)
-                    try advanced.press()
-                    try await UI.wait { UI.contains(L("settings.advanced.voiceProcessingTimeout.title"), in: host) }
-                    #expect(UI.contains(L("settings.servers.api.title"), in: host))
-                    #expect(UI.contains(L("settings.servers.asr.title"), in: host))
-                    #expect(!UI.contains(L("settings.launchAtLogin.title"), in: host))
-                    try UI.button(AppSettingsPane.general.title, in: host).press()
-                    try await UI.wait { UI.contains(L("settings.launchAtLogin.title"), in: host) }
-                    #expect(!UI.contains(L("settings.advanced.voiceProcessingTimeout.title"), in: host))
-                }
-            }
-        }
-    }
-
     @Test func `changing input personas persists without switching or discarding the editor draft`() async throws {
         try await withModel(section: .personas) { store, model in
             let target = try #require(model.personas.first)

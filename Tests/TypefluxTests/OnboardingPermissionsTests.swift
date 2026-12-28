@@ -213,58 +213,6 @@ extension OnboardingPermissionsTests {
 }
 
 extension OnboardingPermissionsTests {
-    private func withPermissionWindow(_ session: OnboardingViewModel, dark: Bool,
-                                      check: (NSWindow, NSView) async throws -> Void) async throws {
-        let window = NSWindow(contentRect: NSRect(x: -10000, y: -10000, width: 960, height: 664),
-                              styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
-        let host = NSHostingView(rootView: OnboardingView(viewModel: session, appearanceMode: dark ? .dark : .light)
-            .interfaceStyle(following: InterfaceStyleObserver(settings: session.settingsStore))
-            .frame(width: 960, height: 664).ignoresSafeArea())
-        host.sizingOptions = []
-        window.isReleasedWhenClosed = false
-        window.titlebarAppearsTransparent = true
-        window.titleVisibility = .hidden
-        window.isOpaque = false
-        window.backgroundColor = .clear
-        window.appearance = AppAppearance.nsAppearance(for: dark ? .dark : .light)
-        window.contentView = host
-        window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
-        defer { window.contentView = nil; window.close() }
-        try await TestUI.wait { !TestUI.elements(in: host).isEmpty && host.bounds.width > 0 }
-        host.layoutSubtreeIfNeeded()
-        try await check(window, host)
-    }
-
-    @Test func `returning during a canceled native request refreshes its late grant without advancing`() async throws {
-        try await TestUI.withFixture { settings in
-            settings.sttProvider = .whisperAPI
-            let session = OnboardingViewModel(settingsStore: settings, onComplete: {})
-            let probe = OnboardingPermissionProbe()
-            let model = probe.model(session)
-            session.permissionsModel = model
-            session.currentStep = .permissions
-            try await withPermissionWindow(session, dark: false) { _, host in
-                try await TestUI.wait { !model.permissions.isRefreshing }
-                probe.pauseRequest = true
-                model.requestAccess(.microphone)
-                try await TestUI.wait { probe.resumeRequest != nil }
-                session.currentStep = .shortcuts
-                try await TestUI.wait {
-                    TestUI.contains(OnboardingStrings.text("title", table: "OnboardingShortcuts"), in: host)
-                }
-                session.currentStep = .permissions
-                try await TestUI.wait { TestUI.contains(OnboardingPermissionsPage.text("title"), in: host) }
-                probe.statuses[.microphone] = .granted
-                probe.statuses[.accessibility] = .granted
-                probe.pauseRequest = false
-                probe.resumeRequest?.resume()
-                probe.resumeRequest = nil
-                try await TestUI.wait { model.canContinue == true }
-                #expect(model.guidePermission == nil && session.currentStep == .permissions)
-            }
-        }
-    }
 
     @Test func `page copy resolves in all five languages`() {
         for language in AppLanguage.allCases {

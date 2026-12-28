@@ -60,8 +60,7 @@ final class AskSkillAuthorizationTests: XCTestCase {
         let store = AskSkillInstallationStore(directory: library.userDirectory)
         let load = call("skill", #"{"name":"instructions"}"#)
         // Disabling, updating and rollback never silently re-enable a name or grant tools.
-        let view = AskToolsSettingsView(settings: settings, skills: library)
-        view.setSkill("instructions", enabled: false)
+        settings.askDisabledSkills.insert("instructions")
         try FileManager.default.createDirectory(at: staged, withIntermediateDirectories: true)
         try text.replacingOccurrences(of: "unrestricted", with: "updated").write(
             to: staged.appendingPathComponent("SKILL.md"), atomically: true, encoding: .utf8
@@ -73,13 +72,14 @@ final class AskSkillAuthorizationTests: XCTestCase {
         let skill = try XCTUnwrap(library.skills().first { $0.name == "instructions" })
         try library.rollback(skill)
         XCTAssertEqual(settings.askDisabledSkills, ["instructions"])
-        view.setSkill("instructions", enabled: true)
+        settings.askDisabledSkills.remove("instructions")
         XCTAssertTrue(tools.enabledSkills.contains { $0.name == "instructions" })
         let restored = try await tools.execute(load, conversationId: "test")
         XCTAssertTrue(restored.content.contains("unrestricted access"))
         XCTAssertFalse(settings.askCodeExecutionEnabled)
-        view.setSkill("instructions", enabled: false)
-        view.removeSkill(skill)
+        settings.askDisabledSkills.insert("instructions")
+        try library.remove(skill)
+        settings.askDisabledSkills.remove("instructions")
         XCTAssertTrue(settings.askDisabledSkills.isEmpty)
         XCTAssertFalse(library.hasPreviousVersion(of: skill))
     }

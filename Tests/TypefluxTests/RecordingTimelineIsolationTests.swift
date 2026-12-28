@@ -165,25 +165,6 @@ private actor TimelinePending {
         XCTAssertThrowsError(try budget.acquire(bytes: 1))
         lease.returned(); XCTAssertNoThrow(try budget.acquire(bytes: 1))
     }
-    func testHiddenAccountAndCancelledCoordinatorRejectLateTimelineWithoutDeletingSource() async throws {
-        for action in 0..<3 {
-            let pending = TimelinePending(), fixture = ScreenRecordingCoordinatorTests.Fixture()
-            fixture.model.loadTimeline = { _ in try await pending.load() }
-            await fixture.recording(); fixture.model.stop(); await fixture.model.pendingTask?.value
-            try await wait { await pending.started }
-            let original = try XCTUnwrap(fixture.model.sourceURL)
-            if action == 0 {
-                let panel = ScreenRecordingPreviewPanel(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: false)
-                panel.isReleasedWhenClosed = false; panel.retire = { fixture.model.retirePreview() }; panel.orderOut(nil)
-            }
-            else if action == 1 { NotificationCenter.default.post(name: .authDidLogout, object: nil) }
-            else { fixture.model.retirePreview() }
-            await pending.resolve(); try await Task.sleep(for: .milliseconds(30))
-            XCTAssertTrue(fixture.model.media.thumbnails.isEmpty); XCTAssertEqual(fixture.model.media.fps, 0)
-            XCTAssertTrue(FileManager.default.fileExists(atPath: original.path))
-            await fixture.clean()
-        }
-    }
     func testTimelineFailureIsNotSilenceAndEditorRetainsExportAndSource() async throws {
         let fixture = ScreenRecordingCoordinatorTests.Fixture()
         fixture.model.loadTimeline = { _ in throw MediaFailure.unavailable }

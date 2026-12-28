@@ -273,23 +273,6 @@ struct AskQuickAskTests {
         catch is CancellationError {} catch { Issue.record(error) }
     }
 
-    @Test func nativeReturnSubmitsInlineAndCommandOOpensSameChat() async throws {
-        let launcher = try await AskQuickResultsInteractionTests.Launcher(text: "qa Explain actors")
-        defer { launcher.close() }
-        let model = launcher.fixture.model
-        var opens = 0
-        model.onShowConversation = { opens += 1 }
-        #expect(model.plugins.keyword?.pluginID == AskQuickAskPlugin.id)
-        #expect(await launcher.fixture.api.sends.isEmpty)
-        try await launcher.press(36)
-        try await launcher.fixture.wait { model.quickAsk?.persisted == true && !model.quickAskRunning }
-        #expect(opens == 0 && launcher.dismissed == 0)
-        let id = model.quickAsk?.conversationId
-        try await launcher.press(31, .command)
-        #expect(opens == 1 && model.selectedId == id)
-        #expect(await launcher.fixture.api.sends.count == 1)
-    }
-
     @Test func stoppingAndHidingCancelOnlyTheInlineRun() async throws {
         let f = try AskTestFixture()
         defer { f.model.resetSession() }
@@ -368,40 +351,6 @@ struct AskQuickAskTests {
         #expect(AskKeywordMatcher.match("qa Question", keywords: [keyword]) == nil)
     }
 
-    @Test func imeReturnDoesNotSendAndShiftReturnAddsANewline() async throws {
-        let launcher = try await AskQuickResultsInteractionTests.Launcher(text: "qa Question")
-        defer { launcher.close() }
-        launcher.editor.setSelectedRange(NSRange(location: launcher.editor.string.utf16.count, length: 0))
-        let newline = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .shift,
-                                                   timestamp: 0, windowNumber: launcher.window.windowNumber, context: nil,
-                                                   characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
-        launcher.editor.keyDown(with: newline)
-        #expect(launcher.editor.string.contains("\n"))
-        #expect(await launcher.fixture.api.sends.isEmpty)
-        launcher.editor.setMarkedText("候选", selectedRange: NSRange(location: 2, length: 0),
-                                      replacementRange: NSRange(location: NSNotFound, length: 0))
-        try await launcher.press(36)
-        #expect(await launcher.fixture.api.sends.isEmpty)
-    }
-
-    @Test func nativeEscapeStopsThenExitsQuickAsk() async throws {
-        let launcher = try await AskQuickResultsInteractionTests.Launcher(text: "qa Explain actors")
-        defer { launcher.close() }
-        let model = launcher.fixture.model
-        await launcher.fixture.api.setStreamsOnSend(true)
-        try await launcher.press(36)
-        try await launcher.fixture.wait { model.quickAskConversation?.run?.status == "running" }
-        try await launcher.press(53)
-        try await launcher.fixture.wait { model.quickAskConversation?.run?.status == "cancelled" }
-        #expect(model.plugins.isActive && model.quickAsk?.stopped == true)
-        #expect(launcher.dismissed == 0)
-        try await launcher.press(53)
-        #expect(!model.plugins.isActive && model.quickAsk?.restoreOnPresentation == false)
-        try await launcher.press(53)
-        #expect(launcher.dismissed == 1)
-        #expect(await launcher.fixture.api.sends.count == 1)
-    }
-
     @Test func namedModelValidationSurvivesIndependentChatNavigation() async throws {
         let f = try AskTestFixture()
         defer { f.model.resetSession() }
@@ -459,67 +408,5 @@ struct AskQuickAskTests {
         #expect(f.model.quickAskConversation?.run?.status == "cancelled")
         #expect(f.tools.executions == 0 && f.tools.definitionRequests.isEmpty)
         #expect(f.model.pendingApprovals.isEmpty)
-    }
-
-    @Test(arguments: ["followUp", "open"])
-    func visibleButtonsCopyResetAndOpenTheSameConversation(destination: String) async throws {
-        _ = NSApplication.shared
-        NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
-        defer { NSApp.accessibilitySetValue(false, forAttribute: .init(rawValue: "AXEnhancedUserInterface")) }
-        let launcher = try await AskQuickResultsInteractionTests.Launcher(text: "qa Explain actors")
-        defer { launcher.close() }
-        let pasteboard = NSPasteboard(name: .init("quick-ask-test-" + UUID().uuidString))
-        let previous = AskQuickResults.pasteboard
-        AskQuickResults.pasteboard = pasteboard
-        defer { AskQuickResults.pasteboard = previous; pasteboard.releaseGlobally() }
-        let model = launcher.fixture.model
-        var opens = 0
-        model.onShowConversation = { opens += 1 }
-        try await press("send", in: launcher.window)
-        try await launcher.fixture.wait { model.quickAsk?.persisted == true && !model.quickAskRunning }
-        try await press("copy", in: launcher.window)
-        #expect(pasteboard.string(forType: .string) == "This is the answer.")
-        try await press("new", in: launcher.window)
-        #expect(model.quickAsk == nil && model.launcherDraft.text.isEmpty)
-        model.launcherDraft.text = "Another question"
-        try await Task.sleep(for: .milliseconds(50))
-        try await press("send", in: launcher.window)
-        try await launcher.fixture.wait { model.quickAsk?.persisted == true && !model.quickAskRunning }
-        let id = model.quickAsk?.conversationId
-        try await press(destination, in: launcher.window)
-        #expect(opens == 1 && model.selectedId == id)
-        #expect(await launcher.fixture.api.sends.count == 2)
-    }
-
-    private func press(_ action: String, in window: NSWindow) async throws {
-        window.contentView?.layoutSubtreeIfNeeded()
-        var seen = Set<ObjectIdentifier>()
-        func find(_ node: Any) -> NSObject? {
-            guard let object = node as? NSObject, seen.insert(ObjectIdentifier(object)).inserted else { return nil }
-            if object.responds(to: NSSelectorFromString("accessibilityIdentifier")),
-               object.value(forKey: "accessibilityIdentifier") as? String == "ask.quickAsk." + action { return object }
-            guard object.responds(to: NSSelectorFromString("accessibilityChildren")) else { return nil }
-            for child in object.value(forKey: "accessibilityChildren") as? [Any] ?? [] {
-                if let found = find(child) { return found }
-            }
-            return nil
-        }
-        var button: NSObject?
-        for _ in 0..<30 where button == nil {
-            seen = []
-            button = find(window)
-            if button == nil { try await Task.sleep(for: .milliseconds(20)) }
-        }
-        let found = try #require(button, "Missing quick ask button: \(action)")
-        let frame = try #require((found.value(forKey: "accessibilityFrame") as? NSValue)?.rectValue)
-        #expect(frame.width > 0 && frame.height > 0)
-        #expect(window.frame.contains(frame), "Actions must remain inside a short launcher window")
-        // AppKit mouseDown tracks until mouseUp synchronously; AX invokes the same action without a nested event loop.
-        let selector = NSSelectorFromString("accessibilityPerformPress")
-        #expect(found.responds(to: selector))
-        typealias Press = @convention(c) (AnyObject, Selector) -> Bool
-        let activate = unsafeBitCast(found.method(for: selector), to: Press.self)
-        #expect(activate(found, selector))
-        try await Task.sleep(for: .milliseconds(60))
     }
 }

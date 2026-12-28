@@ -44,7 +44,7 @@ final class AskAutomationAcceptanceTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: directory) }
         let executable = directory.appendingPathComponent("ObservationDesktop"),
             log = directory.appendingPathComponent("events")
-        let source = AskBrowserDOMTests.fixture.deletingLastPathComponent()
+        let source = AskBrowserFixture.fixture.deletingLastPathComponent()
             .appendingPathComponent("ObservationDesktop.swift")
         _ = try await ProcessCommandRunner().run(
             executablePath: "/usr/bin/xcrun",
@@ -141,7 +141,7 @@ final class AskAutomationAcceptanceTests: XCTestCase {
             try await runner.run(executablePath: "/usr/bin/osascript", arguments: ["-e", script]).stdout
         }
         let safari = bundle == "com.apple.Safari"
-        let url = AskBrowserDOMTests.fixture.absoluteString
+        let url = AskBrowserFixture.fixture.absoluteString
         let literal = AskLocalTools.appleScriptLiteral
         let create = safari ? "make new document with properties {URL:\(literal(url))}"
             : "set fixtureWindow to make new window\nset URL of active tab of fixtureWindow to \(literal(url))"

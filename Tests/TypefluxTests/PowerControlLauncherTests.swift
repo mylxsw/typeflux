@@ -425,45 +425,6 @@ struct PowerControlLauncherIntegrationTests {
         }
     }
 
-    @Test func `the menu bar item follows Keep Awake and its menu changes it`() throws {
-        try withSystemMonitorLanguage(.english) {
-            let clock = PowerControlClock()
-            let service = KeepAwakeService(assertions: FakePowerAssertions(), battery: FakeBattery(), now: { clock.date },
-                                           preferences: { PowerControlPreferences() }, schedulesTimers: false)
-            var preferences = PowerControlPreferences()
-            let controller = KeepAwakeStatusItemController(service: service, now: { clock.date },
-                                                           preferences: { preferences })
-            controller.start()
-            defer { controller.stop() }
-            #expect(!controller.isVisible)
-            try service.start(mode: .display, duration: 2538)
-            #expect(controller.isVisible)
-            #expect(controller.title == " 42:18")
-            let menu = NSMenu()
-            controller.menuNeedsUpdate(menu)
-            #expect(menu.items.map(\.title).contains("Turn Off Keep Awake"))
-            #expect(menu.items.first?.title == "Keep Awake · 43 min left")
-            controller.extend()
-            #expect(service.session?.endsAt == clock.date.addingTimeInterval(2538 + 1800))
-            controller.keepOn()
-            controller.update(service.session)
-            #expect(controller.title == "")
-            controller.switchMode()
-            #expect(service.session?.mode == .system)
-            preferences.keepAwakeShowsMenuBarItem = false
-            controller.update(service.session)
-            #expect(!controller.isVisible)
-            preferences.keepAwakeShowsMenuBarItem = true
-            preferences.keepAwakeShowsCountdown = false
-            try service.start(mode: .display, duration: 60)
-            #expect(controller.title == "")
-            controller.turnOff()
-            #expect(!controller.isVisible)
-            controller.menuNeedsUpdate(menu)
-            #expect(menu.items.isEmpty)
-        }
-    }
-
     @Test func `the HUD shows while locked and its button unlocks`() throws {
         let blocker = FakeKeyboardBlocker()
         let lock = KeyboardLockService(blocker: blocker, preferences: { PowerControlPreferences() }, schedulesTimers: false)

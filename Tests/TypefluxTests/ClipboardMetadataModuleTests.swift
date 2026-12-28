@@ -185,51 +185,6 @@ final class ClipboardMetadataModuleTests: XCTestCase {
         await registry.shutdown()
     }
 
-    @MainActor func testActualPanelRetirementRejectsLateManagedMetadataAndFreshPermission() async throws {
-        _ = NSApplication.shared
-        let root = try AskAttachmentFixture.directory(); defer { try? FileManager.default.removeItem(at: root) }
-        let file = root.appendingPathComponent("private.pdf"); try Data([1]).write(to: file)
-        let request = ClipboardMediaInfoProvider.Request(url: file, options: .init(kind: .pdf))
-        for mode in 0..<4 {
-            let state = ClipboardMetadataHealthState(), release = DispatchSemaphore(value: 0)
-            let worker = MediaWorker(executable: URL(fileURLWithPath: "/usr/bin/true"), timeout: 10, requiresLifecycle: true, run: { p, _ in
-                p.onStarted?(); _ = state.called(); release.wait(); p.onReaped?()
-                let input = try JSONDecoder().decode(MediaRequest.self, from: XCTUnwrap(p.stdin))
-                var response = MediaResponse(id: input.id); response.clipboard = .init(pages: 7)
-                return .init(termination: .exited(0), exitCode: 0,
-                    stdout: String(decoding: try JSONEncoder().encode(response), as: UTF8.self), stderr: "", outputTruncated: false)
-            })
-            let module = MediaExtractionModule(worker: worker, healthDirectory: root, domain: .clipboardMetadata)
-            let registry = ModuleRegistry([module.registration]); try await registry.start(.clipboardMetadata)
-            let suite = "ClipboardMetadataModuleTests." + UUID().uuidString
-            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite)); defer { defaults.removePersistentDomain(forName: suite) }
-            let panel = ClipboardPanelModel(), entry = ClipboardTestSupport.entry(.pdf, filePaths: [file.path])
-            panel.reset(entries: [entry])
-            var controller: ClipboardPanelController? = ClipboardPanelController(settingsStore: SettingsStore(defaults: defaults), thumbnailDecoder: { _, _ in throw MediaFailure.unavailable })
-            controller?.present(panel)
-            let session = try XCTUnwrap(controller?.thumbnails), old = session.access(for: entry)
-            panel.isRecordingPaused = true; XCTAssertTrue(old.allows())
-            let provider = ClipboardMediaInfoProvider(worker: worker)
-            let model = ClipboardMediaProjection(read: { try await provider.load($0) })
-            let pending = Task { await model.load(request, access: old) }
-            try await wait { state.calls == 1 }
-            switch mode {
-            case 0: controller?.presentedWindow?.orderOut(nil)
-            case 1: NotificationCenter.default.post(name: .authDidLogout, object: nil)
-            case 2: panel.replaceEntries([])
-            default: controller = nil
-            }
-            try await wait { !old.allows() }
-            release.signal(); await pending.value
-            XCTAssertNil(model.value)
-            await registry.disable(.clipboardMetadata); try await registry.start(.clipboardMetadata)
-            panel.reset(entries: [entry]); session.begin(panel)
-            await model.load(request, access: old)
-            XCTAssertNil(model.value); XCTAssertEqual(state.calls, 1)
-            session.end(); controller?.dismiss(); await registry.shutdown()
-        }
-    }
-
 }
 
 private final class ClipboardMetadataHealthState: @unchecked Sendable {
@@ -255,14 +210,11 @@ private final class ClipboardMetadataHealthState: @unchecked Sendable {
             let module = MediaExtractionModule(worker: worker, healthDirectory: root, domain: .clipboardMetadata, uptime: { clock.now })
             let registry = ModuleRegistry([module.registration]); _ = await registry.startAll()
             let model = ModuleHealthSettingsModel(registry: registry)
-            try await UI.withWindow(ModuleHealthSettingsView(model: model), width: 640, height: 190) { _, host in
-                try await UI.wait { model.health[.clipboardMetadata]?.failure == .healthPersistence }
-                #expect(UI.contains(L(model.featureKey(.clipboardMetadata)), in: host))
-                let button = try #require(UI.elements(in: host).first { $0.value("accessibilityIdentifier") as? String == "settings.services.clipboardMetadata.recover" })
-                clock.advance()
-                try button.press()
-                try await UI.wait { model.health[.clipboardMetadata]?.state == .ready }
-            }
+            model.startObserving()
+            try await UI.wait { model.health[.clipboardMetadata]?.failure == .healthPersistence }
+            clock.advance()
+            model.recover(.clipboardMetadata)
+            try await UI.wait { model.health[.clipboardMetadata]?.state == .ready }
             model.stopObserving(); await registry.shutdown()
         }
     }

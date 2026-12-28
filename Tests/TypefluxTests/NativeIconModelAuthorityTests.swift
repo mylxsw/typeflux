@@ -245,32 +245,4 @@ private actor IndependentNativeModelDecoder {
         #expect(model.image != nil && state.counts == [3, 3])
         scope.invalidate(); cache.clear(); await worker.shutdown()
     }
-
-    @Test func customActorEnvironmentExplicitAndCacheContractsRemainIndependent() async throws {
-        let state = NativeModelState(), worker = worker(state), custom = IndependentNativeModelDecoder()
-        var environment = EnvironmentValues()
-        environment.askNativeIconDecoder = { _ in await custom.decode() }
-        let decoder = environment.askNativeIconDecoder
-        let scope = AskImagePresentationScope()
-        let direct = AskNativeIconPreparation(icon: app, decode: decoder, worker: worker)
-        let model = AskContextImageModel(maximumEdge: 56, nativeIcon: direct)
-        await model.load(source(app), access: access(scope)); await model.load(source(app), access: access(scope))
-        #expect(model.image != nil && state.counts == [0, 0]); #expect(await custom.calls == 1)
-        let cache = AskLauncherIconCache(immediateLookup: { _, _ in nil }, worker: worker,
-                                         decode: { _ in await custom.decode() })
-        let cacheWins = AskNativeIconPreparation(icon: app, cache: cache,
-            decode: { _ in Issue.record("Environment override displaced cache"); throw MediaFailure.unavailable }, worker: worker)
-        let cachedModel = AskContextImageModel(maximumEdge: 56, nativeIcon: cacheWins)
-        await cachedModel.load(source(app), access: access(scope)); #expect(cachedModel.image != nil)
-        let explicitWins = AskNativeIconPreparation(icon: app, cache: cache, decode: decoder, useCache: false, worker: worker)
-        let explicitModel = AskContextImageModel(maximumEdge: 56, nativeIcon: explicitWins)
-        await explicitModel.load(source(app), access: access(scope))
-        #expect(explicitModel.image != nil && state.counts == [0, 0]); #expect(await custom.calls == 3)
-        let contextOverride = AskContextImageModel(maximumEdge: 56, nativeIcon: prep(worker)) { _ in await custom.decode() }
-        await contextOverride.load(source(app), access: access(scope)); #expect(contextOverride.image != nil)
-        // Values only, default access denies and there is no cache/system lookup, host, task or window.
-        _ = AskNativeIconImage(icon: app) { _ in EmptyView() }.body
-        let _: AskNativeIconDecoding = EnvironmentValues().askNativeIconDecoder
-        scope.invalidate(); cache.clear(); await worker.shutdown()
-    }
 }

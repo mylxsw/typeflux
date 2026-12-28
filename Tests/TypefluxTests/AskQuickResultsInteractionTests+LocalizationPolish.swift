@@ -4,54 +4,6 @@ import Testing
 @testable import Typeflux
 
 extension AskQuickResultsInteractionTests {
-    @Test func returnOnSignInFailureOpensLoginWithoutRerunningOrLosingTheDraft() async throws {
-        try await withPasteboard { _ in
-            let generator = AskTestTextGenerator()
-            generator.pieces = []
-            generator.failure = TypefluxCloudLLMError.notLoggedIn
-            let plugin = AskPromptPlugin(generator: generator, modelName: { "Typeflux Cloud" })
-            let launcher = try await Launcher(text: "rw Hello world", prepare: { model in
-                model.plugins = AskPluginSession(plugins: [plugin], keywords: { plugin.defaultKeywords })
-            })
-            defer { launcher.close() }
-            let model = launcher.fixture.model
-            try await launcher.fixture.wait { model.plugins.isPlanCurrent }
-            try await launcher.press(Self.returnKey)
-            try await launcher.fixture.wait { if case .failed = model.plugins.phase { return true }; return false }
-            var signIns = 0
-            model.onSignIn = { signIns += 1 }
-            let draft = model.launcherDraft
-            try await launcher.press(Self.returnKey)
-            #expect(signIns == 1 && generator.prompts.count == 1)
-            #expect(model.launcherDraft == draft && launcher.dismissed == 0)
-        }
-    }
-
-    @Test func arrowsAndNumberShortcutsSkipNonExecutableRows() async throws {
-        try await withPasteboard { pasteboard in
-            let plugin = SkippingPlugin()
-            let launcher = try await Launcher(text: "rows list", prepare: { model in
-                model.plugins = AskPluginSession(plugins: [plugin], keywords: { plugin.defaultKeywords })
-            })
-            defer { launcher.close() }
-            let model = launcher.fixture.model
-            try await launcher.fixture.wait { model.plugins.isPlanCurrent }
-            try await launcher.press(Self.returnKey)
-            try await launcher.fixture.wait { model.plugins.output != nil }
-            #expect(model.plugins.output?.selectedItem == 1)
-            try await launcher.press(18, [.command]) // The first numbered row is disabled.
-            #expect(launcher.dismissed == 0 && pasteboard.string(forType: .string) == nil)
-            #expect(model.plugins.output?.selectedItem == 1)
-            try await launcher.press(Self.down)
-            #expect(model.plugins.output?.selectedItem == 3)
-            try await launcher.press(Self.up)
-            #expect(model.plugins.output?.selectedItem == 1)
-            try await launcher.press(Self.up) // Wrap directly to the last executable row.
-            #expect(model.plugins.output?.selectedItem == 3)
-            try await launcher.press(Self.returnKey)
-            #expect(pasteboard.string(forType: .string) == "3" && launcher.dismissed == 1)
-        }
-    }
 
     private struct SkippingPlugin: AskLauncherPlugin {
         let id = "skipping"

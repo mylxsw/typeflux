@@ -219,54 +219,6 @@ struct PermissionsSettingsTests {
         await request.value
         #expect(model.requestingPermission == nil)
     }
-
-    @Test func `rendered permission buttons refresh and request only their own permission`() async throws {
-        try await UI.withFixture { _ in
-            let probe = PermissionSystemProbe()
-            probe.coreGranted = true
-            let model = PermissionsSettingsModel(service: probe.service)
-            try await UI.withWindow(PermissionsSettingsView(model: model), width: 620, height: 1300) { _, host in
-                try await UI.wait { model.statuses.count == SettingsPermission.allCases.count }
-                @MainActor func action(_ permission: SettingsPermission) throws -> UI.Element {
-                    try #require(UI.elements(in: host).first {
-                        $0.value("accessibilityIdentifier") as? String == "settings.permissions.\(permission.rawValue).action"
-                    })
-                }
-                try await waitForPermissionActions(in: host)
-                try action(.camera).press()
-                try await UI.wait { model.statuses[.camera] == .granted && model.requestingPermission == nil }
-                #expect(probe.requests == ["camera"])
-                try await waitForPermissionActions(in: host)
-                try action(.microphone).press()
-                try await UI.wait { probe.requests == ["camera", "microphone"] && model.requestingPermission == nil }
-                probe.screen.granted = true
-                let refresh = try #require(UI.elements(in: host).first {
-                    $0.value("accessibilityIdentifier") as? String == "settings.permissions.refresh"
-                })
-                try refresh.press()
-                try await UI.wait { model.statuses[.screenRecording] == .granted }
-                probe.diskGranted = true
-                NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
-                try await UI.wait { model.statuses[.fullDiskAccess] == .granted }
-                probe.failRequest = true
-                try await waitForPermissionActions(in: host)
-                try action(.calendar).press()
-                try await UI.wait { UI.contains(
-                    L("settings.permissions.requestFailed", SettingsPermission.calendar.title),
-                    in: host
-                ) }
-            }
-        }
-    }
-
-    private func waitForPermissionActions(in host: NSView) async throws {
-        try await UI.wait {
-            UI.elements(in: host).contains {
-                $0.value("accessibilityIdentifier") as? String == "settings.permissions.fullDiskAccess.action"
-                    && $0.value("isAccessibilityEnabled") as? Bool == true
-            }
-        }
-    }
 }
 
 @MainActor

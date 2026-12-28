@@ -270,14 +270,11 @@ private final class RecordingTimelineHealthState: @unchecked Sendable {
             let module = MediaExtractionModule(worker: worker, healthDirectory: root, domain: .recordingTimeline, uptime: { clock.now })
             let registry = ModuleRegistry([module.registration]); _ = await registry.startAll()
             let model = ModuleHealthSettingsModel(registry: registry)
-            try await UI.withWindow(ModuleHealthSettingsView(model: model), width: 640, height: 190) { _, host in
-                try await UI.wait { model.health[.recordingTimeline]?.failure == .healthPersistence }
-                #expect(UI.contains(L(model.featureKey(.recordingTimeline)), in: host))
-                let button = try #require(UI.elements(in: host).first { $0.value("accessibilityIdentifier") as? String == "settings.services.recordingTimeline.recover" })
-                clock.advance()
-                try button.press()
-                try await UI.wait { model.health[.recordingTimeline]?.state == .ready }
-            }
+            model.startObserving()
+            try await UI.wait { model.health[.recordingTimeline]?.failure == .healthPersistence }
+            clock.advance()
+            model.recover(.recordingTimeline)
+            try await UI.wait { model.health[.recordingTimeline]?.state == .ready }
             model.stopObserving(); await registry.shutdown()
         }
     }

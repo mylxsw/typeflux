@@ -81,7 +81,7 @@ struct SemanticPDFPreviewTests {
         let content = try await AskFilePreviewRenderer.generate(hit, kind: .pdf, pixels: pixels,
                                                                 info: info, worker: worker)
         #expect(content.imageTextLocated == true && content.pageNumbers == [2] && content.pageCount == 2)
-        let image = try #require(content.images.first?.cgImage(forProposedRect: nil, context: nil, hints: nil))
+        let image = try #require(content.images.first?.tiffRepresentation.flatMap(AskAttachmentFixture.decodeImage))
         #expect(image.width == Int(pixels.width) && image.height == Int(pixels.width * 0.75))
         let boxes = try MediaPreviewOCR.locate(image, passage: "INV-739204").boxes
         #expect(boxes.count == 1)
@@ -109,7 +109,7 @@ struct SemanticPDFPreviewTests {
             let fallback = try await AskFilePreviewRenderer.generate(changed, kind: .pdf, pixels: pixels,
                                                                      info: info, worker: worker)
             #expect(fallback.imageTextLocated == false)
-            try verifyRaster(#require(fallback.images.first?.cgImage(forProposedRect: nil, context: nil, hints: nil)),
+            try verifyRaster(#require(fallback.images.first?.tiffRepresentation.flatMap(AskAttachmentFixture.decodeImage)),
                              boxes: [], highlighted: false)
         }
         var native = hit
@@ -121,7 +121,7 @@ struct SemanticPDFPreviewTests {
         let legacy = try await AskFilePreviewRenderer.generate(native, kind: .pdf, pixels: pixels,
                                                                info: info, worker: worker)
         #expect(legacy.imageTextLocated == nil)
-        let nativeImage = try #require(legacy.images.first?.cgImage(forProposedRect: nil, context: nil, hints: nil))
+        let nativeImage = try #require(legacy.images.first?.tiffRepresentation.flatMap(AskAttachmentFixture.decodeImage))
         let nativeBoxes = try MediaPreviewOCR.locate(nativeImage, passage: native.evidence?.text ?? "").boxes
         try verifyRaster(nativeImage, boxes: nativeBoxes)
         if let folder = ProcessInfo.processInfo.environment["TYPEFLUX_PDF_PREVIEW_EVIDENCE"] {
@@ -139,12 +139,17 @@ struct SemanticPDFPreviewTests {
     }
 
     private func verifyRaster(_ image: CGImage, boxes: [CGRect], highlighted: Bool = true) throws {
-        let pixels = NSBitmapImageRep(cgImage: image)
+        let colorSpace = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+        let bitmap = try #require(CGContext(data: nil, width: image.width, height: image.height,
+                                            bitsPerComponent: 8, bytesPerRow: 0, space: colorSpace,
+                                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        bitmap.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        let pixels = try #require(bitmap.data).assumingMemoryBound(to: UInt8.self)
         var yellow = 0, outside = 0
-        for row in 0 ..< pixels.pixelsHigh {
-            for column in 0 ..< pixels.pixelsWide {
-                let color = try #require(pixels.colorAt(x: column, y: row)?.usingColorSpace(.sRGB))
-                if color.redComponent > 0.95, color.greenComponent > 0.8, color.blueComponent < 0.85 {
+        for row in 0 ..< image.height {
+            for column in 0 ..< image.width {
+                let offset = row * bitmap.bytesPerRow + column * 4
+                if pixels[offset] >= 243, pixels[offset + 1] >= 205, pixels[offset + 2] <= 216 {
                     yellow += 1
                     let point = CGPoint(x: (CGFloat(column) + 0.5) / CGFloat(image.width),
                                         y: 1 - (CGFloat(row) + 0.5) / CGFloat(image.height))
@@ -170,8 +175,8 @@ struct SemanticPDFPreviewTests {
         let root = try semanticFixture(); defer { try? FileManager.default.removeItem(at: root) }
         let document = try #require(PDFDocument(url: fixture(root, rotated: false)))
         let page = try #require(document.page(at: 1))
-        let image = try #require(page.thumbnail(of: CGSize(width: 800, height: 600), for: .mediaBox)
-            .cgImage(forProposedRect: nil, context: nil, hints: nil))
+        let thumbnail = page.thumbnail(of: CGSize(width: 800, height: 600), for: .mediaBox)
+        let image = try #require(thumbnail.tiffRepresentation.flatMap(AskAttachmentFixture.decodeImage))
         let text = "INVOICE\nInvoice number INV-739204\nPayment due after approval"
         let located = try MediaPreviewOCR.locate(image, passage: "Native header\n" + text, prefix: "Native header")
         #expect(!located.boxes.isEmpty)

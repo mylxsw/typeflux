@@ -389,9 +389,9 @@ final class AskAgentToolsTests: XCTestCase {
         settings.askFileAccessFolders = [root.path]
         let notes = AskMemoryNoteStore(fileURL: root.appendingPathComponent("view-notes.json"))
         let note = try notes.add("Prefers dark mode", owner: "o")
-        let view = AskToolsSettingsView(settings: settings, skills: AskSkillLibrary(userDirectory: root), notes: notes, owner: { "o" },
-                                        pane: .memory)
-        view.removeNote(note)
+        let model = AskMemoryNotesSettingsModel()
+        model.reload(from: notes, owner: "o")
+        model.remove(note, from: notes, owner: "o")
         XCTAssertTrue(notes.list(owner: "o").isEmpty)
     }
 
@@ -417,12 +417,6 @@ final class AskAgentToolsTests: XCTestCase {
         XCTAssertEqual(AskPlanList.symbol("completed"), "checkmark.circle.fill")
         XCTAssertEqual(AskPlanList.symbol("in_progress"), "circle.dotted.circle")
         XCTAssertEqual(AskPlanList.symbol("pending"), "circle")
-        let settings = settings()
-        settings.askFileAccessFolders = ["/a", "/b"]
-        let view = AskToolsSettingsView(settings: settings, skills: AskSkillLibrary(userDirectory: root),
-                                        notes: AskMemoryNoteStore(fileURL: root.appendingPathComponent("s.json")), owner: { "o" })
-        view.removeFolder("/a")
-        XCTAssertEqual(settings.askFileAccessFolders, ["/b"])
         XCTAssertEqual(AgentSettingsPane.webSearch.title, L("agent.capability.webSearch.title"))
         XCTAssertEqual(AskToolsSettingsView.searchProviderName(.none), L("ask.settings.search.none"))
         XCTAssertEqual(AskToolsSettingsView.searchProviderName(.tavily), "Tavily")

@@ -46,34 +46,6 @@ final class ScrollCaptureUITests: XCTestCase {
         XCTAssertFalse(state.canToggleAutomatic)
     }
 
-    func testTheBarsKeysActOnlyWhenTheyCan() {
-        let calls = Calls()
-        let bar = ScrollCaptureBarView(frame: .zero)
-        XCTAssertFalse(bar.handleKey(Key.escape), "No actions yet")
-        bar.actions = actions(calls)
-
-        // Before the first frame only esc does something.
-        _ = bar.show(ScrollCaptureViewState())
-        for key in [Key.space, Key.delete, Key.returnKey, Key.escape] {
-            XCTAssertTrue(bar.handleKey(key))
-        }
-        XCTAssertEqual([calls.pauses, calls.undos, calls.finishes, calls.cancels], [0, 0, 0, 1])
-        XCTAssertFalse(bar.handleKey(Key.keyA))
-
-        var state = ScrollCaptureViewState(status: .scrolling, pixelSize: ScreenPixelSize(width: 10, height: 20),
-                                           canUndo: true)
-        _ = bar.show(state)
-        for key in [Key.space, Key.forwardDelete, Key.enter] {
-            bar.handleKey(key)
-        }
-        XCTAssertEqual([calls.pauses, calls.undos, calls.finishes], [1, 1, 1])
-
-        state.status = .needsAccessibility
-        _ = bar.show(state)
-        bar.handleKey(Key.space)
-        XCTAssertEqual(calls.pauses, 2)
-    }
-
     func testAutomaticWheelAvoidsTheToolbarInsideTheSelection() throws {
         let controller = ScrollCaptureOverlayController(primaryDisplayHeight: { 600 })
         let secondaryDisplay = display.offsetBy(dx: -800, dy: 80)

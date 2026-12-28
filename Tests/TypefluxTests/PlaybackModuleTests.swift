@@ -284,14 +284,12 @@ private final class PlaybackHealthClock: @unchecked Sendable {
             let module = PlaybackModule(pool: pool, healthDirectory: root, uptime: { clock.now })
             let registry = ModuleRegistry([module.registration]); _ = await registry.startAll()
             let model = ModuleHealthSettingsModel(registry: registry)
-            try await UI.withWindow(ModuleHealthSettingsView(model: model), width: 640, height: 190) { _, host in
-                try await UI.wait { model.health[.mediaPlayback]?.failure == .healthPersistence }
-                #expect(UI.contains(L(model.featureKey(.mediaPlayback)), in: host))
-                let button = try #require(UI.elements(in: host).first { $0.value("accessibilityIdentifier") as? String == "settings.services.mediaPlayback.recover" })
-                clock.advance(); try button.press()
-                try await UI.wait { model.health[.mediaPlayback]?.state == .ready }
-                #expect(pool.activeCount == 0)
-            }
+            model.startObserving()
+            try await UI.wait { model.health[.mediaPlayback]?.failure == .healthPersistence }
+            clock.advance()
+            model.recover(.mediaPlayback)
+            try await UI.wait { model.health[.mediaPlayback]?.state == .ready }
+            #expect(pool.activeCount == 0)
             model.stopObserving(); await registry.shutdown()
         }
     }

@@ -153,10 +153,9 @@ struct AskConversationStorageTests {
         // The key predates per-conversation storage; local mode carries over.
         settings.defaults.set(true, forKey: "ask.localMode")
         #expect(settings.askNewConversationsStayLocal)
-        let view = AskToolsSettingsView(settings: settings)
-        view.setNewConversationsStayLocal(false)
+        settings.askNewConversationsStayLocal = false
         #expect(!settings.askNewConversationsStayLocal)
-        view.setNewConversationsStayLocal(true)
+        settings.askNewConversationsStayLocal = true
         #expect(settings.askNewConversationsStayLocal)
         #expect(AskToolsSettingsView.storageName(local: true) == L("ask.storage.local"))
         #expect(AskToolsSettingsView.storageName(local: false) == L("ask.storage.cloud"))

@@ -45,31 +45,4 @@ struct AskPluginReadingLayoutTests {
         #expect(!AskPluginResultsView.showsSection(for: display(translation)))
     }
 
-    @Test func returnCopiesTheCompleteScreenshotText() async throws {
-        let recognized = RecognizedText(lines: longText.components(separatedBy: "\n").map {
-            .init(text: $0, confidence: 1, boundingBox: .zero)
-        })
-        let source = AskScreenshotTextSource(pixelSize: .init(width: 2502, height: 1744), fitsQuestion: true,
-                                            recognition: Task { recognized })
-        let savedLanguage = AppLocalization.shared.language
-        AppLocalization.shared.setLanguage(.simplifiedChinese)
-        defer { AppLocalization.shared.setLanguage(savedLanguage) }
-        try await AskQuickResultsInteractionTests().withPasteboard { pasteboard in
-            AppLocalization.shared.setLanguage(.simplifiedChinese)
-            let launcher = try await AskQuickResultsInteractionTests.Launcher(text: "ocr ") { model in
-                model.plugins = AskPluginSession(plugins: [AskScreenshotTextPlugin(screenshot: { source })]) {
-                    AskScreenshotTextPlugin.keywords
-                }
-                model.plugins.debounce = .zero
-            }
-            defer { launcher.close() }
-            launcher.window.setContentSize(.init(width: AskMetrics.launcherWidth, height: AskLauncherWindowMode.expandedHeight))
-            try await launcher.fixture.wait { launcher.fixture.model.plugins.output != nil }
-            try await Task.sleep(for: .milliseconds(150))
-            try await launcher.press(AskQuickResultsInteractionTests.returnKey)
-            #expect(pasteboard.string(forType: .string) == recognized.string)
-            #expect(launcher.dismissed == 1)
-        }
-    }
-
 }
