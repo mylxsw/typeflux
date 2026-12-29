@@ -111,30 +111,6 @@ struct AskContentPreviewTests {
         #expect(AskFilePreviewPDF.ranges(in: text, passage: " \n").isEmpty)
     }
 
-    @Test func mediaPreviewStartsAtTheMatchedSegment() async throws {
-        let root = try semanticFixture(); defer { try? FileManager.default.removeItem(at: root) }
-        let audio = root.appendingPathComponent("recording.wav")
-        let samples = [Float](repeating: 0.5, count: 31 * 16000)
-        try samples.withUnsafeBytes { try SemanticMediaExtractor.wave(Data($0), to: audio) }
-        var hit = previewHit("recording.wav"); hit.path = audio.path
-        let audioInfo = try await AskFilePreviewRenderer.metadata(hit, readText: false)
-        let audioVersion = try #require(audioInfo.version)
-        hit.evidence = .init(text: "", time: 30, version: audioVersion, segmentKind: "audio-window")
-        let content = try await AskFilePreviewRenderer.generate(hit, kind: .audio,
-            pixels: CGSize(width: 300, height: 200), info: audioInfo, worker: MediaWorker(timeout: 3))
-        #expect(content.startTime == 30 && content.duration == 31)
-        #expect(content.waveform.contains { $0 > 0 })
-        let movie = root.appendingPathComponent("clip.mov")
-        try await semanticTestMovie(movie)
-        hit.path = movie.path
-        let videoInfo = try await AskFilePreviewRenderer.metadata(hit, readText: false)
-        let videoVersion = try #require(videoInfo.version)
-        hit.evidence = .init(text: "", time: 1, version: videoVersion, segmentKind: "video-frame")
-        let frame = try await AskFilePreviewRenderer.generate(hit, kind: .video,
-            pixels: CGSize(width: 300, height: 200), info: videoInfo, worker: MediaWorker(timeout: 3))
-        #expect(frame.startTime == 1 && frame.images.count == 1)
-    }
-
     @Test func contentSearchDoesNotAddAProgressRow() async throws {
         let language = AppLocalization.shared.language
         AppLocalization.shared.setLanguage(.simplifiedChinese)

@@ -8,27 +8,39 @@ import Testing
 struct SemanticDownloadResumeTests {
     final class Server {
         let root: URL
-        let process = Process()
-        let log: FileHandle
+        private let cancellation = AskSearchCancellation()
+        private let stopped = DispatchSemaphore(value: 0)
         init() throws {
             root = FileManager.default.temporaryDirectory.appendingPathComponent("semantic-http-" + UUID().uuidString)
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true,
                                                     attributes: [.posixPermissions: 0o700])
-            let output = root.appendingPathComponent("server.log")
-            _ = FileManager.default.createFile(atPath: output.path, contents: nil)
-            log = try FileHandle(forWritingTo: output)
             let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
                 .deletingLastPathComponent()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
-            process.arguments = [repo.appendingPathComponent("scripts/fixtures/semantic_download_http.py").path, root.path]
-            process.standardOutput = log; process.standardError = log
-            try process.run()
+            let script = repo.appendingPathComponent("scripts/fixtures/semantic_download_http.py").path
+            DispatchQueue(label: "semantic-test-http").async { [root, cancellation, stopped] in
+                defer {
+                    try? FileManager.default.removeItem(at: root)
+                    stopped.signal()
+                }
+                do {
+                    let directory = try AskSecureDirectory.openRoot(root, create: false, privateRoot: true)
+                    let request = ManagedProcess.Request(executable: "/usr/bin/python3", arguments: [script, root.path],
+                        environment: ["PATH": "/usr/bin:/bin"], directoryDescriptor: directory.descriptor, timeout: 60)
+                    _ = try withExtendedLifetime(directory) {
+                        try ManagedProcess().runBlocking(request, isCancelled: { cancellation.isCancelled })
+                    }
+                } catch is CancellationError {
+                    return
+                } catch {
+                    Issue.record("Could not run the loopback HTTP fixture: \(error)")
+                }
+            }
         }
         deinit {
-            if process.isRunning { process.terminate() }
-            process.waitUntilExit()
-            try? log.close()
-            try? FileManager.default.removeItem(at: root)
+            cancellation.cancel()
+            if stopped.wait(timeout: .now() + 5) == .timedOut {
+                Issue.record("The loopback HTTP fixture did not stop")
+            }
         }
         func url(_ mode: String) async throws -> URL {
             let port = root.appendingPathComponent("port")

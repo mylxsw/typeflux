@@ -14,7 +14,7 @@ Use the package manifest in `Package.swift` as the source of truth.
 - `make test-unit` or `make test-integration`: explicitly select a broader resource group when the change warrants it; see `docs/TESTING.md`.
 - `make test-full REASON="..."`: explicitly request full validation after announcing why it is needed. Never run unfiltered `swift test` proactively.
 - `make test-groups`: audit discovery and inspect group membership. `make test-scripts` validates Python development scripts.
-- `make test-screen-capture`: opt in to real desktop capture, with screen recording permission. Run it when changing native capture behavior; the integration group covers synthetic window policies.
+- `make test-screen-capture`: run the synthetic capture service and window-policy tests without Screen Recording permission.
 - `scripts/setup_dev_cert.sh` **(run once)**: create a local self-signed code-signing identity ("Typeflux Dev") in a dedicated passwordless keychain. Required for stable macOS privacy permission grants (microphone, accessibility) across rebuilds.
 - `make run`: build, bundle, and launch `~/Applications/Typeflux Dev.app`.
 - `make dev`: launch the dev app with terminal logs attached.

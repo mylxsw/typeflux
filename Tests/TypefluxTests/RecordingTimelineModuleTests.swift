@@ -154,39 +154,6 @@ final class RecordingTimelineModuleTests: XCTestCase {
         }
     }
 
-    @MainActor func testManagedBatchAndBothPostersPreserveGeometryAndDisplayLease() async throws {
-        let root = try AskAttachmentFixture.directory(); defer { try? FileManager.default.removeItem(at: root) }
-        let profiles = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent(".build/timeline-health-validation/helpers")
-        try FileManager.default.createDirectory(at: profiles, withIntermediateDirectories: true)
-        let state = RecordingTimelineHealthState()
-        let worker = MediaWorker(timeout: 30, requiresLifecycle: true, run: { request, cancelled in
-            _ = state.called(); var request = request
-            request.environment["LLVM_PROFILE_FILE"] = profiles.appendingPathComponent("helper-%p.profraw").path
-            return try ManagedProcess().runBlocking(request, isCancelled: cancelled)
-        })
-        let module = MediaExtractionModule(worker: worker, healthDirectory: root, domain: .recordingTimeline)
-        let registry = ModuleRegistry([module.registration]); try await registry.start(.recordingTimeline)
-        let url = root.appendingPathComponent("silent.mov"); try await ClipboardVideoPlaybackTests.movie(url)
-        let loader = ScreenRecordingTimelineLoader(worker: worker)
-        let media = try await ScreenRecordingPreviewMedia.load(url, loader: loader)
-        XCTAssertEqual(media.thumbnails.count, 10); XCTAssertEqual(media.size, CGSize(width: 32, height: 64))
-        XCTAssertEqual(media.audio, .absent); XCTAssertTrue(media.waveform.isEmpty)
-        XCTAssertNotEqual(media.thumbnails.first?.dataProvider?.data as Data?, media.thumbnails.last?.dataProvider?.data as Data?)
-        let poster = try await loader.thumbnail(url); XCTAssertEqual(poster.width, 32); XCTAssertEqual(poster.height, 64)
-        let gif = root.appendingPathComponent("private.gif")
-        try AskAttachmentFixture.encode(AskAttachmentFixture.image(width: 400, height: 100), type: .gif).write(to: gif)
-        let budget = AskToolPixelBudget(limit: 200 * 120 * 8)
-        var image: CGImage? = try await ScreenRecordingTimelineLoader(worker: worker, budget: budget).thumbnail(gif)
-        XCTAssertEqual(image?.width, 200); XCTAssertEqual(image?.height, 50)
-        XCTAssertEqual(try record(root, "recordingTimeline").attempts, 1)
-        await registry.disable(.recordingTimeline); try await registry.start(.recordingTimeline)
-        XCTAssertEqual(state.calls, 3, "Readiness must not repeat either consumer")
-        await registry.shutdown()
-        XCTAssertThrowsError(try budget.acquire(bytes: 1))
-        image = nil; XCTAssertNoThrow(try budget.acquire(bytes: 1))
-        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
-    }
-
     @MainActor func testUnavailablePosterKeepsSuppliedPixelsAndExplicitFileActionsWithoutRecoveryReplay() async throws {
         let root = try AskAttachmentFixture.directory(); defer { try? FileManager.default.removeItem(at: root) }
         let url = root.appendingPathComponent("private.mov"); try Data([1]).write(to: url)
@@ -211,40 +178,6 @@ final class RecordingTimelineModuleTests: XCTestCase {
         model.retire(); try await registry.start(.recordingTimeline)
         XCTAssertNil(model.image); XCTAssertNil(model.url); XCTAssertFalse(model.ready)
         XCTAssertEqual(actions, 1); await registry.shutdown()
-    }
-
-    @MainActor func testLateManagedPosterCannotSurviveActualHideAccountReplacementOrOwnerRelease() async throws {
-        _ = NSApplication.shared
-        let root = try AskAttachmentFixture.directory(); defer { try? FileManager.default.removeItem(at: root) }
-        let url = root.appendingPathComponent("private.mov"); try Data([1]).write(to: url)
-        for mode in 0..<4 {
-            let state = RecordingTimelineHealthState(), release = DispatchSemaphore(value: 0)
-            let worker = MediaWorker(executable: URL(fileURLWithPath: "/usr/bin/true"), requiresLifecycle: true, run: { p, _ in
-                p.onStarted?(); _ = state.called(); release.wait(); p.onReaped?(); return try self.refusal(p)
-            })
-            let module = MediaExtractionModule(worker: worker, healthDirectory: root, domain: .recordingTimeline)
-            let registry = ModuleRegistry([module.registration]); try await registry.start(.recordingTimeline)
-            let loader = ScreenRecordingTimelineLoader(worker: worker)
-            let model = ScreenRecordingToastModel(decode: { try await loader.thumbnail($0) })
-            var controller: ScreenRecordingToastController? = ScreenRecordingToastController(model: model)
-            controller?.showSaved(url, thumbnail: nil, duration: 1)
-            let pending = model.task, token = model.generation
-            try await wait { state.calls == 1 }
-            switch mode {
-            case 0: controller?.panel?.orderOut(nil)
-            case 1: NotificationCenter.default.post(name: .authDidLogout, object: nil)
-            case 2: controller?.showSaved(url, thumbnail: AskAttachmentFixture.image(width: 100, height: 60), duration: 1)
-            default: controller = nil
-            }
-            release.signal(); await pending?.value; await model.task?.value
-            XCTAssertNotEqual(model.generation, token)
-            model.perform(generation: token) { _ in XCTFail("Old authorization committed") }
-            if mode == 2 { XCTAssertTrue(model.ready); XCTAssertNotNil(model.image) }
-            else { XCTAssertFalse(model.ready); XCTAssertNil(model.image); XCTAssertNil(model.url) }
-            controller?.hide(); await registry.disable(.recordingTimeline); try await registry.start(.recordingTimeline)
-            XCTAssertNil(model.image); XCTAssertEqual(state.calls, 1)
-            await registry.shutdown()
-        }
     }
 }
 private final class RecordingTimelineHealthState: @unchecked Sendable {

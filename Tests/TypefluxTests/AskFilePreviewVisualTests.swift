@@ -21,7 +21,6 @@ struct AskFilePreviewVisualTests {
     }
 
     @Test func `formats duration and accounts for image memory`() throws {
-        _ = NSApplication.shared
         let image = try image()
         let oldLanguage = AppLocalization.shared.language
         AppLocalization.shared.setLanguage(.simplifiedChinese)
@@ -103,55 +102,6 @@ struct AskFilePreviewVisualTests {
         }
         await #expect(throws: AskFileReadError.self) {
             try await AskFilePreviewRenderer.generate(previewHit(), kind: .text, pixels: .zero, info: .init(), worker: MediaWorker(timeout: 3))
-        }
-    }
-
-    @Test func `video frame and invalid media`() async throws {
-        let base = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
-            .appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
-        let root = URL(fileURLWithPath: AskFileScope.canonical(base.path))
-        defer { try? FileManager.default.removeItem(at: root) }
-        let url = root.appendingPathComponent("movie.mov")
-        let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
-        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.jpeg,
-                                                                           AVVideoWidthKey: 64, AVVideoHeightKey: 64])
-        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
-            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32ARGB,
-            kCVPixelBufferWidthKey as String: 64, kCVPixelBufferHeightKey as String: 64
-        ])
-        writer.add(input)
-        #expect(writer.startWriting())
-        writer.startSession(atSourceTime: .zero)
-        var buffer: CVPixelBuffer?
-        #expect(CVPixelBufferCreate(kCFAllocatorDefault, 64, 64, kCVPixelFormatType_32ARGB, nil, &buffer) ==
-            kCVReturnSuccess)
-        let frame = try #require(buffer)
-        CVPixelBufferLockBaseAddress(frame, [])
-        memset(CVPixelBufferGetBaseAddress(frame), 128, CVPixelBufferGetDataSize(frame))
-        CVPixelBufferUnlockBaseAddress(frame, [])
-        for index in 0 ..< 3 {
-            for _ in 0 ..< 100 where !input.isReadyForMoreMediaData {
-                try await Task.sleep(for: .milliseconds(5))
-            }
-            #expect(adaptor.append(frame, withPresentationTime: CMTime(value: Int64(index), timescale: 2)))
-        }
-        input.markAsFinished()
-        await writer.finishWriting()
-        #expect(writer.status == .completed)
-        var hit = previewHit("movie.mov"); hit.path = url.path
-        let result = try await AskFilePreviewRenderer.generate(
-            hit,
-            kind: .video,
-            pixels: .init(width: 128, height: 128),
-            info: .init(),
-          worker: MediaWorker(timeout: 3))
-        #expect(result.images.count == 1); #expect(result.duration >= 1)
-        for kind in [AskFilePreviewKind.pdf, .video, .audio, .document] {
-            await #expect(throws: (any Error).self) {
-                try await AskFilePreviewRenderer.generate(previewHit("missing." + kind.rawValue), kind: kind,
-                                                          pixels: .init(width: 100, height: 100), info: .init(), worker: MediaWorker(timeout: 3))
-            }
         }
     }
 

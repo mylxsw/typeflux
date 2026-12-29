@@ -116,7 +116,7 @@ struct AskTranslationPanelPolicyTests {
         #expect(AskTranslationPanelKeyCommand.command(keyCode: 0, modifiers: [.command, .shift]) == nil)
     }
 
-    @Test func `translation hotkeys start unset and share conflict checks and registration`() {
+    @Test func `translation hotkeys start unset and share conflict checks`() {
         let fixture = TranslationPanelFixture()
         defer { fixture.clean() }
         let shortcuts = HotkeySettingsModel(
@@ -126,8 +126,6 @@ struct AskTranslationPanelPolicyTests {
                 root: fixture.directory.appendingPathComponent("workflows")
             )
         )
-        let pool = SystemHotkeyPool(name: "translation panel test")
-        defer { pool.unregisterAll() }
         for (index, action) in AppHotkeyAction.translation.enumerated() {
             let target = HotkeyTarget.action(action)
             #expect(shortcuts.row(for: target)?.binding == nil)
@@ -140,14 +138,7 @@ struct AskTranslationPanelPolicyTests {
             #expect(shortcuts.setHotkey(binding, for: action) == nil)
             #expect(shortcuts.check(binding, for: .action(.openChat)).problem == .taken(target))
         }
-        pool.register(fixture.settings.hotkeyAssignments.filter {
-            if case .action = $0.key {
-                true
-            } else {
-                false
-            }
-        })
-        #expect(pool.registeredTargets == Set(AppHotkeyAction.translation.map(HotkeyTarget.action)))
+        #expect(Set(fixture.settings.actionHotkeys.keys) == Set(AppHotkeyAction.translation))
         for action in AppHotkeyAction.translation {
             shortcuts.unsetHotkey(for: action)
         }

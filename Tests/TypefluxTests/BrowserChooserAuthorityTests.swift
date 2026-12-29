@@ -72,7 +72,8 @@ private actor BrowserChooserLoader {
                 let request = try JSONDecoder().decode(MediaRequest.self, from: p.stdin!)
                 try request.validate()
                 #expect([MediaRequest.Operation.previewImage, .nativeIcon].contains(request.operation))
-                #expect(request.preview?.width == 56 && request.preview?.height == 56)
+                let edge = request.operation == .nativeIcon ? 112 : 56
+                #expect(request.preview?.width == edge && request.preview?.height == edge)
                 state.run(request.operation); gate?.wait()
                 let fd = openat(p.directoryDescriptor, "raster-0", O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
                 guard fd >= 0 else { throw MediaFailure.unavailable }

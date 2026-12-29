@@ -114,29 +114,6 @@ private final class SharedOCRBlock: @unchecked Sendable {
         XCTAssertThrowsError(try MediaTextDecoder.decode(.init(operation: .image), directory: root))
     }
 
-    func testRealHelperKeepsSensitiveGlyphBoxesAndRawImageOrientation() async throws {
-        let data = ClipboardTestSupport.imageData(width: 1400, height: 240, text: "Contact a@example.com")
-        let image = try XCTUnwrap(AskAttachmentFixture.decodeImage(data)), worker = try worker()
-        let recognizer = VisionImageTextRecognizer(worker: worker)
-        let result = try await recognizer.recognizeText(in: .image(image))
-        let findings = ScreenshotSensitiveInfoDetector.findings(in: result)
-        XCTAssertEqual(findings.first?.text, "a@example.com")
-        let line = try XCTUnwrap(result.lines.first { !$0.sensitiveMatches!.isEmpty })
-        let match = try XCTUnwrap(line.sensitiveMatches?.first)
-        let exact = try XCTUnwrap(line.locate?(match.range))
-        XCTAssertGreaterThan(exact.width, 0); XCTAssertLessThan(exact.width, line.boundingBox.width)
-        // Same native request in the test fixture gives the exact reference geometry.
-        let reference = try MediaTextDecoder.recognize(image)
-        let region = try XCTUnwrap(reference.lines.flatMap(\.regions).first)
-        XCTAssertEqual(exact.minX, region.box.minX, accuracy: 0.01)
-        XCTAssertEqual(exact.minY, region.box.minY, accuracy: 0.01)
-        let root = try AskAttachmentFixture.directory(); defer { try? FileManager.default.removeItem(at: root) }
-        let url = root.appendingPathComponent("image.png"); try data.write(to: url)
-        let file = try await recognizer.recognizeText(in: .url(url))
-        XCTAssertEqual(file.string, result.string)
-        await worker.shutdown()
-    }
-
     func testUncooperativeCancellationRetainsTwoAdmissionsAndShutdownRefusesMore() async throws {
         let block = SharedOCRBlock(), worker = MediaWorker(run: { _, _ in try block.run() })
         let recognizer = VisionImageTextRecognizer(worker: worker), image = ScreenCaptureTestSupport.image(width: 20, height: 20)

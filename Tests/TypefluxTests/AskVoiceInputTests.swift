@@ -25,14 +25,6 @@ final class AskTestVoiceRecorder: AskVoiceRecording {
     func releaseTranscript() { transcriptGate?.resume(); transcriptGate = nil }
 }
 
-/// Command-line test runners cannot become the active application. Keep the
-/// destination validation deterministic while exercising real NSTextView edits.
-@MainActor
-final class AskTestVoiceWindow: NSWindow {
-    override var isKeyWindow: Bool { true }
-    override var canBecomeKey: Bool { true }
-}
-
 @Suite("Ask voice transaction", .serialized, .exclusiveUIState)
 @MainActor
 struct AskVoiceInputTests {

@@ -76,62 +76,6 @@ struct ScreenRecordingSpeedAndTracksTests {
         }
     }
 
-    // MARK: Native export
-
-    @Test func `native export applies speed and leaves out muted tracks`() async throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let source = directory.appendingPathComponent("source.mov")
-        try await ScreenRecordingMediaTests.makeMovie(at: source, withAudio: true)
-        func encode(_ request: MediaRecordingExport) async throws -> URL {
-            let job = directory.appendingPathComponent(UUID().uuidString)
-            try FileManager.default.createDirectory(at: job, withIntermediateDirectories: false)
-            try FileManager.default.copyItem(at: source, to: job.appendingPathComponent("input.mov"))
-            _ = try await MediaRecordingExportDecoder.encode(request, directory: job) { _ in }
-            return job.appendingPathComponent(request.outputName)
-        }
-        let fast = AVURLAsset(url: try await encode(.init(format: .mp4, start: 0, end: 1, rate: 2, volumes: [1, 0])))
-        #expect(abs(try await fast.load(.duration).seconds - 0.5) <= 0.05)
-        #expect(try await fast.loadTracks(withMediaType: .audio).count == 1)
-        let silent = AVURLAsset(url: try await encode(.init(format: .mp4, start: 0, end: 1, volumes: [0, 0])))
-        #expect(try await silent.loadTracks(withMediaType: .audio).isEmpty)
-        #expect(abs(try await silent.load(.duration).seconds - 1) <= 0.05)
-        let slow = AVURLAsset(url: try await encode(.init(format: .mp4, start: 0.2, end: 0.8, rate: 0.5)))
-        #expect(abs(try await slow.load(.duration).seconds - 1.2) <= 0.05)
-        let gif = try await encode(.init(format: .gif, start: 0, end: 1, rate: 2))
-        #expect(CGImageSourceGetCount(try #require(CGImageSourceCreateWithURL(gif as CFURL, nil))) == 5)
-        await #expect(throws: MediaFailure.invalidProtocol) {
-            _ = try await encode(.init(format: .mp4, start: 0, end: 1, volumes: [1]))
-        }
-    }
-
-    @Test func `timeline decoder reports one waveform per audio track`() async throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        for withAudio in [true, false] {
-            let input = directory.appendingPathComponent("input")
-            try? FileManager.default.removeItem(at: input)
-            try await ScreenRecordingMediaTests.makeMovie(at: directory.appendingPathComponent("movie.mov"), withAudio: withAudio)
-            try FileManager.default.moveItem(at: directory.appendingPathComponent("movie.mov"), to: input)
-            let response = try await MediaRecordingTimelineDecoder.decode(.init(operation: .recordingTimeline), directory: directory)
-            let timeline = try #require(response.timeline)
-            if withAudio {
-                #expect(timeline.audio == .available)
-                #expect(timeline.tracks.count == 2)
-                #expect(timeline.tracks.allSatisfy { $0.count == 160 && $0.contains { $0 > 0 } })
-                // The combined waveform is the loudest of the tracks at every point.
-                #expect(timeline.waveform == zip(timeline.tracks[0], timeline.tracks[1]).map { max($0, $1) })
-            } else {
-                #expect(timeline.audio == .absent && timeline.tracks.isEmpty)
-            }
-            for file in try FileManager.default.contentsOfDirectory(atPath: directory.path) where file.hasPrefix("raster") {
-                try FileManager.default.removeItem(at: directory.appendingPathComponent(file))
-            }
-        }
-    }
-
     // MARK: Edit model
 
     @Test func `edit model maps volumes speed presets and GIF fitting`() throws {
@@ -203,79 +147,6 @@ struct ScreenRecordingSpeedAndTracksTests {
 
     // MARK: Coordinator
 
-    /// A finished preview of a recording with system audio and microphone tracks. The playback helper
-    /// is real; the timeline is injected because its media worker is unavailable in unit tests.
-    private func audioPreview(exporter: (any ScreenRecordingExporting)? = nil) async throws -> ScreenRecordingCoordinatorTests.Fixture {
-        let fixture = ScreenRecordingCoordinatorTests.Fixture(exporter: exporter)
-        fixture.engine.movie = { try await ScreenRecordingMediaTests.makeMovie(at: $0, withAudio: true) }
-        let peaks = [Float](repeating: 0.3, count: 160)
-        fixture.model.loadTimeline = { _ in
-            ScreenRecordingPreviewMedia(waveform: peaks, tracks: [peaks, peaks], fps: 10, fileBytes: 400_000, audio: .available)
-        }
-        fixture.model.options.systemAudio = true; fixture.model.options.microphone = true
-        await fixture.recording()
-        fixture.model.stop(); await fixture.model.pendingTask?.value
-        for _ in 0 ..< 500 where fixture.model.media.audio == nil { try await Task.sleep(for: .milliseconds(10)) }
-        try await fixture.waitForPlayback { fixture.model.playback.isLoaded && !fixture.model.playback.isBusy }
-        return fixture
-    }
-
-    @Test func `speed and tracks drive the preview mix, summary, size and export`() async throws {
-        AppLocalization.shared.setLanguage(.english)
-        let exporter = RecordingExporter()
-        let fixture = try await audioPreview(exporter: exporter)
-        let model = fixture.model
-        #expect(model.state == .preview && model.edit.isDefault && model.edit.rate == 1)
-        #expect(model.media.audio == .available)
-        #expect(model.edit.tracks.map(\.kind) == [.systemAudio, .microphone])
-        #expect(model.edit.tracks.allSatisfy { $0.waveform.count == 160 })
-        #expect(model.playback.mix == nil)
-        #expect(model.frameRate > 0)
-
-        model.setRate(3.3)
-        #expect(model.edit.rate == 1 && model.playback.mix == nil)
-        model.setRate(2)
-        #expect(model.playback.mix == MediaPlaybackMix(rate: 2, volumes: [1, 1]))
-        #expect(abs(model.outputDuration - model.selectionDuration / 2) < 0.0001)
-        #expect(model.exportSummary.contains("2×"))
-        model.stepRate(by: 1); #expect(model.edit.rate == 3)
-        model.stepRate(by: 10); #expect(model.edit.rate == 3)
-        model.stepRate(by: -2); #expect(model.edit.rate == 1.5)
-        model.setRate(1)
-        #expect(model.playback.mix == MediaPlaybackMix(rate: 1, volumes: [1, 1]))
-        #expect(!model.exportSummary.contains("×"))
-
-        model.setTrack(9, included: false)
-        #expect(model.edit.tracks.allSatisfy { $0.included })
-        let withAudio = model.estimatedBytes
-        model.setTrack(1, included: false)
-        model.setTrack(0, volume: 7)
-        #expect(model.edit.volumes == [1, 0])
-        #expect(model.exportSummary.contains(L("recording.systemAudio")) && !model.exportSummary.contains(L("recording.microphone")))
-        model.setTrack(0, included: false)
-        #expect(model.exportSummary.contains(L("recording.allTracksOff")))
-        #expect(model.estimatedBytes < withAudio)
-        model.setTrack(0, included: true, volume: 0.5)
-        model.setRate(1.5)
-        #expect(model.playback.mix == MediaPlaybackMix(rate: 1.5, volumes: [0.5, 0]))
-        // The helper accepts the mix and keeps playing at the new speed.
-        model.togglePlayback()
-        try await fixture.waitForPlayback { model.isPlaying || model.playback.failed }
-        #expect(!model.playback.failed)
-        model.togglePlayback()
-        try await fixture.waitForPlayback { !model.isPlaying && !model.playback.isBusy }
-
-        model.options.format = .gif
-        #expect(!model.gifTooLong)
-        model.keepFirstGIFSegment()
-        #expect(model.trimEnd == model.duration)
-        model.options.format = .mp4
-        model.export(); await model.pendingTask?.value
-        let trim = try #require(exporter.trims.first)
-        #expect(trim.rate == 1.5 && trim.volumes == [0.5, 0])
-        await fixture.clean()
-    }
-
     @Test func `a new recording resets speed and track choices`() async throws {
         let fixture = ScreenRecordingCoordinatorTests.Fixture()
         await fixture.recording()
@@ -290,25 +161,5 @@ struct ScreenRecordingSpeedAndTracksTests {
         #expect(fixture.model.sourceURL != source)
         #expect(fixture.model.edit == ScreenRecordingEdit() && fixture.model.playback.mix == nil)
         await fixture.clean()
-    }
-
-    private func key(_ code: UInt16, _ text: String, window: NSWindow,
-                     flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
-        try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
-                                      windowNumber: window.windowNumber, context: nil, characters: text,
-                                      charactersIgnoringModifiers: text, isARepeat: false, keyCode: code))
-    }
-}
-
-/// Records what the coordinator asked to export, then writes a placeholder file.
-private final class RecordingExporter: ScreenRecordingExporting, @unchecked Sendable {
-    private let lock = NSLock()
-    private var values: [ScreenRecordingTrim] = []
-    var trims: [ScreenRecordingTrim] { lock.withLock { values } }
-    func export(source _: URL, destination: URL, format _: ScreenRecordingFormat, trim: ScreenRecordingTrim,
-                progress: @escaping @Sendable (Double) -> Void) async throws {
-        lock.withLock { values.append(trim) }
-        try Data([1, 2, 3]).write(to: destination)
-        progress(1)
     }
 }

@@ -69,7 +69,7 @@ struct ScreenRecordingPresentationTests {
         await fixture.clean()
     }
 
-    @Test func `trimming previews the selected time instead of an earlier keyframe`() async throws {
+    @Test func `trimming seeks to the selected time without playing`() async throws {
         let fixture = ScreenRecordingCoordinatorTests.Fixture()
         await fixture.recording()
         fixture.model.stop()

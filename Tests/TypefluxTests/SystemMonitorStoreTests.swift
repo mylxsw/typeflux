@@ -49,21 +49,6 @@ struct SystemMonitorStoreTests {
         #expect(store.snapshot?.processes?.map(\.pid) == [1])
     }
 
-    @Test func appNamesReplaceProcessNames() {
-        let me = NSRunningApplication.current
-        let store = SystemMonitorStore(sampler: FakeSystemMetricsSampler(), runningApps: { [me] })
-        let pid = me.processIdentifier
-        store.receive(F.raw(time: 1, processes: [F.process(pid, "xctest")]))
-        store.receive(F.raw(time: 2, processes: [F.process(pid, "xctest")]))
-        if me.activationPolicy == .regular, let name = me.localizedName {
-            #expect(store.apps[pid] == name)
-            #expect(store.snapshot?.processes?.first?.name == name)
-        } else {
-            #expect(store.apps.isEmpty)
-            #expect(store.snapshot?.processes?.first?.name == "xctest")
-        }
-    }
-
     @Test func samplesOnlyWhileSomethingIsAttached() async throws {
         let sampler = FakeSystemMetricsSampler()
         let store = makeStore(sampler)

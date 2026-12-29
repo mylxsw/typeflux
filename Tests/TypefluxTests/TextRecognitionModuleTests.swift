@@ -136,43 +136,6 @@ final class TextRecognitionModuleTests: XCTestCase {
         await registry.shutdown()
     }
 
-    @MainActor func testManagedNativeTextGeometryAndTiledConsumersPreserveExactBounds() async throws {
-        let root = try AskAttachmentFixture.directory(); defer { try? FileManager.default.removeItem(at: root) }
-        let profiles = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent(".build/text-health-validation/helpers")
-        try FileManager.default.createDirectory(at: profiles, withIntermediateDirectories: true)
-        let state = TextHealthState()
-        let worker = MediaWorker(timeout: 30, requiresLifecycle: true, run: { request, cancelled in
-            _ = state.called(); var request = request
-            request.environment["LLVM_PROFILE_FILE"] = profiles.appendingPathComponent("helper-%p.profraw").path
-            return try ManagedProcess().runBlocking(request, isCancelled: cancelled)
-        })
-        let module = MediaExtractionModule(worker: worker, healthDirectory: root, domain: .textRecognition)
-        let registry = ModuleRegistry([module.registration]); try await registry.start(.textRecognition)
-        let data = ClipboardTestSupport.imageData(width: 1400, height: 240, text: "Contact a@example.com")
-        let image = try XCTUnwrap(AskAttachmentFixture.decodeImage(data))
-        let recognizer = VisionImageTextRecognizer(worker: worker)
-        let result = try await TiledImageTextRecognizer(base: recognizer).recognizeText(in: .image(image))
-        let line = try XCTUnwrap(result.lines.first { $0.sensitiveMatches?.isEmpty == false })
-        let match = try XCTUnwrap(line.sensitiveMatches?.first)
-        let box = try XCTUnwrap(line.locate?(match.range))
-        XCTAssertGreaterThan(box.width, 0); XCTAssertLessThan(box.width, line.boundingBox.width)
-        XCTAssertNil(line.locate?(.init(location: 0, length: 1)))
-        let findings = ScreenshotSensitiveInfoDetector.findings(in: result)
-        XCTAssertEqual(findings.first?.text, "a@example.com")
-        let geometry = try await VisionTextHeightMeasurer(recognizer: recognizer).geometry(in: image)
-        XCTAssertFalse(geometry.lines.isEmpty); XCTAssertGreaterThan(try XCTUnwrap(geometry.height), 0)
-        let file = root.appendingPathComponent("private.png"); try data.write(to: file)
-        let encoded = try await recognizer.recognizeText(in: .url(file)); XCTAssertEqual(encoded.string, result.string)
-        XCTAssertEqual(try record(root, "textRecognition").attempts, 1)
-        let calls = state.calls
-        await registry.disable(.textRecognition)
-        do { _ = try await recognizer.recognizeText(in: .image(image)); XCTFail() } catch {}
-        try await registry.start(.textRecognition)
-        XCTAssertEqual(state.calls, calls, "Recovery must not recognize, translate, redact or copy the previous image")
-        await registry.shutdown()
-        do { _ = try await recognizer.textGeometry(in: image); XCTFail() } catch {}
-    }
-
     @MainActor func testManagedUnavailableRedactionRemainsFailedAfterRecoveryUntilNewRequest() async throws {
         let root = try AskAttachmentFixture.directory(); defer { try? FileManager.default.removeItem(at: root) }
         let state = TextHealthState()

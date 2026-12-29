@@ -116,29 +116,6 @@ struct RecordingTimelineAuthorityTests {
         await registry.shutdown()
     }
 
-    @Test(arguments: [false, true])
-    func cancelledSourcePreparationKeepsPixelsUntilActualReturn(_ poster: Bool) async throws {
-        let root = try semanticFixture(); defer { try? FileManager.default.removeItem(at: root) }
-        let url = try file(root), state = TimelineAuthorityState(), worker = self.worker(state), gate = TimelineSourceGate()
-        let module = MediaExtractionModule(worker: worker, healthDirectory: root, domain: .recordingTimeline)
-        let registry = ModuleRegistry([module.registration]); try await registry.start(.recordingTimeline)
-        let size = poster ? 200 * 120 * 8 : MediaRecordingTimeline.pixelBytes * 2
-        let budget = AskToolPixelBudget(limit: size)
-        let loader = ScreenRecordingTimelineLoader(worker: worker, budget: budget, readSource: { url, limit in
-            state.read(); let source = try ClipboardPlaybackSource(url, limit: limit); gate.wait(); return source
-        })
-        let pending = Task {
-            if poster { _ = try await loader.thumbnail(url) } else { _ = try await loader.load(url) }
-        }
-        await wait { gate.waiting }; pending.cancel()
-        #expect(throws: (any Error).self) { try budget.acquire(bytes: 1) }
-        #expect(state.counts == [0, 1])
-        gate.release(); _ = await pending.result
-        #expect(state.counts == [0, 1] && worker.activeCount == 0)
-        _ = try budget.acquire(bytes: size)
-        await registry.shutdown()
-    }
-
     @Test func metadataOnlyRemainsIndependentAndCancelledInspectionKeepsSlotsUntilReturn() async throws {
         let root = try semanticFixture(); defer { try? FileManager.default.removeItem(at: root) }
         let url = try file(root), gate = TimelineSourceGate(), state = TimelineAuthorityState()

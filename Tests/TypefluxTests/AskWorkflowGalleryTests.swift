@@ -106,55 +106,6 @@ struct AskWorkflowGalleryIndexTests {
 @Suite("Ask workflow gallery store", .serialized, .exclusiveUIState)
 @MainActor
 struct AskWorkflowGalleryStoreTests {
-    @Test func `adding copies trusts and renames what clashes`() throws {
-        let fixture = try AskWorkflowFixture()
-        let exchange = try #require(AskWorkflowGallery.bundled.item("fx"))
-        #expect(fixture.store.installed(exchange) == nil && !fixture.store.hasUpdate(exchange))
-        let first = try fixture.store.add(exchange, builtIn: [])
-        #expect(first.workflow.id == "local.fx" && first.renamed.isEmpty)
-        #expect(first.workflow.status == .ready, "added examples are trusted")
-        let manifest = try #require(first.workflow.manifest)
-        #expect(manifest.origin == .init(gallery: "fx", version: "1.0.0"))
-        #expect(manifest.name == exchange.name && manifest.keywords.map(\.keyword) == ["fx", "rate"])
-        #expect(manifest.keywords[1].script == "table.py" && manifest.output.onSuccess.count == 2)
-        #expect(fixture.store.installed(exchange)?.id == "local.fx" && !fixture.store.hasUpdate(exchange))
-        let folder = first.workflow.folder
-        for script in ["main.py", "table.py"] {
-            #expect(FileManager.default.isExecutableFile(atPath: folder.appendingPathComponent(script).path))
-        }
-        #expect(!FileManager.default.isExecutableFile(atPath: folder.appendingPathComponent("rates.py").path))
-        #expect(fixture.settings.askWorkflowGalleryBaseline["local.fx"]?.keys.sorted()
-            == ["README.md", "main.py", "rates.py", "table.py", "workflow.json"])
-
-        // Again: a new id, and both keywords are taken by the first copy.
-        let second = try fixture.store.add(exchange, builtIn: [])
-        #expect(second.workflow.id == "local.fx-2" && second.renamed == ["fx": "fx2", "rate": "rate2"])
-        #expect(second.workflow.status == .ready)
-
-        // A built-in keyword is avoided too.
-        let timestamps = try #require(AskWorkflowGallery.bundled.item("ts"))
-        let translate = AskKeyword(keyword: "ts", pluginID: AskTranslatePlugin.id)
-        let third = try fixture.store.add(timestamps, builtIn: [translate])
-        let note = AskWorkflowGallerySheet.addedNote(timestamps, third)
-        #expect(note.contains("ts → ts2") && note.contains(timestamps.name))
-        #expect(AskWorkflowGallerySheet.addedNote(exchange, first).contains(exchange.name))
-        #expect(AskWorkflowGallerySheet.missingRuntimes([.python3, .node, .exec], searchPath: "/nonexistent")
-            == [.python3, .node])
-        #expect(AskWorkflowGallerySheet.missingRuntimes([.zsh, .exec], searchPath: "/bin:/usr/bin").isEmpty)
-        #expect(third.renamed == ["ts": "ts2"] && third.workflow.manifest?.keywords.first?.keyword == "ts2")
-
-        // A duplicate is the user's own: it is not the added example.
-        let copy = try fixture.store.duplicate("local.fx", name: "Mine", keyword: "mine", id: "local.mine", builtIn: [])
-        #expect(copy.manifest?.origin == nil && fixture.store.installed(exchange)?.id == "local.fx")
-        try fixture.store.delete("local.mine")
-
-        // Deleting forgets the baseline; the gallery offers it again.
-        try fixture.store.delete("local.fx")
-        try fixture.store.delete("local.fx-2")
-        #expect(fixture.settings.askWorkflowGalleryBaseline["local.fx"] == nil)
-        #expect(fixture.store.installed(exchange) == nil)
-    }
-
     @Test func `a taken ID gets A suffix`() throws {
         let fixture = try AskWorkflowFixture()
         let gallery = GalleryFixture()

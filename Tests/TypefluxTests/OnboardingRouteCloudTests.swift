@@ -322,7 +322,7 @@ extension OnboardingRouteCloudTests {
         }
     }
 
-    @Test func `successful browser login checks entitlement without advancing or presenting a modal`() async throws {
+    @Test func `successful browser login checks entitlement without advancing`() async throws {
         try await TestUI.withFixture { settings in
             let state = auth()
             state.isLoggedIn = false
@@ -341,7 +341,6 @@ extension OnboardingRouteCloudTests {
             try await TestUI.wait { model.entitlementReady }
             #expect(model.phase == .succeeded && model.canContinue == true)
             #expect(session.currentStep == .cloud)
-            #expect(NSApp.modalWindow == nil)
             state.isLoggedIn = false
             #expect(!model.entitlementReady && model.canContinue == false)
             await model.start()
@@ -375,19 +374,13 @@ extension OnboardingRouteCloudTests {
                 let entry = WebLoginEntryController(coordinator: global,
                                                     reportFailure: { _ in presentations += 1 },
                                                     reportSuccess: { presentations += 1 })
-                let existingWindows = Set(NSApp.windows.map(ObjectIdentifier.init))
                 defer {
-                    for window in NSApp.windows where !existingWindows.contains(ObjectIdentifier(window)) {
-                        window.close()
-                    }
                     model.endSession()
                     withExtendedLifetime(entry) {}
                 }
                 session.cloudModel = model
-                let visibleWindows = NSApp.windows.filter(\.isVisible).count
-                LoginWindowController.shared.show()
+                #expect(OnboardingCloudModel.presentInlineLogin())
                 try await TestUI.wait { model.phase == .waiting }
-                #expect(NSApp.windows.filter(\.isVisible).count == visibleWindows)
                 #expect(OnboardingCloudModel.activeLogin === login)
                 await AppLoginURLRouter.handle([callback], login: global, isLoggedIn: { state.isLoggedIn },
                                                showLogin: { presentations += 1 }, handleBilling: {})

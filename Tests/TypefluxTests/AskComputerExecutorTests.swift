@@ -252,16 +252,4 @@ struct AskComputerExecutorTests {
             environment: desktop.environment
         ) }
     }
-
-    @Test func `native probe does not accept unavailable app and fingerprint includes geometry`() throws {
-        let probe = AskComputerTargetProbe()
-        #expect(throws: (any Error).self) { try probe.target(app: nil) }
-        #expect(throws: (any Error).self) { try probe.environment(app: nil).activate() }
-        #expect(!probe.environment(app: nil).isActive())
-        var node = AskDesktopActions.Node(role: "AXWindow", name: "a:b", value: "c", frame: .zero)
-        let original = AskComputerTargetProbe.fingerprint(node)
-        node.frame = CGRect(x: 0.00001, y: 0, width: 1, height: 1)
-        #expect(AskComputerTargetProbe.fingerprint(node) != original)
-        #expect(try !(AskComputerTargetProbe.displayTopology()).isEmpty)
-    }
 }

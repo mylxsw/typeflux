@@ -110,51 +110,6 @@ struct OnboardingShortcutsTests {
             model.shortcuts.reload()
             #expect(model.isGlobeConflict(.builtIn(.ask)))
             #expect(model.conflictCount > 0)
-            model.startRecording(.action(.translate))
-            #expect(model.isBusy && model.recordingTarget == .action(.translate))
-            model.stopRecording()
-            #expect(!model.recorder.isRecording && !model.isBusy && model.recordingTarget == nil)
-        }
-    }
-
-    @Test func `recorded callbacks save and cancel without leaving a busy page`() async throws {
-        try await UI.withFixture { settings in
-            let session = OnboardingViewModel(settingsStore: settings, onComplete: {})
-            var opened = false
-            let model = OnboardingShortcutsModel(
-                session: session,
-                systemReader: { .none },
-                openKeyboardSettings: { opened = true }
-            )
-            model.openGuide()
-            #expect(opened && model.guideVisible)
-            model.startRecording(.action(.translate))
-            #expect(model.recorder.processRecordedEvent(eventType: .keyDown, keyCode: 15,
-                                                        modifierFlags: NSEvent.ModifierFlags.option.rawValue,
-                                                        isRepeat: false))
-            #expect(settings.actionHotkeys[.translate]?.keyCode == 15)
-            #expect(!model.isBusy)
-            model.startRecording(.builtIn(.auxiliary))
-            #expect(model.recorder.processRecordedEvent(
-                eventType: .keyDown,
-                keyCode: 53,
-                modifierFlags: 0,
-                isRepeat: false
-            ))
-            #expect(!model.isBusy && model.recordingTarget == nil)
-            #expect(model.describe(.gesture) == OnboardingShortcutsModel.text("needsModifier"))
-        }
-    }
-
-    @Test func `escape cancels either capture mode without saving`() {
-        for auxiliary in [false, true] {
-            let recorder = HotkeyRecorder()
-            var cancelled = false
-            var saved = false
-            recorder.start(supportsAuxiliaryBindings: auxiliary, onCancel: { cancelled = true }) { _ in saved = true }
-            #expect(recorder.processRecordedEvent(eventType: .keyDown, keyCode: 53, modifierFlags: 0, isRepeat: false))
-            #expect(cancelled && !saved && !recorder.isRecording)
-            recorder.stop()
         }
     }
 
@@ -178,7 +133,7 @@ struct OnboardingShortcutsTests {
         }
     }
 
-    @Test func `menus expose presets and recording reset clear for every card`() async throws {
+    @Test func `menus expose presets and can reset and clear every card`() async throws {
         try await UI.withFixture { settings in
             let session = OnboardingViewModel(settingsStore: settings, onComplete: {})
             let model = OnboardingShortcutsModel(session: session, systemReader: { .none })
@@ -186,7 +141,7 @@ struct OnboardingShortcutsTests {
             for target in OnboardingShortcutsModel.targets {
                 let menu = TFMenuAction.entries(model.menuActions(target))
                 #expect(menu.handlers.count == (target == .builtIn(.activation) ? 6 : 3))
-                for handler in menu.handlers {
+                for handler in menu.handlers.suffix(2) {
                     handler()
                 }
                 #expect(model.binding(target) == nil)

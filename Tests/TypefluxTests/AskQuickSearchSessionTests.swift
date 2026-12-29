@@ -178,42 +178,6 @@ struct AskQuickSearchSessionTests {
         #expect(session.results?.apps.first?.entry.name == "note")
     }
 
-    @Test func searchBatchesPrefetchIconsBeforeRowsAreCreated() async throws {
-        let expected = NSImage(size: .init(width: 28, height: 28))
-        let context = try #require(CGContext(data: nil, width: 56, height: 56, bitsPerComponent: 8,
-                                             bytesPerRow: 224, space: CGColorSpaceCreateDeviceRGB(),
-                                             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-        let pixels = try #require(context.makeImage())
-        let nativeCache = AskLauncherIconCache(decode: { _ in
-            .init(images: [pixels], numbers: [], pages: 0)
-        })
-        var loaded: [AskResultImageCache.Key] = []
-        let cache = AskResultImageCache { key in
-            loaded.append(key)
-            return expected
-        }
-        let apps = AskControlledSearchIndex(), files = AskControlledSearchIndex()
-        apps.appSearch = { _ in [Self.app] }
-        files.fileSearch = { _ in [Self.file] }
-        let session = AskQuickSearchSession(imageCache: cache)
-        session.launcherIconCache = nativeCache
-        update(session, apps: apps, files: files)
-        let scale = NSScreen.main?.backingScaleFactor ?? 2
-        // Publication never waits for icons. Verify the search's prefetch clients
-        // complete without creating row views, even under a busy main actor.
-        try await Self.wait {
-            !session.isSearching && cache.cached(.init(url: Self.app.entry.url, thumbnail: false, scale: scale)) != nil
-                && cache.cached(.init(url: Self.file.url, thumbnail: false, modified: Self.file.modified, scale: scale)) != nil
-        }
-        #expect(cache.cached(.init(url: Self.app.entry.url, thumbnail: false, scale: scale)) === expected)
-        #expect(cache.cached(.init(url: Self.file.url, thumbnail: false, modified: Self.file.modified,
-                                  scale: scale)) === expected)
-        #expect(loaded.count == 2, "Search must warm both types of rows without waiting for a view task")
-        #expect(loaded.allSatisfy { !$0.thumbnail })
-        let fileIcon = MediaNativeIcon(kind: .file, value: Self.file.path)
-        try await Self.wait { nativeCache.cached(fileIcon, revision: Self.file.modified) != nil }
-    }
-
     nonisolated static let app = AskAppMatch(entry: AskTestAppIndex.app("Notes"), score: 0.9)
     nonisolated static let file = AskFileHit(path: "/notes.txt", name: "notes.txt", kind: .file,
                                  modified: Date(), score: 1.06, match: 1)

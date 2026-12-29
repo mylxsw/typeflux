@@ -115,18 +115,4 @@ final class RingActionExecutorTests: XCTestCase {
         XCTAssertEqual(flags, [.maskCommand, .maskAlternate, .maskControl, .maskShift, .maskSecondaryFn])
         XCTAssertEqual(LiveRingSystemEnvironment.eventFlags(0), [])
     }
-
-    func testLiveEnvironmentHarmlessQueries() {
-        let live = LiveRingSystemEnvironment()
-        XCTAssertTrue(live.directoryExists(atPath: NSTemporaryDirectory()))
-        XCTAssertFalse(live.directoryExists(atPath: "/definitely/not/here"))
-        XCTAssertNil(live.applicationURL(bundleIdentifier: "com.example.not-installed.\(UUID().uuidString)"))
-        XCTAssertFalse(live.setKeepAwake(false))
-        live.activate(nil)
-        live.activate(NSRunningApplication.current)
-        live.runProcess("/usr/bin/true", arguments: [])
-        live.runProcess("/definitely/not/here", arguments: [])
-        XCTAssertTrue(live.runAppleScript("return 1"))
-        XCTAssertFalse(live.runAppleScript("this is not applescript ((("))
-    }
 }

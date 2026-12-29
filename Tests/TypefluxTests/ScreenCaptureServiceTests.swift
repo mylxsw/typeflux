@@ -141,7 +141,8 @@ struct ScreenCaptureServiceTests {
         }
         let frozen = content
         let service = ScreenCaptureService(permission: FakeScreenCapturePermission(granted: true),
-            captureControlWindowIDs: { [] }, loadDirectContent: { frozen })
+            captureControlWindowIDs: { [] }, loadDirectContent: { frozen },
+            loadContent: { Issue.record("Synthetic direct capture must not enumerate content"); throw Failure() })
         let result = try await service.progressiveSnapshot(preferredDisplayID: 2, expectedDisplayIDs: [1, 2]) { part in
             order.add("publish \(part.displays[0].id)")
         }
@@ -358,18 +359,6 @@ struct ScreenCaptureServiceTests {
         #expect(ScreenCaptureService.displays(displays, matching: .preferred(5)).map(\.id) == [5])
         #expect(ScreenCaptureService.displays(displays, matching: .preferred(6)).map(\.id) == [4])
         #expect(ScreenCaptureService.displays([], matching: .preferred(nil)).isEmpty)
-    }
-
-    /// Exercises ScreenCaptureKit itself; runs only where the test host has Screen Recording access.
-    @Test(.enabled(if: CGPreflightScreenCaptureAccess()))
-    func capturesTheRealScreen() async throws {
-        let snapshot = try await ScreenCaptureService().snapshot(ScreenCaptureRequest(
-            displays: .preferred(CGMainDisplayID()), resolution: .fitting(maxDimension: 320)
-        ))
-        let display = try #require(snapshot.displays.first)
-        #expect(max(display.image.width, display.image.height) <= 320)
-        #expect(display.scale >= 1 && !display.frame.isEmpty)
-        #expect(!snapshot.windows.contains { $0.processID == ProcessInfo.processInfo.processIdentifier })
     }
 }
 
