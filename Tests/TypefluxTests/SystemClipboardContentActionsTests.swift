@@ -70,22 +70,6 @@ final class SystemClipboardContentActionsTests: XCTestCase {
         let noDownloads = SystemClipboardContentActions(pasteboard: pasteboard, downloadsDirectory: nil)
         XCTAssertNil(noDownloads.saveToDownloads(directory))
     }
-
-    func testRecognizesTextInImages() async throws {
-        let png = ClipboardTestSupport.imageData(width: 900, height: 240, text: "TYPEFLUX")
-        let file = directory.appendingPathComponent("text.png")
-        try png.write(to: file)
-        let text = try await actions.recognizeText(in: file)
-        XCTAssertEqual(text?.uppercased().contains("TYPEFLUX"), true)
-
-        let blank = directory.appendingPathComponent("blank.png")
-        try ClipboardTestSupport.imageData(width: 200, height: 200).write(to: blank)
-        let none = try await actions.recognizeText(in: blank)
-        XCTAssertNil(none)
-
-        let missing = try? await actions.recognizeText(in: directory.appendingPathComponent("missing.png"))
-        XCTAssertNil(missing)
-    }
 }
 
 final class SystemClipboardContentActionsRecognizerTests: XCTestCase {

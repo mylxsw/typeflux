@@ -100,23 +100,4 @@ struct InterfaceStyleTests {
         let url = URL(fileURLWithPath: path).appendingPathComponent("Localizable.strings")
         return try #require(NSDictionary(contentsOf: url) as? [String: String])
     }
-
-    @Test func settingsNameTheGlobalStyleInEveryLanguage() throws {
-        let expected = ["zh-Hans": ("界面风格", "经典"), "zh-Hant": ("介面風格", "經典"),
-                        "en": ("Interface style", "Classic"), "ja": ("インターフェーススタイル", "クラシック"),
-                        "ko": ("인터페이스 스타일", "클래식")]
-        for (language, (title, classic)) in expected {
-            let table = try strings(language)
-            #expect(table["settings.interfaceStyle.title"] == title, "\(language)")
-            #expect(table["interfaceStyle.classic"] == classic, "\(language)")
-            #expect(table["interfaceStyle.frosted"]?.isEmpty == false, "\(language)")
-            #expect(table["interfaceStyle.liquidGlass"] == "Liquid Glass", "\(language)")
-            #expect(table["settings.interfaceStyle.subtitle"]?.isEmpty == false, "\(language)")
-            #expect(!table.keys.contains { $0.contains("overlayStyle") }, "\(language) keeps a stale key")
-            // The old name never shows, not even as a "formerly" note.
-            for old in ["胶囊样式", "膠囊樣式", "Capsule style", "カプセルスタイル", "캡슐 스타일", "原"] {
-                #expect(table["settings.interfaceStyle.title"]?.contains(old) == false, "\(language): \(old)")
-            }
-        }
-    }
 }

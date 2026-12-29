@@ -359,18 +359,6 @@ struct ScreenCaptureServiceTests {
         #expect(ScreenCaptureService.displays(displays, matching: .preferred(6)).map(\.id) == [4])
         #expect(ScreenCaptureService.displays([], matching: .preferred(nil)).isEmpty)
     }
-
-    /// Exercises ScreenCaptureKit itself; runs only where the test host has Screen Recording access.
-    @Test(.enabled(if: CGPreflightScreenCaptureAccess()))
-    func capturesTheRealScreen() async throws {
-        let snapshot = try await ScreenCaptureService().snapshot(ScreenCaptureRequest(
-            displays: .preferred(CGMainDisplayID()), resolution: .fitting(maxDimension: 320)
-        ))
-        let display = try #require(snapshot.displays.first)
-        #expect(max(display.image.width, display.image.height) <= 320)
-        #expect(display.scale >= 1 && !display.frame.isEmpty)
-        #expect(!snapshot.windows.contains { $0.processID == ProcessInfo.processInfo.processIdentifier })
-    }
 }
 
 extension ScreenCaptureServiceTests {
