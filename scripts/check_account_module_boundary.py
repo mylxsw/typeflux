@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-BASELINE = "bf156b665308423422dda9837974b9ab629e8c12"
+BASELINE = "bcbd78b3836e3080929a426261729e3d442d7986"
 TREES = ("Sources/Typeflux", "Tests/TypefluxTests")
 AUTH = Path("Sources/Typeflux/Auth")
 KIND = r"(class|struct|enum|actor|protocol|typealias)"
