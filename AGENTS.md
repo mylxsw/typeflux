@@ -57,6 +57,10 @@ Apply these execution rules whenever tests are required, across the entire reque
 
 Recent history favors short, imperative commit subjects such as `Fix compiler warning and 3 test failures` or `Merge pull request #5 ...`. Keep commits scoped and descriptive. PRs should explain user-visible impact, note any permission or provider setup changes, link related issues, and include screenshots when changing onboarding, settings, overlay, or menu bar UI.
 
+## Repository Hygiene
+
+Never commit acceptance evidence or generated artifacts into the repository, including `docs/`: screenshots, screen recordings, logs, coverage or profiling output (`.lcov`, `.profdata`, `.profraw`), archives (`.gz`, `.zip`, `.tar`), binaries, or database files (`.sqlite`). Present evidence through the task or PR conversation, or a temp path, and clean it up after delivery. Keep `docs/` limited to Markdown and images the docs actually reference; `coverage-report/` and `.build/` stay untracked.
+
 ## Security & Configuration Tips
 
 Do not commit API keys, local model paths, or personal macOS signing identities. For local app stability, use the existing launch scripts and set `TYPEFLUX_DEV_CODESIGN_IDENTITY` only in your shell environment when needed.
