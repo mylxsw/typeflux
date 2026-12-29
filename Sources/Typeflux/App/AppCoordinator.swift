@@ -483,6 +483,7 @@ final class AppCoordinator {
         await di.recordingTimelineWorkers.shutdown()
         await di.moduleRegistry.shutdown()
         await di.mcpRegistry.shutdown()
+        if FeatureProcess.owns(.host) { await PowerControlsCoordinator.shared.keepAwake.stopForTermination() }
         return true
     }
 

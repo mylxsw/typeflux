@@ -7780,6 +7780,14 @@
 "power.keepAwake.forever.detail" = "디스플레이가 켜진 채 Mac이 잠자기 상태가 되지 않습니다";
 "power.keepAwake.systemOnly" = "Mac 잠자기만 방지";
 "power.keepAwake.systemOnly.short" = "잠자기만 방지";
+"power.keepAwake.unlocked" = "디스플레이가 꺼져도 잠그지 않기";
+"power.keepAwake.unlocked.detail" = "자동 잠금을 일시적으로 끕니다. macOS가 암호를 요청할 수 있습니다.";
+"power.keepAwake.unlocked.active" = "디스플레이가 꺼져도 자동으로 잠기지 않습니다.";
+"power.keepAwake.unlocked.access" = "손쉬운 사용에서 Typeflux를 허용한 후 다시 시도하세요.";
+"power.keepAwake.unlocked.unsupported" = "이 메뉴에서는 사용자 지정 지연 시간을 복원할 수 없습니다.";
+"power.keepAwake.unlocked.failed" = "macOS가 변경 사항을 확인하지 못했습니다.";
+"power.keepAwake.restore" = "화면 잠금 설정 복원";
+"power.keepAwake.restore.detail" = "macOS 인증을 완료하여 이전 설정을 복원하세요.";
 "power.keepAwake.untilOff" = "끌 때까지";
 "power.keepAwake.remaining" = "%@ 남음";
 "power.keepAwake.remainingShort" = "%@ 남음";

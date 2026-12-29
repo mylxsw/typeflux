@@ -2,12 +2,14 @@ import Foundation
 import IOKit.ps
 import IOKit.pwr_mgt
 
-/// What Keep Awake holds off: the display going dark (and so the Mac sleeping), or only sleep.
+/// Which idle behavior Keep Awake changes.
 enum KeepAwakeMode: String, Sendable, CaseIterable {
     /// The screen stays on and the Mac does not sleep while idle.
     case display
     /// The screen may turn off; the Mac keeps running (downloads, renders, remote sessions).
     case system
+    /// The display may turn off, with automatic password locking temporarily disabled.
+    case withoutScreenLock
 }
 
 /// A running Keep Awake: when it started and, when timed, when it ends.
@@ -90,18 +92,26 @@ struct IOKitBatteryReader: BatteryStatusReading {
 /// that lets go when the battery runs low. Ends with the process, as assertions do.
 @MainActor
 final class KeepAwakeService: ObservableObject {
-    static let shared = KeepAwakeService()
+    static let shared = KeepAwakeService(screenLock: ScreenLockOverride(
+        system: SystemScreenLockSettings(),
+        journal: TypefluxDataDirectories.data.appendingPathComponent("keep-awake-screen-lock-recovery.json")
+    ))
     static let lowBatteryPercent = 20
     static let batteryCheckInterval: TimeInterval = 60
 
     @Published private(set) var session: KeepAwakeSession?
     @Published private(set) var lastEnd: KeepAwakeEndReason?
+    @Published private(set) var needsScreenLockRestore = false
 
     private let assertions: any PowerAssertionProviding
     private let battery: any BatteryStatusReading
     private let now: () -> Date
     private let preferences: () -> PowerControlPreferences
     private let schedulesTimers: Bool
+    private let screenLock: ScreenLockOverride?
+    private var enablingWithoutScreenLock = false
+    private var cancelEnable = false
+    private var restoringScreenLock: Task<Void, Never>?
     private var assertionID: UInt32?
     /// The battery was already low when this session started; only a further drop ends it.
     private var startedOnLowBattery = false
@@ -112,33 +122,44 @@ final class KeepAwakeService: ObservableObject {
          battery: any BatteryStatusReading = IOKitBatteryReader(),
          now: @escaping () -> Date = Date.init,
          preferences: @escaping () -> PowerControlPreferences = { .current },
-         schedulesTimers: Bool = true) {
+         schedulesTimers: Bool = true,
+         screenLock: ScreenLockOverride? = nil) {
         self.assertions = assertions
         self.battery = battery
         self.now = now
         self.preferences = preferences
         self.schedulesTimers = schedulesTimers
+        self.screenLock = screenLock
     }
 
     var isActive: Bool { session != nil }
 
     /// Starts, or restarts with new choices, keeping the Mac awake for `duration` (nil: until stopped).
     func start(mode: KeepAwakeMode, duration: TimeInterval?) throws {
+        guard mode != .withoutScreenLock, !enablingWithoutScreenLock else { throw ScreenLockError.unavailable }
+        try startSession(mode: mode, duration: duration)
+    }
+
+    private func startSession(mode: KeepAwakeMode, duration: TimeInterval?) throws {
+        let previousMode = session?.mode
         let date = now()
         try hold(mode)
         session = KeepAwakeSession(mode: mode, startedAt: date, endsAt: duration.map { date.addingTimeInterval($0) })
         startedOnLowBattery = isBatteryLow()
         lastEnd = nil
         reschedule()
+        if previousMode == .withoutScreenLock, mode != previousMode { retryScreenLockRestore() }
     }
 
     func stop(_ reason: KeepAwakeEndReason = .manual) {
-        guard session != nil else { return }
+        cancelEnable = true
+        guard let session else { return }
         releaseAssertion()
-        session = nil
+        self.session = nil
         lastEnd = reason
         expiry?.cancel(); expiry = nil
         batteryWatch?.cancel(); batteryWatch = nil
+        if session.mode == .withoutScreenLock { retryScreenLockRestore() }
     }
 
     /// Pushes a timed session's end back; a session without an end stays as it is.
@@ -164,10 +185,61 @@ final class KeepAwakeService: ObservableObject {
     }
 
     func setMode(_ mode: KeepAwakeMode) throws {
+        guard mode != .withoutScreenLock, !enablingWithoutScreenLock else { throw ScreenLockError.unavailable }
+        let previousMode = session?.mode
+        try changeMode(mode)
+        if previousMode == .withoutScreenLock { retryScreenLockRestore() }
+    }
+
+    private func changeMode(_ mode: KeepAwakeMode) throws {
         guard var current = session, current.mode != mode else { return }
         try hold(mode)
         current.mode = mode
         session = current
+    }
+
+    func enableWithoutScreenLock(duration: TimeInterval?, switchingMode: Bool = false) async throws {
+        guard let screenLock, !enablingWithoutScreenLock, restoringScreenLock == nil
+        else { throw ScreenLockError.unavailable }
+        if session?.mode == .withoutScreenLock { return }
+        if switchingMode, session == nil { throw CancellationError() }
+        enablingWithoutScreenLock = true
+        cancelEnable = false
+        defer {
+            enablingWithoutScreenLock = false
+            if session?.mode != .withoutScreenLock { retryScreenLockRestore() }
+        }
+        try await screenLock.disable()
+        guard !cancelEnable else { throw CancellationError() }
+        if switchingMode {
+            try changeMode(.withoutScreenLock)
+        } else {
+            try startSession(mode: .withoutScreenLock, duration: duration)
+        }
+    }
+
+    func retryScreenLockRestore() {
+        guard let screenLock, screenLock.hasRecovery, session?.mode != .withoutScreenLock,
+              !enablingWithoutScreenLock, restoringScreenLock == nil else { return }
+        restoringScreenLock = Task { [weak self] in
+            defer { self?.restoringScreenLock = nil }
+            do {
+                try await screenLock.restore()
+                self?.needsScreenLockRestore = false
+            } catch {
+                self?.needsScreenLockRestore = true
+            }
+        }
+    }
+
+    func stopForTermination() async {
+        stop()
+        let clock = ContinuousClock()
+        let deadline = clock.now + .seconds(44)
+        while enablingWithoutScreenLock || restoringScreenLock != nil {
+            guard clock.now < deadline, !Task.isCancelled else { return }
+            try? await Task.sleep(for: .milliseconds(200))
+        }
     }
 
     /// Ends a timed session whose time has come.

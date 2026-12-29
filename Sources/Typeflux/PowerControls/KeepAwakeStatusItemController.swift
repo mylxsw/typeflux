@@ -83,7 +83,8 @@ final class KeepAwakeStatusItemController: NSObject, NSMenuDelegate {
 
     /// "Keep Awake · 42 min left", or "Keep Awake · until turned off".
     static func status(_ session: KeepAwakeSession, at date: Date) -> String {
-        let title = L(session.mode == .display ? "ask.system.keepAwake" : "power.keepAwake.systemOnly.short")
+        let title = session.mode == .withoutScreenLock ? L("power.keepAwake.unlocked")
+            : L(session.mode == .display ? "ask.system.keepAwake" : "power.keepAwake.systemOnly.short")
         guard let remaining = session.remaining(at: date) else {
             return title + " · " + L("power.keepAwake.untilOff")
         }
@@ -112,6 +113,14 @@ final class KeepAwakeStatusItemController: NSObject, NSMenuDelegate {
         }
         menu.addItem(item(L(session.mode == .display ? "power.keepAwake.switchToSystem" : "power.keepAwake.switchToDisplay"),
                           #selector(switchMode)))
+        if session.mode == .withoutScreenLock {
+            menu.addItem(item(L("power.keepAwake.switchToSystem"), #selector(switchToSystem)))
+        } else if !service.needsScreenLockRestore {
+            menu.addItem(item(L("power.keepAwake.unlocked"), #selector(switchToUnlocked)))
+        }
+        if service.needsScreenLockRestore {
+            menu.addItem(item(L("power.keepAwake.restore"), #selector(restoreScreenLock)))
+        }
     }
 
     private func item(_ title: String, _ action: Selector) -> NSMenuItem {
@@ -127,4 +136,9 @@ final class KeepAwakeStatusItemController: NSObject, NSMenuDelegate {
         guard let mode = service.session?.mode else { return }
         try? service.setMode(mode == .display ? .system : .display)
     }
+    @objc func switchToSystem() { try? service.setMode(.system) }
+    @objc func switchToUnlocked() {
+        Task { await service.requestWithoutScreenLock(duration: nil, switchingMode: true) }
+    }
+    @objc func restoreScreenLock() { service.retryScreenLockRestore() }
 }

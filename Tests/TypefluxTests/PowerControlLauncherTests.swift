@@ -73,7 +73,7 @@ struct PowerControlLauncherModelTests {
     @Test func `keep awake offers the default first, then presets and sleep only`() {
         withSystemMonitorLanguage(.english) {
             let rows = PowerControlLauncherModel.keepAwakeRows(query: "", state: state())
-            #expect(rows.map(\.id) == ["forever", "for1800", "for3600", "for7200", "systemOnly"])
+            #expect(rows.map(\.id) == ["forever", "for1800", "for3600", "for7200", "systemOnly", "withoutScreenLock"])
             #expect(rows[0].action == .keepAwake(.start(.display, nil)))
             #expect(rows[1].title == "Keep Awake for 30 min")
             #expect(rows[4].action == .keepAwake(.start(.system, nil)))
@@ -81,12 +81,12 @@ struct PowerControlLauncherModelTests {
             var preferences = PowerControlPreferences()
             preferences.keepAwakeDefaultMinutes = 60
             let hour = PowerControlLauncherModel.keepAwakeRows(query: "", state: state(preferences: preferences))
-            #expect(hour.map(\.id) == ["for3600", "forever", "for1800", "for7200", "systemOnly"])
-            #expect(hour.last?.action == .keepAwake(.start(.system, 3600)))
+            #expect(hour.map(\.id) == ["for3600", "forever", "for1800", "for7200", "systemOnly", "withoutScreenLock"])
+            #expect(hour.last?.action == .keepAwake(.start(.withoutScreenLock, 3600)))
 
             preferences.keepAwakeDefaultMinutes = 240
             let four = PowerControlLauncherModel.keepAwakeRows(query: "", state: state(preferences: preferences))
-            #expect(four.map(\.id) == ["for14400", "forever", "for1800", "for3600", "for7200", "systemOnly"])
+            #expect(four.map(\.id) == ["for14400", "forever", "for1800", "for3600", "for7200", "systemOnly", "withoutScreenLock"])
         }
     }
 
@@ -95,7 +95,7 @@ struct PowerControlLauncherModelTests {
             let rows = PowerControlLauncherModel.keepAwakeRows(query: "45m", state: state())
             #expect(rows.first?.id == "custom")
             #expect(rows.first?.action == .keepAwake(.start(.display, 2700)))
-            #expect(rows.last?.action == .keepAwake(.start(.system, 2700)))
+            #expect(rows.last?.action == .keepAwake(.start(.withoutScreenLock, 2700)))
             let invalid = PowerControlLauncherModel.keepAwakeRows(query: "soon", state: state())
             #expect(invalid.first?.id == "invalid" && invalid.first?.action == nil)
             #expect(invalid.first?.title == "Couldn’t read this duration")
@@ -106,7 +106,7 @@ struct PowerControlLauncherModelTests {
         withSystemMonitorLanguage(.english) {
             let timed = KeepAwakeSession(mode: .display, startedAt: now, endsAt: now.addingTimeInterval(600))
             let rows = PowerControlLauncherModel.keepAwakeRows(query: "", state: state(keepAwake: timed))
-            #expect(rows.map(\.id) == ["stop", "extend", "keepOn", "mode"])
+            #expect(rows.map(\.id) == ["stop", "extend", "keepOn", "mode", "withoutScreenLock"])
             #expect(rows[0].action == .keepAwake(.stop) && rows[0].tone == .stop)
             #expect(rows[1].action == .keepAwake(.extend(1800)))
             #expect(rows[2].action == .keepAwake(.setDuration(nil)))
@@ -114,7 +114,7 @@ struct PowerControlLauncherModelTests {
 
             let open = KeepAwakeSession(mode: .system, startedAt: now, endsAt: nil)
             let openRows = PowerControlLauncherModel.keepAwakeRows(query: "2h", state: state(keepAwake: open))
-            #expect(openRows.map(\.id) == ["custom", "stop", "endIn60", "mode"])
+            #expect(openRows.map(\.id) == ["custom", "stop", "endIn60", "mode", "withoutScreenLock"])
             #expect(openRows[0].action == .keepAwake(.setDuration(7200)))
             #expect(openRows[2].action == .keepAwake(.setDuration(3600)))
             #expect(openRows[3].action == .keepAwake(.setMode(.display)))
@@ -162,7 +162,9 @@ struct PowerControlLauncherModelTests {
             #expect(model.handle(.down, rows: rows) == .handled)
             #expect(model.handle(.enter, rows: rows) == .perform(.keepAwake(.start(.display, 1800))))
             for _ in 0 ..< 10 { _ = model.handle(.down, rows: rows) }
-            #expect(model.selectedID == "systemOnly")
+            #expect(model.selectedID == "withoutScreenLock")
+            #expect(model.handle(.number(5), rows: rows) == .perform(.keepAwake(.start(.system, nil))))
+            #expect(model.handle(.number(6), rows: rows) == .perform(.keepAwake(.start(.withoutScreenLock, nil))))
             #expect(model.handle(.number(1), rows: rows) == .perform(.keepAwake(.start(.display, nil))))
             #expect(model.selectedID == "forever")
             #expect(model.handle(.number(9), rows: rows) == .unhandled)

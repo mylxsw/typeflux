@@ -7,6 +7,7 @@ enum KeepAwakeCommand: Equatable, Sendable {
     case extend(TimeInterval)
     case setDuration(TimeInterval?)
     case setMode(KeepAwakeMode)
+    case restoreScreenLock
 }
 
 /// One choice on the Keep Awake or Lock Keyboard page.
@@ -36,6 +37,7 @@ struct PowerControlState: Equatable {
     var keyboardPermission: Bool
     var preferences: PowerControlPreferences
     var now: Date
+    var needsScreenLockRestore = false
 }
 
 enum PowerControlKey: Equatable {
@@ -159,6 +161,15 @@ final class PowerControlLauncherModel: ObservableObject {
                         symbol: "display", action: .keepAwake(.setMode(.system)))
                 : .init(id: "mode", title: L("power.keepAwake.switchToDisplay"), subtitle: L("power.keepAwake.display.detail"),
                         symbol: "sun.max", action: .keepAwake(.setMode(.display))))
+            if session.mode == .withoutScreenLock {
+                rows.append(.init(id: "modeSystem", title: L("power.keepAwake.switchToSystem"),
+                                  subtitle: L("power.keepAwake.systemOnly.detail"), symbol: "display",
+                                  action: .keepAwake(.setMode(.system))))
+            }
+            if session.mode != .withoutScreenLock, !state.needsScreenLockRestore {
+                rows.append(unlockedRow(command: .setMode(.withoutScreenLock)))
+            }
+            if state.needsScreenLockRestore { rows.append(restoreRow()) }
             return rows
         }
         if let seconds = typed.seconds {
@@ -190,7 +201,22 @@ final class PowerControlLauncherModel: ObservableObject {
         rows.append(.init(id: "systemOnly", title: L("power.keepAwake.systemOnly"),
                           subtitle: L("power.keepAwake.systemOnly.detail"), symbol: "display",
                           action: .keepAwake(.start(.system, typed.seconds ?? preferred))))
+        if state.needsScreenLockRestore {
+            rows.append(restoreRow())
+        } else {
+            rows.append(unlockedRow(command: .start(.withoutScreenLock, typed.seconds ?? preferred)))
+        }
         return rows
+    }
+
+    private static func unlockedRow(command: KeepAwakeCommand) -> PowerControlRow {
+        .init(id: "withoutScreenLock", title: L("power.keepAwake.unlocked"), subtitle: L("power.keepAwake.unlocked.detail"),
+              symbol: "lock.open", action: .keepAwake(command))
+    }
+
+    private static func restoreRow() -> PowerControlRow {
+        .init(id: "restoreScreenLock", title: L("power.keepAwake.restore"),
+              subtitle: L("power.keepAwake.restore.detail"), symbol: "lock", action: .keepAwake(.restoreScreenLock))
     }
 
     static func keyboardRows(query: String, state: PowerControlState) -> [PowerControlRow] {

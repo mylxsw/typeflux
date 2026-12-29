@@ -7785,6 +7785,14 @@
 "power.keepAwake.forever.detail" = "The display stays on and the Mac doesn’t sleep";
 "power.keepAwake.systemOnly" = "Keep the Mac Awake, Allow Display Sleep";
 "power.keepAwake.systemOnly.short" = "Mac Kept Awake";
+"power.keepAwake.unlocked" = "Allow Display Sleep Without Locking";
+"power.keepAwake.unlocked.detail" = "Temporarily turn off automatic locking. macOS may ask for your password.";
+"power.keepAwake.unlocked.active" = "The display can turn off without locking.";
+"power.keepAwake.unlocked.access" = "Allow Typeflux in Accessibility, then try again.";
+"power.keepAwake.unlocked.unsupported" = "macOS cannot restore your custom delay from this menu.";
+"power.keepAwake.unlocked.failed" = "macOS did not confirm the change.";
+"power.keepAwake.restore" = "Restore Screen Lock";
+"power.keepAwake.restore.detail" = "Complete macOS authorization to restore your previous setting.";
 "power.keepAwake.untilOff" = "Until turned off";
 "power.keepAwake.remaining" = "%@ left";
 "power.keepAwake.remainingShort" = "%@ left";

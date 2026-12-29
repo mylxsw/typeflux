@@ -64,7 +64,8 @@ struct PowerControlLauncherView: View {
 
     private func state(at date: Date) -> PowerControlState {
         PowerControlState(keepAwake: keepAwake.session, keyboardLock: keyboardLock.session,
-                          keyboardPermission: keyboardLock.hasPermission, preferences: .current, now: date)
+                          keyboardPermission: keyboardLock.hasPermission, preferences: .current, now: date,
+                          needsScreenLockRestore: keepAwake.needsScreenLockRestore)
     }
 
     private func sectionKey(_ state: PowerControlState) -> String {
@@ -94,7 +95,8 @@ struct PowerControlLauncherView: View {
         let session = state.keepAwake
         let title: String, badge: String, detail: String
         if let session {
-            title = L(session.mode == .display ? "power.keepAwake.status.on" : "power.keepAwake.status.systemOn")
+            title = session.mode == .withoutScreenLock ? L("power.keepAwake.unlocked")
+                : L(session.mode == .display ? "power.keepAwake.status.on" : "power.keepAwake.status.systemOn")
             badge = session.remaining(at: state.now).map { L("power.keepAwake.remainingShort",
                                                               PowerControlDuration.countdown($0)) }
                 ?? L("power.keepAwake.untilOff")

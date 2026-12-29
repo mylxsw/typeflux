@@ -7780,6 +7780,14 @@
 "power.keepAwake.forever.detail" = "ディスプレイはオンのまま、Mac もスリープしません";
 "power.keepAwake.systemOnly" = "Mac のスリープだけを防ぐ";
 "power.keepAwake.systemOnly.short" = "スリープ防止のみ";
+"power.keepAwake.unlocked" = "画面を消してもロックしない";
+"power.keepAwake.unlocked.detail" = "自動ロックを一時的にオフにします。macOS がパスワードを求める場合があります。";
+"power.keepAwake.unlocked.active" = "画面が消えても自動的にはロックされません。";
+"power.keepAwake.unlocked.access" = "アクセシビリティで Typeflux を許可してから、やり直してください。";
+"power.keepAwake.unlocked.unsupported" = "このメニューからカスタムの待ち時間を復元できません。";
+"power.keepAwake.unlocked.failed" = "macOS が変更を確認できませんでした。";
+"power.keepAwake.restore" = "画面ロック設定を復元";
+"power.keepAwake.restore.detail" = "macOS の認証を完了して、元の設定を復元してください。";
 "power.keepAwake.untilOff" = "オフにするまで";
 "power.keepAwake.remaining" = "残り %@";
 "power.keepAwake.remainingShort" = "残り %@";
