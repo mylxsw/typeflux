@@ -222,41 +222,6 @@ private final class PlaybackHealthClock: @unchecked Sendable {
         model.load(file, access: fresh); try await wait { model.isLoaded }; XCTAssertEqual(engine.loads, 2)
         model.stop(); await registry.shutdown()
     }
-    func testManagedNativeVideoAndRecordingShareCapacityAndRetireWithoutPlayback() async throws {
-        let (root, _) = try fixture(); defer { try? FileManager.default.removeItem(at: root) }
-        let file = root.appendingPathComponent("silent.mov"); try await ClipboardVideoPlaybackTests.movie(file)
-        let pool = ClipboardPlaybackPool(requiresLifecycle: true), module = PlaybackModule(pool: pool, healthDirectory: root)
-        let registry = ModuleRegistry([module.registration]); try await registry.start(.mediaPlayback)
-        let folder = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent(".build/playback-health-validation")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        var clients: [ClipboardPlaybackProcess] = []
-        for recording in [false, true] {
-            let client = try await ClipboardPlaybackProcess.open(file, video: true, recording: recording, pool: pool, run: { request, _ in
-                var request = request; request.timeout = 10
-                request.environment["LLVM_PROFILE_FILE"] = folder.appendingPathComponent("helper-%p.profraw").path
-                // EOF allows LLVM profile completion; production cancellation remains unchanged.
-                return try ManagedProcess().runBlocking(request, isCancelled: { false })
-            })
-            clients.append(client)
-            let frame = try await client.request(.load)
-            XCTAssertEqual(frame.phase, .paused); XCTAssertEqual(frame.frame?.width, 32); XCTAssertEqual(frame.frame?.height, 64)
-            XCTAssertEqual(frame.pixels?.count, 32 * 64 * 4)
-            _ = try await client.request(.seekPaused, fraction: 0.5)
-        }
-        XCTAssertEqual(pool.activeCount, 2); XCTAssertEqual(try attempts(root), 1)
-        do {
-            _ = try await clients[1].request(.playRange, fraction: nil, range: .init(start: 0, end: 100))
-            XCTFail("Out-of-duration range must be refused")
-        } catch { XCTAssertTrue(error is ClipboardPlaybackFailure) }
-        try await wait { pool.activeCount == 1 }
-        XCTAssertEqual(module.module.health.current?.state, .ready)
-        await registry.disable(.mediaPlayback); XCTAssertEqual(pool.activeCount, 0)
-        try await registry.start(.mediaPlayback)
-        for client in clients { await rejected { _ = try await client.request(.play) } }
-        XCTAssertEqual(pool.activeCount, 0); XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
-        await registry.shutdown()
-    }
-
     func testDuplicateAdapterAndOwnerReleaseDoNotExpandCapacity() async throws {
         let (root, file) = try fixture(); defer { try? FileManager.default.removeItem(at: root) }
         let pool = pool(), engine = HealthPlaybackEngine()

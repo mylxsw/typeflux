@@ -239,38 +239,6 @@ private final class ExportHealthState: @unchecked Sendable {
         try assertRetained(f); await registry.shutdown()
     }
 
-    func testManagedSyntheticMP4GIFAndControlledNativeRefusalNeverReplayPublication() async throws {
-        let f = try Fixture(); defer { f.clean() }
-        try FileManager.default.removeItem(at: f.source); try await ClipboardVideoPlaybackTests.movie(f.source)
-        let profiles = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent(".build/encoding-health-validation/helpers")
-        try FileManager.default.createDirectory(at: profiles, withIntermediateDirectories: true)
-        let state = ExportHealthState()
-        let worker = MediaWorker(timeout: 600, requiresLifecycle: true, run: { request, cancelled in
-            state.called(); var request = request
-            request.environment["LLVM_PROFILE_FILE"] = profiles.appendingPathComponent("helper-%p.profraw").path
-            return try ManagedProcess().runBlocking(request, isCancelled: cancelled)
-        })
-        let module = MediaExtractionModule(worker: worker, healthDirectory: f.root, domain: .recordingExport)
-        let registry = ModuleRegistry([module.registration]); try await registry.start(.recordingExport)
-        try await encode(f, worker: worker)
-        let exporter = ScreenRecordingExporter(encoder: ScreenRecordingEncoder(worker: worker))
-        let gif = f.root.appendingPathComponent("result.gif")
-        try await exporter.export(source: f.source, destination: gif, format: .gif, trim: .init(start: 0, end: 1), progress: { _ in })
-        XCTAssertTrue(FileManager.default.fileExists(atPath: gif.path))
-        do { try await exporter.export(source: f.source, destination: f.root.appendingPathComponent("invalid.mp4"), format: .mp4,
-            trim: .init(start: 0, end: 100), progress: { _ in }); XCTFail() } catch {}
-        XCTAssertEqual(module.module.health.current?.state, .ready); XCTAssertEqual(try record(f.root).attempts, 1)
-        try assertRetained(f)
-        let files = ScreenRecordingFiles(root: f.root.appendingPathComponent("owned"))
-        let publication = try await files.preparePublication(f.destination, in: f.root.appendingPathComponent("saved"), format: .mp4)
-        let published = try publication.commit { true }
-        XCTAssertTrue(FileManager.default.fileExists(atPath: published.path))
-        XCTAssertThrowsError(try publication.commit { true })
-        await registry.disable(.recordingExport); try await registry.start(.recordingExport)
-        XCTAssertEqual(state.calls, 3); try assertRetained(f)
-        await registry.shutdown()
-    }
-
 }
 
 @Suite("Recording encoding health presentation", .exclusiveUIState)

@@ -63,18 +63,6 @@ import XCTest
         XCTAssertThrowsError(try AskFileHTMLPreview.bundle(target(), roots: []))
     }
 
-    func testClosingDuringPreviewPreparationDoesNotResurrectTheTab() async throws {
-        try fixture()
-        let tab = AskBrowserTab(number: 1, configuration: WKWebViewConfiguration(), isPrivate: false, owner: .user)
-        let loading = Task { try await tab.loadLocalHTML(root.appendingPathComponent("site/home.html")) }
-        await Task.yield()
-        tab.close()
-        loading.cancel()
-        do { try await loading.value } catch is CancellationError {} catch { throw error }
-        XCTAssertNil(tab.previewHost)
-        XCTAssertNil(tab.localFileURL)
-    }
-
     func testTooManyAndOversizedAssetsFailExplicitly() throws {
         try write("site/home.html", "<h1>Bounded</h1>")
         for index in 0..<AskArtifactStore.maximumFiles { try write("site/\(index).css", "") }

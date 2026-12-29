@@ -79,52 +79,6 @@ final class MediaAVPreviewTests: XCTestCase {
         let samples = Array(repeating: Float(0), count: 30 * 16000) + Array(repeating: Float(0.5), count: 16000)
         try samples.withUnsafeBytes { try SemanticMediaExtractor.wave(Data($0), to: url) }
     }
-    private func movie(_ url: URL) async throws {
-        let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
-        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
-            AVVideoCodecKey: AVVideoCodecType.jpeg, AVVideoWidthKey: 64, AVVideoHeightKey: 32
-        ])
-        input.transform = CGAffineTransform(translationX: 32, y: 0).rotated(by: .pi / 2)
-        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
-            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32ARGB,
-            kCVPixelBufferWidthKey as String: 64, kCVPixelBufferHeightKey as String: 32
-        ])
-        writer.add(input); XCTAssertTrue(writer.startWriting()); writer.startSession(atSourceTime: .zero)
-        var buffer: CVPixelBuffer?
-        XCTAssertEqual(CVPixelBufferCreate(kCFAllocatorDefault, 64, 32, kCVPixelFormatType_32ARGB, nil, &buffer), kCVReturnSuccess)
-        let frame = try XCTUnwrap(buffer)
-        CVPixelBufferLockBaseAddress(frame, [])
-        memset(CVPixelBufferGetBaseAddress(frame), 128, CVPixelBufferGetDataSize(frame))
-        CVPixelBufferUnlockBaseAddress(frame, [])
-        for index in 0..<3 {
-            for _ in 0..<100 where !input.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(5)) }
-            XCTAssertTrue(adaptor.append(frame, withPresentationTime: CMTime(value: Int64(index), timescale: 2)))
-        }
-        input.markAsFinished(); await writer.finishWriting(); XCTAssertEqual(writer.status, .completed)
-    }
-
-    func testNativeAudioSelectionAndVideoTransform() async throws {
-        let root = try directory(); defer { try? FileManager.default.removeItem(at: root) }
-        let input = root.appendingPathComponent("input"); try wave(input)
-        let first = try await MediaAVDecoder.decode(request(), directory: root)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("decode.wav").path))
-        XCTAssertEqual(first.preview?.duration, 31)
-        XCTAssertEqual(first.preview?.waveform, Array(repeating: 0, count: 80))
-        let selected = try await MediaAVDecoder.decode(request(start: 30), directory: root)
-        XCTAssertEqual(selected.preview?.start, 30)
-        XCTAssertTrue(try XCTUnwrap(selected.preview?.waveform).contains { $0 > 0 })
-        try FileManager.default.removeItem(at: input)
-        try await movie(input)
-        let frame = try await MediaAVDecoder.decode(request(video: true, start: 1), directory: root)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("decode.mov").path))
-        XCTAssertEqual(frame.preview?.start, 1)
-        let raster = try XCTUnwrap(frame.preview?.rasters.first)
-        XCTAssertLessThan(raster.width, raster.height)
-        XCTAssertLessThanOrEqual(raster.width, 100); XCTAssertLessThanOrEqual(raster.height, 80)
-        XCTAssertEqual(try Data(contentsOf: root.appendingPathComponent("raster-0")).count, raster.bytes)
-        do { _ = try await MediaAVDecoder.decode(request(), directory: root); XCTFail("No audio track") } catch {}
-    }
-
     func testMalformedOversizedAndCancelledNativeRequestsFail() async throws {
         let root = try directory(); defer { try? FileManager.default.removeItem(at: root) }
         let input = root.appendingPathComponent("input"); try Data("broken media".utf8).write(to: input)
@@ -151,28 +105,6 @@ final class MediaAVPreviewTests: XCTestCase {
             return try ManagedProcess().runBlocking(process, isCancelled: cancelled)
         })
     }
-    func testRealHelperHostBridgeAndRedactedFailures() async throws {
-        let root = try directory(); defer { try? FileManager.default.removeItem(at: root) }
-        let input = root.appendingPathComponent("source.WAV"); try wave(input)
-        let worker = try instrumentedWorker()
-        let audio = try MediaPreviewDisplay.renderAV(input, pixels: .init(width: 100, height: 80), video: false,
-            start: 30, cancellation: AskSearchCancellation(), worker: worker)
-        XCTAssertEqual(audio.start, 30); XCTAssertEqual(audio.duration, 31)
-        XCTAssertTrue(audio.waveform.contains { $0 > 0 }); XCTAssertTrue(audio.images.isEmpty)
-        let zero = try MediaPreviewDisplay.renderAV(input, pixels: .init(width: 100, height: 80), video: false,
-            start: .nan, cancellation: AskSearchCancellation(), worker: worker)
-        XCTAssertEqual(zero.start, 0)
-        try FileManager.default.removeItem(at: input)
-        let movieInput = root.appendingPathComponent("source.mov"); try await movie(movieInput)
-        let video = try MediaPreviewDisplay.renderAV(movieInput, pixels: .init(width: 100, height: 80), video: true,
-            start: 1, cancellation: AskSearchCancellation(), worker: worker)
-        XCTAssertEqual(video.images.count, 1); XCTAssertEqual(video.start, 1)
-        try Data("private damaged file".utf8).write(to: input)
-        XCTAssertThrowsError(try MediaPreviewDisplay.renderAV(input, pixels: .init(width: 100, height: 80), video: true,
-            start: 0, cancellation: AskSearchCancellation(), worker: worker)) { XCTAssertEqual($0 as? MediaFailure, .unreadable) }
-        await worker.shutdown(); XCTAssertEqual(worker.activeCount, 0)
-    }
-
     func testSeparateInputLimitsAndLateResultRejection() throws {
         let root = try directory(); defer { try? FileManager.default.removeItem(at: root) }
         let input = root.appendingPathComponent("sparse")

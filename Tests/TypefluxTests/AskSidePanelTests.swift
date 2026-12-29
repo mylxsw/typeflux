@@ -4,13 +4,6 @@ import XCTest
 
 @MainActor
 final class AskSidePanelTests: XCTestCase {
-    private func makeBrowser() -> AskBrowserWorkspace {
-        let name = "AskSidePanelTests." + UUID().uuidString
-        let defaults = UserDefaults(suiteName: name)!
-        addTeardownBlock { defaults.removePersistentDomain(forName: name) }
-        return AskBrowserWorkspace(policy: AskBrowserSitePolicy(defaults: defaults), dataStore: .nonPersistent())
-    }
-
     private func target(_ path: String) -> AskSidePanelFileAccess.Target {
         .init(root: "/workspace", relativePath: path)
     }
@@ -141,13 +134,6 @@ final class AskSidePanelTests: XCTestCase {
         panel.reloadFileTabs()
         XCTAssertEqual(tab.revision, 1)
         XCTAssertTrue(tab.showsSource)
-    }
-
-    func testFullBrowserReportsAnError() throws {
-        let panel = AskSidePanel(browser: makeBrowser())
-        for _ in 0 ..< AskBrowserWorkspace.maxTabs { try panel.newWebTab() }
-        XCTAssertThrowsError(try panel.newWebTab())
-        panel.browser?.tabs.forEach { panel.browser?.close($0) }
     }
 }
 

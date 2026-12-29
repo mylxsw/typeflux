@@ -141,7 +141,8 @@ struct ScreenCaptureServiceTests {
         }
         let frozen = content
         let service = ScreenCaptureService(permission: FakeScreenCapturePermission(granted: true),
-            captureControlWindowIDs: { [] }, loadDirectContent: { frozen })
+            captureControlWindowIDs: { [] }, loadDirectContent: { frozen },
+            loadContent: { Issue.record("Synthetic direct capture must not enumerate content"); throw Failure() })
         let result = try await service.progressiveSnapshot(preferredDisplayID: 2, expectedDisplayIDs: [1, 2]) { part in
             order.add("publish \(part.displays[0].id)")
         }

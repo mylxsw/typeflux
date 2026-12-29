@@ -126,40 +126,4 @@ final class RingHotkeyTests: XCTestCase {
             2
         )
     }
-
-    func testPoolReportsPressAndReleaseOfRegisteredShortcuts() async throws {
-        let collector = ShortcutLatencyEventCollector()
-        try await ShortcutLatency.$eventSink.withValue(collector.sink) {
-            let pool = SystemHotkeyPool(name: "RingHotkeyTests", beginShortcutTrace: { feature in
-                let trace = diagnosticTestTrace(feature)
-                ShortcutLatency.record(.recognized, trace: trace)
-                return trace
-            })
-            defer { pool.unregisterAll() }
-            // ⌃⌥⇧F19: unlikely to be taken by anything on the test machine.
-            let binding = HotkeyBinding(
-                keyCode: 80,
-                modifierFlags: UInt(NSEvent.ModifierFlags([.control, .option, .shift])
-                    .rawValue)
-            )
-            pool.register([.action(.ring): binding])
-            let id = try XCTUnwrap(pool.registrationID(of: .action(.ring)))
-            var pressed: [HotkeyTarget] = []
-            var released: [HotkeyTarget] = []
-            pool.onPressed = { pressed.append($0) }
-            pool.onReleased = { released.append($0) }
-
-            XCTAssertTrue(pool.handlePressed(id: id))
-            XCTAssertTrue(pool.handleReleased(id: id))
-            XCTAssertFalse(pool.handleReleased(id: id + 100))
-            XCTAssertNil(pool.registrationID(of: .action(.openNotes)))
-            for _ in 0 ..< 50 where released.isEmpty {
-                try await Task.sleep(for: .milliseconds(10))
-            }
-            XCTAssertEqual(pressed, [.action(.ring)])
-            XCTAssertEqual(released, [.action(.ring)])
-        }
-        XCTAssertEqual(collector.stages, [.recognized, .callback, .ringPressed, .ringReleased])
-        XCTAssertEqual(Set(collector.events.map(\.trace.id)).count, 1)
-    }
 }

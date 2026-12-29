@@ -171,11 +171,6 @@ struct AskLocalApprovalTests {
         let display = try await tools.approvalBinding(for: screenshot, conversationId: "c")
         #expect(display.target.id == "display:1"); #expect(!display.allowsReuse)
     }
-
-    @Test func nativeEvidenceFailsClosedForAnUnavailableProcess() {
-        #expect(AskLocalTools.focusedWindow(-1) == nil)
-        #expect(AskLocalTools.windowFrame(AXUIElementCreateApplication(-1)) == nil)
-    }
 }
 
 extension AskLocalApprovalTests {

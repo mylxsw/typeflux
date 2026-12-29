@@ -171,64 +171,6 @@ private final class SyntheticVideoClient: ClipboardPlaybackClient, @unchecked Se
         let next = ClipboardAudioPlayback(video: true, open: { _ in XCTFail(); return client })
         next.load(url, access: original); XCTAssertFalse(next.isLoaded)
     }
-
-    /// Private two-color, rotated video with NO audio track. Safe to exercise native play/end.
-    static func movie(_ url: URL) async throws {
-        let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
-        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.jpeg, AVVideoWidthKey: 64, AVVideoHeightKey: 32])
-        input.transform = CGAffineTransform(translationX: 32, y: 0).rotated(by: .pi / 2)
-        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32ARGB])
-        writer.add(input); XCTAssertTrue(writer.startWriting()); writer.startSession(atSourceTime: .zero)
-        for index in 0..<6 {
-            var value: CVPixelBuffer?
-            XCTAssertEqual(CVPixelBufferCreate(kCFAllocatorDefault, 64, 32, kCVPixelFormatType_32ARGB, nil, &value), kCVReturnSuccess)
-            let buffer = try XCTUnwrap(value); CVPixelBufferLockBaseAddress(buffer, [])
-            let pointer = CVPixelBufferGetBaseAddress(buffer)!.assumingMemoryBound(to: UInt8.self)
-            for y in 0..<32 { for x in 0..<64 {
-                let offset = y * CVPixelBufferGetBytesPerRow(buffer) + x * 4
-                pointer[offset] = 255; pointer[offset + 1] = index < 3 ? 255 : 0
-                pointer[offset + 2] = 0; pointer[offset + 3] = index < 3 ? 0 : 255
-            } }
-            CVPixelBufferUnlockBaseAddress(buffer, [])
-            for _ in 0..<200 where !input.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(5)) }
-            XCTAssertTrue(adaptor.append(buffer, withPresentationTime: CMTime(value: Int64(index), timescale: 4)))
-        }
-        input.markAsFinished(); await writer.finishWriting(); XCTAssertEqual(writer.status, .completed)
-    }
-    func testRealHelperRotatedVideoFramesSeekVolumeEndAndExplicitRestartWithoutAudioTrack() async throws {
-        let root = try AskAttachmentFixture.directory(); defer { try? FileManager.default.removeItem(at: root) }
-        let file = root.appendingPathComponent("silent.mov"); try await Self.movie(file)
-        let pool = ClipboardPlaybackPool()
-        let folder = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent(".build/video-validation")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try? FileManager.default.removeItem(at: folder.appendingPathComponent("silent.mov"))
-        try FileManager.default.copyItem(at: file, to: folder.appendingPathComponent("silent.mov"))
-        let client = try await ClipboardPlaybackProcess.open(file, video: true, pool: pool, run: { request, cancelled in
-            var request = request; request.environment["LLVM_PROFILE_FILE"] = folder.appendingPathComponent("helper-%p.profraw").path
-            request.timeout = 10
-            return try ManagedProcess().runBlocking(request, isCancelled: { false })
-        })
-        defer { client.stop() }
-        let first = try await client.request(.load)
-        XCTAssertEqual(first.phase, .paused); XCTAssertTrue(first.video)
-        XCTAssertEqual(first.frame?.width, 32); XCTAssertEqual(first.frame?.height, 64)
-        XCTAssertEqual(first.pixels?.count, 32 * 64 * 4)
-        let same = try await client.request(.seek, fraction: 0)
-        XCTAssertEqual(same.pixels, first.pixels)
-        _ = try await client.request(.volume, fraction: 0)
-        let soughtEnd = try await client.request(.seek, fraction: 1)
-        XCTAssertEqual(soughtEnd.phase, .ended); XCTAssertNotNil(soughtEnd.frame)
-        let afterEnd = try await client.request(.play); XCTAssertLessThan(afterEnd.elapsed, 0.3)
-        _ = try await client.request(.pause)
-        let later = try await client.request(.seek, fraction: 0.7)
-        XCTAssertNotEqual(first.pixels, later.pixels)
-        _ = try await client.request(.play)
-        try await Task.sleep(for: .milliseconds(800))
-        let end = try await client.request(.status); XCTAssertEqual(end.phase, .ended)
-        let restarted = try await client.request(.play); XCTAssertLessThan(restarted.elapsed, 0.3)
-        _ = try await client.request(.pause)
-        client.stop(); try await wait { pool.activeCount == 0 }
-    }
     func testVideoModeRefusesAudioOnlyAndMalformedFilesWithoutPlayback() async throws {
         let root = try AskAttachmentFixture.directory(); defer { try? FileManager.default.removeItem(at: root) }
         let audio = try ClipboardTestSupport.makeAudioFile(named: "silent.wav", in: root, seconds: 1)

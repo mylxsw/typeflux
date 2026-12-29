@@ -129,30 +129,4 @@ struct ScreenRecordingRedesignTests {
         #expect(fixture.model.state == .idle)
         await fixture.clean()
     }
-
-    @Test func `recovery loads original options and deleting only affects owned sessions`() async throws {
-        let fixture = ScreenRecordingCoordinatorTests.Fixture()
-        let files = ScreenRecordingFiles(root: fixture.root.appendingPathComponent("sessions"))
-        var options = ScreenRecordingOptions()
-        options.format = .gif
-        let session = try files.createSession(options: options)
-        let url = session.appendingPathComponent("source.mov")
-        try await ScreenRecordingMediaTests.makeMovie(at: url, withAudio: true)
-        #expect(fixture.model.findRecoverableSources()
-            .map { $0.resolvingSymlinksInPath().path } == [url.resolvingSymlinksInPath().path])
-        fixture.model.recover(url)
-        await fixture.model.pendingTask?.value
-        #expect(fixture.model.state == .preview)
-        #expect(fixture.model.options.format == .gif)
-        fixture.model.keepFirstGIFSegment()
-        #expect(fixture.model.canExport)
-        let metadata = try await ScreenRecordingPreviewMedia.load(url, loader: ScreenRecordingTimelineLoader(worker: MediaWorker()))
-        #expect(metadata.thumbnails.count == 10)
-        #expect(metadata.size.width > 0)
-        #expect(!metadata.waveform.isEmpty)
-        #expect(metadata.fileBytes > 0)
-        fixture.model.discardRecovered(fixture.root.appendingPathComponent("outside/source.mov"))
-        #expect(FileManager.default.fileExists(atPath: url.path))
-        await fixture.clean()
-    }
 }

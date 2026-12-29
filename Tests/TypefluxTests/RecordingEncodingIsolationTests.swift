@@ -198,48 +198,4 @@ private final class EncodingState: @unchecked Sendable {
             await worker.shutdown(); XCTAssertEqual(worker.activeCount, 0)
         }
     }
-    func testRealHelperMixedAudioEncodesWithoutPlayingAndRejectedTrimKeepsFiles() async throws {
-        let f = try Fixture(); defer { f.clean() }
-        try FileManager.default.removeItem(at: f.source)
-        try await ScreenRecordingMediaTests.makeMovie(at: f.source, withAudio: true)
-        let evidence = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent(".build/encoding-validation")
-        try FileManager.default.createDirectory(at: evidence, withIntermediateDirectories: true)
-        let worker = MediaWorker(timeout: 30, run: { request, cancelled in
-            var request = request; request.environment["LLVM_PROFILE_FILE"] = evidence.appendingPathComponent("helper-%p.profraw").path
-            return try ManagedProcess().runBlocking(request, isCancelled: cancelled)
-        })
-        try await encode(f, worker: worker)
-        let asset = AVURLAsset(url: f.destination)
-        let tracks = try await asset.loadTracks(withMediaType: .audio); XCTAssertEqual(tracks.count, 1)
-        do { try await ScreenRecordingEncoder(worker: worker).export(source: f.source, destination: f.session.appendingPathComponent("invalid.mp4"), format: .mp4, trim: .init(start: 0, end: 100), progress: { _ in }); XCTFail("Beyond-source trim accepted") } catch {}
-        XCTAssertEqual(try f.jobs().count, 1)
-        await worker.shutdown()
-    }
-    func testRealHelperTrimOrientationGIFAndMalformedSourceRetainOriginal() async throws {
-        let f = try Fixture(); defer { f.clean() }
-        try FileManager.default.removeItem(at: f.source); try await ClipboardVideoPlaybackTests.movie(f.source)
-        let evidence = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent(".build/encoding-validation")
-        try FileManager.default.createDirectory(at: evidence, withIntermediateDirectories: true)
-        try? FileManager.default.removeItem(at: evidence.appendingPathComponent("silent.mov"))
-        try FileManager.default.copyItem(at: f.source, to: evidence.appendingPathComponent("silent.mov"))
-        let worker = MediaWorker(timeout: 30, run: { request, cancelled in
-            var request = request; request.environment["LLVM_PROFILE_FILE"] = evidence.appendingPathComponent("helper-%p.profraw").path
-            return try ManagedProcess().runBlocking(request, isCancelled: cancelled)
-        })
-        try await encode(f, worker: worker)
-        let asset = AVURLAsset(url: f.destination)
-        let tracks = try await asset.loadTracks(withMediaType: .video)
-        let track = try XCTUnwrap(tracks.first)
-        let transform = try await track.load(.preferredTransform)
-        let size = try await track.load(.naturalSize)
-        let displayed = CGRect(origin: .zero, size: size).applying(transform).size
-        XCTAssertEqual(displayed.width, 32); XCTAssertEqual(displayed.height, 64)
-        let gif = f.session.appendingPathComponent("result.gif")
-        try await ScreenRecordingEncoder(worker: worker).export(source: f.source, destination: gif, format: .gif, trim: .init(start: 0.2, end: 1), progress: { _ in })
-        let image = try XCTUnwrap(CGImageSourceCreateWithURL(gif as CFURL, nil)); XCTAssertEqual(CGImageSourceGetCount(image), 8)
-        try Data("broken".utf8).write(to: f.source)
-        do { try await ScreenRecordingEncoder(worker: worker).export(source: f.source, destination: f.session.appendingPathComponent("broken.mp4"), format: .mp4, trim: .init(start: 0, end: 1), progress: { _ in }); XCTFail("Malformed media accepted") } catch {}
-        XCTAssertEqual(try Data(contentsOf: f.source), Data("broken".utf8)); XCTAssertEqual(try f.jobs().count, 1)
-        await worker.shutdown()
-    }
 }

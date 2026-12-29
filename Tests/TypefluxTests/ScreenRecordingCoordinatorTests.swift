@@ -16,7 +16,6 @@ struct ScreenRecordingCoordinatorTests {
         var startError: Error?
         var startGate: CheckedContinuation<Void, Never>?
         var blocksStart = false
-        var movie: (URL) async throws -> Void = { try await ScreenRecordingMediaTests.makeMovie(at: $0) }
         var url: URL?
         func start(target _: ScreenRecordingTarget, options _: ScreenRecordingOptions, url: URL) async throws {
             starts += 1
@@ -40,8 +39,23 @@ struct ScreenRecordingCoordinatorTests {
         func stop() async throws -> URL {
             stops += 1
             let url = try #require(url)
-            try await movie(url)
+            try Self.recordingData().write(to: url)
             return url
+        }
+
+        // Only the recording container metadata is needed by the publication checks.
+        private static func recordingData() -> Data {
+            func box(_ name: String, _ payload: Data) -> Data {
+                let size = UInt32(payload.count + 8).bigEndian
+                return withUnsafeBytes(of: size) { Data($0) } + Data(name.utf8) + payload
+            }
+            let mediaData = box("mdat", Data([1, 2, 3, 4]))
+            let header = box("mvhd", Data(repeating: 0, count: 20))
+            let handler = box("hdlr", Data(repeating: 0, count: 8) + Data("vide".utf8))
+            let offsets = box("stco", Data([0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 8]))
+            let sampleTable = box("stbl", offsets)
+            let media = box("mdia", handler + box("minf", sampleTable))
+            return mediaData + box("moov", header + box("trak", media))
         }
 
         func cancel() async {
@@ -124,13 +138,11 @@ struct ScreenRecordingCoordinatorTests {
                         )
                     ]
                 },
-                waitSecond: wait, playback: playback ?? ClipboardAudioPlayback(video: true, open: { url in
-                    try await ClipboardPlaybackProcess.open(url, video: true, recording: true, pool: ClipboardPlaybackPool(), run: { request, _ in
-                        var request = request; request.timeout = 10
-                        return try ManagedProcess().runBlocking(request, isCancelled: { false })
-                    })
-                }), analytics: analytics
+                waitSecond: wait, playback: playback ?? ClipboardAudioPlayback(video: true, open: { _ in RecordingPreviewClient() }),
+                analytics: analytics
             )
+            model.loadMetadata = { _ in .init(size: CGSize(width: 160, height: 120), fps: 30) }
+            model.loadTimeline = { _ in .init(size: CGSize(width: 160, height: 120), fps: 30, audio: .absent, duration: 2) }
             model.present = { [weak self] _ in self?.presentations += 1 }
             model.dismiss = { [weak self] in self?.dismissals += 1 }
             model.onPublished = { [weak self] in self?.publishedURLs.append($0) }

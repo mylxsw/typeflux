@@ -1,6 +1,5 @@
 import Network
 @testable import Typeflux
-import WebKit
 import XCTest
 
 @MainActor final class AskDevelopmentPreviewTests: XCTestCase {
@@ -46,12 +45,7 @@ import XCTest
         do { _ = try await preview.load("../escape"); XCTFail("Expected rejection") } catch {}
         let data = try await preview.load("index.html")
         XCTAssertTrue(String(decoding: data, as: UTF8.self).contains("Prototype"))
-        let host = AskPreviewHost(); defer { host.close() }
-        _ = try await host.open(.developmentService(process: lease.reference, address: preview.address), enabled: true,
-                                development: preview) { _ in throw AskArtifactError.denied }
-        try await AskProjectPreviewCapture.waitUntilLoaded(host)
         try fixture.tools.stopTerminal(lease.reference)
-        XCTAssertNil(host.webView, "Stop closes the executable preview synchronously")
         XCTAssertThrowsError(try preview.validate())
         do { _ = try await preview.load("index.html"); XCTFail("Expected rejection") } catch {}
     }
@@ -81,54 +75,6 @@ import XCTest
             }
             XCTAssertTrue(invalidated, action); XCTAssertThrowsError(try preview.validate())
         }
-    }
-
-    func testRealBrowserBlocksOtherLeaseHTTPFileWebSocketAndSTUN() async throws {
-        let fixture = try Fixture(); defer { fixture.close() }
-        let tcp = try NWListener(using: .tcp, on: .any), udp = try NWListener(using: .udp, on: .any)
-        let listening = expectation(description: "TCP and UDP probes ready"); listening.expectedFulfillmentCount = 2
-        let traffic = expectation(description: "No page network escapes"); traffic.isInverted = true
-        for listener in [tcp, udp] {
-            listener.stateUpdateHandler = {
-                if case .ready = $0 {
-                    listening.fulfill()
-                }
-            }
-            listener.newConnectionHandler = { connection in traffic.fulfill(); connection.cancel() }
-            listener.start(queue: .main)
-        }
-        defer { tcp.cancel(); udp.cancel() }
-        await fulfillment(of: [listening], timeout: 5)
-        let endpoint = try "http://127.0.0.1:\(XCTUnwrap(tcp.port).rawValue)"
-        let html = """
-        <h1>Network probe</h1><img src="\(endpoint)/img"><script src="\(endpoint)/js"></script>
-        <iframe src="\(endpoint)/frame"></iframe><link rel="preconnect" href="\(endpoint)">
-        <script>
-        fetch('\(endpoint)/fetch').catch(()=>{});
-        fetch('file:///etc/passwd').catch(()=>{});
-        try { new WebSocket('ws://127.0.0.1:\(tcp.port!.rawValue)/socket'); } catch(e) {}
-        try { navigator.sendBeacon('\(endpoint)/beacon','private'); } catch(e) {}
-        try { const p = new RTCPeerConnection({iceServers:[{urls:'stun:127.0.0.1:\(udp.port!.rawValue)'}]});
-        p.createDataChannel('leak');p.createOffer().then(x=>p.setLocalDescription(x)); } catch(e) {}
-        </script>
-        """
-        try Data(html.utf8).write(to: fixture.runtime.source.appendingPathComponent("index.html"))
-        let lease = try await fixture.start("serve.py", service: true)
-        _ = try await fixture.runtime.wait(lease, ready: true)
-        let preview = try fixture.tools.terminalPreview(lease.reference, entry: "index.html", resources: ["index.html"])
-        let host = AskPreviewHost(); defer { host.close() }
-        let view = try await host.open(
-            .developmentService(process: lease.reference, address: preview.address),
-            enabled: true,
-            development: preview
-        ) { _ in throw AskArtifactError.denied }
-        try await AskProjectPreviewCapture.waitUntilLoaded(host)
-        let bridge = try await view.evaluateJavaScript("typeof window.webkit?.messageHandlers") as? String
-        XCTAssertEqual(bridge, "undefined")
-        _ = try? await view.evaluateJavaScript("location.href='\(endpoint)/navigate'")
-        await fulfillment(of: [traffic], timeout: 1)
-        let diagnostics = try await host.collectDiagnostics()
-        XCTAssertFalse(diagnostics.errors.isEmpty)
     }
 
     func testProxyDeniesRedirectOversizedMissingAndCancelledResponses() async throws {

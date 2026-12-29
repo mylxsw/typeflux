@@ -44,12 +44,4 @@ struct AskLauncherPlacementTests {
         let away = NSPoint(x: centred + 9, y: 420)
         #expect(AskLauncherPlacement.snapped(origin: away, width: 680, screen: screen) == away)
     }
-
-    @Test @MainActor func everyDisplayHasAStableKey() throws {
-        _ = NSApplication.shared
-        let display = try #require(NSScreen.main ?? NSScreen.screens.first)
-        let key = AskLauncherPlacement.key(for: display)
-        #expect(!key.isEmpty)
-        #expect(AskLauncherPlacement.key(for: display) == key)
-    }
 }

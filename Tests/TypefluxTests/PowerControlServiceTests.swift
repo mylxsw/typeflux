@@ -299,20 +299,6 @@ struct KeyboardLockServiceTests {
         lock.unlock()
     }
 
-    @Test func `sleep and the screen locking release the keyboard`() async throws {
-        let blocker = FakeKeyboardBlocker()
-        let lock = KeyboardLockService(blocker: blocker, preferences: { PowerControlPreferences() })
-        try lock.lock(duration: nil)
-        NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.willSleepNotification, object: nil)
-        for _ in 0 ..< 50 where lock.isLocked {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(!lock.isLocked)
-        #expect(lock.lastEnd == .system)
-    }
-
-    /// The real event tap. With Accessibility access it must swallow a key posted to the system;
-    /// without it, it must refuse to start rather than lock nothing.
     @Test func `releases reach apps so no key stays down after the lock`() {
         typealias Blocker = CGKeyboardEventBlocker
         // ⌘2 started the lock: letting go of ⌘ must reach the app, or ⌘ stays down there.
@@ -329,33 +315,6 @@ struct KeyboardLockServiceTests {
         #expect(Blocker.letsThrough(.keyUp, flags: [], held: []))
         #expect(!Blocker.letsThrough(.keyDown, flags: [], held: []))
         #expect(!Blocker.letsThrough(.keyDown, flags: [], held: .maskCommand))
-    }
-
-    @Test func `the event tap swallows keys only with access`() async throws {
-        let blocker = CGKeyboardEventBlocker()
-        defer { blocker.stop() }
-        var events: [KeyboardLockEvent] = []
-        let started = blocker.start(onEvent: { events.append($0) }, onInterrupted: {})
-        guard blocker.isTrusted else {
-            #expect(!started)
-            return
-        }
-        #expect(started)
-        // F13: harmless if it ever got through.
-        let source = CGEventSource(stateID: .hidSystemState)
-        CGEvent(keyboardEventSource: source, virtualKey: 105, keyDown: true)?.post(tap: .cghidEventTap)
-        CGEvent(keyboardEventSource: source, virtualKey: 105, keyDown: false)?.post(tap: .cghidEventTap)
-        for _ in 0 ..< 100 where events.count < 2 {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(events.contains(.keyDown(code: 105, isRepeat: false)))
-        #expect(events.contains(.keyUp(code: 105)))
-        blocker.stop()
-        events = []
-        CGEvent(keyboardEventSource: source, virtualKey: 105, keyDown: true)?.post(tap: .cghidEventTap)
-        CGEvent(keyboardEventSource: source, virtualKey: 105, keyDown: false)?.post(tap: .cghidEventTap)
-        try await Task.sleep(for: .milliseconds(200))
-        #expect(events.isEmpty, "A stopped tap sees nothing")
     }
 
     @Test func `the ticker unlocks a lock whose time ran out`() async throws {

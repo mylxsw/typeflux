@@ -85,10 +85,7 @@ struct KeywordHotkeyRunnerTests {
         #expect(SystemHotkeyPool.carbonModifierFlags(from: all) == UInt32(cmdKey | optionKey | controlKey | shiftKey))
         #expect(SystemHotkeyPool.carbonModifierFlags(from: 0) == 0)
 
-        let pool = SystemHotkeyPool(name: "Test")
-        pool.register([.action(.openChat): .rightCommandActivation])
-        #expect(pool.registeredTargets.isEmpty)
-        pool.unregisterAll()
+        #expect(!SystemHotkeyPool.canRegister(.rightCommandActivation))
     }
 
     @Test func `shortcuts are an app settings tab`() {

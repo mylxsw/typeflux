@@ -33,8 +33,10 @@ private final class LookupOwnershipGate: @unchecked Sendable {
                 if !firstOnly || number == 1 { gate?.wait() }
                 let request = try JSONDecoder().decode(MediaRequest.self, from: p.stdin!)
                 try request.validate()
-                #expect(request.operation == .nativeIcon && request.preview?.width == 56 && request.preview?.height == 56)
-                #expect(request.preview?.imageType == nil && request.icon != nil)
+                let icon = try #require(request.icon)
+                let edge = icon.kind == .application || icon.value.hasSuffix(".app") ? 112 : 56
+                #expect(request.operation == .nativeIcon && request.preview?.width == edge && request.preview?.height == edge)
+                #expect(request.preview?.imageType == nil)
                 let fd = openat(p.directoryDescriptor, "raster-0", O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
                 guard fd >= 0 else { throw MediaFailure.unavailable }
                 let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)

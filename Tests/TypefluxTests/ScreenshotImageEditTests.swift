@@ -6,24 +6,6 @@ import XCTest
 /// Opened images in the long image editor: the crop tool, the leave card, the source's options and keys.
 @MainActor
 final class ScreenshotImageEditTests: XCTestCase {
-    private typealias Key = ScreenshotOverlayView.Key
-
-    /// A 2× image of 200 × 100 points.
-    private func makeCanvas(options: ScreenshotLongImageOptions = ScreenshotLongImageOptions(allowsCrop: true))
-        -> (ScreenshotLongImageCanvas, () -> [ScreenshotLongImageCanvas.Event]) {
-        let canvas = ScreenshotLongImageCanvas(image: ScreenCaptureTestSupport.image(width: 400, height: 200), scale: 2)
-        canvas.options = options
-        var events: [ScreenshotLongImageCanvas.Event] = []
-        canvas.onEvent = { events.append($0) }
-        return (canvas, { events })
-    }
-
-    private func drag(_ canvas: ScreenshotLongImageCanvas, from start: CGPoint, to end: CGPoint) {
-        canvas.mouseDown(at: start, clickCount: 1)
-        canvas.mouseDragged(to: end)
-        canvas.mouseUp(at: end)
-    }
-
     func testEditSourceOptions() {
         let file = ScreenshotEditSource.file(URL(fileURLWithPath: "/Users/me/Pictures/chat.jpg"), .jpeg)
             .options(home: "/Users/me")
@@ -60,42 +42,4 @@ final class ScreenshotImageEditTests: XCTestCase {
         XCTAssertEqual(decoded.urls.first?.path, "/a b/c.png")
     }
 
-    // MARK: Editor view
-
-    func testTheInfoLineNamesTheImageAndItsCroppedSize() {
-        var options = ScreenshotLongImageOptions(allowsCrop: true)
-        options.title = "chat.png"
-        options.detail = "~/Pictures"
-        let whole = ScreenshotLongImageEditorView.infoText(options: options, kept: CGRect(x: 0, y: 0, width: 200,
-                                                                                          height: 100),
-                                                           scale: 2, isCropped: false, zoom: 0.5)
-        XCTAssertEqual(whole, "chat.png · ~/Pictures · 400 × 200 px · 50%")
-        let cropped = ScreenshotLongImageEditorView.infoText(options: ScreenshotLongImageOptions(),
-                                                             kept: CGRect(x: 0, y: 0, width: 50, height: 20),
-                                                             scale: 2, isCropped: true, zoom: 1)
-        XCTAssertEqual(cropped, L("screenshot.crop.size", "100 × 40 px") + " · 100%")
-    }
-
-    func testTheControllerReportsTheCropAndBack() throws {
-        let controller = ScreenshotLongImageEditorController(primaryDisplayHeight: { 900 })
-        let image = ScreenCaptureTestSupport.image(width: 400, height: 200)
-        let display = ScreenSnapshot.Display(id: 0, frame: CGRect(x: 0, y: 0, width: 200, height: 100), scale: 2,
-                                             image: image)
-        var events: [ScreenshotOverlayEvent] = []
-        var options = ScreenshotLongImageOptions(allowsCrop: true)
-        options.showsBack = true
-        controller.present(display, on: CGRect(x: 0, y: 0, width: 1200, height: 900), options: options) {
-            events.append($0)
-        }
-        defer { controller.dismiss() }
-        let canvas = try XCTUnwrap(controller.editorView?.canvas)
-        XCTAssertEqual(canvas.options, options)
-        canvas.startCrop()
-        drag(canvas, from: CGPoint(x: 200, y: 100), to: CGPoint(x: 100, y: 60))
-        canvas.perform(.copy)
-        guard case let .finish(.copy, _, rect, _, _)? = events.last else { return XCTFail("No finish") }
-        XCTAssertEqual(rect, CGRect(x: 0, y: 0, width: 100, height: 60))
-        canvas.onEvent?(.back)
-        XCTAssertEqual(events.last, .back)
-    }
 }

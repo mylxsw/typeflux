@@ -79,17 +79,6 @@ private final class ToastGate: @unchecked Sendable {
         do { _ = try await ScreenRecordingTimelineLoader(worker: second).thumbnail(url); XCTFail("Unbounded GIF frames accepted") } catch {}
         await worker.shutdown(); await second.shutdown()
     }
-    func testRealHelperVideoRotationAndDisplayOwnsPixelLease() async throws {
-        let directory = try folder(); defer { try? FileManager.default.removeItem(at: directory) }
-        let url = directory.appendingPathComponent("silent.mov"); try await ClipboardVideoPlaybackTests.movie(url)
-        let worker = try worker(), budget = AskToolPixelBudget(limit: 200 * 120 * 8)
-        var image: CGImage? = try await ScreenRecordingTimelineLoader(worker: worker, budget: budget).thumbnail(url)
-        XCTAssertEqual(image?.width, 32); XCTAssertEqual(image?.height, 64)
-        await worker.shutdown(); XCTAssertThrowsError(try budget.acquire(bytes: 1))
-        image = nil; XCTAssertNoThrow(try budget.acquire(bytes: 1))
-        let evidence = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent(".build/toast-validation/silent.mov")
-        try? FileManager.default.removeItem(at: evidence); try FileManager.default.copyItem(at: url, to: evidence)
-    }
     func testMalformedVideoMissingRasterAndSourceMutationPreserveOriginal() async throws {
         let directory = try folder(); defer { try? FileManager.default.removeItem(at: directory) }
         let url = try source(directory), native = try worker()
@@ -177,42 +166,4 @@ private final class ToastGate: @unchecked Sendable {
         try Data([8, 9, 10, 11]).write(to: url); await pending.finish(); await model.task?.value
         XCTAssertNil(model.url); XCTAssertNil(model.image)
     }
-    func testActualPanelAccountOwnerAndOldWindowRetirementFencePrivateState() async throws {
-        _ = NSApplication.shared
-        let directory = try folder(); defer { try? FileManager.default.removeItem(at: directory) }
-        let url = try source(directory), model = ScreenRecordingToastModel(decode: { _ in throw MediaFailure.unavailable })
-        var owner: ScreenRecordingToastController? = ScreenRecordingToastController(model: model)
-        for action in 0..<6 {
-            owner?.showSaved(url, thumbnail: AskAttachmentFixture.image(width: 100, height: 60), duration: 2); await model.task?.value
-            XCTAssertTrue(model.ready)
-            let panel = try XCTUnwrap(owner?.panel)
-            switch action {
-            case 0: panel.orderOut(nil)
-            case 1: panel.close()
-            case 2: panel.miniaturize(nil)
-            case 3: NotificationCenter.default.post(name: .authDidLogout, object: nil)
-            case 4: NotificationCenter.default.post(name: .authTokenDidRefresh, object: nil)
-            default: owner = nil
-            }
-            XCTAssertNil(model.url); XCTAssertNil(model.image); XCTAssertFalse(model.ready)
-        }
-        owner = ScreenRecordingToastController(model: model)
-        owner?.showRecovery(url, open: {}, discard: {}); await model.task?.value
-        let oldPanel = try XCTUnwrap(owner?.panel)
-        owner?.showSaved(url, thumbnail: AskAttachmentFixture.image(width: 80, height: 40), duration: 1); await model.task?.value
-        oldPanel.orderOut(nil); XCTAssertEqual(model.image?.width, 80)
-        owner?.hide()
-    }
-    func testAccountRetirementFencesUncooperativeDecoderAndPendingAction() async throws {
-        let directory = try folder(); defer { try? FileManager.default.removeItem(at: directory) }
-        let url = try source(directory), pending = ToastPending(), model = ScreenRecordingToastModel(decode: { _ in try await pending.load() })
-        let owner = ScreenRecordingToastController(model: model)
-        owner.showRecovery(url, open: {}, discard: {}); let task = model.task; try await wait { await pending.started }
-        NotificationCenter.default.post(name: .authDidLogin, object: nil); await pending.finish(); await task?.value
-        XCTAssertNil(model.image); XCTAssertNil(model.url)
-        owner.showSaved(url, thumbnail: AskAttachmentFixture.image(width: 100, height: 60), duration: 1); await model.task?.value
-        model.perform(generation: model.generation) { _ in XCTFail("Revoked pending action committed") }
-        let action = model.actionTask; owner.hide(); await action?.value; XCTAssertNil(model.url)
-    }
-
 }

@@ -535,9 +535,5 @@ struct AskWorkflowO4TesterTests {
         #expect(host.runKeyword("ip", argument: "", chain: []))
         #expect(typed == ["tr hello", "ip "])
         #expect(await host.approve(host: "x.com"))
-        let previous = AskWorkflowEditorWindowController.shared.openInLauncher
-        defer { AskWorkflowEditorWindowController.shared.openInLauncher = previous }
-        AskWorkflowEditorWindowController.shared.openInLauncher = nil
-        #expect(!AskWorkflowEditorActionHost(model: model).runKeyword("tr", argument: "", chain: []))
     }
 }

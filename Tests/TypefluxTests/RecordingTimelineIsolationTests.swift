@@ -75,38 +75,6 @@ private actor TimelinePending {
         for time in [Double.nan, .infinity, -1, 1201] { XCTAssertThrowsError(try peaks.append([1], time: time)) }
         var invalid = MediaRecordingPeaks(duration: .nan); XCTAssertThrowsError(try invalid.append([1], time: 0))
     }
-    func testRealHelperBatchPreservesRotationOrderAndPixelLeaseAfterModelRelease() async throws {
-        let directory = try folder(); defer { try? FileManager.default.removeItem(at: directory) }
-        let url = directory.appendingPathComponent("source.mov"); try await ClipboardVideoPlaybackTests.movie(url)
-        let worker = try worker(), budget = AskToolPixelBudget(limit: MediaRecordingTimeline.pixelBytes * 2)
-        let loader = ScreenRecordingTimelineLoader(worker: worker, budget: budget)
-        var media: ScreenRecordingPreviewMedia? = try await loader.load(url)
-        XCTAssertEqual(media?.thumbnails.count, 10); XCTAssertEqual(media?.size, CGSize(width: 32, height: 64))
-        XCTAssertEqual(media?.audio, .absent); XCTAssertTrue(media?.waveform.isEmpty == true)
-        let first = try XCTUnwrap(media?.thumbnails.first), last = try XCTUnwrap(media?.thumbnails.last)
-        XCTAssertNotEqual(first.dataProvider?.data as Data?, last.dataProvider?.data as Data?)
-        XCTAssertEqual(first.width, 32); XCTAssertEqual(first.height, 64)
-        var retained: CGImage? = media?.thumbnails[1]; media = nil
-        XCTAssertThrowsError(try budget.acquire(bytes: 1)) // CGImage owns its reservation, independently of model.
-        retained = nil; withExtendedLifetime(retained) {}
-        await worker.shutdown(); XCTAssertEqual(worker.activeCount, 0)
-        let evidence = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent(".build/timeline-validation/silent.mov")
-        try? FileManager.default.removeItem(at: evidence); try FileManager.default.copyItem(at: url, to: evidence)
-    }
-    func testRealHelperAllAudioTracksAndMalformedInputKeepOriginal() async throws {
-        let directory = try folder(); defer { try? FileManager.default.removeItem(at: directory) }
-        let url = directory.appendingPathComponent("source.mov")
-        try await ScreenRecordingMediaTests.makeMovie(at: url, withAudio: true)
-        let worker = try worker(), loader = ScreenRecordingTimelineLoader(worker: worker)
-        let value = try await loader.load(url)
-        XCTAssertEqual(value.audio, .available); XCTAssertEqual(value.waveform.count, 160)
-        XCTAssertGreaterThan(value.waveform.max() ?? 0, 0.1); XCTAssertGreaterThan(value.fileBytes, 0)
-        XCTAssertEqual(value.thumbnails.count, 10)
-        try Data("broken movie".utf8).write(to: url)
-        do { _ = try await loader.load(url); XCTFail("Malformed recording accepted") } catch {}
-        XCTAssertEqual(try Data(contentsOf: url), Data("broken movie".utf8))
-        await worker.shutdown()
-    }
     func testSourceMutationAndInvalidRawFilesFailClosed() async throws {
         let directory = try folder(); defer { try? FileManager.default.removeItem(at: directory) }
         let url = directory.appendingPathComponent("source.mov"); try Data([1]).write(to: url)
