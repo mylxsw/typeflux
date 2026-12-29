@@ -152,17 +152,35 @@ final class ScreenshotStitchEditingSurface: NSView {
     }
 }
 
+struct ScreenshotStitchInitialZoom {
+    private var needsFit = true
+
+    mutating func takeFit(viewport: CGSize, canvas: CGSize, fitsWholeCanvas: Bool) -> CGFloat? {
+        guard needsFit, viewport.width > 0, viewport.height > 0 else { return nil }
+        needsFit = false
+        return Self.fit(viewport: viewport, canvas: canvas, fitsWholeCanvas: fitsWholeCanvas)
+    }
+
+    static func fit(viewport: CGSize, canvas: CGSize, fitsWholeCanvas: Bool) -> CGFloat {
+        let width = viewport.width / max(canvas.width, 1)
+        let height = viewport.height / max(canvas.height, 1)
+        return fitsWholeCanvas ? min(width, height) : max(width, height)
+    }
+}
+
 @MainActor
 final class ScreenshotStitchEditingScrollView: NSScrollView {
     let surface: ScreenshotStitchEditingSurface
     weak var markup: ScreenshotStitchAnnotationSession?
-    private var fitted = false
+    private var initialZoom = ScreenshotStitchInitialZoom()
     private var fitsWholeCanvas: Bool
+    private var previewIsReady: Bool
 
     init(preview: ScreenshotStitchModel.Preview, markup: ScreenshotStitchAnnotationSession, crop: Bool) {
         surface = ScreenshotStitchEditingSurface(preview: preview, markup: markup)
         self.markup = markup
         fitsWholeCanvas = crop
+        previewIsReady = preview.showsUncroppedCanvas == crop
         super.init(frame: .zero)
         let clip = ScreenshotCenteringClipView()
         clip.drawsBackground = false
@@ -185,28 +203,35 @@ final class ScreenshotStitchEditingScrollView: NSScrollView {
 
     override func layout() {
         super.layout()
-        if !fitted, contentSize.width > 0, contentSize.height > 0 {
-            fitted = true
-            zoom(0)
-            if let point = markup?.takeFocusPoint() { center(point) }
-        }
+        guard previewIsReady,
+              let fit = initialZoom.takeFit(viewport: contentSize, canvas: surface.bounds.size,
+                                            fitsWholeCanvas: fitsWholeCanvas) else { return }
+        applyZoom(fit, fitting: true)
+        if let point = markup?.takeFocusPoint() { center(point) }
     }
 
     func configure(crop: Bool, preview: ScreenshotStitchModel.Preview) {
-        let wasCropping = fitsWholeCanvas
+        let wasReady = previewIsReady
+        previewIsReady = preview.showsUncroppedCanvas == crop
+        guard previewIsReady else { return }
         fitsWholeCanvas = crop
         surface.update(preview)
-        if wasCropping != crop || (crop && !preview.showsUncroppedCanvas) { fitted = false; needsLayout = true }
+        if !wasReady { needsLayout = true }
     }
 
     func zoom(_ step: Int) {
-        let width = contentSize.width / max(surface.bounds.width, 1)
-        let height = contentSize.height / max(surface.bounds.height, 1)
-        let fit = fitsWholeCanvas ? min(width, height) : max(width, height)
-        let factor = step == 0 ? fit : magnification * pow(1.25, Double(step))
+        guard previewIsReady else { return }
+        let factor = step == 0
+            ? ScreenshotStitchInitialZoom.fit(viewport: contentSize, canvas: surface.bounds.size,
+                                             fitsWholeCanvas: fitsWholeCanvas)
+            : magnification * pow(1.25, Double(step))
+        applyZoom(factor, fitting: step == 0)
+    }
+
+    private func applyZoom(_ factor: CGFloat, fitting: Bool) {
         setMagnification(min(max(factor, minMagnification), maxMagnification),
                          centeredAt: CGPoint(x: surface.visibleRect.midX, y: surface.visibleRect.midY))
-        if step == 0 { center(CGPoint(x: surface.bounds.midX, y: fitsWholeCanvas ? surface.bounds.midY : 0)) }
+        if fitting { center(CGPoint(x: surface.bounds.midX, y: fitsWholeCanvas ? surface.bounds.midY : 0)) }
         markup?.updateZoom(magnification)
         surface.refresh()
     }
