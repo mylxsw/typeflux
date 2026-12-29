@@ -10,7 +10,8 @@ extension AskConversationModel {
 
     func powerControlState(at date: Date = Date()) -> PowerControlState {
         PowerControlState(keepAwake: keepAwake.session, keyboardLock: keyboardLock.session,
-                          keyboardPermission: keyboardLock.hasPermission, preferences: .current, now: date)
+                          keyboardPermission: keyboardLock.hasPermission, preferences: .current, now: date,
+                          needsScreenLockRestore: keepAwake.needsScreenLockRestore)
     }
 
     /// The page's rows for what is typed now.
@@ -43,6 +44,10 @@ extension AskConversationModel {
     /// Carries out a row. A change the user can see elsewhere (the menu bar, the HUD) closes the launcher.
     func performPowerControl(_ action: PowerControlRow.Action) -> PluginActionOutcome {
         switch action {
+        case let .keepAwake(.start(.withoutScreenLock, duration)):
+            return requestWithoutScreenLock(duration: duration, switchingMode: false)
+        case .keepAwake(.setMode(.withoutScreenLock)):
+            return requestWithoutScreenLock(duration: nil, switchingMode: true)
         case let .keepAwake(command):
             do {
                 try perform(command)
@@ -71,6 +76,14 @@ extension AskConversationModel {
         }
     }
 
+    private func requestWithoutScreenLock(duration: TimeInterval?, switchingMode: Bool) -> PluginActionOutcome {
+        Task {
+            await keepAwake.requestWithoutScreenLock(duration: duration, switchingMode: switchingMode)
+        }
+        finishPluginResult()
+        return .close
+    }
+
     private func perform(_ command: KeepAwakeCommand) throws {
         switch command {
         case let .start(mode, duration): try keepAwake.start(mode: mode, duration: duration)
@@ -78,6 +91,7 @@ extension AskConversationModel {
         case let .extend(seconds): keepAwake.extend(by: seconds)
         case let .setDuration(seconds): keepAwake.setDuration(seconds)
         case let .setMode(mode): try keepAwake.setMode(mode)
+        case .restoreScreenLock: keepAwake.retryScreenLockRestore()
         }
     }
 

@@ -7785,6 +7785,14 @@
 "power.keepAwake.forever.detail" = "屏幕常亮，Mac 不会自动睡眠";
 "power.keepAwake.systemOnly" = "仅阻止睡眠，允许熄屏";
 "power.keepAwake.systemOnly.short" = "仅阻止睡眠";
+"power.keepAwake.unlocked" = "允许熄屏，不自动锁定";
+"power.keepAwake.unlocked.detail" = "暂时关闭自动锁屏，macOS 可能要求输入密码。";
+"power.keepAwake.unlocked.active" = "屏幕可以熄灭而不自动锁定。";
+"power.keepAwake.unlocked.access" = "请在辅助功能中允许 Typeflux，然后重试。";
+"power.keepAwake.unlocked.unsupported" = "macOS 无法通过此菜单恢复自定义延迟。";
+"power.keepAwake.unlocked.failed" = "macOS 未确认更改。";
+"power.keepAwake.restore" = "恢复锁屏设置";
+"power.keepAwake.restore.detail" = "完成 macOS 授权以恢复原设置。";
 "power.keepAwake.untilOff" = "一直保持";
 "power.keepAwake.remaining" = "剩余 %@";
 "power.keepAwake.remainingShort" = "剩余 %@";
