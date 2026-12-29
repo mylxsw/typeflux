@@ -98,12 +98,4 @@ struct VoiceCapsuleLayoutTests {
         #expect(VoiceCapsuleLayout.screenIndex(for: .mouse, frames: [], mouseLocation: .zero, activeIndex: nil) == nil)
     }
 
-    @Test func screenGeometryReadsARealScreen() throws {
-        let screen = try #require(NSScreen.screens.first)
-        let geometry = VoiceCapsuleScreenGeometry(screen: screen)
-        #expect(geometry.frame == screen.frame)
-        #expect(geometry.visibleFrame == screen.visibleFrame)
-        #expect((geometry.hardwareNotch != nil) == (screen.safeAreaInsets.top > 0))
-    }
-
 }

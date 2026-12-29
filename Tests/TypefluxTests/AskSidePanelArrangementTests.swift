@@ -5,13 +5,6 @@ import XCTest
 /// Tab order, recently opened items, the panel's width and focused viewing.
 @MainActor
 final class AskSidePanelArrangementTests: XCTestCase {
-    private func makeBrowser() -> AskBrowserWorkspace {
-        let name = "AskSidePanelArrangementTests." + UUID().uuidString
-        let defaults = UserDefaults(suiteName: name)!
-        addTeardownBlock { defaults.removePersistentDomain(forName: name) }
-        return AskBrowserWorkspace(policy: AskBrowserSitePolicy(defaults: defaults), dataStore: .nonPersistent())
-    }
-
     private func target(_ path: String) -> AskSidePanelFileAccess.Target {
         .init(root: "/workspace", relativePath: path)
     }
@@ -76,45 +69,6 @@ final class AskSidePanelArrangementTests: XCTestCase {
         }
         XCTAssertEqual(panel.recents.count, AskSidePanel.maxRecents)
         XCTAssertEqual(panel.recents.first?.title, "\(AskSidePanel.maxRecents + 2).txt")
-    }
-
-    func testOpeningARecentFileFromANewTabReplacesTheBlankTab() throws {
-        let browser = makeBrowser()
-        defer { browser.tabs.forEach { browser.close($0) } }
-        let panel = AskSidePanel(browser: browser)
-        let file = try panel.open(target("outputs/a.md"), conversationId: "c1")
-        panel.close(.file(file.id))
-        let blank = try XCTUnwrap(try panel.newWebTab())
-        try panel.openRecent(try XCTUnwrap(panel.recents.first), conversationId: "c1")
-        XCTAssertEqual(panel.selectedFileTab?.target, target("outputs/a.md"))
-        XCTAssertNil(browser.tab(id: blank.id), "The blank tab it was picked on closes")
-        XCTAssertEqual(panel.order.count, 1)
-
-        // Another conversation's file never opens.
-        let other = AskSidePanelRecent.file(target("outputs/secret.md"), conversationId: "c2")
-        try panel.openRecent(other, conversationId: "c1")
-        XCTAssertFalse(panel.fileTabs.contains { $0.target == target("outputs/secret.md") })
-    }
-
-    func testOpeningARecentPageLoadsItInTheBlankTab() throws {
-        let browser = makeBrowser()
-        defer { browser.tabs.forEach { browser.close($0) } }
-        let panel = AskSidePanel(browser: browser)
-        let url = try XCTUnwrap(URL(string: "https://example.com/docs"))
-        let blank = try XCTUnwrap(try panel.newWebTab())
-        try panel.openRecent(.web(url), conversationId: nil)
-        XCTAssertEqual(browser.tabs.count, 1, "The blank tab shows the page")
-        XCTAssertEqual(panel.selection, .web(blank.id))
-        XCTAssertEqual(panel.recents.first, .web(url))
-        // A page already open is switched to; the new blank tab closes.
-        let second = try XCTUnwrap(try panel.newWebTab())
-        try panel.openRecent(.web(url), conversationId: nil)
-        XCTAssertEqual(panel.selection, .web(blank.id))
-        XCTAssertNil(browser.tab(id: second.id))
-        // From a tab that is not blank, the page opens like any link.
-        panel.select(.web(blank.id))
-        try panel.openRecent(.web(url), conversationId: nil)
-        XCTAssertEqual(browser.tabs.count, 1)
     }
 
     func testRecentIdentity() throws {

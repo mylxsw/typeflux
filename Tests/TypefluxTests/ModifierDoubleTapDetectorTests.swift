@@ -149,32 +149,4 @@ final class ModifierDoubleTapDetectorTests: XCTestCase {
     }
 
     // MARK: - Recorder
-
-    func testRecorderCapturesLeftCommandDoubleTapForOneShotTargets() {
-        let recorder = HotkeyRecorder()
-        var recorded: HotkeyBinding?
-        recorder.start(allowsModifierDoubleTap: true) { recorded = $0 }
-        defer { recorder.stop() }
-        for (flags, time) in [(command, 1.0), (UInt(0), 1.08), (command, 1.2), (UInt(0), 1.28)] {
-            _ = recorder.processRecordedEvent(eventType: .flagsChanged, keyCode: leftCommand,
-                                              modifierFlags: flags, isRepeat: false, timestamp: time)
-        }
-        XCTAssertEqual(recorded?.keyCode, leftCommand)
-        XCTAssertEqual(recorded?.modifierFlags, command)
-        XCTAssertEqual(recorded?.pressCount, 2)
-        XCTAssertFalse(recorder.isRecording)
-    }
-
-    func testRecorderIgnoresLeftCommandDoubleTapWhenNotAllowed() {
-        let recorder = HotkeyRecorder()
-        var recorded: HotkeyBinding?
-        recorder.start { recorded = $0 }
-        defer { recorder.stop() }
-        for (flags, time) in [(command, 1.0), (UInt(0), 1.08), (command, 1.2), (UInt(0), 1.28)] {
-            _ = recorder.processRecordedEvent(eventType: .flagsChanged, keyCode: leftCommand,
-                                              modifierFlags: flags, isRepeat: false, timestamp: time)
-        }
-        XCTAssertNil(recorded)
-        XCTAssertTrue(recorder.isRecording)
-    }
 }

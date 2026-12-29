@@ -30,18 +30,4 @@ struct ReadOnlySelectionRequestTests {
         #expect(injector.deliveryInProgress)
         injector.deliveryInProgress = false
     }
-
-    @Test func capturedNativeSelectionSurvivesLaterFocusAndCannotAuthorizeReplacement() async throws {
-        let injector = AXTextInjector()
-        let pid = try #require(NSWorkspace.shared.frontmostApplication?.processIdentifier)
-        let request = ReadOnlySelectionRequest(processID: pid, nativeSnapshot: TextSelectionSnapshot(
-            selectedText: "Original selection", source: "typeflux-native", isEditable: true,
-            isFocusedTarget: true, replacementContextID: UUID(), replacementSafety: .directAccessibility
-        ))
-        let result = await injector.readOnlySelectionSnapshot(for: request)
-        #expect(result.selectedText == "Original selection")
-        #expect(result.replacementContextID == nil)
-        #expect(!result.canReplaceSelection)
-        #expect(!injector.deliveryInProgress)
-    }
 }

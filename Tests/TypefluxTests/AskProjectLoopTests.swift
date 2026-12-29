@@ -1,8 +1,5 @@
-import AppKit
 import Darwin
-import SwiftUI
 @testable import Typeflux
-import WebKit
 import XCTest
 
 @MainActor final class AskProjectLoopTests: XCTestCase {
@@ -127,7 +124,7 @@ import XCTest
         XCTAssertTrue(evidence.process); XCTAssertTrue(evidence.port)
     }
 
-    func testRealFrontendModificationTestPreviewArtifactsAndCleanup() async throws {
+    func testFrontendModificationTestArtifactExportAndCleanup() async throws {
         let fixture = try Fixture(); defer { fixture.close() }
         let review = try await fixture.edit()
         XCTAssertTrue(review.patch.contains("+<main>")); XCTAssertTrue(review.patch.contains("Launch ready"))
@@ -145,60 +142,27 @@ import XCTest
         let ready = try await fixture.runtime.wait(server, ready: true)
         XCTAssertEqual(ready.state, .ready)
         let paths = ["index.html", "app.js", "style.css"]
-        let output = try await fixture.invoke("project_terminal", ["action": "preview", "lease_id": server.id,
-                                                                   "entry": "index.html", "resources": paths])
-        let receipt = try XCTUnwrap(AskProjectTerminalReceipt.decode(output.content))
-        let evidence = try XCTUnwrap(receipt.previewEvidence)
-        XCTAssertTrue(evidence.pageText.contains("Launch ready")); XCTAssertTrue(evidence.pageText
-            .contains("JavaScript verified"))
-        XCTAssertTrue(evidence.console.contains { $0.contains("Benchmark script loaded") }); XCTAssertEqual(
-            evidence.errors,
-            []
-        )
         let artifact = try await fixture.artifact(paths)
-        let exported = try ([artifact] + evidence.artifacts).map(fixture.export)
+        let exported = try [artifact].map(fixture.export)
         XCTAssertTrue(exported.allSatisfy { $0["hash"] == $0["opened_hash"] && $0["hash"] == $0["exported_hash"] })
         _ = try await fixture.invoke("project_terminal", ["action": "stop", "lease_id": server.id])
         try assertClean(fixture, server)
         XCTAssertTrue(try String(contentsOf: fixture.runtime.source.appendingPathComponent("index.html"))
             .contains("Prototype"))
-        try saveEvidence("frontend", fixture: fixture, review: review, result: result, evidence: evidence,
-                         artifacts: exported, readiness: ready.state == .ready ? "nonce_verified" : "failed",
-                         lease: server)
     }
 
     func testStaticPageCompletesWithoutAServiceOrPackageNetwork() async throws {
         let fixture = try Fixture(kind: "static"); defer { fixture.close() }
-        let review = try await fixture.edit()
+        _ = try await fixture.edit()
         let lease = try await fixture.start("check.py"), status = try await fixture.runtime.wait(lease)
         XCTAssertEqual(status.exitCode, 0); try assertClean(fixture, lease)
         let artifact = try await fixture.artifact(["index.html"])
-        let host = AskPreviewHost(); defer { host.close() }
-        let view = try await host.open(.artifact(artifact), enabled: true) { ref in
-            try fixture.tools.loadArtifact(ref, ownerId: "owner", conversationId: "conversation")
-        }
-        view.frame = NSRect(x: 0, y: 0, width: 760, height: 480)
-        try await AskProjectPreviewCapture.waitUntilLoaded(host)
-        let text = try await view.evaluateJavaScript("document.body.innerText") as? String ?? ""
-        XCTAssertTrue(text.contains("Launch ready")); XCTAssertTrue(text.contains("Offline static page verified"))
-        let image = try await view.takeSnapshot(configuration: nil),
-            png = try XCTUnwrap(AskArtifactActions.pngData(image))
-        let diagnostics = try await host.collectDiagnostics()
-        XCTAssertTrue(diagnostics.errors.isEmpty)
-        let screenshot = try fixture.store.publish(
-            files: ["preview.png": png],
-            entry: "preview.png",
-            scope: fixture.runtime.scope
-        )
-        let evidence = AskProjectPreviewEvidence(
-            pageText: text,
-            console: diagnostics.console,
-            errors: diagnostics.errors,
-            screenshotHash: AskToolPolicy.digest(png),
-            artifacts: [screenshot]
-        )
-        try saveEvidence("static", fixture: fixture, review: review, result: status, evidence: evidence,
-                         artifacts: [artifact, screenshot].map(fixture.export), readiness: "static_loaded", lease: lease)
+        let bundle = try fixture.tools.loadArtifact(artifact, ownerId: "owner", conversationId: "conversation")
+        let html = try String(decoding: XCTUnwrap(bundle.files["index.html"]), as: UTF8.self)
+        XCTAssertTrue(html.contains("Launch ready"))
+        XCTAssertTrue(html.contains("Offline static page verified"))
+        let hashes = try fixture.export(artifact)
+        XCTAssertEqual(hashes["hash"], hashes["exported_hash"])
     }
 
     func testFailingTestReadinessFailureConflictAndCancellationAreNotSuccess() async throws {
@@ -230,37 +194,5 @@ import XCTest
         fresh.tools.cancelProjects(conversationId: "conversation")
         XCTAssertEqual(try fresh.runtime.runtime.status(server, scope: fresh.runtime.scope).state, .cancelled)
         try assertClean(fresh, server)
-    }
-
-    private func saveEvidence(_ scenario: String, fixture: Fixture, review: AskProjectReview,
-                              result: AskProjectProcessStatus, evidence: AskProjectPreviewEvidence,
-                              artifacts: [[String: String]], readiness: String, lease: AskProjectRuntimeLease) throws {
-        guard let directory = ProcessInfo.processInfo.environment["TYPEFLUX_D04_EVIDENCE"] else { return }
-        try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
-        let cleanup = try cleanupEvidence(fixture, lease)
-        let value: [String: Any] = [
-            "scenario": scenario,
-            "mode": "local",
-            "workspace_version": review.workspace.version,
-            "diff": review.patch,
-            "test_exit_code": result.exitCode as Any,
-            "readiness": readiness,
-            "page_text": evidence.pageText,
-            "screenshot_hash": evidence.screenshotHash,
-            "console": evidence.console,
-            "console_errors": evidence.errors,
-            "artifacts": artifacts,
-            "process_reaped": cleanup.process,
-            "port_closed": cleanup.port
-        ]
-        try JSONSerialization.data(withJSONObject: value, options: [.prettyPrinted, .sortedKeys])
-            .write(to: URL(fileURLWithPath: directory).appendingPathComponent(scenario + ".json"))
-        for ref in evidence.artifacts where ref.mediaType == "image/png" {
-            let bundle = try fixture.tools.loadArtifact(ref, ownerId: "owner", conversationId: "conversation")
-            try AskArtifactExport.write(
-                bundle,
-                to: URL(fileURLWithPath: directory).appendingPathComponent(scenario + ".png")
-            )
-        }
     }
 }

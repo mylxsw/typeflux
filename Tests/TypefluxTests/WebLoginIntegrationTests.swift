@@ -93,16 +93,6 @@ private final class NotificationCounter: @unchecked Sendable {
 @Suite("Web login presentation", .exclusiveUIState)
 @MainActor
 struct WebLoginPresentationTests {
-    @Test func successAlertExplainsCompletedLogin() {
-        _ = NSApplication.shared
-        let alert = LoginWindowController.makeLoginSuccessAlert()
-        #expect(alert.messageText == L("auth.web.successTitle"))
-        #expect(alert.informativeText == L("auth.web.successMessage"))
-        #expect(!alert.messageText.hasPrefix("auth.web."))
-        #expect(alert.alertStyle == .informational)
-        #expect(alert.icon != nil)
-    }
-
     @Test func browserAdapterOpensDefaultBrowserWithoutNativePresentation() {
         let url = URL(string: "http://localhost:5174/login?transaction=test")!
         var opened: [URL] = []

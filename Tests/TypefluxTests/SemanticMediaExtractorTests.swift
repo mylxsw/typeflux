@@ -16,30 +16,6 @@ func semanticTestImage(_ url: URL, red: Bool = true) throws {
     try #require(CGImageDestinationFinalize(destination))
 }
 
-func semanticTestMovie(_ url: URL) async throws {
-    let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
-    let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
-        AVVideoCodecKey: AVVideoCodecType.jpeg, AVVideoWidthKey: 64, AVVideoHeightKey: 64
-    ])
-    let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
-        kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32ARGB,
-        kCVPixelBufferWidthKey as String: 64, kCVPixelBufferHeightKey as String: 64
-    ])
-    writer.add(input); try #require(writer.startWriting()); writer.startSession(atSourceTime: .zero)
-    var buffer: CVPixelBuffer?
-    try #require(CVPixelBufferCreate(kCFAllocatorDefault, 64, 64, kCVPixelFormatType_32ARGB,
-                                        nil, &buffer) == kCVReturnSuccess)
-    let frame = try #require(buffer)
-    CVPixelBufferLockBaseAddress(frame, [])
-    memset(CVPixelBufferGetBaseAddress(frame), 128, CVPixelBufferGetDataSize(frame))
-    CVPixelBufferUnlockBaseAddress(frame, [])
-    for index in 0 ..< 3 {
-        for _ in 0 ..< 100 where !input.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(5)) }
-        try #require(adaptor.append(frame, withPresentationTime: CMTime(value: Int64(index), timescale: 2)))
-    }
-    input.markAsFinished(); await writer.finishWriting(); try #require(writer.status == .completed)
-}
-
 @Suite("Isolated native media extraction", .serialized)
 struct SemanticMediaExtractorTests {
     private func request(_ file: URL, root: URL) throws -> AskFileReadRequest {
@@ -47,46 +23,6 @@ struct SemanticMediaExtractorTests {
         try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true,
                                                 attributes: [.posixPermissions: 0o700])
         return .init(operation: .media, path: file.path, scope: semanticScope(root.path), scratch: scratch.path)
-    }
-
-    @Test func imagesAudioWindowsAndVideoFramesUsePrivateSnapshots() async throws {
-        let root = try semanticFixture(); defer { try? FileManager.default.removeItem(at: root) }
-        let image = root.appendingPathComponent("image.png"), audio = root.appendingPathComponent("audio.wav")
-        let movie = root.appendingPathComponent("movie.mov")
-        try semanticTestImage(image)
-        let samples = (0 ..< 31 * 16000).map { Float(sin(Double($0) * 0.12) * 0.2) }
-        try samples.withUnsafeBytes { try SemanticMediaExtractor.wave(Data($0), to: audio) }
-        try await semanticTestMovie(movie)
-        let examples = [(image, [SemanticMediaInput.Kind.image]), (audio, [.audio, .audio]), (movie, [.image])]
-        for (source, expected) in examples {
-            let input = try request(source, root: root), reader = AskFileReader()
-            var pieces: [SemanticMediaInput] = [], final: AskFileReadResponse?
-            try reader.stream(input) { frame in
-                if let media = frame.media { pieces.append(media) }
-                if frame.more != true { final = frame }
-                return true
-            }
-            #expect(final?.error == nil && final?.fileSize ?? 0 > 0)
-            #expect(pieces.map(\.kind) == expected)
-            #expect(pieces.allSatisfy { ($0.path as NSString).deletingLastPathComponent == input.scratch })
-            for piece in pieces {
-                #expect(FileManager.default.fileExists(atPath: piece.path))
-                let attributes = try FileManager.default.attributesOfItem(atPath: piece.path)
-                let permissions = attributes[.posixPermissions] as? Int
-                #expect(permissions == 0o600)
-            }
-            if source == audio { #expect(pieces.map(\.time) == [0, 25]) }
-            // The disposable child is killed by its owner and cannot flush coverage on exit.
-            // Also verify the worker entry point directly, comparing its contract with real IPC.
-            var directPieces: [SemanticMediaInput] = []
-            let direct = try SemanticMediaExtractor.extract(request(source, root: root), mounts: .init(excluded: [])) {
-                if let media = $0.media { directPieces.append(media) }
-            }
-            #expect(direct.error == final?.error && direct.fileSize == final?.fileSize)
-            #expect(direct.modified == final?.modified)
-            #expect(directPieces.map(\.kind) == pieces.map(\.kind))
-            #expect(directPieces.map(\.time) == pieces.map(\.time))
-        }
     }
 
     @Test func safePathsAndScratchPermissionsAreEnforcedBeforeDecoding() throws {

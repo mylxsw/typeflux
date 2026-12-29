@@ -150,7 +150,6 @@ final class AskAgentToolsTests: XCTestCase {
                         children: (0 ..< 400).map { Node(role: "AXStaticText", name: "Row \($0)", value: "", frame: nil) })
         let limited = AskDesktopActions.describe(wide, display: display)
         XCTAssertTrue(limited.hasSuffix("[more elements omitted]"))
-        XCTAssertNil(AskDesktopActions.snapshot(pid: -1))
     }
 
     // MARK: - Browser

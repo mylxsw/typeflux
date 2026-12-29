@@ -138,8 +138,8 @@ test-integration: ## Run shared-state, filesystem, process, network, and timer t
 test-benchmark: ## Run opt-in synthetic performance tests
 	python3 ./scripts/test_groups.py benchmark
 
-test-screen-capture: ## Run real screen capture tests (requires screen recording access)
-	TYPEFLUX_REAL_SCREEN_CAPTURE_TESTS=1 swift test --no-parallel --filter ScreenshotCaptureWindowPolicyTests
+test-screen-capture: ## Run synthetic capture service and window policy tests
+	$(MAKE) test SUITE="ScreenCaptureServiceTests ScreenshotCaptureWindowPolicyTests"
 
 test-groups: ## Audit test discovery and show group sizes and suite assignments
 	python3 ./scripts/test_groups.py --list

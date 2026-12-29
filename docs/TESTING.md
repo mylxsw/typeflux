@@ -47,7 +47,7 @@ intent explicit; it cannot verify whether an agent actually announced the run.
 | `make test-unit` | Tests without recognized shared-state, storage, process, network or timer markers |
 | `make test-integration` | Main actor, shared localization and AppKit state, filesystem, SQLite, keychain, URLSession, process and timers |
 | `make test-benchmark` | Synthetic benchmarks; enables `TYPEFLUX_SEARCH_BENCH=1` |
-| `make test-screen-capture` | Real desktop capture; needs screen recording permission |
+| `make test-screen-capture` | Capture service and window policies using synthetic displays and frames |
 | `make test-groups` | Build/audit discovery and list group sizes and suite assignments |
 | `make test-scripts` | Python script tests, without building Swift |
 
@@ -151,11 +151,9 @@ the same verified build. A collaborator can also rerun the job with
 `@autotest`. The iOS and shared-chat job uses `@autotest`. Each macOS group
 audits the complete discovered inventory. Synthetic benchmarks stay opt-in.
 
-Real desktop capture uses `TYPEFLUX_REAL_SCREEN_CAPTURE_TESTS=1` through
-`make test-screen-capture`. This integration test checks the pixels returned
-by the capture service and requires screen recording permission.
-`CGPreflightScreenCaptureAccess()` can report access while ScreenCaptureKit
-rejects capture. Synthetic capture-policy tests run in the integration group.
+`make test-screen-capture` runs the synthetic capture service and window-policy
+suites. The same tests run in the integration group. Verify changes to real
+desktop capture manually on a Mac with Screen Recording permission.
 
 Grouping shortens local feedback by selecting fewer tests. A cold Swift build
 still compiles the application target. Compare measured execution times

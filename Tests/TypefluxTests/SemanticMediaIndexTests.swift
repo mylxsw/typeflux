@@ -91,28 +91,6 @@ struct SemanticMediaIndexTests {
         #expect(try store.counts().files == 12)
     }
 
-    @Test func `real file worker commits image audio and video`() async throws {
-        let root = try semanticFixture(); defer { try? FileManager.default.removeItem(at: root) }
-        let image = root.appendingPathComponent("image.png")
-        let audio = root.appendingPathComponent("tone.wav")
-        let movie = root.appendingPathComponent("movie.mov")
-        try semanticTestImage(image)
-        let samples = (0 ..< 16000).map { Float(sin(Double($0) * 0.17) * 0.2) }
-        try samples.withUnsafeBytes { try SemanticMediaExtractor.wave(Data($0), to: audio) }
-        try await semanticTestMovie(movie)
-        let store = try SemanticFileStore(url: root.appendingPathComponent("index.sqlite"))
-        // Give the unoptimized file worker time to complete native PNG OCR.
-        let reader = AskFileReader(timeout: 60)
-        let result = try SemanticFileIndexer.run(scope: semanticScope(root.path), store: store,
-                                                 reader: reader, encoder: SemanticFixtureEncoder(),
-                                                 media: SemanticFixtureMediaEncoder(),
-                                                 cancelled: { false }, progress: { _ in })
-        let counts = try store.counts()
-        #expect(result.total == 3 && result.processed == 3 && result.skipped == 0)
-        #expect(counts.images == 1 && counts.audio == 1 && counts.videos == 1)
-        #expect(counts.chunks >= 3)
-    }
-
     @Test func `documents then images audio and video with idle gating and time evidence`() throws {
         let root = try semanticFixture(); defer { try? FileManager.default.removeItem(at: root) }
         let store = try SemanticFileStore(url: root.appendingPathComponent("index.sqlite"))

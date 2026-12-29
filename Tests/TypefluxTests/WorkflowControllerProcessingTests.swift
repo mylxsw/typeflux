@@ -2623,9 +2623,7 @@ final class WorkflowControllerProcessingTests: XCTestCase {
         controller.isAudioRecorderStarted = true
 
         await controller.finishRecordingAndProcess(recordingStoppedAt: Date())
-        await waitUntil {
-            textInjector.insertedTexts == ["persona rewrite"]
-        }
+        await controller.processingTask?.value
 
         XCTAssertEqual(audioRecorder.stopCallCount, 1)
         XCTAssertEqual(textInjector.insertedTexts, ["persona rewrite"])

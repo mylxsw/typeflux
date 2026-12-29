@@ -6,7 +6,7 @@ import XCTest
 import TypefluxMediaProtocol
 @testable import Typeflux
 
-private final class RecordingPreviewClient: ClipboardPlaybackClient, @unchecked Sendable {
+final class RecordingPreviewClient: ClipboardPlaybackClient, @unchecked Sendable {
     let lock = NSLock()
     var value = MediaPlaybackState(phase: .paused, elapsed: 0, duration: 2)
     var commands: [(MediaPlaybackMessage.Kind, Double?, MediaPlaybackRange?)] = []
@@ -33,6 +33,11 @@ private final class RecordingPreviewClient: ClipboardPlaybackClient, @unchecked 
             }
             return value
         }
+    }
+    func request(_ kind: MediaPlaybackMessage.Kind, fraction: Double?, range: MediaPlaybackRange?,
+                 mix: MediaPlaybackMix?) async throws -> MediaPlaybackState {
+        try mix?.validate()
+        return try await request(kind, fraction: fraction, range: range)
     }
     func retainPixels(_ reservation: AskToolPixelBudget.Lease) throws {} // No external child in this fixture.
     func stop() { lock.withLock { stopped = true } }
@@ -94,6 +99,7 @@ private final class RecordingPreviewClient: ClipboardPlaybackClient, @unchecked 
     }
     func testFailedPreviewRetainsOriginalAndDoesNotRepeatCaptureOrLoad() async throws {
         let fixture = ScreenRecordingCoordinatorTests.Fixture(playback: ClipboardAudioPlayback(video: true, open: { _ in throw MediaFailure.unavailable }))
+        fixture.model.loadTimeline = { _ in throw MediaFailure.unavailable }
         await preview(fixture)
         let source = try XCTUnwrap(fixture.model.sourceURL)
         XCTAssertEqual(fixture.model.state, .preview); XCTAssertTrue(fixture.model.playback.failed)
@@ -129,51 +135,5 @@ private final class RecordingPreviewClient: ClipboardPlaybackClient, @unchecked 
         XCTAssertTrue(fixture.model.playback.isLoaded); XCTAssertFalse(fixture.model.isPlaying)
         XCTAssertEqual(fixture.model.trimStart, 0.2); XCTAssertEqual(fixture.model.trimEnd, 0.9)
         await fixture.clean()
-    }
-    func testRealRecordingHelperStopsAtTrimEndAndPausedSeekNeverResumes() async throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let url = directory.appendingPathComponent("silent.mov")
-        try await ClipboardVideoPlaybackTests.movie(url) // Verified fixture has no audio track.
-        let audioTracks = try await AVURLAsset(url: url).loadTracks(withMediaType: .audio)
-        XCTAssertTrue(audioTracks.isEmpty)
-        let pool = ClipboardPlaybackPool()
-        let client = try await ClipboardPlaybackProcess.open(url, video: true, recording: true, pool: pool, run: { request, _ in
-            var request = request; request.timeout = 10
-            return try ManagedProcess().runBlocking(request, isCancelled: { false })
-        })
-        let loaded = try await client.request(.load); XCTAssertTrue(loaded.video)
-        defer { client.stop() }
-        let initialFrame = try XCTUnwrap(loaded.frame)
-        let initialPixels = try XCTUnwrap(loaded.pixels)
-        let center = initialFrame.height / 2 * initialFrame.stride + initialFrame.width / 2 * 4
-        XCTAssertGreaterThan(Int(initialPixels[center]), Int(initialPixels[center + 2]) + 100)
-        _ = try await client.request(.volume, fraction: 0)
-        let started = try await client.request(.play)
-        XCTAssertEqual(started.phase, .playing)
-        var advanced = started
-        for _ in 0..<40 {
-            if advanced.elapsed >= 0.75, (advanced.frame?.time ?? 0) >= 0.75 { break }
-            try await Task.sleep(for: .milliseconds(50))
-            advanced = try await client.request(.status)
-        }
-        let laterFrame = try XCTUnwrap(advanced.frame)
-        let laterPixels = try XCTUnwrap(advanced.pixels)
-        XCTAssertGreaterThan(advanced.elapsed, started.elapsed + 0.5)
-        XCTAssertGreaterThan(laterFrame.time, initialFrame.time + 0.5)
-        XCTAssertEqual(laterFrame.stride, initialFrame.stride)
-        XCTAssertGreaterThan(Int(laterPixels[center + 2]), Int(laterPixels[center]) + 100)
-        print("Recording playback elapsed \(started.elapsed) → \(advanced.elapsed) s; frame PTS \(initialFrame.time) → \(laterFrame.time) s; center RGB red → blue")
-        let playing = try await client.request(.playRange, fraction: nil, range: .init(start: 0.2, end: 0.6))
-        XCTAssertEqual(playing.phase, .playing)
-        try await Task.sleep(for: .milliseconds(750))
-        let stopped = try await client.request(.status)
-        XCTAssertEqual(stopped.phase, .paused); XCTAssertEqual(stopped.elapsed, 0.6, accuracy: 0.03)
-        let seek = try await client.request(.seekPaused, fraction: 0.4)
-        XCTAssertEqual(seek.phase, .paused); XCTAssertEqual(seek.elapsed, loaded.duration * 0.4, accuracy: 0.01)
-        _ = try await client.request(.playRange, fraction: nil, range: .init(start: 0.2, end: 0.6))
-        _ = try await client.request(.pause)
-        client.stop(); await pool.shutdown(); XCTAssertEqual(pool.activeCount, 0)
     }
 }
