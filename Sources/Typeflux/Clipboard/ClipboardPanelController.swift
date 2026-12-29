@@ -381,7 +381,7 @@ final class ClipboardPanelController: NSObject, @preconcurrency ClipboardPanelPr
         case .previousCategory: model.cycleCategory(forward: false)
         case .cancel: model.cancel()
         case let .action(action): model.perform(action)
-        case .quickPaste, .togglePreview, .showPreview, .hidePreview, .togglePause, .openSettings:
+        case .selectCategory, .quickPaste, .togglePreview, .showPreview, .hidePreview, .togglePause, .openSettings:
             // Toggles and one-shot commands ignore key repeat.
             if !isRepeat { runOnce(command, on: model) }
         }
@@ -389,6 +389,7 @@ final class ClipboardPanelController: NSObject, @preconcurrency ClipboardPanelPr
 
     private static func runOnce(_ command: ClipboardPanelKeyCommand, on model: ClipboardPanelModel) {
         switch command {
+        case let .selectCategory(category): model.category = category
         case let .quickPaste(number): model.quickPaste(number: number)
         case .togglePreview: model.togglePreview()
         case .showPreview:

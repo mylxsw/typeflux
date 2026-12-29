@@ -160,8 +160,8 @@ final class ClipboardPanelModelTests: XCTestCase {
 
     func testQuickPasteUsesVisibleRows() {
         model.reset(entries: entries)
-        model.quickPaste(number: 2)
-        model.quickPaste(number: 9)
+        model.quickPaste(number: 6)
+        model.quickPaste(number: 10)
         model.quickPaste(number: 0)
         XCTAssertEqual(performed.map(\.1), ["https://example.com"])
         XCTAssertEqual(performed.map(\.0), [.paste])
@@ -170,12 +170,12 @@ final class ClipboardPanelModelTests: XCTestCase {
     func testQuickPasteNumbersFollowSearchAndCategoryChanges() {
         model.reset(entries: entries)
         model.query = "words"
-        model.quickPaste(number: 2)
+        model.quickPaste(number: 6)
         XCTAssertEqual(performed.map(\.1), ["plain words"])
         XCTAssertEqual(model.selectedIndex, 1)
         model.category = .snippet
-        model.quickPaste(number: 1)
-        model.quickPaste(number: 2)
+        model.quickPaste(number: 5)
+        model.quickPaste(number: 6)
         XCTAssertEqual(performed.map(\.1), ["plain words"])
         XCTAssertEqual(model.selectedIndex, 0)
     }
@@ -292,17 +292,17 @@ final class ClipboardPanelModelTests: XCTestCase {
 
     func testNumberShortcutsCountFromTheFirstVisibleRow() {
         model.reset(entries: entries)
-        XCTAssertEqual(model.shortcutNumber(at: 0), 1)
-        XCTAssertEqual(model.shortcutNumber(at: 4), 5)
+        XCTAssertEqual(model.shortcutNumber(at: 0), 5)
+        XCTAssertEqual(model.shortcutNumber(at: 4), 9)
 
         model.updateFirstVisibleIndex(2)
         XCTAssertNil(model.shortcutNumber(at: 1), "Rows scrolled above the viewport have no number")
-        XCTAssertEqual(model.shortcutNumber(at: 2), 1)
-        XCTAssertEqual(model.shortcutNumber(at: 4), 3)
+        XCTAssertEqual(model.shortcutNumber(at: 2), 5)
+        XCTAssertEqual(model.shortcutNumber(at: 4), 7)
 
-        model.quickPaste(number: 1)
-        model.quickPaste(number: 3)
-        model.quickPaste(number: 4)
+        model.quickPaste(number: 5)
+        model.quickPaste(number: 7)
+        model.quickPaste(number: 8)
         XCTAssertEqual(performed.map(\.1), [model.visibleEntries[2].title, "plain words"])
 
         model.updateFirstVisibleIndex(99)

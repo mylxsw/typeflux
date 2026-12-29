@@ -239,7 +239,7 @@ struct ClipboardStitchBadge: View {
     }
 }
 
-/// The clipboard / transcription / snippet tabs, shared by the list panel and the shelf.
+/// The category tabs, shared by the list panel and the shelf.
 struct ClipboardCategoryTabs: View {
     @ObservedObject var model: ClipboardPanelModel
     /// Called after a tab is clicked, to hand focus back to the search field.
@@ -248,7 +248,7 @@ struct ClipboardCategoryTabs: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            ForEach(ClipboardCategory.allCases) { category in
+            ForEach(Array(ClipboardCategory.allCases.enumerated()), id: \.element) { index, category in
                 let selected = model.category == category
                 Text(category.title)
                     .font(.system(size: 12, weight: .medium))
@@ -273,6 +273,10 @@ struct ClipboardCategoryTabs: View {
                         withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) { model.category = category }
                         onSelect()
                     }
+                    .modifier(AskLauncherShortcutBadge(
+                        key: AskLauncherNumberShortcuts.number(at: index).map(String.init),
+                        leadingInset: 0, topInset: 20, alignment: .top
+                    ))
             }
         }
         .padding(2)

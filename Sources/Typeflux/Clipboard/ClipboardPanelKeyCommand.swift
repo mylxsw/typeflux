@@ -9,6 +9,7 @@ enum ClipboardPanelKeyCommand: Equatable {
     case moveToLast
     case nextCategory
     case previousCategory
+    case selectCategory(ClipboardCategory)
     case cancel
     case action(ClipboardEntryAction)
     case quickPaste(Int)
@@ -32,6 +33,11 @@ enum ClipboardPanelKeyCommand: Equatable {
             return command
         }
         if let number = AskLauncherNumberShortcuts.number(keyCode: keyCode, modifiers: modifiers, characters: characters) {
+            let categories = ClipboardCategory.allCases
+            let index = number - 1
+            if categories.indices.contains(index) {
+                return .selectCategory(categories[index])
+            }
             return .quickPaste(number)
         }
         guard let key = characters?.lowercased() else { return nil }
