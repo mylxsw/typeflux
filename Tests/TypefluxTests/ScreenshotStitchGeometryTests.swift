@@ -35,6 +35,29 @@ final class ScreenshotStitchGeometryTests: XCTestCase {
         XCTAssertEqual(ScreenshotStitchView.size(for: CGSize(width: 1100, height: 760)), CGSize(width: 1052, height: 688))
     }
 
+    func testStitchEditorFitsOnlyAfterTheFirstUsableLayout() {
+        var zoom = ScreenshotStitchInitialZoom()
+        let canvas = CGSize(width: 800, height: 1000)
+        XCTAssertNil(zoom.takeFit(viewport: CGSize(width: 400, height: 0), canvas: canvas, fitsWholeCanvas: false))
+        XCTAssertEqual(zoom.takeFit(viewport: CGSize(width: 400, height: 250), canvas: canvas, fitsWholeCanvas: false),
+                       0.5)
+    }
+
+    func testSwitchingStitchToolsDoesNotRequestAnotherZoom() {
+        var zoom = ScreenshotStitchInitialZoom()
+        let viewport = CGSize(width: 400, height: 250)
+        let canvas = CGSize(width: 800, height: 1000)
+        let uncropped = CGSize(width: 1000, height: 2000)
+        XCTAssertEqual(zoom.takeFit(viewport: viewport, canvas: canvas, fitsWholeCanvas: false), 0.5)
+
+        XCTAssertNil(zoom.takeFit(viewport: viewport, canvas: canvas, fitsWholeCanvas: false))
+        XCTAssertNil(zoom.takeFit(viewport: viewport, canvas: uncropped, fitsWholeCanvas: true))
+        XCTAssertNil(zoom.takeFit(viewport: viewport, canvas: uncropped, fitsWholeCanvas: true))
+        XCTAssertNil(zoom.takeFit(viewport: viewport, canvas: canvas, fitsWholeCanvas: false))
+        XCTAssertEqual(ScreenshotStitchInitialZoom.fit(viewport: viewport, canvas: uncropped, fitsWholeCanvas: true),
+                       0.125, "An explicit fit can still use the whole crop canvas")
+    }
+
     func testRowsOfDifferentHeightsAreReordered() {
         // Rows from 0, 102 and 304, with middles at 50, 202 and 329.
         let heights: [CGFloat] = [100, 200, 50]

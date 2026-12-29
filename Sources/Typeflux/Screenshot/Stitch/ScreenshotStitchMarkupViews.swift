@@ -58,10 +58,17 @@ struct ScreenshotStitchMarkupPreview: View {
     var body: some View {
         VStack(spacing: 0) {
             ZStack {
-                if let preview = model.preview, preview.showsUncroppedCanvas == markup.isCropping {
+                let preview = model.preview
+                let isReady = preview?.showsUncroppedCanvas == markup.isCropping
+                if let preview {
+                    // Keep the scroll view mounted while the matching crop preview renders.
                     ScreenshotStitchEditorHost(preview: preview, markup: markup)
                         .accessibilityIdentifier("screenshot.stitch.annotationCanvas")
-                } else if !model.isEmpty {
+                        .opacity(isReady ? 1 : 0)
+                        .allowsHitTesting(isReady)
+                        .accessibilityHidden(!isReady)
+                }
+                if !model.isEmpty, !isReady {
                     ProgressView().controlSize(.small)
                 }
             }
