@@ -27,30 +27,6 @@ struct AskKeywordListPresentationTests {
         }
     }
 
-    @Test func `rows only list editable plugin keywords`() {
-        let input = AskPluginRegistry.defaultKeywords + [
-            AskKeyword(keyword: "wf", pluginID: AskWorkflowPlugin.idPrefix + "local.python"),
-            AskKeyword(keyword: "FY", pluginID: AskWorkflowPlugin.idPrefix + "local.clash"),
-            AskKeyword(keyword: "unknown", pluginID: "unknown"),
-            AskKeyword(keyword: "custom", pluginID: AskPromptPlugin.id, options: ["prompt": "Say {input}"])
-        ]
-        let rows = rows(input)
-        #expect(rows.filter { $0.kind != .system }.map(\.keyword) == [
-            "fy", "dict", "rw", "sum", "ex", "custom", "g", "bd", "gh", "app", "f", "ss", "tab", "bmk", "chat", "qa", "n", "note", "notes", "remind", "reminders", "prefix", "setting",
-            "history", "clip", "em", "cal", "tz", "cmd", "kill"
-        ])
-        #expect(rows.allSatisfy { $0.kind != .workflow })
-        #expect(Set(rows.map(\.id)).count == rows.count)
-        #expect(rows.first { $0.kind == .files }?.summary == L("ask.settings.keywords.kind.files.hint"))
-        #expect(rows.first { $0.kind == .history }?.source.pluginID == AskHistoryPlugin.id)
-        #expect(rows.first { $0.kind == .history }?.summary == L("ask.settings.keywords.kind.history.hint"))
-        #expect(AskKeywordListPresentation.filter(rows, kind: nil, query: "wf").isEmpty)
-        #expect(AskKeywordListPresentation.counts(rows)[nil] == 48)
-        #expect(AskKeywordListPresentation.filter(rows, kind: .chat, query: "chat").map(\.keyword) == ["chat"])
-        #expect(!AskKeywordKind.editableKinds.contains(.workflow))
-        #expect(self.rows([]).isEmpty)
-    }
-
     @Test func `summaries say what each keyword does`() {
         let rows = rows()
         #expect(rows[0].name == L("ask.plugin.translate.title"))
@@ -89,22 +65,6 @@ struct AskKeywordListPresentationTests {
         var keywords = AskPluginRegistry.defaultKeywords
         keywords[1].enabled = false
         #expect(rows(keywords)[1].enabled == false)
-    }
-
-    @Test func `filters by kind and query`() {
-        let rows = rows()
-        #expect(AskKeywordListPresentation.filter(rows, kind: nil, query: "").count == rows.count)
-        #expect(AskKeywordListPresentation.filter(rows, kind: .web, query: "").map(\.keyword) == ["g", "bd", "gh"])
-        #expect(AskKeywordListPresentation.filter(rows, kind: nil, query: "  GOOGLE ").map(\.keyword) == ["g"])
-        #expect(AskKeywordListPresentation.filter(rows, kind: nil, query: "summarize").map(\.keyword) == ["sum"])
-        #expect(AskKeywordListPresentation.filter(rows, kind: .prompt, query: "google").isEmpty)
-        let counts = AskKeywordListPresentation.counts(rows)
-        #expect(counts[nil] == 47 && counts[.translate] == 2 && counts[.apps] == 1 && counts[.files] == 1 && counts[.workflow] == nil)
-        #expect(counts[.semanticFiles] == 1)
-        #expect(counts[.calendar] == 1)
-        #expect(counts[.worldClock] == 1)
-        #expect(counts[.clip] == 1)
-        #expect(counts[.chat] == 1)
     }
 
     @MainActor

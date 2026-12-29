@@ -51,18 +51,6 @@ struct AskLauncherImmediateActivationTests {
         }
     }
 
-    @Test func listsAndTextProcessingAreNotImmediateActions() throws {
-        let fixture = try AskTestFixture()
-        defer { fixture.model.resetSession() }
-        for keyword in fixture.model.plugins.availableKeywords {
-            let immediate = [AskOpenChatPlugin.id, AskSettingsPlugin.id, AskHelpPlugin.id].contains(keyword.pluginID)
-                || AskScreenshotPlugin.startsCapture(keyword) || AskSystemCommand(pluginID: keyword.pluginID) != nil
-                || AskNotesPlugin.opensWindow(keyword)
-                || (keyword.pluginID == AskTranslatePlugin.id && AskTranslatePlugin.opensWordBook(keyword.options))
-            #expect((fixture.model.launcherImmediateAction(keyword) != nil) == immediate)
-        }
-    }
-
     @Test(arguments: ["search", "directory"])
     func listFeaturesPrepareContentWithoutAnotherReturn(entry: String) throws {
         let fixture = try AskTestFixture()

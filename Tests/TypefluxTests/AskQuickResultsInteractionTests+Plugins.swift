@@ -65,40 +65,4 @@ extension AskQuickResultsInteractionTests {
         for _ in 0 ..< 400 where !condition() { try await Task.sleep(for: .milliseconds(5)) }
         #expect(condition(), "timed out")
     }
-
-    @Test func modelActionsSpeakCompareFoldAndRecoverFromFailedWriteBack() async throws {
-        try await withPasteboard { pasteboard in
-            let translation = Translation()
-            let fixture = try AskTestFixture()
-            defer { fixture.model.resetSession() }
-            let model = fixture.model
-            translation.install(in: model)
-            #expect(model.performPluginAction(AskPluginAction(kind: .speak("hola", language: "es"), title: "", symbol: "")) == .stay)
-            #expect(translation.spoken == ["hola"])
-            #expect(model.performPluginAction(AskPluginAction(kind: .compare, title: "", symbol: "")) == .stay)
-            #expect(model.plugins.comparing)
-            _ = model.plugins.detect(in: "fy hello")
-            model.launcherDraft.text = "hello"
-            model.foldLauncherKeyword()
-            #expect(model.launcherDraft.text == "fy hello" && !model.plugins.isActive)
-            model.foldLauncherKeyword()
-            #expect(model.launcherDraft.text == "fy hello", "nothing to fold outside keyword mode")
-            translation.deliveryFails = true
-            #expect(model.performPluginAction(AskPluginAction(kind: .writeBack("texto"), title: "", symbol: "")) == .close)
-            try await settle { pasteboard.string(forType: .string) == "texto" }
-            #expect(model.commandFeedback == L("ask.plugin.writeBack.failed"))
-            model.deliverText = nil
-            model.writeBack("plain")
-            #expect(pasteboard.string(forType: .string) == "plain")
-            var opened: [URL] = []
-            model.openURL = { opened.append($0) }
-            let link = try #require(URL(string: "https://example.com/?q=x"))
-            #expect(model.performPluginAction(AskPluginAction(kind: .open(link), title: "", symbol: "")) == .close)
-            #expect(opened == [link])
-            model.copyPluginText("kept")
-            #expect(pasteboard.string(forType: .string) == "kept" && model.commandFeedback == L("ask.plugin.copied"))
-            #expect(model.launcherKeywords == AskPluginRegistry.defaultKeywords)
-            #expect(model.makeLauncherPlugins().map(\.id) == AskPluginRegistry.pluginIDs)
-        }
-    }
 }

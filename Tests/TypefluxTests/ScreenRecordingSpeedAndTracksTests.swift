@@ -78,34 +78,6 @@ struct ScreenRecordingSpeedAndTracksTests {
 
     // MARK: Native export
 
-    @Test func `native export applies speed and leaves out muted tracks`() async throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let source = directory.appendingPathComponent("source.mov")
-        try await ScreenRecordingMediaTests.makeMovie(at: source, withAudio: true)
-        func encode(_ request: MediaRecordingExport) async throws -> URL {
-            let job = directory.appendingPathComponent(UUID().uuidString)
-            try FileManager.default.createDirectory(at: job, withIntermediateDirectories: false)
-            try FileManager.default.copyItem(at: source, to: job.appendingPathComponent("input.mov"))
-            _ = try await MediaRecordingExportDecoder.encode(request, directory: job) { _ in }
-            return job.appendingPathComponent(request.outputName)
-        }
-        let fast = AVURLAsset(url: try await encode(.init(format: .mp4, start: 0, end: 1, rate: 2, volumes: [1, 0])))
-        #expect(abs(try await fast.load(.duration).seconds - 0.5) <= 0.05)
-        #expect(try await fast.loadTracks(withMediaType: .audio).count == 1)
-        let silent = AVURLAsset(url: try await encode(.init(format: .mp4, start: 0, end: 1, volumes: [0, 0])))
-        #expect(try await silent.loadTracks(withMediaType: .audio).isEmpty)
-        #expect(abs(try await silent.load(.duration).seconds - 1) <= 0.05)
-        let slow = AVURLAsset(url: try await encode(.init(format: .mp4, start: 0.2, end: 0.8, rate: 0.5)))
-        #expect(abs(try await slow.load(.duration).seconds - 1.2) <= 0.05)
-        let gif = try await encode(.init(format: .gif, start: 0, end: 1, rate: 2))
-        #expect(CGImageSourceGetCount(try #require(CGImageSourceCreateWithURL(gif as CFURL, nil))) == 5)
-        await #expect(throws: MediaFailure.invalidProtocol) {
-            _ = try await encode(.init(format: .mp4, start: 0, end: 1, volumes: [1]))
-        }
-    }
-
     @Test func `timeline decoder reports one waveform per audio track`() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

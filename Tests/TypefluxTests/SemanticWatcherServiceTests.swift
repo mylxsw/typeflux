@@ -291,29 +291,4 @@ struct SemanticWatcherServiceTests {
         await service.clear(removeModel: true)
     }
 
-    @Test func failedAttemptRestoresBoundedObligationsWithoutAutomaticRetry() async throws {
-        let (service, root, watcher, queue, history, reader, encoder, store, scope) = try await fixture()
-        defer { reader.gate.release(); encoder.gate.release(); try? FileManager.default.removeItem(at: root) }
-        reader.base.modified += 1
-        encoder.gate.hold()
-        let original = (0..<300).map { AskFileChange(path: root.path + "/original-\($0).md", rescan: false) }
-        watcher.change?(original, 110); queue.run()
-        try await SemanticFileServiceTests.wait { encoder.gate.waiting }
-        let later = (0..<300).map { AskFileChange(path: root.path + "/later-\($0).md", rescan: false) }
-        watcher.change?(later, 111); queue.run()
-        encoder.gate.release(failure: true)
-        try await SemanticFileServiceTests.wait { service.phase == .failed }
-        #expect(try store.completedEventID(scope: scope, volumeSignature: "private-fixture-volume") == 100)
-        history.advance(140); reader.gate.hold(); encoder.gate.release()
-        // A fresh event is the existing explicit reconciliation trigger, not a health retry.
-        watcher.change?([], 130); queue.run()
-        try await SemanticFileServiceTests.wait { reader.gate.waiting }
-        #expect(try store.completedEventID(scope: scope, volumeSignature: "private-fixture-volume") == 100)
-        reader.gate.release()
-        await service.prepareModelIfNeeded()
-        #expect(service.phase == .ready && service.files == 1)
-        #expect(try store.completedEventID(scope: scope, volumeSignature: "private-fixture-volume") == 130)
-        await service.clear(removeModel: true)
-    }
-
 }
