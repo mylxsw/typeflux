@@ -18,7 +18,7 @@ struct SystemMonitorWindowView: View {
     var body: some View {
         content
             // Empty space moves the window; a double-click opens the mini bar up.
-            .background(AskWindowDragArea(handlers: AskWindowDragHandlers(reset: {
+            .background(AskWindowDragArea(handlers: AskWindowDragHandlers(doubleClick: { _ in
                 if settings.mode == .mini { controller.setMode(.full) }
             })))
             .background(SystemMonitorWindowBackground(corner: settings.mode == .mini ? 16 : 14))

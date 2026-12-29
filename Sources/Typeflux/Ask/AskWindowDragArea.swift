@@ -1,13 +1,11 @@
 import AppKit
 import SwiftUI
 
-/// What the launcher's drag areas ask of the window controller: where the panel
-/// may go while dragged, what to do once it is let go, and a double-click to
-/// put it back in the middle.
+/// How a window's drag area handles movement, drag completion, and double-clicks.
 struct AskWindowDragHandlers {
     var move: (NSPoint) -> NSPoint = { $0 }
     var end: () -> Void = {}
-    var reset: () -> Void = {}
+    var doubleClick: (NSWindow) -> Void = { _ in }
 }
 
 private struct AskWindowDragKey: EnvironmentKey {
@@ -55,12 +53,12 @@ final class AskWindowDragView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
+        guard let window else { return }
         if event.clickCount == 2 {
             start = nil
-            handlers.reset()
+            handlers.doubleClick(window)
             return
         }
-        guard let window else { return }
         start = (mouseLocation(), window.frame.origin)
         moved = false
     }

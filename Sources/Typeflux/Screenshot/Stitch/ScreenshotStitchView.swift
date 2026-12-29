@@ -179,7 +179,9 @@ struct ScreenshotStitchView: View {
         .padding(.leading, ScreenshotStitchMetrics.titleInset)
         .padding(.trailing, 14)
         .frame(height: ScreenshotStitchMetrics.headerHeight)
-        .background(AskWindowDragArea(handlers: AskWindowDragHandlers()))
+        .background(AskWindowDragArea(handlers: AskWindowDragHandlers(doubleClick: { window in
+            window.performZoom(nil)
+        })))
         .overlay {
             if !picker.isActive, !metrics.isNarrow { annotationTools }
         }

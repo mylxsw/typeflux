@@ -476,7 +476,7 @@ final class AskConversationWindowController: NSObject, NSWindowDelegate {
         let drag = AskWindowDragHandlers(
             move: { [weak self] origin in self?.dragLauncher(to: origin) ?? origin },
             end: { [weak self] in self?.finishLauncherDrag() },
-            reset: { [weak self] in self?.recenterLauncher() }
+            doubleClick: { [weak self] _ in self?.recenterLauncher() }
         )
         let hosting = FirstMouseHostingView(rootView: AskLauncherView(model: model,
             onDismiss: { [weak self] in self?.dismissLauncher() },
