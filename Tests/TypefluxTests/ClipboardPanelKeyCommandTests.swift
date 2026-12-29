@@ -75,8 +75,6 @@ final class ClipboardPanelKeyCommandTests: XCTestCase {
         XCTAssertEqual(command(16, .command, "Y"), .action(.quickLook))
         XCTAssertEqual(command(8, .command, "c"), .action(.copy))
         XCTAssertNil(command(8, .command, "c", selection: true))
-        XCTAssertEqual(command(18, .command, "1"), .quickPaste(1))
-        XCTAssertEqual(command(25, .command, "9"), .quickPaste(9))
         XCTAssertNil(command(29, .command, "0"))
         XCTAssertNil(command(35, [], "p"))
         XCTAssertEqual(command(35, [.command, .shift], "p"), .togglePause)
@@ -90,15 +88,22 @@ final class ClipboardPanelKeyCommandTests: XCTestCase {
         XCTAssertNil(command(51))
     }
 
-    func testNumberShortcutsMatchTheLauncherAndAllowSearching() {
-        for (index, code) in [UInt16(18), 19, 20, 21, 23, 22, 26, 28, 25].enumerated() {
-            XCTAssertEqual(command(code, .command, String(index + 1), queryIsEmpty: false, selection: true), .quickPaste(index + 1))
-            XCTAssertEqual(command(code, .command, nil), .quickPaste(index + 1))
-            XCTAssertNil(command(code, [], String(index + 1)))
-            XCTAssertNil(command(code, [.command, .shift], String(index + 1)))
-            XCTAssertNil(command(code, [.command, .option], String(index + 1)))
-            XCTAssertNil(command(code, [.command, .control], String(index + 1)))
+    func testNumberShortcutsSelectCategoriesThenPasteAndAllowSearching() {
+        let keyCodes: [UInt16] = [18, 19, 20, 21, 23, 22, 26, 28, 25]
+        let commands: [ClipboardPanelKeyCommand] = [
+            .selectCategory(.all), .selectCategory(.snippet), .selectCategory(.voice), .selectCategory(.screenshot),
+            .quickPaste(5), .quickPaste(6), .quickPaste(7), .quickPaste(8), .quickPaste(9)
+        ]
+        for (index, code) in keyCodes.enumerated() {
+            let digit = String(index + 1)
+            XCTAssertEqual(command(code, .command, digit, queryIsEmpty: false, selection: true), commands[index])
+            XCTAssertEqual(command(code, .command, nil), commands[index])
+            XCTAssertNil(command(code, [], digit))
+            XCTAssertNil(command(code, [.command, .shift], digit))
+            XCTAssertNil(command(code, [.command, .option], digit))
+            XCTAssertNil(command(code, [.command, .control], digit))
         }
+        XCTAssertEqual(command(86, [.command, .numericPad], nil), .selectCategory(.screenshot))
         XCTAssertEqual(command(92, [.command, .numericPad], "9"), .quickPaste(9))
         XCTAssertNil(command(18, .command, "!"))
     }

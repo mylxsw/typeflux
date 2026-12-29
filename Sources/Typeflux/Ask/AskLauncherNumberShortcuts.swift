@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// The same 1...9 numbering is used by launcher and clipboard lists.
+/// Single-digit Command shortcuts shared by the launcher and clipboard panel.
 enum AskLauncherNumberShortcuts {
     static func number(at index: Int) -> Int? {
         (0..<9).contains(index) ? index + 1 : nil
@@ -36,9 +36,10 @@ struct AskLauncherShortcutBadge: ViewModifier {
     var key: String?
     var leadingInset: CGFloat = 29
     var topInset: CGFloat = 1
+    var alignment: Alignment = .topLeading
 
     func body(content: Content) -> some View {
-        content.overlay(alignment: .topLeading) {
+        content.overlay(alignment: alignment) {
             if visible, let key {
                 Text(key)
                     .font(.system(size: 10, weight: .bold, design: .rounded))

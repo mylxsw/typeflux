@@ -1,4 +1,3 @@
-import AppKit
 import XCTest
 @testable import Typeflux
 
@@ -19,25 +18,19 @@ final class ClipboardPanelNumberShortcutTests: XCTestCase {
         }
         model.query = "match"
 
-        func command(for number: String, flags: NSEvent.ModifierFlags = .command) -> ClipboardPanelKeyCommand? {
-            ClipboardPanelKeyCommand.command(keyCode: 19, modifiers: flags, characters: number,
-                                             queryIsEmpty: model.query.isEmpty, hasTextSelection: false)
-        }
-        // The clipboard tab leaves voice results to the transcription tab.
-        XCTAssertEqual(command(for: "1"), .quickPaste(1))
-        XCTAssertEqual(command(for: "2"), .quickPaste(2))
-        XCTAssertEqual(command(for: "9"), .quickPaste(9))
-        XCTAssertNil(command(for: "1", flags: []))
-        XCTAssertNil(command(for: "1", flags: [.command, .shift]))
-        model.quickPaste(number: 1)
-        model.quickPaste(number: 2)
+        XCTAssertEqual(model.shortcutNumber(at: 0), 5)
+        XCTAssertNil(model.shortcutNumber(at: 1))
+        model.quickPaste(number: 5)
+        model.quickPaste(number: 6)
         model.quickPaste(number: 9)
         XCTAssertEqual(pasted, ["text match"])
+
         model.category = .voice
-        model.quickPaste(number: 1)
+        model.quickPaste(number: 5)
         XCTAssertEqual(pasted, ["text match", "voice match"])
         model.category = .snippet
-        model.quickPaste(number: 1)
+        XCTAssertNil(model.shortcutNumber(at: 0))
+        model.quickPaste(number: 5)
         XCTAssertEqual(pasted, ["text match", "voice match"])
     }
 
@@ -50,14 +43,22 @@ final class ClipboardPanelNumberShortcutTests: XCTestCase {
         XCTAssertEqual(model.firstVisibleIndex, 0)
         let first = 10
         model.updateFirstVisibleIndex(first)
-        XCTAssertEqual(model.shortcutNumber(at: first), 1)
         XCTAssertNil(model.shortcutNumber(at: first - 1))
+        XCTAssertEqual((0..<5).map { model.shortcutNumber(at: first + $0) }, [5, 6, 7, 8, 9])
+        XCTAssertNil(model.shortcutNumber(at: first + 5))
 
-        model.quickPaste(number: 1)
-        XCTAssertEqual(pasted, ["Row \(first + 1)"])
+        for number in [Int.min, 0, 1, 2, 3, 4, 10, Int.max] {
+            model.quickPaste(number: number)
+        }
+        XCTAssertTrue(pasted.isEmpty)
+        for number in 5...9 {
+            model.quickPaste(number: number)
+        }
+        XCTAssertEqual(pasted, (1...5).map { "Row \(first + $0)" })
 
         // A new search starts numbering from the top again.
         model.query = "Row"
         XCTAssertEqual(model.firstVisibleIndex, 0)
+        XCTAssertEqual(model.shortcutNumber(at: 0), 5)
     }
 }

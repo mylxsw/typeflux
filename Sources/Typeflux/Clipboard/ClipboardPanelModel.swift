@@ -59,7 +59,7 @@ final class ClipboardPanelModel: ObservableObject {
     /// The entry the preview pane shows. Trails the selection by `previewDelay`, so holding an
     /// arrow key moves the highlight without decoding a large preview for every row passed.
     @Published private(set) var previewEntry: ClipboardEntry?
-    /// Index of the first row fully inside the list's viewport; `⌘1` pastes it.
+    /// Index of the first row fully inside the list's viewport; `⌘5` pastes it.
     @Published private(set) var firstVisibleIndex = 0
     /// Bumped when the list should scroll back to its first row, e.g. after a new search.
     @Published private(set) var scrollToTopRequest = 0
@@ -260,15 +260,18 @@ final class ClipboardPanelModel: ObservableObject {
 
     // MARK: - Number shortcuts
 
-    /// The `⌘` number shown on the row at `index`: rows count from the first one fully on screen.
+    /// Row shortcuts follow the category shortcuts and start at the first fully visible row.
     func shortcutNumber(at index: Int) -> Int? {
-        AskLauncherNumberShortcuts.number(at: index - firstVisibleIndex)
+        guard visibleEntries.indices.contains(index), index >= firstVisibleIndex else { return nil }
+        return AskLauncherNumberShortcuts.number(at: ClipboardCategory.allCases.count + (index - firstVisibleIndex))
     }
 
-    /// `⌘1`…`⌘9` paste the n-th row on screen.
+    /// `⌘5`…`⌘9` paste the first through fifth rows starting at the viewport's first visible row.
     func quickPaste(number: Int) {
-        let index = firstVisibleIndex + number - 1
-        guard (1 ... 9).contains(number), visibleEntries.indices.contains(index) else { return }
+        let categoryCount = ClipboardCategory.allCases.count
+        guard (1 ... 9).contains(number), number > categoryCount else { return }
+        let index = firstVisibleIndex + (number - categoryCount - 1)
+        guard visibleEntries.indices.contains(index) else { return }
         perform(.paste, at: index)
     }
 

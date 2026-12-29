@@ -45,7 +45,8 @@ final class ClipboardShelfLogicTests: XCTestCase {
         XCTAssertEqual(shelfCommand(48), .nextCategory)
         XCTAssertEqual(shelfCommand(35, .command, "p"), .action(.togglePin))
         XCTAssertEqual(shelfCommand(51, .command), .action(.delete))
-        XCTAssertEqual(shelfCommand(18, .command, "1"), .quickPaste(1))
+        XCTAssertEqual(shelfCommand(18, .command, "1"), .selectCategory(.all))
+        XCTAssertEqual(shelfCommand(23, .command, "5"), .quickPaste(5))
         XCTAssertEqual(shelfCommand(42, .command, "\\"), .togglePreview)
     }
 
