@@ -19,13 +19,15 @@ class DevelopmentMakefileTests(unittest.TestCase):
             shutil.copyfile(ROOT / "Makefile", workspace / "Makefile")
             script = workspace / "scripts/test_groups.py"
             script.parent.mkdir()
+            shutil.copy2(ROOT / "scripts/swift_workspace.sh", script.parent)
             script.write_text(
                 'import json, os, sys\n'
                 'print(json.dumps({"args": sys.argv[1:], "filter": os.getenv("FILTER"), '
                 '"suite": os.getenv("SUITE"), "reason": os.getenv("REASON")}))\n'
             )
             for target, flags in (("test", []), ("test-plan", ["--plan"]), ("test-full", ["--full"])):
-                environment = dict(os.environ, FILTER="Suite/test[ab]; `touch injected`", SUITE="A B", REASON="requested")
+                environment = dict(os.environ, FILTER="Suite/test[ab]; `touch injected`", SUITE="A B",
+                                   REASON="requested", TYPEFLUX_BUILDBERTH="0", SWIFT_JOBS="")
                 output = subprocess.check_output(["make", "--no-print-directory", target],
                                                  cwd=workspace, env=environment, text=True)
                 self.assertEqual(json.loads(output.splitlines()[-1]), {
@@ -40,13 +42,14 @@ class DevelopmentMakefileTests(unittest.TestCase):
             shutil.copyfile(ROOT / "Makefile", workspace / "Makefile")
             script = workspace / "scripts/test_groups.py"
             script.parent.mkdir()
+            shutil.copy2(ROOT / "scripts/swift_workspace.sh", script.parent)
             script.write_text(
                 'import json, os, sys\n'
                 'print(json.dumps({"args": sys.argv[1:], "suite": os.getenv("SUITE")}))\n'
             )
             output = subprocess.check_output(
                 ["make", "--no-print-directory", "test-screen-capture"],
-                cwd=workspace, text=True,
+                cwd=workspace, env=dict(os.environ, TYPEFLUX_BUILDBERTH="0", SWIFT_JOBS=""), text=True,
             )
             self.assertEqual(json.loads(output.splitlines()[-1]), {
                 "args": ["--from-env"],
