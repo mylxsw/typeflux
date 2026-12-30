@@ -66,7 +66,7 @@ extension AskConversationModel {
     /// What a keyword's chip says: "Translate", "Translate → Japanese", "Polish", "Google".
     static func chipTitle(plugin: any AskLauncherPlugin, keyword: AskKeyword, language: AppLanguage) -> String {
         let detail = plugin.chipDetail(for: keyword, language: language)?.trimmingCharacters(in: .whitespaces)
-        guard let detail, !detail.isEmpty else { return plugin.title }
+        guard let detail, !detail.isEmpty else { return plugin.title(for: keyword) }
         if plugin.id == AskTranslatePlugin.id, !AskTranslatePlugin.opensWordBook(keyword.options) {
             return plugin.title + " → " + detail
         }

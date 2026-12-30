@@ -16,6 +16,8 @@ final class AppCoordinator {
     private var authLogoutObserver: NSObjectProtocol?
     private var authSubscriptionObserver: NSObjectProtocol?
     private var permissionAnalyticsTimer: Timer?
+    /// The Finder selection that the stitch keyword opens with.
+    private let finderSelection = AskFinderSelectionReader()
     private lazy var helpWindowController = HelpWindowController.app(
         settings: di.settingsStore, ask: di.askConversationWindowController,
         openSettings: { destination in
@@ -193,10 +195,19 @@ final class AppCoordinator {
                 else { screenshotCoordinator?.start(mode: mode, followUp: followUp) }
             }
             model.onOpenImages = { [weak self] stitch in
-                let latest = AskImageEditPlugin().latestClipboardImage()
-                let request = stitch ? FeatureScreenshotOpenRequest(urls: [], intent: .stitch)
-                    : FeatureScreenshotOpenRequest(urls: latest.map { [$0] } ?? [], intent: .edit, fromClipboard: true)
-                self?.openImages(request)
+                guard let self else { return }
+                guard stitch else {
+                    let urls = AskImageEditPlugin().latestClipboardImage().map { [$0] } ?? []
+                    openImages(FeatureScreenshotOpenRequest(urls: urls, intent: .edit, fromClipboard: true))
+                    return
+                }
+                // Stitching opens with the images selected in Finder, or with the panel's own picker
+                // when nothing is selected or Finder cannot be asked.
+                let finderSelection = finderSelection
+                Task { [weak self] in
+                    guard let request = await finderSelection.stitchRequest() else { return }
+                    self?.openImages(request)
+                }
             }
             model.screenshotTextRecognizer = TiledImageTextRecognizer(base: di.imageTextRecognizer)
             model.onTranslateScreenshot = { [weak self] image in self?.di.translationPanel.openScreenshot(image) }

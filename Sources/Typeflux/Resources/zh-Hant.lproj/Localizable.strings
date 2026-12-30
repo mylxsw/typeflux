@@ -8021,7 +8021,7 @@
 "imageEdit.edit.open" = "編輯";
 "imageEdit.noImage" = "剪貼簿裡還沒有圖片";
 "imageEdit.placeholder" = "按 Return 打開";
-"imageEdit.stitch" = "拼圖";
+"imageEdit.stitch" = "拼接圖片";
 "imageEdit.stitch.open" = "打開拼接";
 "screenshot.crop.apply" = "裁剪";
 "screenshot.crop.hint" = "拖動邊框或四角";

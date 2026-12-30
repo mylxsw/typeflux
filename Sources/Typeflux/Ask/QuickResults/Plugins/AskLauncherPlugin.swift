@@ -23,6 +23,8 @@ protocol AskLauncherPlugin: Sendable {
     var entersOnReturn: Bool { get }
     /// What the editor says while the keyword is active.
     func placeholder(selectionLines: Int?) -> String
+    /// The name a keyword is listed under, for keywords that do something other than the plugin's main action.
+    func title(for keyword: AskKeyword) -> String
     /// Compact title in the input prefix; full capability names remain in settings and results.
     func inputChipTitle(for keyword: AskKeyword) -> String
     /// A keyword's preset for its chip, e.g. "Japanese" for `fyja`; nil for none.
@@ -37,6 +39,7 @@ protocol AskLauncherPlugin: Sendable {
 }
 
 extension AskLauncherPlugin {
+    func title(for _: AskKeyword) -> String { title }
     func inputChipTitle(for _: AskKeyword) -> String { title }
     var keywordColor: Color { AskTheme.accent }
     var optionName: String? { nil }

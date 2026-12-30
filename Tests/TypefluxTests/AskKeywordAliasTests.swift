@@ -65,6 +65,23 @@ struct AskKeywordAliasTests {
         #expect(AskPluginRegistry.keywords(saved: removed, known: AskPluginRegistry.coveredGroups) == removed)
     }
 
+    @Test func `migration gives saved stitch keywords the later words`() {
+        let edit = AskKeyword(keyword: "bj", pluginID: AskImageEditPlugin.id)
+        let stitch = AskKeyword(keyword: "pj", pluginID: AskImageEditPlugin.id,
+                                options: [AskImageEditPlugin.actionOption: AskImageEditPlugin.stitchAction],
+                                aliases: ["拼图"])
+        let oldGroups = AskPluginRegistry.coveredGroups.filter { $0 != AskPluginRegistry.stitchKeywords }
+        let migrated = AskPluginRegistry.keywords(saved: [edit, stitch], known: oldGroups)
+        #expect(migrated.map(\.allKeywords) == [["bj"], ["pj", "拼图", "pt", "拼接"]])
+        #expect(AskPluginRegistry.keywords(saved: migrated, known: AskPluginRegistry.coveredGroups) == migrated)
+        let reserved = AskPluginRegistry.keywords(saved: [edit, stitch], known: oldGroups, reserved: ["PT"])
+        #expect(reserved.map(\.allKeywords) == [["bj"], ["pj", "拼图", "拼接"]])
+        let owner = AskKeyword(keyword: "pt", pluginID: "web")
+        let conflict = AskPluginRegistry.keywords(saved: [edit, stitch, owner], known: oldGroups)
+        #expect(conflict[1].allKeywords == ["pj", "拼图", "拼接"] && conflict.contains(owner))
+        #expect(AskPluginRegistry.keywords(saved: [edit], known: oldGroups).map(\.allKeywords) == [["bj"]])
+    }
+
     @Test func `migration keeps disabled commands off and adds their english alias`() {
         let oldGroups = AskPluginRegistry.coveredGroups.filter { $0 != AskPluginRegistry.aliasKeywords }
         let custom = AskKeyword(keyword: "lock", pluginID: AskSystemCommand.lockScreen.id, enabled: false)

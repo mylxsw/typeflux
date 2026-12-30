@@ -100,7 +100,8 @@ final class AskResultDocument: ObservableObject, Identifiable {
     convenience init(handoff: AskPluginHandoff, model: String?, sourceApp: String?, sourceBundleID: String?,
                      noteID: UUID? = nil, services: Services) {
         let plugin = handoff.plugin, plan = handoff.plan, request = handoff.request
-        self.init(title: plan.values[AskPromptPlugin.titleOption] ?? plugin.title, keyword: request.keyword.keyword,
+        self.init(title: plan.values[AskPromptPlugin.titleOption] ?? plugin.title(for: request.keyword),
+                  keyword: request.keyword.keyword,
                   model: model, input: request.text, body: handoff.output?.body ?? "",
                   state: handoff.running ? .streaming : .done, sourceApp: sourceApp, sourceBundleID: sourceBundleID,
                   noteID: handoff.running ? nil : noteID,

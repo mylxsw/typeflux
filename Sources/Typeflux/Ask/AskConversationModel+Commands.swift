@@ -81,7 +81,7 @@ extension AskConversationModel {
             let language = AppLocalization.shared.language
             context.keywords = launcherKeywords.filter(\.enabled).compactMap { keyword in
                 plugins.plugin(for: keyword).map { plugin in
-                    .init(keyword: keyword.keyword, id: keyword.id, title: plugin.title,
+                    .init(keyword: keyword.keyword, id: keyword.id, title: plugin.title(for: keyword),
                           detail: plugin.chipDetail(for: keyword, language: language), symbol: plugin.symbol)
                 }
             }
