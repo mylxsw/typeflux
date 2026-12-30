@@ -113,16 +113,17 @@ dev-macmini: ## Run against the Mac mini API (PLATFORM=macos|ios, optional DEVIC
 
 .PHONY: build
 build: ## Build the Swift package
-	swift build
+	./scripts/swift_workspace.sh build
 
 # Export scope values as data rather than interpolating regexes into shell code.
 export FILTER SUITE REASON PROFILE
+export TYPEFLUX_BUILDBERTH SWIFT_BUILD_PRODUCT SWIFT_JOBS
 .PHONY: test test-plan test-full coverage-full
 test: ## Run a focused scope: FILTER=regex or SUITE="SuiteA SuiteB"
-	python3 ./scripts/test_groups.py --from-env
+	./scripts/swift_workspace.sh test --from-env
 
 test-plan: ## Discover and preview the focused scope without executing tests
-	python3 ./scripts/test_groups.py --from-env --plan
+	./scripts/swift_workspace.sh test --from-env --plan
 
 test-full: ## Explicit full validation; requires REASON="why full testing is needed"
 	python3 ./scripts/test_groups.py --from-env --full

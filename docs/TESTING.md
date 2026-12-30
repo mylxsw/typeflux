@@ -40,6 +40,28 @@ Unfiltered `swift test`, `swift test --enable-code-coverage`, and full iOS/UI
 commands must follow the same announced opt-in policy. The reason flag makes
 intent explicit; it cannot verify whether an agent actually announced the run.
 
+## Local BuildBerth cache
+
+With BuildBerth (`aaece2a` or compatible) on `PATH`, opt in from a clean Typeflux
+worktree. `make build`, `make test` and `make test-plan` share a SwiftPM slot with
+other opted-in Typeflux worktrees using compatible Swift and SDK settings.
+
+```bash
+TYPEFLUX_BUILDBERTH=1 make build SWIFT_BUILD_PRODUCT=TypefluxChatWindowHelper SWIFT_JOBS=2
+TYPEFLUX_BUILDBERTH=1 make test SUITE=AskCalculatorNumberTests SWIFT_JOBS=2
+```
+
+BuildBerth runs the committed snapshot and keeps `.build` inside its exclusive
+slot. A cache hit can reuse compilation and test discovery. Each `make test`
+still executes the selected tests. Use `buildberth status` to inspect slots.
+
+Use the default command or `TYPEFLUX_BUILDBERTH=0` when you need products in the
+worktree's `.build` or rely on ignored local inputs. The current checkout is also
+used when `CI` is set to a nonempty value, BuildBerth is missing, or Git status
+fails or reports uncommitted changes. BuildBerth and compiler failures propagate
+with their original diagnostics. Dev app bundling, release, coverage and iOS
+commands continue to use their existing local paths.
+
 ## Broader scopes and discovery
 
 | Command | Selection |
