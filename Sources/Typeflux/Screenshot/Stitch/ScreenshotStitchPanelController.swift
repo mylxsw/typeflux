@@ -72,8 +72,9 @@ final class ScreenshotStitchPanelController: NSObject, ScreenshotStitchPresentin
     func open(adding images: [ScreenshotLoadedImage], on screen: CGRect,
               onEvent: @escaping (ScreenshotStitchEvent) -> Void) -> Int {
         self.onEvent = onEvent
-        let model = model ?? ScreenshotStitchModel(store: settingsStore, toolStyles: toolStyles,
-                                                          textMeasurer: textMeasurer, sensitiveScanner: sensitiveScanner)
+        let model = model ?? ScreenshotStitchModel(
+            store: settingsStore, toolStyles: toolStyles, textMeasurer: textMeasurer, sensitiveScanner: sensitiveScanner
+        )
         self.model = model
         if panel == nil { panel = makePanel(model: model, on: screen) }
         if images.isEmpty, model.isEmpty, model.pendingCount == 0, !picker.isActive { picker.begin(items: []) }
@@ -84,14 +85,17 @@ final class ScreenshotStitchPanelController: NSObject, ScreenshotStitchPresentin
 
     func show() {
         guard let panel else { return }
+        DockVisibilityController.shared.windowDidShow(panel)
         if panel.isMiniaturized { panel.deminiaturize(nil) }
         picker.reload()
         panel.makeKeyAndOrderFront(nil)
-        panel.orderFrontRegardless()
+        NSApp.activate(ignoringOtherApps: true)
     }
 
     func hide() {
-        panel?.orderOut(nil)
+        guard let panel else { return }
+        panel.orderOut(nil)
+        DockVisibilityController.shared.windowDidHide(panel)
     }
 
     func close() {
@@ -103,7 +107,7 @@ final class ScreenshotStitchPanelController: NSObject, ScreenshotStitchPresentin
         picker.end()
         quickLook = nil
         panel?.delegate = nil
-        panel?.orderOut(nil)
+        hide()
         panel?.contentView = nil
         panel = nil
         model = nil
@@ -285,13 +289,12 @@ final class ScreenshotStitchHostingView: NSHostingView<AnyView> {
     override func acceptsFirstMouse(for _: NSEvent?) -> Bool { true }
 }
 
-/// A titled panel that takes keys without activating the app, above ordinary windows.
-final class ScreenshotStitchPanel: NSPanel {
+/// A standard window with custom title bar alignment and editor shortcuts.
+final class ScreenshotStitchPanel: NSWindow {
     var handleKey: ((NSEvent) -> Bool)?
     init(contentRect: CGRect) {
         super.init(contentRect: contentRect,
-                   styleMask: [.titled, .closable, .miniaturizable, .resizable,
-                               .fullSizeContentView, .nonactivatingPanel],
+                   styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                    backing: .buffered, defer: false)
         minSize = ScreenshotStitchView.minimumSize
         titleVisibility = .hidden
@@ -301,16 +304,8 @@ final class ScreenshotStitchPanel: NSPanel {
         isMovableByWindowBackground = false
         isOpaque = false
         backgroundColor = .clear
-        level = .floating
-        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        hidesOnDeactivate = false
-        // Presses reach the control under them without waiting for the panel to become key; `sendEvent` still
-        // takes the key on a press, so the shortcuts keep working.
-        becomesKeyOnlyIfNeeded = true
         isReleasedWhenClosed = false
         identifier = NSUserInterfaceItemIdentifier("screenshot.stitch")
-        // The panel never activates the app, and its icon buttons are named only by their tooltips.
-        allowsToolTipsWhenApplicationIsInactive = true
     }
 
     /// Where the window buttons begin.
@@ -343,13 +338,8 @@ final class ScreenshotStitchPanel: NSPanel {
         centerWindowButtons()
     }
 
-    override var canBecomeKey: Bool { true }
-
-    /// A press on a panel that is not key would only make it key. Take the key first, so the press reaches the
-    /// thumbnail, slider or handle under the pointer.
     override func sendEvent(_ event: NSEvent) {
-        if event.type == .leftMouseDown, !isKeyWindow { makeKey() }
-        if (event.type == .keyDown || event.type == .keyUp), handleKey?(event) == true { return }
+        if event.type == .keyDown || event.type == .keyUp, handleKey?(event) == true { return }
         super.sendEvent(event)
     }
 }
