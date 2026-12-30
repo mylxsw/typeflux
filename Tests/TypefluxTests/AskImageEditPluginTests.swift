@@ -14,10 +14,10 @@ struct AskImageEditPluginTests {
     private let stitch = AskImageEditPlugin.keywords[2]
 
     @Test func `keywords and registration`() {
-        #expect(AskImageEditPlugin.keywords.map(\.keyword) == ["bj", "编辑图片", "pj", "拼图"])
+        #expect(AskImageEditPlugin.keywords.map(\.keyword) == ["bj", "编辑图片", "pj", "拼图", "pt", "拼接"])
         #expect(AskPluginRegistry.pluginIDs.contains(AskImageEditPlugin.id))
         let defaults = AskPluginRegistry.defaultKeywords.filter { $0.pluginID == AskImageEditPlugin.id }
-        #expect(defaults.map(\.allKeywords) == [["bj", "编辑图片"], ["pj", "拼图"]])
+        #expect(defaults.map(\.allKeywords) == [["bj", "编辑图片"], ["pj", "拼图", "pt", "拼接"]])
         let plugin = AskImageEditPlugin(latestClipboardImage: { nil })
         #expect(plugin.runsWithoutInput && !plugin.usesSelectionInput && plugin.entersOnReturn)
         #expect(plugin.title == L("imageEdit.title"))
@@ -26,6 +26,17 @@ struct AskImageEditPluginTests {
         #expect(plugin.placeholder(selectionLines: nil) == L("imageEdit.placeholder"))
         #expect(plugin.chipDetail(for: edit, language: .english) == nil)
         #expect(AskLauncherFeatureIcons.name(for: edit) == "screenshot")
+    }
+
+    @Test func `stitching is listed as its own action`() {
+        #expect(AppLocalization.shared.string("imageEdit.stitch", in: .simplifiedChinese) == "拼接图片")
+        #expect(AppLocalization.shared.string("imageEdit.title", in: .simplifiedChinese) == "编辑图片")
+        let plugin = AskImageEditPlugin(latestClipboardImage: { nil })
+        for keyword in AskImageEditPlugin.keywords {
+            let expected = AskImageEditPlugin.stitches(keyword.options) ? L("imageEdit.stitch") : L("imageEdit.title")
+            #expect(plugin.title(for: keyword) == expected)
+            #expect(AskConversationModel.chipTitle(plugin: plugin, keyword: keyword, language: .english) == expected)
+        }
     }
 
     @Test func `return opens the newest copied image or says there is none`() async {

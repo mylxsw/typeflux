@@ -89,6 +89,14 @@ final class AskPluginSession: ObservableObject {
     }
 
     var plugin: (any AskLauncherPlugin)? { keyword.flatMap(plugin(for:)) }
+
+    /// The active plugin's name for the keyword in use: a keyword can do something other than the
+    /// plugin's main action.
+    var activeTitle: String? {
+        guard let plugin, let keyword else { return nil }
+        return plugin.title(for: keyword)
+    }
+
     func plugin(for keyword: AskKeyword) -> (any AskLauncherPlugin)? { plugins[keyword.pluginID] }
     var isActive: Bool { keyword != nil }
     var output: AskPluginOutput? { if case let .done(_, output) = phase { output } else { nil } }
@@ -354,7 +362,7 @@ final class AskPluginSession: ObservableObject {
         }
         do {
             if !Task.isCancelled, current == generation, request.origin == .argument, request.chain.isEmpty {
-                onRunInput?(request.keyword, request.text, plugin.title)
+                onRunInput?(request.keyword, request.text, plugin.title(for: request.keyword))
             }
             var output = try await plugin.run(request, plan: plan) { [weak self] incoming in
                 guard let self else { return }

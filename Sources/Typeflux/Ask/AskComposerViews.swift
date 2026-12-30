@@ -820,7 +820,8 @@ struct AskComposer: View {
             let asks = AskPluginDisplay.offersAskAI(question: draft.wrappedValue.text,
                                                     selection: draft.wrappedValue.sentSelection,
                                                     usesSelection: plugin.usesSelectionInput, output: plugins.output)
-            return AskPluginDisplay(hint: nil, title: plugin.title, symbol: plugin.symbol, optionName: plugin.optionName,
+            return AskPluginDisplay(hint: nil, title: plugins.activeTitle ?? plugin.title, symbol: plugin.symbol,
+                                    optionName: plugin.optionName,
                                     phase: model.terminalCommandSending && plugin.id == AskTerminalCommandPlugin.id
                                         ? plugins.plan.map { .running($0) } ?? plugins.phase : plugins.phase,
                                     previous: plugins.previous, partial: plugins.partial,
@@ -844,7 +845,7 @@ struct AskComposer: View {
         }
         if quickSearch.presentation?.features.isEmpty != false,
            let hint = plugins.hint, let plugin = plugins.plugin(for: hint) {
-            return AskPluginDisplay(hint: hint, title: plugin.title, symbol: plugin.symbol, phase: .waiting,
+            return AskPluginDisplay(hint: hint, title: plugin.title(for: hint), symbol: plugin.symbol, phase: .waiting,
                                     highlighted: pluginHighlight, offersAskAI: ![
                                         AskTerminalCommandPlugin.id, AskNoteCapturePlugin.id].contains(plugin.id))
         }

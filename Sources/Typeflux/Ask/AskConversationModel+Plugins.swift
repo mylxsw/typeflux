@@ -74,13 +74,16 @@ enum AskPluginRegistry {
     static let appleNoteKeyword = "appleNotes.noteKeyword.v1"
     /// Keep Awake and Lock Keyboard came after the other system commands, which the alias group covers.
     static let powerControlKeywords = "system.powerControls.v1"
+    /// `pt` and `拼接` came after `pj` and `拼图`.
+    static let stitchKeywords = "imageEdit.stitchKeywords.v1"
     static let coveredGroups = pluginIDs + [
         wordBookKeywords,
         screenshotAskKeywords,
         aliasKeywords,
         notebookWindowKeywords,
         appleNoteKeyword,
-        powerControlKeywords
+        powerControlKeywords,
+        stitchKeywords
     ]
 
     /// The group a default keyword belongs to for `keywords(saved:known:)`.
@@ -122,6 +125,9 @@ enum AskPluginRegistry {
         }
         if !covered.contains(appleNoteKeyword) {
             result = AskAppleProductivityPlugin.migratingNoteKeyword(result, reserved: reserved)
+        }
+        if !covered.contains(stitchKeywords) {
+            result = AskImageEditPlugin.addingStitchKeywords(result, reserved: reserved)
         }
         var taken = Set(result.flatMap(\.allKeywords).map { $0.lowercased() })
         for entry in defaults where !covered.contains(group(of: entry)) {
@@ -598,7 +604,7 @@ extension AskConversationModel {
         guard !isTerminalCommandMode else { return }
         let argument = launcherDraft.text.trimmingCharacters(in: .whitespacesAndNewlines)
         let text = prompt ??
-            (argument.isEmpty ? plugins.plugin.map { L("ask.plugin.askAI.selection", $0.title) } ?? "" : argument)
+            (argument.isEmpty ? plugins.activeTitle.map { L("ask.plugin.askAI.selection", $0) } ?? "" : argument)
         recordLauncherInput(destination: .askAI)
         plugins.deactivate()
         if wordCard { launcherDraft = launcherDraft.askingAboutWord(text) }
@@ -611,7 +617,9 @@ extension AskConversationModel {
     /// The result was used: the next launch starts empty, out of keyword mode.
     func finishPluginResult() {
         cancelTerminalRisk()
-        if plugins.keyword != nil { recordLauncherInput(destination: .keyword, label: plugins.plugin?.title ?? "") }
+        if plugins.keyword != nil {
+            recordLauncherInput(destination: .keyword, label: plugins.activeTitle ?? "")
+        }
         releaseLauncherScreenshot()
         launcherClipboardPreview = nil
         answerWorkflowApproval(false)
