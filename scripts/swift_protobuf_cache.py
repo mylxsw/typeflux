@@ -128,7 +128,7 @@ def seed(checkout, revision):
             or git(module, "remote", "get-url", "origin") != PROTOBUF_URL):
         return
     git_dir = Path(git(module, "rev-parse", "--absolute-git-dir"))
-    if not git_dir.is_relative_to(checkout) or (git_dir / "objects/info/alternates").exists():
+    if checkout not in git_dir.parents or (git_dir / "objects/info/alternates").exists():
         return
     mirror = cache_root() / pin
     if git_dir.stat().st_dev != mirror.parent.stat().st_dev:
