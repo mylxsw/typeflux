@@ -43,8 +43,9 @@ intent explicit; it cannot verify whether an agent actually announced the run.
 ## Local BuildBerth cache
 
 With BuildBerth (`aaece2a` or compatible) on `PATH`, opt in from a clean Typeflux
-worktree. `make build`, `make test` and `make test-plan` share a SwiftPM slot with
-other opted-in Typeflux worktrees using compatible Swift and SDK settings.
+worktree. `make build`, `make test` and `make test-plan` use the `swiftpm-make`
+profile and share its slot across Typeflux worktrees with compatible Swift and
+SDK settings. Focused testing requires Python 3.11 or newer on `PATH`.
 
 ```bash
 TYPEFLUX_BUILDBERTH=1 make build SWIFT_BUILD_PRODUCT=TypefluxChatWindowHelper SWIFT_JOBS=2
