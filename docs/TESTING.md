@@ -56,6 +56,20 @@ BuildBerth runs the committed snapshot and keeps `.build` inside its exclusive
 slot. A cache hit can reuse compilation and test discovery. Each `make test`
 still executes the selected tests. Use `buildberth status` to inspect slots.
 
+When Python 3 is available, this entry also shares the Git objects for the
+`Sources/protobuf/protobuf` submodule. The first successful SwiftPM checkout
+downloads Protobuf normally and seeds a versioned cache under
+`${BUILDBERTH_HOME:-$HOME/.buildberth}/typeflux-protobuf-v1`. A previously
+populated slot can also seed it. A new slot on the same volume can reuse those
+objects when its SwiftPM pin and Protobuf gitlink match. Each slot checks out its
+own files. Cache preparation verifies the objects and adds hard links, so it
+uses time and metadata space even when only one slot runs.
+
+Missing, incompatible or damaged entries leave dependency setup to SwiftPM.
+To reclaim the cache, remove its directory when no Typeflux BuildBerth commands
+are running. Existing checkouts keep their object links. BuildBerth slot
+pruning manages the slots separately.
+
 Use the default command or `TYPEFLUX_BUILDBERTH=0` when you need products in the
 worktree's `.build` or rely on ignored local inputs. The current checkout is also
 used when `CI` is set to a nonempty value, BuildBerth is missing, or Git status
