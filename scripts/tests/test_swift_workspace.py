@@ -5,6 +5,11 @@ import unittest
 
 
 SCRIPT = Path(__file__).resolve().parents[1] / "swift_workspace.sh"
+PATH_CAPABLE_HELP = r"""if [ "$*" = 'run --help' ]; then
+    printf 'Usage of buildberth run:\n  -path value\n'
+    exit 0
+fi
+"""
 
 
 class SwiftWorkspaceTests(unittest.TestCase):
@@ -46,15 +51,60 @@ class SwiftWorkspaceTests(unittest.TestCase):
         self.assertEqual(plan.stdout.splitlines(), expected + ["python3", "./scripts/test_groups.py",
                                                                "--from-env", "--plan", "--jobs", "2"])
 
+    def test_helper_mode_uses_the_reviewed_paths_and_one_slot(self):
+        self.tool("buildberth", PATH_CAPABLE_HELP + "printf '%s\\n' buildberth \"$@\"")
+        result = self.run_workspace("build", TYPEFLUX_BUILDBERTH="helper",
+                                    SWIFT_BUILD_PRODUCT="TypefluxChatWindowHelper", SWIFT_JOBS="2")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.splitlines(), [
+            "buildberth", "run", "--project", "typeflux", "--profile", "swiftpm-make",
+            "--swift", "--keep", ".build", "--path", "Package.swift", "--path", "Package.resolved",
+            "--path", "Sources", "--path", "Packages", "--path", "Tests",
+            "--path", "scripts/swift_protobuf_cache.py", "--path", "scripts/swiftpm-git/git",
+            "--", "python3", "./scripts/swift_protobuf_cache.py",
+            "swift", "build", "--product", "TypefluxChatWindowHelper", "--jobs", "2",
+        ])
+
+    def test_helper_mode_uses_native_for_other_commands(self):
+        cases = (
+            (("build",), "", ["swift", "build"]),
+            (("build",), "TypefluxMediaHelper", ["swift", "build", "--product", "TypefluxMediaHelper"]),
+            (("test", "--from-env"), "TypefluxChatWindowHelper",
+             ["python3", "./scripts/test_groups.py", "--from-env"]),
+        )
+        for args, product, expected in cases:
+            with self.subTest(args=args, product=product):
+                result = self.run_workspace(*args, TYPEFLUX_BUILDBERTH="helper", SWIFT_BUILD_PRODUCT=product)
+                self.assertEqual(result.returncode, 0)
+                self.assertEqual(result.stdout.splitlines(), expected)
+                self.assertIn("requires a TypefluxChatWindowHelper build", result.stderr)
+
+    def test_helper_mode_uses_native_when_path_support_is_unavailable(self):
+        for help_command in (r"printf 'Usage of buildberth run:\n  -subdir value\n'", "exit 2"):
+            with self.subTest(help_command=help_command):
+                self.tool("buildberth", f"""[ "$*" = 'run --help' ] || exit 99
+{help_command}
+""")
+                result = self.run_workspace("build", TYPEFLUX_BUILDBERTH="helper",
+                                            SWIFT_BUILD_PRODUCT="TypefluxChatWindowHelper", SWIFT_JOBS="2")
+                self.assertEqual(result.returncode, 0)
+                self.assertEqual(result.stdout.splitlines(), [
+                    "swift", "build", "--product", "TypefluxChatWindowHelper", "--jobs", "2",
+                ])
+                self.assertIn("does not advertise --path", result.stderr)
+
     def test_dirty_or_uninspectable_checkout_uses_native_command(self):
         for git_command, diagnostic in (("printf '?? local.swift\\n'", "uncommitted changes"),
                                         ("exit 1", "could not check Git status")):
-            with self.subTest(git_command=git_command):
-                self.tool("git", git_command)
-                result = self.run_workspace("build", TYPEFLUX_BUILDBERTH="1")
-                self.assertEqual(result.returncode, 0)
-                self.assertEqual(result.stdout.splitlines(), ["swift", "build"])
-                self.assertIn(diagnostic, result.stderr)
+            for mode in ("1", "helper"):
+                with self.subTest(git_command=git_command, mode=mode):
+                    self.tool("git", git_command)
+                    result = self.run_workspace("build", TYPEFLUX_BUILDBERTH=mode,
+                                                SWIFT_BUILD_PRODUCT="TypefluxChatWindowHelper")
+                    self.assertEqual(result.returncode, 0)
+                    self.assertEqual(result.stdout.splitlines(),
+                                     ["swift", "build", "--product", "TypefluxChatWindowHelper"])
+                    self.assertIn(diagnostic, result.stderr)
 
     def test_missing_buildberth_uses_native_command(self):
         (self.bin / "buildberth").unlink()
@@ -70,8 +120,11 @@ class SwiftWorkspaceTests(unittest.TestCase):
         self.assertEqual(result.stdout.splitlines()[-3:], ["--", "swift", "build"])
 
     def test_buildberth_failure_is_not_retried_locally(self):
-        self.tool("buildberth", "echo 'build failed' >&2; exit 42")
-        result = self.run_workspace("build", TYPEFLUX_BUILDBERTH="1")
-        self.assertEqual(result.returncode, 42)
-        self.assertEqual(result.stdout, "")
-        self.assertIn("build failed", result.stderr)
+        self.tool("buildberth", PATH_CAPABLE_HELP + "echo 'build failed' >&2; exit 42")
+        for mode in ("1", "helper"):
+            with self.subTest(mode=mode):
+                result = self.run_workspace("build", TYPEFLUX_BUILDBERTH=mode,
+                                            SWIFT_BUILD_PRODUCT="TypefluxChatWindowHelper")
+                self.assertEqual(result.returncode, 42)
+                self.assertEqual(result.stdout, "")
+                self.assertIn("build failed", result.stderr)

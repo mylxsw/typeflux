@@ -56,6 +56,29 @@ BuildBerth runs the committed snapshot and keeps `.build` inside its exclusive
 slot. A cache hit can reuse compilation and test discovery. Each `make test`
 still executes the selected tests. Use `buildberth status` to inspect slots.
 
+For clean checkouts that primarily build `TypefluxChatWindowHelper`, select its
+smaller snapshot for that invocation. This requires BuildBerth `95ad917` or
+later with repeatable `--path` support.
+
+```bash
+make build TYPEFLUX_BUILDBERTH=helper SWIFT_BUILD_PRODUCT=TypefluxChatWindowHelper SWIFT_JOBS=2
+```
+
+The helper scope uses one slot across compatible worktrees. It includes the
+SwiftPM manifests, lockfile, sources and resources, local packages, the test
+directory read by the root manifest, and the Protobuf wrapper and Git shim.
+Older BuildBerth binaries and other products or test commands in helper mode
+fall back to the current checkout. A failure in a started BuildBerth build
+propagates.
+
+The helper scope has its own pool. If you also use `TYPEFLUX_BUILDBERTH=1` for
+other builds or tests, both pools can retain a separate `.build`. On Mac Pro the
+helper source snapshot shrank from 538 MiB to 69 MiB. In the same helper
+workload, retaining one populated slot of each scope would add about 985 MiB
+over a single whole-repository slot, even with shared dependencies counted
+once. Keep using `TYPEFLUX_BUILDBERTH=1` for the helper too when sharing that
+whole-repository slot is the priority.
+
 When Python 3 is available, this entry also shares the Git objects for the
 `Sources/protobuf/protobuf` submodule. The first successful SwiftPM checkout
 downloads Protobuf normally and seeds a versioned cache under
