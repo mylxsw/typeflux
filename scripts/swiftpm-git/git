@@ -1,0 +1,8 @@
+#!/bin/bash
+set -eu
+
+if [[ "$#" -eq 6 && "$1" == -C && "$2" == "$TYPEFLUX_PROTOBUF_CHECKOUT" &&
+      "$3" == submodule && "$4" == update && "$5" == --init && "$6" == --recursive ]]; then
+    exec "$TYPEFLUX_PROTOBUF_PYTHON" "$TYPEFLUX_PROTOBUF_SCRIPT" --submodule-update "$@"
+fi
+exec "$TYPEFLUX_PROTOBUF_GIT" "$@"

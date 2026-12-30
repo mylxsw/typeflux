@@ -40,4 +40,7 @@ if [[ -n "$changes" ]]; then
 fi
 
 # Run the full command under the slot lock, including test discovery and execution.
+if command -v python3 >/dev/null 2>&1; then
+    set -- python3 ./scripts/swift_protobuf_cache.py "$@"
+fi
 exec buildberth run --project typeflux --profile swiftpm-make --swift --keep .build -- "$@"

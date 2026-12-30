@@ -35,7 +35,7 @@ class SwiftWorkspaceTests(unittest.TestCase):
 
     def test_cached_build_and_test_share_the_slot_and_preserve_arguments(self):
         expected = ["buildberth", "run", "--project", "typeflux", "--profile", "swiftpm-make",
-                    "--swift", "--keep", ".build", "--"]
+                    "--swift", "--keep", ".build", "--", "python3", "./scripts/swift_protobuf_cache.py"]
         build = self.run_workspace("build", TYPEFLUX_BUILDBERTH="1", SWIFT_BUILD_PRODUCT="Helper",
                                    SWIFT_JOBS="2")
         self.assertEqual(build.returncode, 0)
@@ -62,6 +62,12 @@ class SwiftWorkspaceTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0)
         self.assertEqual(result.stdout.splitlines(), ["swift", "build"])
         self.assertIn("unavailable on PATH", result.stderr)
+
+    def test_missing_python_keeps_the_original_cached_build(self):
+        (self.bin / "python3").unlink()
+        result = self.run_workspace("build", TYPEFLUX_BUILDBERTH="1")
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(result.stdout.splitlines()[-3:], ["--", "swift", "build"])
 
     def test_buildberth_failure_is_not_retried_locally(self):
         self.tool("buildberth", "echo 'build failed' >&2; exit 42")
