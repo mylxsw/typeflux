@@ -946,6 +946,7 @@
 "settings.models.card.openRouter.summary" = "OpenRouter's unified OpenAI-compatible API with a prefilled official endpoint and flexible model routing.";
 "settings.models.card.aimlAPI.summary" = "One AI/ML API key for chat models from OpenAI, Anthropic, Google, DeepSeek, Qwen and others through an OpenAI-compatible endpoint.";
 "settings.models.card.hopscotch.summary" = "One Hopscotch key for chat models from Z.ai, Google, Anthropic and others through an OpenAI-compatible router. Model IDs are pinned as provider/model.";
+"settings.models.card.anubisRouter.summary" = "One Anubis Router key for chat models from Anthropic, OpenAI, Google, DeepSeek and others through an OpenAI-compatible gateway. Model IDs use the provider/model form.";
 "settings.models.card.martllm.summary" = "One MartLLM key for chat models from DeepSeek, Google, Z.ai, Moonshot, Qwen and others through an OpenAI-compatible endpoint. Model IDs use the maker/model form.";
 "settings.models.card.infer.summary" = "One Infer key for chat models from Anthropic, OpenAI, xAI and others through an OpenAI-compatible API. Model IDs are infer/<model>:<route>, where the route is low-cost, balanced, stable or official.";
 "settings.models.card.trustedRouter.summary" = "One TrustedRouter key for chat models from Anthropic, OpenAI, Google, DeepSeek, Qwen and others through an OpenAI-compatible router with attested gateways.";

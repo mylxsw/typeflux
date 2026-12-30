@@ -123,6 +123,7 @@ final class LLMRemoteProviderTests: XCTestCase {
                 .typefluxCloud,
                 .aimlAPI,
                 .anthropic,
+                .anubisRouter,
                 .deepSeek,
                 .freeModel,
                 .gemini,
@@ -349,6 +350,33 @@ extension LLMRemoteProviderTests {
         XCTAssertEqual(LLMRemoteProvider.defaultProvider, .openAI)
         XCTAssertFalse(OnboardingLLMProvider.primaryOrder.contains(.remote(.hopscotch)))
         XCTAssertTrue(OnboardingLLMProvider.moreProviders.contains(.remote(.hopscotch)))
+    }
+
+    func testAnubisRouterUsesOpenAICompatibleEndpoint() {
+        XCTAssertEqual(LLMRemoteProvider.anubisRouter.defaultBaseURL, "https://api.anubisrouter.com/v1")
+        XCTAssertEqual(LLMRemoteProvider.anubisRouter.apiStyle, .openAICompatible)
+        XCTAssertEqual(LLMRemoteProvider.anubisRouter.displayName, "Anubis Router")
+        XCTAssertFalse(LLMRemoteProvider.anubisRouter.supportsNativeStructuredOutput)
+        XCTAssertEqual(LLMRemoteProvider(rawValue: "anubisRouter"), .anubisRouter)
+    }
+
+    func testAnubisRouterSuggestedModelsUseProviderModelIDs() {
+        let models = LLMRemoteProvider.anubisRouter.suggestedModels
+        XCTAssertEqual(LLMRemoteProvider.anubisRouter.defaultModel, "deepseek/deepseek-v4.1-flash")
+        XCTAssertEqual(Set(models).count, models.count)
+        XCTAssertTrue(models.allSatisfy { $0.split(separator: "/", maxSplits: 1).count == 2 })
+    }
+
+    func testAnubisRouterMapsToItsOwnStudioProvider() {
+        XCTAssertEqual(LLMRemoteProvider.anubisRouter.studioProviderID, .anubisRouter)
+        XCTAssertEqual(LLMRemoteProvider.from(providerID: .anubisRouter), .anubisRouter)
+        XCTAssertEqual(StudioModelProviderID.anubisRouter.domain, .llm)
+    }
+
+    func testAddingAnubisRouterKeepsDefaultsAndPrimaryOnboardingOrder() {
+        XCTAssertEqual(LLMRemoteProvider.defaultProvider, .openAI)
+        XCTAssertFalse(OnboardingLLMProvider.primaryOrder.contains(.remote(.anubisRouter)))
+        XCTAssertTrue(OnboardingLLMProvider.moreProviders.contains(.remote(.anubisRouter)))
     }
 
     func testMartLLMUsesOpenAICompatibleEndpoint() {

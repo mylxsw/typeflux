@@ -1827,9 +1827,9 @@ struct StudioView: View {
                 )
                 .toggleStyle(.switch)
 
-            case .freeModel, .customLLM, .openRouter, .aimlAPI, .hopscotch, .martllm, .openAI, .anthropic, .gemini,
-                 .deepSeek, .kimi, .qwen, .zhipu, .minimax, .grok, .groq, .xiaomi, .openCodeZen, .openCodeGo, .infer,
-                 .trustedRouter:
+            case .freeModel, .customLLM, .openRouter, .aimlAPI, .hopscotch, .anubisRouter, .martllm, .openAI,
+                 .anthropic, .gemini, .deepSeek, .kimi, .qwen, .zhipu, .minimax, .grok, .groq, .xiaomi, .openCodeZen,
+                 .openCodeGo, .infer, .trustedRouter:
                 llmRemoteProviderForm
 
             case .typefluxCloud:
@@ -2206,8 +2206,9 @@ struct StudioView: View {
         case .freeModel:
             !viewModel.llmModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 && FreeLLMModelRegistry.resolve(modelName: viewModel.llmModel) != nil
-        case .customLLM, .openRouter, .aimlAPI, .hopscotch, .martllm, .openAI, .anthropic, .gemini, .deepSeek, .kimi,
-             .qwen, .zhipu, .minimax, .grok, .groq, .xiaomi, .openCodeZen, .openCodeGo, .infer, .trustedRouter:
+        case .customLLM, .openRouter, .aimlAPI, .hopscotch, .anubisRouter, .martllm, .openAI, .anthropic, .gemini,
+             .deepSeek, .kimi, .qwen, .zhipu, .minimax, .grok, .groq, .xiaomi, .openCodeZen, .openCodeGo, .infer,
+             .trustedRouter:
             !viewModel.llmAPIKey.isEmpty && !viewModel.llmBaseURL.isEmpty
                 && !viewModel.llmModel.isEmpty
         case .multimodalLLM:
@@ -2271,6 +2272,8 @@ struct StudioView: View {
             URL(string: "https://aimlapi.com/app/keys")
         case .hopscotch:
             URL(string: "https://platform.hopscotchlabs.ai/keys")
+        case .anubisRouter:
+            URL(string: "https://anubisrouter.com/console/keys")
         case .martllm:
             URL(string: "https://martllm.com/signup?ref=agent:typeflux&next=/dashboard/keys")
         case .infer:
@@ -2312,9 +2315,9 @@ struct StudioView: View {
             STTProvider.whisperAPI.displayName
         case .ollama:
             LLMProvider.ollama.displayName
-        case .freeModel, .customLLM, .openRouter, .aimlAPI, .hopscotch, .martllm, .openAI, .anthropic, .gemini,
-             .deepSeek, .kimi, .qwen, .zhipu, .minimax, .grok, .groq, .xiaomi, .openCodeZen, .openCodeGo, .infer,
-             .trustedRouter:
+        case .freeModel, .customLLM, .openRouter, .aimlAPI, .hopscotch, .anubisRouter, .martllm, .openAI, .anthropic,
+             .gemini, .deepSeek, .kimi, .qwen, .zhipu, .minimax, .grok, .groq, .xiaomi, .openCodeZen, .openCodeGo,
+             .infer, .trustedRouter:
             focusedLLMRemoteProvider?.displayName ?? LLMProvider.openAICompatible.displayName
         case .multimodalLLM:
             STTProvider.multimodalLLM.displayName

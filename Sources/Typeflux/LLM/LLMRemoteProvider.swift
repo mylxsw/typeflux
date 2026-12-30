@@ -33,6 +33,7 @@ enum LLMRemoteProvider: String, CaseIterable, Codable {
     case openRouter
     case aimlAPI
     case hopscotch
+    case anubisRouter
     case martllm
     case infer
     case trustedRouter
@@ -83,6 +84,8 @@ enum LLMRemoteProvider: String, CaseIterable, Codable {
             "AI/ML API"
         case .hopscotch:
             "Hopscotch"
+        case .anubisRouter:
+            "Anubis Router"
         case .martllm:
             "MartLLM"
         case .infer:
@@ -124,8 +127,9 @@ enum LLMRemoteProvider: String, CaseIterable, Codable {
             .anthropic
         case .gemini:
             .gemini
-        case .typefluxCloud, .freeModel, .custom, .openRouter, .aimlAPI, .hopscotch, .martllm, .openAI, .deepSeek,
-             .kimi, .qwen, .zhipu, .minimax, .grok, .groq, .xiaomi, .openCodeZen, .openCodeGo, .infer, .trustedRouter:
+        case .typefluxCloud, .freeModel, .custom, .openRouter, .aimlAPI, .hopscotch, .anubisRouter, .martllm, .openAI,
+             .deepSeek, .kimi, .qwen, .zhipu, .minimax, .grok, .groq, .xiaomi, .openCodeZen, .openCodeGo, .infer,
+             .trustedRouter:
             .openAICompatible
         }
     }
@@ -144,6 +148,8 @@ enum LLMRemoteProvider: String, CaseIterable, Codable {
             "https://api.aimlapi.com/v1"
         case .hopscotch:
             "https://api.hopscotchlabs.ai/v1"
+        case .anubisRouter:
+            "https://api.anubisrouter.com/v1"
         case .martllm:
             "https://api.martllm.com/v1"
         case .infer:
@@ -272,6 +278,15 @@ enum LLMRemoteProvider: String, CaseIterable, Codable {
                 "google-aistudio/gemini-3.8-flash",
                 "anthropic/claude-sonnet-5-5",
                 "anthropic/claude-haiku-5-5"
+            ]
+        case .anubisRouter:
+            // IDs from https://anubisrouter.com/models.
+            return [
+                "deepseek/deepseek-v4.1-flash",
+                "google/gemini-3.8-flash",
+                "z-ai/glm-5.3-flash",
+                "anthropic/claude-haiku-5.5",
+                "anthropic/claude-sonnet-5.5"
             ]
         case .martllm:
             // maker/model IDs from GET https://api.martllm.com/v1/models (no key needed);
@@ -439,8 +454,9 @@ enum LLMRemoteProvider: String, CaseIterable, Codable {
         switch self {
         case .openAI, .gemini:
             true
-        case .typefluxCloud, .freeModel, .custom, .openRouter, .aimlAPI, .hopscotch, .martllm, .anthropic, .deepSeek,
-             .kimi, .qwen, .zhipu, .minimax, .grok, .groq, .xiaomi, .openCodeZen, .openCodeGo, .infer, .trustedRouter:
+        case .typefluxCloud, .freeModel, .custom, .openRouter, .aimlAPI, .hopscotch, .anubisRouter, .martllm,
+             .anthropic, .deepSeek, .kimi, .qwen, .zhipu, .minimax, .grok, .groq, .xiaomi, .openCodeZen, .openCodeGo,
+             .infer, .trustedRouter:
             false
         }
     }
@@ -459,6 +475,8 @@ enum LLMRemoteProvider: String, CaseIterable, Codable {
             .aimlAPI
         case .hopscotch:
             .hopscotch
+        case .anubisRouter:
+            .anubisRouter
         case .martllm:
             .martllm
         case .infer:
@@ -508,6 +526,8 @@ enum LLMRemoteProvider: String, CaseIterable, Codable {
             .aimlAPI
         case .hopscotch:
             .hopscotch
+        case .anubisRouter:
+            .anubisRouter
         case .martllm:
             .martllm
         case .infer:

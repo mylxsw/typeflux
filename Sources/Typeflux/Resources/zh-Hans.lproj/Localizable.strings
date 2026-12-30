@@ -946,6 +946,7 @@
 "settings.models.card.openRouter.summary" = "使用 OpenRouter 统一的 OpenAI 兼容 API，预填官方地址，并支持灵活选择与路由模型。";
 "settings.models.card.aimlAPI.summary" = "使用一个 AI/ML API 密钥，通过 OpenAI 兼容接口调用 OpenAI、Anthropic、Google、DeepSeek、Qwen 等厂商的对话模型。";
 "settings.models.card.hopscotch.summary" = "使用一个 Hopscotch 密钥，通过 OpenAI 兼容路由调用 Z.ai、Google、Anthropic 等厂商的对话模型。模型 ID 使用 provider/model 格式。";
+"settings.models.card.anubisRouter.summary" = "使用一个 Anubis Router 密钥，通过 OpenAI 兼容网关调用 Anthropic、OpenAI、Google、DeepSeek 等厂商的对话模型。模型 ID 使用 provider/model 格式。";
 "settings.models.card.martllm.summary" = "使用一个 MartLLM 密钥，通过 OpenAI 兼容接口调用 DeepSeek、Google、Z.ai、Moonshot、Qwen 等厂商的对话模型。模型 ID 使用 maker/model 格式。";
 "settings.models.card.infer.summary" = "使用一个 Infer 密钥，通过 OpenAI 兼容 API 调用 Anthropic、OpenAI、xAI 等厂商的对话模型。模型 ID 使用 infer/<model>:<route> 格式，route 可选 low-cost、balanced、stable 或 official。";
 "settings.models.card.trustedRouter.summary" = "使用一个 TrustedRouter 密钥，通过网关经过远程证明的 OpenAI 兼容路由调用 Anthropic、OpenAI、Google、DeepSeek、Qwen 等厂商的对话模型。";

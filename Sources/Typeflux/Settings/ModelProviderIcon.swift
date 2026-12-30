@@ -127,6 +127,8 @@ struct ModelProviderIcon: View {
             "square.stack.3d.up"
         case .hopscotch:
             "arrow.triangle.swap"
+        case .anubisRouter:
+            "point.3.connected.trianglepath.dotted"
         case .martllm:
             "storefront"
         case .infer:

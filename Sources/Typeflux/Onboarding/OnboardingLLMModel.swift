@@ -444,6 +444,7 @@ extension OnboardingLLMModel {
         case .openRouter: return URL(string: "https://openrouter.ai/settings/keys")
         case .aimlAPI: return URL(string: "https://aimlapi.com/app/keys")
         case .hopscotch: return URL(string: "https://platform.hopscotchlabs.ai/keys")
+        case .anubisRouter: return URL(string: "https://anubisrouter.com/console/keys")
         case .martllm: return URL(string: "https://martllm.com/signup?ref=agent:typeflux&next=/dashboard/keys")
         case .infer: return URL(string: "https://infer.flow7.org/app#/keys")
         case .trustedRouter: return URL(string: "https://trustedrouter.com/console/api-keys?utm_source=typeflux")

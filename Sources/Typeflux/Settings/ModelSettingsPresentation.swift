@@ -9,7 +9,7 @@ enum ModelSettingsPresentation {
     }
 
     private static let moreProviders: Set<LLMRemoteProvider> = [
-        .aimlAPI, .hopscotch, .infer, .martllm, .trustedRouter
+        .aimlAPI, .anubisRouter, .hopscotch, .infer, .martllm, .trustedRouter
     ]
 
     static func isSearching(_ query: String) -> Bool {

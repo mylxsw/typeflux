@@ -2831,9 +2831,9 @@ final class StudioViewModel: ObservableObject {
 
     func applyModelConfiguration(shouldShowToast: Bool = true) {
         switch focusedModelProvider {
-        case .freeModel, .customLLM, .openRouter, .aimlAPI, .hopscotch, .martllm, .openAI, .anthropic, .gemini,
-             .deepSeek, .kimi, .qwen, .zhipu, .minimax, .grok, .groq, .xiaomi, .openCodeZen, .openCodeGo, .infer,
-             .trustedRouter:
+        case .freeModel, .customLLM, .openRouter, .aimlAPI, .hopscotch, .anubisRouter, .martllm, .openAI, .anthropic,
+             .gemini, .deepSeek, .kimi, .qwen, .zhipu, .minimax, .grok, .groq, .xiaomi, .openCodeZen, .openCodeGo,
+             .infer, .trustedRouter:
             let remoteProvider = LLMRemoteProvider.from(providerID: focusedModelProvider) ?? llmRemoteProvider
             settingsStore.setLLMBaseURL(llmBaseURL, for: remoteProvider)
             settingsStore.setLLMModel(llmModel, for: remoteProvider)
@@ -2913,9 +2913,9 @@ final class StudioViewModel: ObservableObject {
                     switch capturedProvider {
                     case .freeSTT:
                         return (firstTokenDate, collected)
-                    case .typefluxCloud, .freeModel, .customLLM, .openRouter, .aimlAPI, .hopscotch, .martllm, .openAI,
-                         .anthropic, .gemini, .deepSeek, .kimi, .qwen, .zhipu, .minimax, .grok, .groq, .xiaomi,
-                         .openCodeZen, .openCodeGo, .infer, .trustedRouter:
+                    case .typefluxCloud, .freeModel, .customLLM, .openRouter, .aimlAPI, .hopscotch, .anubisRouter,
+                         .martllm, .openAI, .anthropic, .gemini, .deepSeek, .kimi, .qwen, .zhipu, .minimax, .grok,
+                         .groq, .xiaomi, .openCodeZen, .openCodeGo, .infer, .trustedRouter:
                         let connection = try await LLMConnectionTestResolver.resolve(
                             provider: capturedRemoteProvider,
                             baseURL: capturedBaseURL,
