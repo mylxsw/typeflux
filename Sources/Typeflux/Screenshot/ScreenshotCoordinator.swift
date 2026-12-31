@@ -26,7 +26,7 @@ final class ScreenshotCoordinator {
         case scrolling
         /// The joined long image is being marked up.
         case editingLongImage
-        /// The overlay has closed; the image is being encoded and delivered.
+        /// The image is being encoded and delivered.
         case finishing
     }
 
@@ -116,7 +116,7 @@ final class ScreenshotCoordinator {
     /// Records the saved file when there is no successful pasteboard copy for history to capture.
     var onSavedWithoutCopy: ((URL) -> Void)?
     /// Uploads an encoded screenshot to the host with this id, or to the default host when nil.
-    var onUpload: ((Data, UUID?) -> Void)?
+    var onUpload: ((Data, UUID?, ((Bool) -> Void)?) -> Void)?
     /// The editor asked for the image host settings.
     var onOpenImageHostSettings: (() -> Void)?
 
@@ -384,6 +384,12 @@ final class ScreenshotCoordinator {
             onRecordingRequested?(.mp4, region)
             return
         }
+        let notes: [ScreenshotCounterNote]
+        if case .followUp = action {
+            notes = []
+        } else {
+            notes = ScreenshotCounterNote.entries(in: annotations, crop: rect)
+        }
         let image: CGImage
         do {
             // Only the rendered image leaves the overlay, so nothing under a mosaic is ever copied or saved.
@@ -394,10 +400,13 @@ final class ScreenshotCoordinator {
             } else {
                 base = try render(display, rect, annotations)
             }
-            image = try ScreenshotBeautificationRenderer.render(base, scale: display.scale, settings: beautification)
+            let annotated = try ScreenshotCounterNoteLayout.append(to: base, source: display, crop: rect, notes: notes)
+            image = try ScreenshotBeautificationRenderer.render(annotated, scale: display.scale, settings: beautification)
         } catch {
-            analyticsRun?.finish(.failed, properties: ["error_kind": "render_failed"])
-            teardown()
+            if notes.isEmpty {
+                analyticsRun?.finish(.failed, properties: ["error_kind": "render_failed"])
+                teardown()
+            }
             toast.show(.failed)
             return
         }
@@ -413,11 +422,15 @@ final class ScreenshotCoordinator {
         if action == .pin {
             // A long image has no place on screen to pin to; the long image editor offers no pin.
             guard state != .editingLongImage else { return }
-            let pinRect = beautification.isEnabled
-                ? CGRect(x: rect.midX - CGFloat(image.width) / display.scale / 2,
-                         y: rect.midY - CGFloat(image.height) / display.scale / 2,
-                         width: CGFloat(image.width) / display.scale, height: CGFloat(image.height) / display.scale)
-                : rect
+            let imageSize = CGSize(width: CGFloat(image.width) / display.scale,
+                                   height: CGFloat(image.height) / display.scale)
+            let pinRect: CGRect
+            if beautification.isEnabled {
+                pinRect = CGRect(x: rect.midX - imageSize.width / 2, y: rect.midY - imageSize.height / 2,
+                                 width: imageSize.width, height: imageSize.height)
+            } else {
+                pinRect = notes.isEmpty ? rect : CGRect(origin: rect.origin, size: imageSize)
+            }
             analyticsRun?.finish(.completed, properties: ["action": "pin"])
             analytics.event(.screenshot, "action_executed", properties: ["action": "pin"])
             teardown()
@@ -439,13 +452,18 @@ final class ScreenshotCoordinator {
                                                                            isLongImage: isLongImage))
             return
         }
-        // The overlay closes first, so the user is back at once; encoding runs off the main thread.
+        // Keep the counter document alive until its output succeeds so a failure can return to editing.
         let source = editSource
+        let recoveryState: State? = notes.isEmpty || state == .editingLongImage ? nil : state
         state = .finishing
         stopCapturingDisplays()
-        overlay.dismiss()
-        longImageEditor.dismiss()
-        snapshot = nil
+        if recoveryState != nil {
+            overlay.setExportInProgress(true)
+        } else {
+            overlay.dismiss()
+            longImageEditor.dismiss()
+            snapshot = nil
+        }
         let scale = display.scale, session = session, encode = encode
         if action == .replaceOriginal {
             guard case let .file(url, type?) = source else { teardown(); return }
@@ -459,7 +477,7 @@ final class ScreenshotCoordinator {
         }
         pendingTask = Task { [weak self] in
             let png = await Task.detached(priority: .userInitiated) { try? encode(image, scale) }.value
-            self?.deliver(png, action: action, source: source, session: session)
+            self?.deliver(png, action: action, source: source, session: session, recoveryState: recoveryState)
         }
     }
 
@@ -472,8 +490,26 @@ final class ScreenshotCoordinator {
     }
 
     private func deliver(_ png: Data?, action: ScreenshotOutputAction, source: ScreenshotEditSource? = nil,
-                         session: Int) {
+                         session: Int, recoveryState: State?) {
         guard session == self.session, state == .finishing else { return }
+        if let recoveryState {
+            guard let png else {
+                completeCounterExport(success: false, action: action, session: session, recoveryState: recoveryState)
+                toast.show(.failed)
+                return
+            }
+            if case let .upload(hostID) = action, let onUpload {
+                analytics.event(.screenshot, "action_executed", properties: ["action": action.analyticsName])
+                onUpload(png, hostID) { [weak self] success in
+                    self?.completeCounterExport(success: success, action: action, session: session,
+                                                recoveryState: recoveryState)
+                }
+                return
+            }
+            let succeeded = send(png, action: action)
+            completeCounterExport(success: succeeded, action: action, session: session, recoveryState: recoveryState)
+            return
+        }
         defer { teardown() }
         guard let png else {
             analyticsRun?.finish(.failed, properties: ["error_kind": "encoding_failed"])
@@ -500,6 +536,18 @@ final class ScreenshotCoordinator {
         send(png, action: action, run: analyticsRun)
     }
 
+    private func completeCounterExport(success: Bool, action: ScreenshotOutputAction, session: Int, recoveryState: State) {
+        guard session == self.session, state == .finishing else { return }
+        if success {
+            analyticsRun?.finish(.completed, properties: ["action": action.analyticsName])
+            teardown()
+        } else {
+            state = recoveryState
+            pendingTask = nil
+            overlay.setExportInProgress(false)
+        }
+    }
+
     private func replace(_ url: URL, with data: Data?, image: CGImage, scale: CGFloat, session: Int) {
         guard session == self.session, state == .finishing else { return }
         defer { teardown() }
@@ -523,25 +571,28 @@ final class ScreenshotCoordinator {
     }
 
     /// Copies or saves an encoded screenshot and says how it went.
-    private func send(_ png: Data, action: ScreenshotOutputAction, run: FeatureUsageAnalytics.Run? = nil) {
+    @discardableResult
+    private func send(_ png: Data, action: ScreenshotOutputAction, run: FeatureUsageAnalytics.Run? = nil) -> Bool {
         analytics.event(.screenshot, "action_executed", properties: ["action": action.analyticsName])
         switch action {
         case .copy:
             let copied = output.copy(png)
             run?.finish(copied ? .completed : .failed, properties: ["action": "copy", "result_type": copied ? "copied" : "copy_failed"])
             toast.show(copied ? .copied : .failed)
+            return copied
         case .followUp, .pin, .record, .replaceOriginal, .addToStitch:
             // Handed over in `finish` without encoding; never delivered here.
-            break
+            return false
         case let .upload(hostID):
             // The upload card at the bottom of the screen reports progress and the link from here on.
             guard let onUpload else {
                 run?.finish(.failed, properties: ["action": "upload", "error_kind": "upload_unavailable"])
                 toast.show(.failed)
-                return
+                return false
             }
-            onUpload(png, hostID)
+            onUpload(png, hostID, nil)
             run?.finish(.completed, properties: ["action": "upload", "result_type": "upload_started"])
+            return true
         case .save, .copyAndSave:
             let copied = action == .copyAndSave && output.copy(png)
             do {
@@ -549,12 +600,14 @@ final class ScreenshotCoordinator {
                 if !copied { onSavedWithoutCopy?(url) }
                 run?.finish(.completed, properties: ["action": action.analyticsName, "result_type": "saved"])
                 toast.show(.saved(url))
+                return true
             } catch {
                 // Never lose the shot: it goes to the clipboard instead, with the reason.
                 let recovered = copied || output.copy(png)
                 run?.finish(.failed, properties: ["action": action.analyticsName, "error_kind": "save_failed",
                                                  "result_type": recovered ? "clipboard_fallback" : "failed"])
                 toast.show(recovered ? .savedAsCopy(reason: error.localizedDescription) : .failed)
+                return false
             }
         }
     }

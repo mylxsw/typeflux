@@ -5,6 +5,11 @@ import XCTest
 @MainActor
 final class ScreenshotCoordinatorTests: XCTestCase {
     final class Overlay: ScreenshotOverlayPresenting {
+        private(set) var exportVisibilityChanges: [Bool] = []
+
+        func setExportInProgress(_ inProgress: Bool) {
+            exportVisibilityChanges.append(inProgress)
+        }
         private(set) var presented: [ScreenSnapshot] = []
         private(set) var appended: [ScreenSnapshot] = []
         func append(_ snapshot: ScreenSnapshot) { appended.append(snapshot) }
@@ -822,6 +827,50 @@ final class ScreenshotCoordinatorTests: XCTestCase {
 
         XCTAssertEqual(output.copied.count, 1)
         XCTAssertEqual(toasts.shown, [.savedAsCopy(reason: "disk full")])
+        XCTAssertEqual(sut.state, .idle)
+    }
+
+    func testCounterNoteExportRenderFailureKeepsTheEditorAvailable() async {
+        let sut = makeCoordinator(render: { _, _, _ in throw ScreenshotExportError.encodingFailed })
+        await started(sut)
+        var counter = ScreenshotAnnotation(kind: .counter(center: CGPoint(x: 20, y: 20)))
+        counter.counterNote = "Keep this edit"
+        let state = sut.state
+        overlay.onEvent?(.finish(.save, displayID: 1, rect: CGRect(x: 0, y: 0, width: 50, height: 50),
+                                 annotations: [counter]))
+        XCTAssertEqual(sut.state, state)
+        XCTAssertTrue(overlay.isShowing)
+        XCTAssertEqual(toasts.shown, [.failed])
+        XCTAssertTrue(output.saved.isEmpty)
+    }
+
+    func testCounterNoteUploadFailureAllowsAnotherOutput() async {
+        let encoded = Data([1, 2, 3])
+        let sut = makeCoordinator(encode: { _, _ in encoded })
+        let host = UUID()
+        var uploadCompleted: ((Bool) -> Void)?
+        sut.onUpload = { data, target, completion in
+            XCTAssertEqual(data, encoded)
+            XCTAssertEqual(target, host)
+            uploadCompleted = completion
+        }
+        await started(sut)
+        var counter = ScreenshotAnnotation(kind: .counter(center: CGPoint(x: 20, y: 20)))
+        counter.counterNote = "Send this edit"
+        let rect = CGRect(x: 0, y: 0, width: 100, height: 60)
+        let state = sut.state
+        overlay.onEvent?(.finish(.upload(hostID: host), displayID: 1, rect: rect, annotations: [counter]))
+        await sut.pendingTask?.value
+        XCTAssertEqual(sut.state, .finishing)
+        XCTAssertTrue(overlay.isShowing)
+        XCTAssertEqual(overlay.exportVisibilityChanges, [true])
+        XCTAssertNotNil(uploadCompleted)
+        uploadCompleted?(false)
+        XCTAssertEqual(sut.state, state)
+        XCTAssertEqual(overlay.exportVisibilityChanges, [true, false])
+        overlay.onEvent?(.finish(.copy, displayID: 1, rect: rect, annotations: [counter]))
+        await sut.pendingTask?.value
+        XCTAssertEqual(output.copied, [encoded])
         XCTAssertEqual(sut.state, .idle)
     }
 

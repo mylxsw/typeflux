@@ -29,6 +29,7 @@ final class ScreenshotOverlayView: NSView {
         static let returnKey: UInt16 = 36
         static let enter: UInt16 = 76
         static let escape: UInt16 = 53
+        static let tab: UInt16 = 48
         static let space: UInt16 = 49
         static let keyA: UInt16 = 0
         static let keyS: UInt16 = 1
@@ -117,6 +118,7 @@ final class ScreenshotOverlayView: NSView {
     /// The field for typing a text annotation, while one is typed.
     private(set) var textView: ScreenshotAnnotationTextView?
     private var textOrigin: CGPoint = .zero
+    private var counterNotes: ScreenshotCounterNoteControls?
     let backgroundRemoval: ScreenshotBackgroundRemovalState
     let mosaicPreparation = ScreenshotMosaicPreparation()
     private let textMeasurer: (any ScreenshotTextHeightMeasuring)?
@@ -189,6 +191,8 @@ final class ScreenshotOverlayView: NSView {
         pendingVisualRefresh?.invalidate()
         pendingVisualRefresh = nil
         beautificationPanel.dismiss()
+        counterNotes?.close()
+        counterNotes?.hidePreview()
         backgroundTransition.cancel()
         previewResult = nil
         backgroundRemoval.reset()
@@ -235,11 +239,17 @@ final class ScreenshotOverlayView: NSView {
         guard activation != .blocked else { return }
         let requiresDrag = selection.rect != nil || activation == .selectionOnAnotherDisplay
         endTextEditing()
+        endCounterNoteEditing()
         if isPickingColor {
             pickColor(at: point)
             return
         }
         if let crop = selection.rect, !selection.isDragging {
+            if clickCount >= 2, crop.contains(point), let counter = editor.document.hit(at: point),
+               counter.tool == .counter {
+                beginCounterNoteEditing(counter.id)
+                return
+            }
             let cropHit = selection.hit(at: point)
             switch editor.mouseDown(at: point, clickCount: clickCount, crop: crop, cropHit: cropHit) {
             case .handled:
@@ -323,6 +333,19 @@ final class ScreenshotOverlayView: NSView {
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         // While typing, ⌘C, ⌘A, ⌘Z and the like belong to the text field.
         if let textView { return textView.commitIfRequested(event) }
+        if let counterNotes, counterNotes.editingID != nil {
+            guard event.type == .keyDown, !counterNotes.hasMarkedText else { return false }
+            let modifiers = event.modifierFlags.intersection([.command, .control, .shift, .option])
+            if event.keyCode == Key.keyS, modifiers == .command {
+                finish(.save)
+                return true
+            }
+            if [Key.returnKey, Key.enter].contains(event.keyCode), modifiers == .option {
+                finish(.copyAndSave)
+                return true
+            }
+            return false
+        }
         guard event.type == .keyDown,
               event.modifierFlags.contains(.command) || ScreenshotAnnotationClipboardCommand(
                   keyCode: event.keyCode, modifiers: event.modifierFlags) != nil else { return false }
@@ -336,7 +359,7 @@ final class ScreenshotOverlayView: NSView {
     /// - Returns: whether the key meant something here.
     @discardableResult
     func handleKeyDown(_ keyCode: UInt16, modifiers: NSEvent.ModifierFlags, isRepeat: Bool = false) -> Bool {
-        guard textView == nil else { return false }
+        guard textView == nil, counterNotes?.editingID == nil else { return false }
         let command = modifiers.contains(.command)
         if let clipboard = ScreenshotAnnotationClipboardCommand(keyCode: keyCode, modifiers: modifiers) {
             if let region = selection.rect, !selection.isDragging,
@@ -390,7 +413,10 @@ final class ScreenshotOverlayView: NSView {
         let command = modifiers.contains(.command)
         let plainKey = modifiers.intersection([.command, .option, .control, .shift]).isEmpty
         let handled: Bool
-        if keyCode == Key.keyZ, command {
+        if keyCode == Key.tab, plainKey, let selected = editor.selected, selected.tool == .counter {
+            if !editor.isDragging { beginCounterNoteEditing(selected.id) }
+            return true
+        } else if keyCode == Key.keyZ, command {
             if modifiers.contains(.shift) { editor.redo() } else { editor.undo() }
             handled = true
         } else if keyCode == Key.delete || keyCode == Key.forwardDelete, !command {
@@ -456,6 +482,7 @@ final class ScreenshotOverlayView: NSView {
 
     /// Another display took the selection.
     func clearSelection() {
+        endCounterNoteEditing()
         selection.clear()
         refresh()
     }
@@ -479,6 +506,7 @@ final class ScreenshotOverlayView: NSView {
     /// Uses the region as the toolbar or a key would; nothing happens while it is being dragged.
     func finish(_ action: ScreenshotOutputAction) {
         endTextEditing()
+        endCounterNoteEditing()
         guard !backgroundRemoval.isProcessing else { return }
         guard let rect = selection.rect, !selection.isDragging, !editor.isDragging else { return }
         mosaicPreparation.cancel(); editor.cancelGeometry()
@@ -489,6 +517,7 @@ final class ScreenshotOverlayView: NSView {
 
     func perform(_ action: ScreenshotEditorToolbarModel.Action) {
         if !action.keepsTextEditing { endTextEditing() }
+        endCounterNoteEditing()
         switch action {
         case .beautify:
             presentBeautification()
@@ -568,7 +597,11 @@ final class ScreenshotOverlayView: NSView {
         mosaicPreparation.cancel()
         editor.cancelGeometry()
         do {
-            let image = try ScreenshotRenderer.render(local, crop: rect, annotations: editor.document.annotations)
+            let annotations = editor.document.annotations
+            let base = try ScreenshotRenderer.render(local, crop: rect, annotations: annotations)
+            let original = ScreenSnapshot.Display(id: display.id, frame: bounds, scale: display.scale, image: display.image)
+            let image = try ScreenshotCounterNoteLayout.append(to: base, source: original, crop: rect,
+                                                               notes: ScreenshotCounterNote.entries(in: annotations, crop: rect))
             beautificationPanel.present(source: image, scale: display.scale, settings: editor.beautification,
                                          over: window) { [weak self] settings in
                 self?.perform(.beautification(settings))
@@ -750,7 +783,6 @@ final class ScreenshotOverlayView: NSView {
             prepareMosaicGeometry()
         }
         updateDimLayers()
-        updateChrome()
         let selected = editor.editingTextID == nil ? editor.selected : nil
         if !framing || !editor.document.isEmpty {
             canvas.model = ScreenshotAnnotationCanvasView.Model(crop: selection.rect,
@@ -761,9 +793,11 @@ final class ScreenshotOverlayView: NSView {
         }
         if framing {
             toolbar?.isHidden = true
+            counterNotes?.hidePreview()
         } else {
             refreshToolbar()
         }
+        updateChrome()
         layOutSensitiveInfo()
         if editor.toolStyles != syncedStyles {
             toolStyles.styles = editor.toolStyles
@@ -772,11 +806,18 @@ final class ScreenshotOverlayView: NSView {
     }
 
     private func updateChrome() {
+        var sizeLabel = selection.sizeLabel
+        if !selection.isDragging, let label = sizeLabel, let rect = selection.rect,
+           let height = counterNotes?.exportHeight, height > 0 {
+            let width = Int((rect.width * display.scale).rounded())
+            let outputHeight = Int((rect.height * display.scale).rounded()) + Int(ceil(height * display.scale))
+            sizeLabel = label + " · " + L("screenshot.counterNote.exportSize", width, outputHeight)
+        }
         chrome.model = ScreenshotOverlayChromeView.Model(
             selection: selection.rect,
             hovered: selection.rect == nil ? selection.hovered : nil,
             handles: selection.rect != nil && !selection.isDragging,
-            sizeLabel: selection.sizeLabel,
+            sizeLabel: sizeLabel,
             pointer: showsLoupe ? selection.pointer : nil,
             loupe: showsLoupe ? loupe() : nil
         )
@@ -801,6 +842,7 @@ final class ScreenshotOverlayView: NSView {
         toolbarModel.state = state
         guard let rect = selection.rect, !selection.isDragging else {
             toolbar?.isHidden = true
+            counterNotes?.hidePreview()
             return
         }
         let host: ScreenshotToolbarHostingView
@@ -818,9 +860,13 @@ final class ScreenshotOverlayView: NSView {
         let inset = Self.toolbarShadowInset
         let fitting = host.fittingSize
         let content = CGSize(width: max(fitting.width - inset * 2, 0), height: max(fitting.height - inset * 2, 0))
-        host.frame = Self.toolbarFrame(placed: ScreenshotOverlayChromeView.toolbarFrame(
-            for: rect, size: content, in: bounds, prefersAbove: editor.toolStyles.prefersToolbarAbove
-        ), offset: toolbarOffset, in: bounds).insetBy(dx: -inset, dy: -inset)
+        func placement(_ region: CGRect) -> CGRect {
+            Self.toolbarFrame(placed: ScreenshotOverlayChromeView.toolbarFrame(
+                for: region, size: content, in: bounds, prefersAbove: editor.toolStyles.prefersToolbarAbove
+            ), offset: toolbarOffset, in: bounds)
+        }
+        let toolbarRegion = layoutCounterNotes(crop: rect, toolbarFrame: placement)
+        host.frame = placement(toolbarRegion).insetBy(dx: -inset, dy: -inset)
     }
 
     /// The toolbar where it was placed, moved by the grip's offset and kept on the display.
@@ -952,5 +998,66 @@ extension ScreenshotOverlayView {
         sensitiveInfo.layout(in: self, crop: crop, hidden: crop == nil) { [bounds] size in
             ScreenshotSensitiveInfoController.panelFrame(beside: crop ?? .zero, size: size, in: bounds)
         }
+    }
+}
+
+// MARK: - Counter notes
+
+extension ScreenshotOverlayView {
+    private func makeCounterNoteControls() -> ScreenshotCounterNoteControls {
+        let controls = ScreenshotCounterNoteControls(in: self)
+        controls.onChange = { [weak self] in self?.refresh() }
+        controls.onEdit = { [weak self] id, fromRow in self?.beginCounterNoteEditing(id, fromRow: fromRow) }
+        controls.onAction = { [weak self] action in self?.handleCounterNoteAction(action) }
+        counterNotes = controls
+        return controls
+    }
+
+    private func beginCounterNoteEditing(_ id: UUID, fromRow: Bool = false) {
+        guard !selection.isDragging, !editor.isDragging, let crop = selection.rect,
+              let frame = editor.document.annotation(id: id)?.frame, crop.intersects(frame) else { return }
+        endTextEditing()
+        endCounterNoteEditing()
+        guard editor.selectCounter(id: id), let counter = editor.selected,
+              let number = editor.document.counterNumber(of: id) else { return }
+        let controls = counterNotes ?? makeCounterNoteControls()
+        controls.open(id: id, label: ScreenshotAnnotation.counterLabel(number, as: counter.style.counterLabel),
+                      color: counter.style.color, text: counter.counterNote ?? "", fromRow: fromRow)
+        refresh()
+        controls.focusEditor()
+    }
+
+    private func endCounterNoteEditing(commit: Bool = true, clear: Bool = false) {
+        guard let counterNotes, let id = counterNotes.editingID else { return }
+        if commit { editor.setCounterNote(clear ? "" : counterNotes.draft ?? "", for: id) }
+        counterNotes.close()
+        window?.makeFirstResponder(self)
+        refresh()
+    }
+
+    private func handleCounterNoteAction(_ action: ScreenshotCounterNoteControls.EditAction) {
+        switch action {
+        case .commit: endCounterNoteEditing()
+        case .cancel: endCounterNoteEditing(commit: false)
+        case .clear: endCounterNoteEditing(clear: true)
+        case .next, .previous:
+            guard let id = counterNotes?.editingID, let crop = selection.rect else { return }
+            let visible = editor.document.annotations.filter { crop.intersects($0.frame) }
+            let target = ScreenshotCounterNote.neighbor(of: id, backward: action == .previous, in: visible)
+            endCounterNoteEditing()
+            if let target { beginCounterNoteEditing(target) }
+        }
+    }
+
+    private func layoutCounterNotes(crop: CGRect, toolbarFrame: (CGRect) -> CGRect) -> CGRect {
+        let selected = editor.selected.flatMap { $0.tool == .counter && crop.intersects($0.frame) ? $0 : nil }
+        let notes = ScreenshotCounterNote.entries(
+            in: editor.document.annotations, crop: crop, editingID: counterNotes?.editingID,
+            draft: counterNotes?.draft, placeholder: L("screenshot.counterNote.emptyPreview")
+        )
+        guard counterNotes != nil || selected != nil || !notes.isEmpty else { return crop }
+        let controls = counterNotes ?? makeCounterNoteControls()
+        return controls.layout(notes: notes, crop: crop, display: display,
+                               selected: editor.isDragging ? nil : selected, avoidingToolbar: toolbarFrame)
     }
 }

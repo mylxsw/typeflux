@@ -200,6 +200,20 @@ struct ScreenshotAnnotationEditor {
             ?? toolStyles[.counter].counterStart
     }
 
+    @discardableResult
+    mutating func selectCounter(id: UUID) -> Bool {
+        guard document.annotation(id: id)?.tool == .counter else { return false }
+        selectedID = id
+        return true
+    }
+
+    @discardableResult
+    mutating func setCounterNote(_ text: String, for id: UUID) -> Bool {
+        guard var counter = document.annotation(id: id), counter.tool == .counter else { return false }
+        counter.counterNote = ScreenshotCounterNote.normalized(text)
+        return document.update(counter)
+    }
+
     /// The selected annotation is a mosaic, or the mosaic tool is picked: the sub-bar shows mosaic options.
     var showsMosaicOptions: Bool {
         if let selected { return selected.isMosaic }

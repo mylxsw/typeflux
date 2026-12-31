@@ -22,6 +22,9 @@ final class ScreenshotOverlayPanel: NSPanel {
     override func orderOut(_ sender: Any?) { onHide?(); super.orderOut(sender) }
     override func close() { onHide?(); super.close() }
 
+    /// The editor can be restored if delivery fails, so keep its frozen image while offscreen.
+    func suspendForExport() { super.orderOut(nil) }
+
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 }
@@ -190,6 +193,18 @@ final class ScreenshotOverlayController: ScreenshotOverlayPresenting {
 
     func finish(_ action: ScreenshotOutputAction) {
         views.first { $0.selection.rect != nil }?.finish(action)
+    }
+
+    func setExportInProgress(_ inProgress: Bool) {
+        if inProgress {
+            for panel in panels { panel.suspendForExport() }
+        } else {
+            for panel in panels { panel.orderFrontRegardless() }
+            ShortcutPanelPresentation.display(panels)
+            if let selected = views.first(where: { $0.selection.rect != nil }) {
+                focus(selected)
+            }
+        }
     }
 
     func backgroundRemovedImage(displayID: CGDirectDisplayID, rect: CGRect) -> CGImage? {

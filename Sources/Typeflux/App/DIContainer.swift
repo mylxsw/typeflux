@@ -143,10 +143,11 @@ final class DIContainer {
         )
         coordinator.analytics = FeatureUsageAnalytics(reporter: analyticsReporter)
         coordinator.onSavedWithoutCopy = Self.screenCaptureHistoryWriter(clipboardMonitor)
-        coordinator.onUpload = { [unowned self] png, hostID in
+        coordinator.onUpload = { [unowned self] png, hostID, completion in
             _ = screenshotUploadToasts
             let size = PNGPixelSize(png)
-            imageHostUploads.upload(png, pixelWidth: size?.width ?? 0, pixelHeight: size?.height ?? 0, to: hostID)
+            imageHostUploads.upload(png, pixelWidth: size?.width ?? 0, pixelHeight: size?.height ?? 0,
+                                    to: hostID, completion: completion)
         }
         coordinator.onOpenImageHostSettings = { [unowned self] in openImageHostSettings() }
         // "Edit" in the saved notice opens the new file in the editor.

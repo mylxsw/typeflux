@@ -66,6 +66,7 @@ final class ImageHostUploadService: ObservableObject {
     private let saveLocally: (Data, Date) throws -> URL
     private let now: () -> Date
     private var tasks: [UUID: Task<Void, Never>] = [:]
+    private var completions: [UUID: (Bool) -> Void] = [:]
 
     /// Called when Settings needs to open, e.g. from a failure that settings can fix.
     var onOpenSettings: () -> Void = {}
@@ -91,7 +92,8 @@ final class ImageHostUploadService: ObservableObject {
 
     /// Starts uploading the PNG to the host, or to the default host when `hostID` is nil.
     @discardableResult
-    func upload(_ png: Data, pixelWidth: Int, pixelHeight: Int, to hostID: UUID?) -> UUID {
+    func upload(_ png: Data, pixelWidth: Int, pixelHeight: Int, to hostID: UUID?,
+                completion: ((Bool) -> Void)? = nil) -> UUID {
         let current = settings.settings
         let host = current.host(hostID)
         let job = ImageHostUploadJob(
@@ -100,6 +102,7 @@ final class ImageHostUploadService: ObservableObject {
             png: png, pixelWidth: pixelWidth, pixelHeight: pixelHeight, createdAt: now()
         )
         jobs.append(job)
+        completions[job.id] = completion
         start(job.id, host: host, settings: current)
         return job.id
     }
@@ -126,6 +129,7 @@ final class ImageHostUploadService: ObservableObject {
         cancel(id)
         tasks[id] = nil
         jobs.removeAll { $0.id == id }
+        completions.removeValue(forKey: id)?(false)
     }
 
     /// Writes the link again in another format and remembers that format for the next upload.
@@ -232,6 +236,7 @@ final class ImageHostUploadService: ObservableObject {
             let succeeded = (try? result.get()) != nil
             settings.update { $0.record(.init(succeeded: succeeded, date: self.now()), for: host.id, used: true) }
         }
+        completions.removeValue(forKey: id)?((try? result.get()) != nil)
     }
 
     // MARK: - Encoding
