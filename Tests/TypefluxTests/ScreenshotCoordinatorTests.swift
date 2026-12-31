@@ -5,6 +5,16 @@ import XCTest
 @MainActor
 final class ScreenshotCoordinatorTests: XCTestCase {
     final class Overlay: ScreenshotOverlayPresenting {
+        private(set) var exportVisibilityChanges: [Bool] = []
+        var annotationDocument = ScreenshotAnnotationDocument()
+
+        func setExportInProgress(_ inProgress: Bool) {
+            exportVisibilityChanges.append(inProgress)
+        }
+
+        func hasCounterNoteHistory(displayID: CGDirectDisplayID) -> Bool {
+            annotationDocument.hasCounterNoteHistory
+        }
         private(set) var presented: [ScreenSnapshot] = []
         private(set) var appended: [ScreenSnapshot] = []
         func append(_ snapshot: ScreenSnapshot) { appended.append(snapshot) }
@@ -823,6 +833,202 @@ final class ScreenshotCoordinatorTests: XCTestCase {
         XCTAssertEqual(output.copied.count, 1)
         XCTAssertEqual(toasts.shown, [.savedAsCopy(reason: "disk full")])
         XCTAssertEqual(sut.state, .idle)
+    }
+
+    func testCounterNoteExportRenderFailureKeepsTheEditorAvailable() async {
+        let sut = makeCoordinator(render: { _, _, _ in throw ScreenshotExportError.encodingFailed })
+        await started(sut)
+        var counter = ScreenshotAnnotation(kind: .counter(center: CGPoint(x: 20, y: 20)))
+        counter.counterNote = "Keep this edit"
+        let state = sut.state
+        overlay.onEvent?(.finish(.save, displayID: 1, rect: CGRect(x: 0, y: 0, width: 50, height: 50),
+                                 annotations: [counter]))
+        XCTAssertEqual(sut.state, state)
+        XCTAssertTrue(overlay.isShowing)
+        XCTAssertEqual(toasts.shown, [.failed])
+        XCTAssertTrue(output.saved.isEmpty)
+    }
+
+    private func clearLastCounterNote() -> [ScreenshotAnnotation] {
+        var counter = ScreenshotAnnotation(kind: .counter(center: CGPoint(x: 20, y: 20)))
+        counter.counterNote = "Recoverable note"
+        overlay.annotationDocument.add(counter)
+        counter.counterNote = nil
+        overlay.annotationDocument.update(counter)
+        return overlay.annotationDocument.annotations
+    }
+
+    func testClearedCounterNoteCanBeUndoneAfterEncodingFails() async {
+        let annotations = clearLastCounterNote()
+        let sut = makeCoordinator(encode: { _, _ in throw EncodeFailure() })
+        await started(sut)
+        overlay.onEvent?(.committed)
+        overlay.onEvent?(.finish(.save, displayID: 1, rect: CGRect(x: 0, y: 0, width: 50, height: 50),
+                                 annotations: annotations))
+        await sut.pendingTask?.value
+
+        XCTAssertEqual(toasts.shown, [.failed])
+        XCTAssertEqual(sut.state, .editing)
+        XCTAssertEqual(overlay.exportVisibilityChanges, [true, false])
+        XCTAssertTrue(overlay.annotationDocument.undo())
+        XCTAssertEqual(overlay.annotationDocument.annotations.first?.counterNote, "Recoverable note")
+    }
+
+    func testClearedCounterNoteCanBeUndoneAfterSavingFails() async {
+        let annotations = clearLastCounterNote()
+        output.saveFails = true
+        let sut = makeCoordinator(encode: { _, _ in Data([1, 2, 3]) })
+        await started(sut)
+        overlay.onEvent?(.committed)
+        overlay.onEvent?(.finish(.save, displayID: 1, rect: CGRect(x: 0, y: 0, width: 50, height: 50),
+                                 annotations: annotations))
+        await sut.pendingTask?.value
+
+        XCTAssertEqual(toasts.shown, [.savedAsCopy(reason: "disk full")])
+        XCTAssertEqual(sut.state, .editing)
+        XCTAssertEqual(overlay.exportVisibilityChanges, [true, false])
+        XCTAssertTrue(overlay.annotationDocument.undo())
+        XCTAssertEqual(overlay.annotationDocument.annotations.first?.counterNote, "Recoverable note")
+    }
+
+    func testCounterNoteUploadFailureAllowsAnotherOutput() async {
+        let encoded = Data([1, 2, 3])
+        let sut = makeCoordinator(encode: { _, _ in encoded })
+        let host = UUID()
+        var uploadCompleted: ((Bool) -> Void)?
+        sut.onUpload = { data, target, completion in
+            XCTAssertEqual(data, encoded)
+            XCTAssertEqual(target, host)
+            uploadCompleted = completion
+        }
+        await started(sut)
+        var counter = ScreenshotAnnotation(kind: .counter(center: CGPoint(x: 20, y: 20)))
+        counter.counterNote = "Send this edit"
+        let rect = CGRect(x: 0, y: 0, width: 100, height: 60)
+        let state = sut.state
+        overlay.onEvent?(.finish(.upload(hostID: host), displayID: 1, rect: rect, annotations: [counter]))
+        await sut.pendingTask?.value
+        XCTAssertEqual(sut.state, .idle)
+        XCTAssertTrue(overlay.isShowing)
+        XCTAssertEqual(overlay.exportVisibilityChanges, [true])
+        XCTAssertNotNil(uploadCompleted)
+        uploadCompleted?(false)
+        XCTAssertEqual(sut.state, state)
+        XCTAssertEqual(overlay.exportVisibilityChanges, [true, false])
+        overlay.onEvent?(.finish(.copy, displayID: 1, rect: rect, annotations: [counter]))
+        await sut.pendingTask?.value
+        XCTAssertEqual(output.copied, [encoded])
+        XCTAssertEqual(sut.state, .idle)
+    }
+
+    func testSlowCounterNoteUploadDoesNotInterruptNewCapture() async throws {
+        let sut = makeCoordinator(encode: { _, _ in Data([1, 2, 3]) })
+        var uploadCompleted: ((Bool) -> Void)?
+        sut.onUpload = { _, _, completion in uploadCompleted = completion }
+        await started(sut)
+        overlay.onEvent?(.committed)
+        var counter = ScreenshotAnnotation(kind: .counter(center: CGPoint(x: 20, y: 20)))
+        counter.counterNote = "First capture"
+        let rect = CGRect(x: 0, y: 0, width: 100, height: 60)
+        overlay.onEvent?(.finish(.upload(hostID: UUID()), displayID: 1, rect: rect, annotations: [counter]))
+        await sut.pendingTask?.value
+        let finishUpload = try XCTUnwrap(uploadCompleted)
+
+        await started(sut)
+        overlay.onEvent?(.committed)
+        XCTAssertEqual(overlay.presented.count, 2)
+        let dismissals = overlay.dismissals
+        finishUpload(false)
+        XCTAssertEqual(sut.state, .editing)
+        XCTAssertTrue(overlay.isShowing)
+        XCTAssertEqual(overlay.exportVisibilityChanges, [true])
+        XCTAssertEqual(overlay.dismissals, dismissals)
+    }
+
+    func testUnreadableImageDuringUploadKeepsTheOriginalCaptureRecoverable() async throws {
+        let sut = makeCoordinator()
+        let finishUpload = try await suspendCaptureForUpload(sut)
+        let missing = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).png")
+        sut.open(.init(urls: [missing], intent: .edit))
+        await sut.openTask?.value
+        XCTAssertEqual(toasts.shown.last, .imageUnreadable)
+        XCTAssertEqual(sut.state, .idle)
+
+        finishUpload(false)
+        XCTAssertEqual(sut.state, .editing)
+        XCTAssertEqual(overlay.exportVisibilityChanges, [true, false])
+        XCTAssertTrue(overlay.annotationDocument.undo())
+        XCTAssertTrue(overlay.annotationDocument.annotations.isEmpty)
+    }
+
+    func testUploadFailureWhileOpeningAnUnreadableImageRestoresTheCaptureAfterLoading() async throws {
+        let sut = makeCoordinator()
+        let finishUpload = try await suspendCaptureForUpload(sut)
+        let missing = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).png")
+        sut.open(.init(urls: [missing], intent: .edit))
+        finishUpload(false)
+        XCTAssertEqual(sut.state, .idle)
+        XCTAssertEqual(overlay.exportVisibilityChanges, [true])
+
+        await sut.openTask?.value
+        XCTAssertEqual(toasts.shown.last, .imageUnreadable)
+        XCTAssertEqual(sut.state, .editing)
+        XCTAssertEqual(overlay.exportVisibilityChanges, [true, false])
+        XCTAssertTrue(overlay.annotationDocument.undo())
+        XCTAssertTrue(overlay.annotationDocument.annotations.isEmpty)
+    }
+
+    func testUploadFailureWhileOpeningAReadableImageLetsTheNewEditorTakeOver() async throws {
+        let sut = makeCoordinator()
+        let finishUpload = try await suspendCaptureForUpload(sut)
+        let url = try readableImageFile()
+        sut.open(.init(urls: [url], intent: .edit))
+        finishUpload(false)
+        XCTAssertEqual(sut.state, .idle)
+
+        await sut.openTask?.value
+        XCTAssertEqual(sut.state, .editingLongImage)
+        XCTAssertEqual(sut.editSource, .file(url, .png))
+        XCTAssertTrue(toasts.shown.isEmpty)
+        XCTAssertEqual(overlay.exportVisibilityChanges, [true])
+        XCTAssertFalse(overlay.isShowing)
+    }
+
+    func testLateUploadFailureCannotRestoreCaptureOverAnOpenedImage() async throws {
+        let sut = makeCoordinator()
+        let finishUpload = try await suspendCaptureForUpload(sut)
+        let url = try readableImageFile()
+        sut.open(.init(urls: [url], intent: .edit))
+        await sut.openTask?.value
+
+        finishUpload(false)
+        XCTAssertEqual(sut.state, .editingLongImage)
+        XCTAssertEqual(sut.editSource, .file(url, .png))
+        XCTAssertEqual(overlay.exportVisibilityChanges, [true])
+        XCTAssertFalse(overlay.isShowing)
+    }
+
+    private func readableImageFile() throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).png")
+        let image = ScreenCaptureTestSupport.image(width: 200, height: 100)
+        try ScreenshotImageExporter.png(image, scale: 2).write(to: url)
+        addTeardownBlock { try? FileManager.default.removeItem(at: url) }
+        return url
+    }
+
+    private func suspendCaptureForUpload(_ sut: ScreenshotCoordinator) async throws -> (Bool) -> Void {
+        var uploadCompleted: ((Bool) -> Void)?
+        sut.onUpload = { _, _, completion in uploadCompleted = completion }
+        await started(sut)
+        overlay.onEvent?(.committed)
+        var counter = ScreenshotAnnotation(kind: .counter(center: CGPoint(x: 20, y: 20)))
+        counter.counterNote = "Recover this capture"
+        overlay.annotationDocument.add(counter)
+        let rect = CGRect(x: 0, y: 0, width: 100, height: 60)
+        overlay.onEvent?(.finish(.upload(hostID: UUID()), displayID: 1, rect: rect, annotations: [counter]))
+        await sut.pendingTask?.value
+        XCTAssertEqual(sut.state, .idle)
+        return try XCTUnwrap(uploadCompleted)
     }
 
     func testFailedSaveAndCopyReportsFailure() async {

@@ -5,6 +5,55 @@ import XCTest
 final class ScreenshotAnnotationEditorTests: XCTestCase {
     private let crop = CGRect(x: 0, y: 0, width: 400, height: 300)
 
+    func testCounterNotesFollowTheirObjectsThroughRenumberingAndHistory() throws {
+        let first = ScreenshotAnnotation(kind: .counter(center: CGPoint(x: 50, y: 50)))
+        let second = ScreenshotAnnotation(kind: .counter(center: CGPoint(x: 100, y: 50)))
+        var editor = ScreenshotAnnotationEditor()
+        editor.replaceAnnotations([first, second])
+        XCTAssertTrue(ScreenshotCounterNote.entries(in: editor.document.annotations).isEmpty)
+        XCTAssertTrue(editor.selectCounter(id: second.id))
+        XCTAssertTrue(editor.setCounterNote("  第一行\n第二行  ", for: second.id))
+        XCTAssertFalse(editor.setCounterNote("第一行\n第二行", for: second.id))
+        editor.nudgeSelected(by: CGSize(width: 10, height: 0))
+        editor.setCounterStart(4)
+        editor.setCounterLabel(.letter)
+        var note = try XCTUnwrap(ScreenshotCounterNote.entries(in: editor.document.annotations).first)
+        XCTAssertEqual(note.label, "E")
+        XCTAssertEqual(note.id, second.id)
+        XCTAssertEqual(note.text, "第一行\n第二行")
+        XCTAssertTrue(editor.selectCounter(id: first.id))
+        XCTAssertTrue(editor.deleteSelected())
+        note = try XCTUnwrap(ScreenshotCounterNote.entries(in: editor.document.annotations).first)
+        XCTAssertEqual(note.label, "D")
+        XCTAssertEqual(note.id, second.id)
+        XCTAssertTrue(editor.undo())
+        XCTAssertEqual(ScreenshotCounterNote.entries(in: editor.document.annotations).first?.label, "E")
+        XCTAssertTrue(editor.setCounterNote(" \t\n", for: second.id))
+        XCTAssertNotNil(editor.document.annotation(id: second.id))
+        XCTAssertTrue(ScreenshotCounterNote.entries(in: editor.document.annotations).isEmpty)
+        XCTAssertTrue(editor.undo())
+        XCTAssertEqual(ScreenshotCounterNote.entries(in: editor.document.annotations).first?.text, "第一行\n第二行")
+        XCTAssertTrue(editor.redo())
+        XCTAssertTrue(ScreenshotCounterNote.entries(in: editor.document.annotations).isEmpty)
+    }
+
+    func testCounterNoteDraftDoesNotChangeTheDocumentAndNavigationSkipsOtherTools() {
+        var first = ScreenshotAnnotation(kind: .counter(center: CGPoint(x: 50, y: 50)))
+        first.counterNote = "Saved"
+        let rect = ScreenshotAnnotation(kind: .rect(crop))
+        let last = ScreenshotAnnotation(kind: .counter(center: CGPoint(x: 100, y: 50)))
+        let annotations = [first, rect, last]
+        let draft = ScreenshotCounterNote.entries(in: annotations, editingID: first.id, draft: "输入中")
+        XCTAssertEqual(draft.map(\.text), ["输入中"])
+        let empty = ScreenshotCounterNote.entries(in: annotations, editingID: first.id, draft: " ", placeholder: "Hint")
+        XCTAssertEqual(empty.map(\.text), ["Hint"])
+        XCTAssertEqual(empty.map(\.isPlaceholder), [true])
+        XCTAssertEqual(ScreenshotCounterNote.entries(in: annotations).map(\.text), ["Saved"])
+        XCTAssertEqual(ScreenshotCounterNote.neighbor(of: first.id, backward: false, in: annotations), last.id)
+        XCTAssertEqual(ScreenshotCounterNote.neighbor(of: last.id, backward: true, in: annotations), first.id)
+        XCTAssertNil(ScreenshotCounterNote.neighbor(of: last.id, backward: false, in: annotations))
+    }
+
     private func draw(_ editor: inout ScreenshotAnnotationEditor, from start: CGPoint, to end: CGPoint,
                       shift: Bool = false) {
         XCTAssertEqual(editor.mouseDown(at: start, crop: crop, cropHit: .inside), .handled)

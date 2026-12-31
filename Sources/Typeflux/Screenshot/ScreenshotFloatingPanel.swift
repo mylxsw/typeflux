@@ -23,6 +23,9 @@ final class ScreenshotFloatingPanel: NSPanel {
     override func orderOut(_ sender: Any?) { onHide?(); super.orderOut(sender) }
     override func close() { onHide?(); super.close() }
 
+    /// Keep the canvas and its undo history while an upload is in flight.
+    func suspendForExport() { super.orderOut(nil) }
+
     override var canBecomeKey: Bool { becomesKey }
     override var canBecomeMain: Bool { false }
 }

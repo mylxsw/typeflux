@@ -138,6 +138,8 @@ struct ScreenshotAnnotation: Equatable, Identifiable {
     private(set) var id: UUID
     /// Line wrapping in image points, shared by inline editing, hit testing and export.
     var textWrapWidth: CGFloat?
+    /// An optional caption for a counter, independent of its generated number.
+    var counterNote: String?
     var kind: Kind
     var style: ScreenshotAnnotationStyle
 

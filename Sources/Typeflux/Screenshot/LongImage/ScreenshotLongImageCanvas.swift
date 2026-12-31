@@ -77,6 +77,8 @@ final class ScreenshotLongImageCanvas: NSView {
     /// The field for typing a text annotation, while one is typed.
     private(set) var textView: ScreenshotAnnotationTextView?
     private var textOrigin: CGPoint = .zero
+    private(set) var counterNotes: ScreenshotCounterNoteControls?
+    var isExportInProgress = false
 
     /// Finds sensitive text on the whole image and keeps the panel that suggests mosaics.
     let sensitiveInfo: ScreenshotSensitiveInfoController
@@ -118,6 +120,7 @@ final class ScreenshotLongImageCanvas: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     func releaseImage() {
+        counterNotes?.close()
         beautificationPanel.dismiss()
         mosaicPreparation.retire()
         editor.cancelGeometry()
@@ -159,6 +162,7 @@ final class ScreenshotLongImageCanvas: NSView {
 
     func mouseDown(at point: CGPoint, clickCount: Int, shift: Bool = false) {
         endTextEditing()
+        endCounterNoteEditing()
         window?.makeFirstResponder(self)
         if let draft = cropDraft {
             let zoom = max(enclosingScrollView?.magnification ?? 1, 0.05)
@@ -168,6 +172,11 @@ final class ScreenshotLongImageCanvas: NSView {
         }
         if isPickingColor {
             pickColor(at: point)
+            return
+        }
+        if clickCount >= 2, counterNotes != nil, keptRect.contains(point),
+           let counter = editor.document.hit(at: point), counter.tool == .counter {
+            beginCounterNoteEditing(counter.id)
             return
         }
         let hit: ScreenshotSelection.Hit = bounds.contains(point) ? .inside : .outside
@@ -244,8 +253,22 @@ final class ScreenshotLongImageCanvas: NSView {
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard !isExportInProgress else { return false }
         // While typing, ⌘C, ⌘A, ⌘Z and the like belong to the text field.
         if let textView { return textView.commitIfRequested(event) }
+        if let counterNotes, counterNotes.editingID != nil {
+            guard event.type == .keyDown, !counterNotes.hasMarkedText,
+                  event.keyCode == ScreenshotOverlayView.Key.keyS else { return false }
+            let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+            if modifiers == [.command, .option], options.canReplaceOriginal {
+                finish(.replaceOriginal)
+            } else if modifiers == .command {
+                finish(.save)
+            } else {
+                return false
+            }
+            return true
+        }
         guard event.type == .keyDown,
               event.modifierFlags.contains(.command) || ScreenshotAnnotationClipboardCommand(
                   keyCode: event.keyCode, modifiers: event.modifierFlags) != nil else { return false }
@@ -258,7 +281,7 @@ final class ScreenshotLongImageCanvas: NSView {
     func handleKeyDown(_ keyCode: UInt16, modifiers: NSEvent.ModifierFlags,
                        characters: String? = nil, isRepeat: Bool = false) -> Bool {
         typealias Key = ScreenshotOverlayView.Key
-        guard textView == nil else { return false }
+        guard !isExportInProgress, textView == nil, counterNotes?.editingID == nil else { return false }
         let command = modifiers.contains(.command)
         if isCropping { return handleCropKey(keyCode, modifiers: modifiers, characters: characters) }
         if let clipboard = ScreenshotAnnotationClipboardCommand(keyCode: keyCode, modifiers: modifiers) {
@@ -276,6 +299,9 @@ final class ScreenshotLongImageCanvas: NSView {
         }
         if handleUploadKey(keyCode, modifiers: modifiers) { return true }
         switch keyCode {
+        case Key.tab where plainKey && counterNotes != nil && editor.selected?.tool == .counter:
+            if let selected = editor.selected { beginCounterNoteEditing(selected.id) }
+            return true
         case Key.escape where isPickingColor:
             isPickingColor = false
         case Key.escape where leavePrompt != nil:
@@ -338,7 +364,9 @@ final class ScreenshotLongImageCanvas: NSView {
     }
 
     func perform(_ action: ScreenshotEditorToolbarModel.Action) {
+        guard !isExportInProgress else { return }
         if !action.keepsTextEditing { endTextEditing() }
+        endCounterNoteEditing()
         switch action {
         case .beautify:
             presentBeautification()
@@ -360,7 +388,9 @@ final class ScreenshotLongImageCanvas: NSView {
         case let .cropAspect(aspect): setCropAspect(aspect)
         case .applyCrop: applyCrop()
         case .resetCrop: resetCrop()
-        case .replaceOriginal: finish(.replaceOriginal)
+        case .replaceOriginal:
+            finish(.replaceOriginal)
+            return
         case .addToStitch: finish(.addToStitch)
         case .save: finish(.save)
         case .copy: finish(.copy)
@@ -386,15 +416,20 @@ final class ScreenshotLongImageCanvas: NSView {
         if let textView, let style = editor.shownStyle, let size = editor.shownSize {
             textView.apply(style: style, fontSize: size)
         }
-        window?.makeFirstResponder(textView ?? self)
+        if !isExportInProgress { window?.makeFirstResponder(textView ?? self) }
         refresh()
     }
 
     private func finish(_ action: ScreenshotOutputAction) {
         endTextEditing()
+        endCounterNoteEditing()
         guard !editor.isDragging, cropDrag == nil else { return }
         // Finishing while cropping keeps the box being adjusted.
         if isCropping { applyCrop() }
+        if action == .replaceOriginal {
+            showsMoreMenu = false
+            refresh()
+        }
         mosaicPreparation.cancel(); editor.cancelGeometry()
         onEvent?(.finish(action, editor.document.annotations))
     }
@@ -405,7 +440,12 @@ final class ScreenshotLongImageCanvas: NSView {
         mosaicPreparation.cancel()
         editor.cancelGeometry()
         do {
-            let image = try ScreenshotRenderer.render(display, crop: keptRect, annotations: editor.document.annotations)
+            let annotations = editor.document.annotations
+            let base = try ScreenshotRenderer.render(display, crop: keptRect, annotations: annotations)
+            let image = try ScreenshotCounterNoteLayout.append(
+                to: base, source: display, crop: keptRect,
+                notes: ScreenshotCounterNote.entries(in: annotations, crop: keptRect)
+            )
             beautificationPanel.present(source: image, scale: scale, settings: editor.beautification,
                                          over: window) { [weak self] settings in
                 self?.perform(.beautification(settings))
@@ -447,6 +487,54 @@ final class ScreenshotLongImageCanvas: NSView {
         editor.cancelText()
         window?.makeFirstResponder(self)
         refresh()
+    }
+
+    // MARK: Counter notes for opened files
+
+    func installCounterNotes(in view: NSView, onPreviewChange: @escaping () -> Void) {
+        let controls = ScreenshotCounterNoteControls(in: view)
+        controls.onChange = onPreviewChange
+        controls.onEdit = { [weak self] id, fromRow in self?.beginCounterNoteEditing(id, fromRow: fromRow) }
+        controls.onAction = { [weak self] action in self?.handleCounterNoteAction(action) }
+        counterNotes = controls
+    }
+
+    private func beginCounterNoteEditing(_ id: UUID, fromRow: Bool = false) {
+        guard let counterNotes, !isCropping, !editor.isDragging,
+              let frame = editor.document.annotation(id: id)?.frame, keptRect.intersects(frame) else { return }
+        endTextEditing()
+        endCounterNoteEditing()
+        guard editor.selectCounter(id: id), let counter = editor.selected,
+              let number = editor.document.counterNumber(of: id) else { return }
+        counterNotes.open(id: id, label: ScreenshotAnnotation.counterLabel(number, as: counter.style.counterLabel),
+                          color: counter.style.color, text: counter.counterNote ?? "", fromRow: fromRow)
+        refresh()
+        counterNotes.focusEditor()
+    }
+
+    private func endCounterNoteEditing(commit: Bool = true, clear: Bool = false) {
+        guard let counterNotes, let id = counterNotes.editingID else { return }
+        if commit { editor.setCounterNote(clear ? "" : counterNotes.draft ?? "", for: id) }
+        counterNotes.close()
+        window?.makeFirstResponder(self)
+        refresh()
+    }
+
+    private func handleCounterNoteAction(_ action: ScreenshotCounterNoteControls.EditAction) {
+        switch action {
+        case .commit: endCounterNoteEditing()
+        case .cancel: endCounterNoteEditing(commit: false)
+        case .clear: endCounterNoteEditing(clear: true)
+        case .next, .previous:
+            guard let id = counterNotes?.editingID else { return }
+            let visible = editor.document.annotations.filter { keptRect.intersects($0.frame) }
+            let target = ScreenshotCounterNote.neighbor(of: id, backward: action == .previous, in: visible)
+            endCounterNoteEditing()
+            if let target {
+                if let frame = editor.document.annotation(id: target)?.frame { scrollToVisible(frame) }
+                beginCounterNoteEditing(target)
+            }
+        }
     }
 
     // MARK: Sensitive information
