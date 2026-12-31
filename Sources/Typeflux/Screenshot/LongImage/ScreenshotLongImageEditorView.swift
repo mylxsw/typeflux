@@ -32,6 +32,7 @@ final class ScreenshotLongImageEditorView: NSView {
     private let info = NSTextField(labelWithString: "")
     private(set) var toolbar: ScreenshotToolbarHostingView?
     private var hasFitted = false
+    var isReplacingOriginal = false
 
     init(frame: CGRect, canvas: ScreenshotLongImageCanvas) {
         self.canvas = canvas
@@ -57,6 +58,9 @@ final class ScreenshotLongImageEditorView: NSView {
         NotificationCenter.default.addObserver(self, selector: #selector(visibleAreaChanged),
                                                name: NSView.boundsDidChangeNotification, object: clip)
         canvas.onChange = { [weak self] in self?.refreshToolbar() }
+        if canvas.options.canReplaceOriginal {
+            canvas.installCounterNotes(in: self) { [weak self] in self?.layoutCounterNotes() }
+        }
         refreshToolbar()
         layOut()
     }
@@ -65,6 +69,20 @@ final class ScreenshotLongImageEditorView: NSView {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     override var isFlipped: Bool { true }
+    override var acceptsFirstResponder: Bool { isReplacingOriginal }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard let hit = super.hitTest(point) else { return nil }
+        return isReplacingOriginal ? self : hit
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        !isReplacingOriginal && super.performKeyEquivalent(with: event)
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if !isReplacingOriginal { super.keyDown(with: event) }
+    }
 
     override func draw(_ dirtyRect: NSRect) {
         NSColor.black.withAlphaComponent(0.62).setFill()
@@ -163,6 +181,32 @@ final class ScreenshotLongImageEditorView: NSView {
         minimap.viewport = canvas.visibleRect
         info.stringValue = Self.infoText(options: canvas.options, kept: canvas.keptRect, scale: canvas.scale,
                                          isCropped: canvas.crop != nil, zoom: scrollView.magnification)
+        layoutCounterNotes()
+    }
+
+    private func layoutCounterNotes() {
+        guard let controls = canvas.counterNotes, let toolbar else { return }
+        guard !canvas.isCropping else { controls.hidePreview(); return }
+        let kept = canvas.keptRect
+        let visibleCrop = canvas.convert(kept, to: self).intersection(scrollView.frame)
+        let crop = visibleCrop.isEmpty ? scrollView.frame : visibleCrop
+        let notes = ScreenshotCounterNote.entries(
+            in: canvas.editor.document.annotations, crop: kept, editingID: controls.editingID,
+            draft: controls.draft, placeholder: L("screenshot.counterNote.emptyPreview")
+        )
+        if !notes.isEmpty {
+            let source = ScreenSnapshot.Display(id: 0, frame: canvas.bounds, scale: canvas.scale, image: canvas.image)
+            controls.sampleBackground(from: source, crop: kept)
+        }
+        let selected = canvas.editor.selected.flatMap { counter -> ScreenshotAnnotation? in
+            guard !canvas.editor.isDragging, counter.tool == .counter, kept.intersects(counter.frame),
+                  controls.editingID != nil || canvas.visibleRect.intersects(counter.frame) else { return nil }
+            let origin = canvas.convert(CGPoint.zero, to: self)
+            let zoom = scrollView.magnification
+            return counter.mapped(by: CGAffineTransform(a: zoom, b: 0, c: 0, d: zoom, tx: origin.x, ty: origin.y))
+        }
+        let toolbarFrame = toolbar.frame.insetBy(dx: toolbar.hitInset, dy: toolbar.hitInset)
+        _ = controls.layout(notes: notes, crop: crop, selected: selected, avoidingToolbar: { _ in toolbarFrame })
     }
 
     /// "name · 1170 × 2532 px · 50%": what the image is, the size it will have, and the zoom.
@@ -180,7 +224,6 @@ final class ScreenshotLongImageEditorView: NSView {
 
     private func refreshToolbar() {
         placeSensitiveInfo()
-        visibleAreaChanged()
         let state = canvas.toolbarState
         let host: ScreenshotToolbarHostingView
         if let toolbar {
@@ -194,6 +237,7 @@ final class ScreenshotLongImageEditorView: NSView {
         }
         host.shownState = state
         placeToolbar()
+        visibleAreaChanged()
     }
 
     private func placeToolbar() {
@@ -263,10 +307,13 @@ protocol ScreenshotLongImagePresenting: AnyObject {
     ///   - screen: where to show the editor, a display frame in global Quartz points.
     func present(_ image: ScreenSnapshot.Display, on screen: CGRect, options: ScreenshotLongImageOptions,
                  onEvent: @escaping (ScreenshotOverlayEvent) -> Void)
+    func setReplacingOriginal(_ replacing: Bool)
     func dismiss()
 }
 
 extension ScreenshotLongImagePresenting {
+    func setReplacingOriginal(_ replacing: Bool) {}
+
     func present(_ image: ScreenSnapshot.Display, on screen: CGRect,
                  onEvent: @escaping (ScreenshotOverlayEvent) -> Void) {
         present(image, on: screen, options: ScreenshotLongImageOptions(), onEvent: onEvent)
@@ -298,6 +345,16 @@ final class ScreenshotLongImageEditorController: ScreenshotLongImagePresenting {
     }
 
     var isPresented: Bool { panel != nil }
+
+    func setReplacingOriginal(_ replacing: Bool) {
+        guard let editorView else { return }
+        editorView.isReplacingOriginal = replacing
+        if replacing {
+            panel?.makeFirstResponder(editorView)
+        } else {
+            panel?.makeFirstResponder(editorView.canvas)
+        }
+    }
 
     func present(_ image: ScreenSnapshot.Display, on screen: CGRect, options: ScreenshotLongImageOptions,
                  onEvent: @escaping (ScreenshotOverlayEvent) -> Void) {

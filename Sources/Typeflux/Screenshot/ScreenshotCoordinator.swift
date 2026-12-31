@@ -1,6 +1,7 @@
 // swiftlint:disable file_length
 import AppKit
 import Foundation
+import UniformTypeIdentifiers
 
 /// Runs one screenshot at a time, from the shortcut, the launcher or the menu bar.
 ///
@@ -31,6 +32,7 @@ final class ScreenshotCoordinator {
     }
 
     typealias Encoder = @Sendable (CGImage, CGFloat) throws -> Data
+    typealias ReplacementEncoder = @Sendable (CGImage, CGFloat, UTType) -> Data?
     typealias Renderer = (ScreenSnapshot.Display, CGRect, [ScreenshotAnnotation]) throws -> CGImage
 
     var analytics = FeatureUsageAnalytics()
@@ -81,6 +83,7 @@ final class ScreenshotCoordinator {
     private let now: () -> Date
     private let relaunch: () -> Void
     private let encode: Encoder
+    private let encodeReplacement: ReplacementEncoder
     private let render: Renderer
     private let longImageEditor: any ScreenshotLongImagePresenting
     /// Joins several images; it outlives the sessions that edit its result or capture into it.
@@ -137,6 +140,7 @@ final class ScreenshotCoordinator {
          now: @escaping () -> Date = Date.init,
          relaunch: @escaping () -> Void = {},
          encode: @escaping Encoder = { try ScreenshotImageExporter.png($0, scale: $1) },
+         encodeReplacement: @escaping ReplacementEncoder = { ScreenshotImageLoader.encode($0, scale: $1, as: $2) },
          render: @escaping Renderer = { try ScreenshotRenderer.render($0, crop: $1, annotations: $2) },
          longImageEditor: (any ScreenshotLongImagePresenting)? = nil,
          pins: (any ScreenshotPinPresenting)? = nil,
@@ -153,6 +157,7 @@ final class ScreenshotCoordinator {
         self.now = now
         self.relaunch = relaunch
         self.encode = encode
+        self.encodeReplacement = encodeReplacement
         self.render = render
         self.longImageEditor = longImageEditor ?? ScreenshotLongImageEditorController()
         self.pins = pins ?? ScreenshotPinController()
@@ -380,6 +385,13 @@ final class ScreenshotCoordinator {
                         annotations: [ScreenshotAnnotation], beautification: ScreenshotBeautification = .init()) {
         guard state == .selecting || state == .editing || state == .editingLongImage,
               let display = snapshot?.display(id: displayID) else { return }
+        let replacingOriginal: (URL, UTType)?
+        if action == .replaceOriginal {
+            guard state == .editingLongImage, case let .file(url, type?) = editSource else { return }
+            replacingOriginal = (url, type)
+        } else {
+            replacingOriginal = nil
+        }
         if action == .record {
             guard state != .editingLongImage, annotations.isEmpty else { return }
             let region = ScreenRecordingTarget.region(displayID: displayID, rect: rect.intersection(display.frame))
@@ -409,7 +421,7 @@ final class ScreenshotCoordinator {
             let annotated = try ScreenshotCounterNoteLayout.append(to: base, source: display, crop: rect, notes: notes)
             image = try ScreenshotBeautificationRenderer.render(annotated, scale: display.scale, settings: beautification)
         } catch {
-            if recoveryState == nil {
+            if recoveryState == nil, replacingOriginal == nil {
                 analyticsRun?.finish(.failed, properties: ["error_kind": "render_failed"])
                 teardown()
             }
@@ -458,6 +470,10 @@ final class ScreenshotCoordinator {
                                                                            isLongImage: isLongImage))
             return
         }
+        if let (url, type) = replacingOriginal {
+            beginReplacing(url, type: type, image: image, scale: display.scale)
+            return
+        }
         // Keep the counter document alive until its output succeeds so a failure can return to editing.
         let source = editSource
         state = .finishing
@@ -470,16 +486,6 @@ final class ScreenshotCoordinator {
             snapshot = nil
         }
         let scale = display.scale, session = session, encode = encode
-        if action == .replaceOriginal {
-            guard case let .file(url, type?) = source else { teardown(); return }
-            pendingTask = Task { [weak self] in
-                let data = await Task.detached(priority: .userInitiated) {
-                    ScreenshotImageLoader.encode(image, scale: scale, as: type)
-                }.value
-                self?.replace(url, with: data, image: image, scale: scale, session: session)
-            }
-            return
-        }
         pendingTask = Task { [weak self] in
             let png = await Task.detached(priority: .userInitiated) { try? encode(image, scale) }.value
             self?.deliver(png, action: action, source: source, session: session, recoveryState: recoveryState)
@@ -562,26 +568,42 @@ final class ScreenshotCoordinator {
         }
     }
 
+    private func beginReplacing(_ url: URL, type: UTType, image: CGImage, scale: CGFloat) {
+        state = .finishing
+        longImageEditor.setReplacingOriginal(true)
+        let session = session
+        let encodeReplacement = encodeReplacement
+        pendingTask = Task { [weak self] in
+            let data = await Task.detached(priority: .userInitiated) { encodeReplacement(image, scale, type) }.value
+            self?.replace(url, with: data, image: image, scale: scale, session: session)
+        }
+    }
+
     private func replace(_ url: URL, with data: Data?, image: CGImage, scale: CGFloat, session: Int) {
         guard session == self.session, state == .finishing else { return }
-        defer { teardown() }
         analytics.event(.screenshot, "action_executed", properties: ["action": "replaceOriginal"])
         guard let data else {
-            analyticsRun?.finish(.failed, properties: ["action": "replaceOriginal", "error_kind": "encoding_failed"])
+            resumeAfterReplaceFailure()
             toast.show(.failed)
             return
         }
         do {
             try output.replace(url, with: data)
             analyticsRun?.finish(.completed, properties: ["action": "replaceOriginal", "result_type": "saved"])
+            teardown()
             toast.show(.replaced(url))
         } catch {
             // The edits are not lost: they go to the clipboard, with the reason.
             let recovered = (try? encode(image, scale)).map { output.copy($0) } ?? false
-            analyticsRun?.finish(.failed, properties: ["action": "replaceOriginal", "error_kind": "save_failed",
-                                                      "result_type": recovered ? "clipboard_fallback" : "failed"])
+            resumeAfterReplaceFailure()
             toast.show(recovered ? .savedAsCopy(reason: error.localizedDescription) : .failed)
         }
+    }
+
+    private func resumeAfterReplaceFailure() {
+        state = .editingLongImage
+        pendingTask = nil
+        longImageEditor.setReplacingOriginal(false)
     }
 
     /// Copies or saves an encoded screenshot and says how it went.

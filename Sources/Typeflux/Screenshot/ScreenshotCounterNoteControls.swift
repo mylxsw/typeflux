@@ -87,18 +87,19 @@ final class ScreenshotCounterNoteControls {
         isExpanded = false
     }
 
+    func sampleBackground(from display: ScreenSnapshot.Display, crop: CGRect) {
+        guard sampledCrop != crop else { return }
+        sampledCrop = crop
+        dark = (try? ScreenshotImageExporter.crop(display, to: crop)).map {
+            ScreenshotCounterNoteLayout.prefersDarkBackground($0, scale: display.scale)
+        } ?? false
+    }
+
     /// Returns the region the toolbar should avoid, including the preview when it fits.
-    func layout(notes: [ScreenshotCounterNote], crop: CGRect, display: ScreenSnapshot.Display,
-                selected: ScreenshotAnnotation?, avoidingToolbar: (CGRect) -> CGRect) -> CGRect {
+    func layout(notes: [ScreenshotCounterNote], crop: CGRect, selected: ScreenshotAnnotation?,
+                avoidingToolbar: (CGRect) -> CGRect) -> CGRect {
         guard let bounds = overlay?.bounds else { return crop }
         let layout = measure(notes, width: crop.width)
-        if !notes.isEmpty, sampledCrop != crop {
-            sampledCrop = crop
-            let global = crop.offsetBy(dx: display.frame.minX, dy: display.frame.minY)
-            dark = (try? ScreenshotImageExporter.crop(display, to: global)).map {
-                ScreenshotCounterNoteLayout.prefersDarkBackground($0, scale: display.scale)
-            } ?? false
-        }
         let below = CGRect(x: crop.minX, y: crop.maxY, width: crop.width, height: layout.size.height)
         let extended = crop.union(below)
         let toolbarHeight = avoidingToolbar(crop).height

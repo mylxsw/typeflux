@@ -1057,7 +1057,10 @@ extension ScreenshotOverlayView {
         )
         guard counterNotes != nil || selected != nil || !notes.isEmpty else { return crop }
         let controls = counterNotes ?? makeCounterNoteControls()
-        return controls.layout(notes: notes, crop: crop, display: display,
+        if !notes.isEmpty {
+            controls.sampleBackground(from: display, crop: crop.offsetBy(dx: display.frame.minX, dy: display.frame.minY))
+        }
+        return controls.layout(notes: notes, crop: crop,
                                selected: editor.isDragging ? nil : selected, avoidingToolbar: toolbarFrame)
     }
 }
