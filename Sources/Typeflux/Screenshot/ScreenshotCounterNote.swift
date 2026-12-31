@@ -56,14 +56,16 @@ struct ScreenshotCounterNoteLayout: Equatable {
         let gap: CGFloat = 10
         let columnGap: CGFloat = 24
         let half = (width - padding * 2 - columnGap) / 2
+        let maximumTextWidth = fontSize * 46
+        let twoColumnTextWidth = min(half - badge - gap, maximumTextWidth)
         let twoColumns = width >= 560 && notes.count > 1 && notes.allSatisfy {
             $0.text.rangeOfCharacter(from: .newlines) == nil
-                && ($0.text as NSString).size(withAttributes: [.font: font]).width <= half - badge - gap
+                && ($0.text as NSString).size(withAttributes: [.font: font]).width <= twoColumnTextWidth
         }
         let columnWidth = twoColumns ? half : width - padding * 2
         let stacked = columnWidth < badge + gap + fontSize
         let textInset = stacked ? 0 : badge + gap
-        let textWidth = max(1, min(columnWidth - textInset, fontSize * 46))
+        let textWidth = twoColumns ? twoColumnTextWidth : max(1, min(columnWidth - textInset, maximumTextWidth))
         let lineHeight = (fontSize * 1.5).rounded()
         let paragraph = Self.paragraph(lineHeight: lineHeight)
         var rowTop: CGFloat = 20
@@ -90,6 +92,30 @@ struct ScreenshotCounterNoteLayout: Equatable {
         }
         self.rows = rows
         size = CGSize(width: width, height: notes.isEmpty ? 0 : ceil(rowTop - 12 + 20))
+    }
+
+    /// Fit the scrollable preview in a free band without taking the toolbar’s hit area.
+    static func expandedPreviewFrame(crop: CGRect, bounds: CGRect, toggle: CGRect,
+                                     toolbar: CGRect, contentHeight: CGFloat) -> CGRect? {
+        let top = bounds.minY + 8
+        let bottom = toggle.minY - 5
+        guard bottom > top else { return nil }
+        let available = CGRect(x: crop.minX, y: top, width: crop.width, height: bottom - top)
+        let obstruction = available.intersection(toolbar.insetBy(dx: 0, dy: -6))
+        var bandTop = top
+        var bandBottom = bottom
+        if !obstruction.isEmpty {
+            let belowToolbar = bottom - obstruction.maxY
+            let aboveToolbar = obstruction.minY - top
+            if belowToolbar >= min(60, contentHeight) || belowToolbar >= aboveToolbar {
+                bandTop = obstruction.maxY
+            } else {
+                bandBottom = obstruction.minY
+            }
+        }
+        let height = min(contentHeight, bandBottom - bandTop)
+        guard height > 0 else { return nil }
+        return CGRect(x: crop.minX, y: bandBottom - height, width: crop.width, height: height)
     }
 
     private static func paragraph(lineHeight: CGFloat) -> NSParagraphStyle {

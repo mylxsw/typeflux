@@ -23,6 +23,13 @@ struct ScreenshotAnnotationDocument: Equatable {
     var canRedo: Bool { !redoStack.isEmpty }
     var undoDepth: Int { undoStack.count }
 
+    var hasCounterNoteHistory: Bool {
+        func hasNote(_ annotations: [ScreenshotAnnotation]) -> Bool {
+            annotations.contains { $0.counterNote != nil }
+        }
+        return hasNote(annotations) || undoStack.contains(where: hasNote) || redoStack.contains(where: hasNote)
+    }
+
     func annotation(id: UUID) -> ScreenshotAnnotation? {
         annotations.first { $0.id == id }
     }

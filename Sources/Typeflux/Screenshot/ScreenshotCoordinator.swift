@@ -36,7 +36,7 @@ final class ScreenshotCoordinator {
     var analytics = FeatureUsageAnalytics()
     private var analyticsRun: FeatureUsageAnalytics.Run?
     private(set) var state: State = .idle
-    /// The frozen displays, held only while the overlay shows.
+    /// The frozen displays for the current editor, including a suspended export.
     private(set) var snapshot: ScreenSnapshot?
     /// The capture or delivery in flight, so tests can wait for it.
     private(set) var pendingTask: Task<Void, Never>?
@@ -111,6 +111,8 @@ final class ScreenshotCoordinator {
     weak var followUpHandler: (any ScreenshotFollowUpHandling)?
     /// Bumped by every teardown, so a capture or delivery from an earlier session is ignored.
     private var session = 0
+    /// The suspended editor can be restored on upload failure until another capture or editor takes over.
+    private var uploadRecoveryID: UUID?
     var isRecordingActive: () -> Bool = { false }
     var onRecordingRequested: ((ScreenRecordingFormat, ScreenRecordingTarget?) -> Void)?
     /// Records the saved file when there is no successful pasteboard copy for history to capture.
@@ -173,6 +175,7 @@ final class ScreenshotCoordinator {
         guard !isRecordingActive() else { ShortcutLatency.record(.blocked); toast.show(.recordingBusy); return }
         if mode == .recording || mode == .gif {
             guard state == .idle else { toast.show(.busy); return }
+            discardUploadRecovery()
             onRecordingRequested?(mode == .gif ? .gif : .mp4, nil)
             return
         }
@@ -180,6 +183,7 @@ final class ScreenshotCoordinator {
             ShortcutLatency.record(.blocked)
             return
         }
+        discardUploadRecovery()
         analyticsRun = analytics.start(.screenshot, properties: ["capture_mode": mode.rawValue, "entry_point": "screenshot"])
         guard permission.isGranted else {
             analyticsRun?.finish(.failed, properties: ["error_kind": "permission_denied"])
@@ -390,6 +394,8 @@ final class ScreenshotCoordinator {
         } else {
             notes = ScreenshotCounterNote.entries(in: annotations, crop: rect)
         }
+        let keepsEditor = !notes.isEmpty || overlay.hasCounterNoteHistory(displayID: displayID)
+        let recoveryState: State? = keepsEditor && state != .editingLongImage ? state : nil
         let image: CGImage
         do {
             // Only the rendered image leaves the overlay, so nothing under a mosaic is ever copied or saved.
@@ -403,7 +409,7 @@ final class ScreenshotCoordinator {
             let annotated = try ScreenshotCounterNoteLayout.append(to: base, source: display, crop: rect, notes: notes)
             image = try ScreenshotBeautificationRenderer.render(annotated, scale: display.scale, settings: beautification)
         } catch {
-            if notes.isEmpty {
+            if recoveryState == nil {
                 analyticsRun?.finish(.failed, properties: ["error_kind": "render_failed"])
                 teardown()
             }
@@ -454,7 +460,6 @@ final class ScreenshotCoordinator {
         }
         // Keep the counter document alive until its output succeeds so a failure can return to editing.
         let source = editSource
-        let recoveryState: State? = notes.isEmpty || state == .editingLongImage ? nil : state
         state = .finishing
         stopCapturingDisplays()
         if recoveryState != nil {
@@ -500,9 +505,14 @@ final class ScreenshotCoordinator {
             }
             if case let .upload(hostID) = action, let onUpload {
                 analytics.event(.screenshot, "action_executed", properties: ["action": action.analyticsName])
+                let recoveryID = UUID()
+                uploadRecoveryID = recoveryID
+                pendingTask = nil
+                state = .idle
                 onUpload(png, hostID) { [weak self] success in
-                    self?.completeCounterExport(success: success, action: action, session: session,
-                                                recoveryState: recoveryState)
+                    guard let self, self.uploadRecoveryID == recoveryID, self.state == .idle else { return }
+                    self.uploadRecoveryID = nil
+                    self.resolveCounterExport(success: success, action: action, recoveryState: recoveryState)
                 }
                 return
             }
@@ -538,6 +548,10 @@ final class ScreenshotCoordinator {
 
     private func completeCounterExport(success: Bool, action: ScreenshotOutputAction, session: Int, recoveryState: State) {
         guard session == self.session, state == .finishing else { return }
+        resolveCounterExport(success: success, action: action, recoveryState: recoveryState)
+    }
+
+    private func resolveCounterExport(success: Bool, action: ScreenshotOutputAction, recoveryState: State) {
         if success {
             analyticsRun?.finish(.completed, properties: ["action": action.analyticsName])
             teardown()
@@ -623,6 +637,7 @@ final class ScreenshotCoordinator {
             if request.intent == .stitch { addToStitch([]) }
             return
         }
+        discardUploadRecovery()
         openTask = Task { [weak self] in
             let results = await Task.detached(priority: .userInitiated) {
                 urls.map { url in Result { try ScreenshotImageLoader.load(url) } }
@@ -657,6 +672,7 @@ final class ScreenshotCoordinator {
             toast.show(.busy)
             return
         }
+        discardUploadRecovery()
         analyticsRun = analytics.start(.screenshot, properties: ["capture_mode": "edit",
                                                                  "entry_point": source.analyticsName])
         let display = Self.editorDisplay(image, scale: scale)
@@ -678,6 +694,7 @@ final class ScreenshotCoordinator {
 
     /// Adds images to the stitch panel, opening it when it is closed.
     func addToStitch(_ images: [ScreenshotLoadedImage]) {
+        discardUploadRecovery()
         let added = stitch.open(adding: images, on: editorScreen()) { [weak self] event in self?.handleStitch(event) }
         if added < images.count { toast.show(.stitchFull) }
     }
@@ -727,6 +744,7 @@ final class ScreenshotCoordinator {
                 toast.show(.busy)
                 return
             }
+            discardUploadRecovery()
             let display = Self.editorDisplay(image, scale: scale)
             snapshot = ScreenSnapshot(displays: [display], windows: [])
             state = .editingLongImage
@@ -815,7 +833,14 @@ final class ScreenshotCoordinator {
         displayCaptureTask = nil
     }
 
+    private func discardUploadRecovery() {
+        guard uploadRecoveryID != nil else { return }
+        analyticsRun?.finish(.completed, properties: ["action": "upload", "result_type": "upload_started"])
+        teardown()
+    }
+
     private func teardown() {
+        uploadRecoveryID = nil
         // A capture for the stitch panel, kept or abandoned, returns to it.
         if capturesForStitch {
             capturesForStitch = false

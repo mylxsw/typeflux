@@ -117,22 +117,21 @@ final class ScreenshotCounterNoteControls {
                 : L("screenshot.counterNote.showPreview", count)
             toggle.setPillTitle(title)
             let size = toggle.frame.size
-            let anchored = CGRect(x: crop.maxX - size.width - 8, y: crop.maxY - size.height - 8,
-                                  width: size.width, height: size.height)
-            let aboveToolbar = CGRect(x: anchored.minX, y: toolbar.minY - size.height - 6,
-                                      width: size.width, height: size.height)
-            toggle.frame = Self.clamped(toolbar.intersects(anchored) ? aboveToolbar : anchored, to: bounds)
+            let left = crop.maxX - size.width - 8
+            let anchors = [CGPoint(x: left, y: crop.maxY - size.height - 8),
+                           CGPoint(x: left, y: toolbar.minY - size.height - 6),
+                           CGPoint(x: left, y: toolbar.maxY + 6)]
+            toggle.frame = Self.placed(size, at: anchors, in: bounds, avoiding: [toolbar])
         }
-        preview.isHidden = notes.isEmpty || (collapsed && !isExpanded)
-        if !preview.isHidden {
-            if collapsed {
-                let bottom = toggle.frame.minY - 5
-                let height = min(layout.size.height, max(1, bottom - bounds.minY - 8))
-                preview.frame = CGRect(x: crop.minX, y: bottom - height, width: crop.width, height: height)
-                preview.scrollerStyle = .overlay
-            } else {
-                preview.frame = below
-            }
+        let previewFrame = isExpanded
+            ? ScreenshotCounterNoteLayout.expandedPreviewFrame(
+                crop: crop, bounds: bounds, toggle: toggle.frame, toolbar: toolbar, contentHeight: layout.size.height
+            )
+            : (collapsed || notes.isEmpty ? nil : below)
+        preview.isHidden = previewFrame == nil
+        if let previewFrame {
+            preview.frame = previewFrame
+            if isExpanded { preview.scrollerStyle = .overlay }
             footer.update(layout, dark: dark, editingID: editingID)
         }
         placeChip(near: selected, in: bounds, avoiding: [toolbar, toggle.isHidden ? .null : toggle.frame])

@@ -52,6 +52,8 @@ protocol ScreenshotOverlayPresenting: AnyObject {
     func finish(_ action: ScreenshotOutputAction)
     /// Keeps the region and its undo history available while an annotated export is delivered.
     func setExportInProgress(_ inProgress: Bool)
+    /// Includes notes recoverable from undo or redo even when the selected output has no footer.
+    func hasCounterNoteHistory(displayID: CGDirectDisplayID) -> Bool
     /// Closes every panel and lets go of the frozen images. Safe to call when nothing shows.
     func dismiss()
     /// A processed crop in native pixels, if background removal is active for this region.
@@ -62,6 +64,7 @@ extension ScreenshotOverlayPresenting {
     func prewarm() {}
     func append(_ snapshot: ScreenSnapshot) {}
     func setExportInProgress(_ inProgress: Bool) {}
+    func hasCounterNoteHistory(displayID: CGDirectDisplayID) -> Bool { false }
     func backgroundRemovedImage(displayID: CGDirectDisplayID, rect: CGRect) -> CGImage? { nil }
 }
 

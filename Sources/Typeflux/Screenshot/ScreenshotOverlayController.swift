@@ -207,6 +207,10 @@ final class ScreenshotOverlayController: ScreenshotOverlayPresenting {
         }
     }
 
+    func hasCounterNoteHistory(displayID: CGDirectDisplayID) -> Bool {
+        views.first { $0.display.id == displayID }?.editor.document.hasCounterNoteHistory == true
+    }
+
     func backgroundRemovedImage(displayID: CGDirectDisplayID, rect: CGRect) -> CGImage? {
         guard let view = views.first(where: { $0.display.id == displayID }),
               view.backgroundRemoval.region?.offsetBy(dx: view.display.frame.minX, dy: view.display.frame.minY) == rect

@@ -6,9 +6,14 @@ import XCTest
 final class ScreenshotCoordinatorTests: XCTestCase {
     final class Overlay: ScreenshotOverlayPresenting {
         private(set) var exportVisibilityChanges: [Bool] = []
+        var annotationDocument = ScreenshotAnnotationDocument()
 
         func setExportInProgress(_ inProgress: Bool) {
             exportVisibilityChanges.append(inProgress)
+        }
+
+        func hasCounterNoteHistory(displayID: CGDirectDisplayID) -> Bool {
+            annotationDocument.hasCounterNoteHistory
         }
         private(set) var presented: [ScreenSnapshot] = []
         private(set) var appended: [ScreenSnapshot] = []
@@ -844,6 +849,48 @@ final class ScreenshotCoordinatorTests: XCTestCase {
         XCTAssertTrue(output.saved.isEmpty)
     }
 
+    private func clearLastCounterNote() -> [ScreenshotAnnotation] {
+        var counter = ScreenshotAnnotation(kind: .counter(center: CGPoint(x: 20, y: 20)))
+        counter.counterNote = "Recoverable note"
+        overlay.annotationDocument.add(counter)
+        counter.counterNote = nil
+        overlay.annotationDocument.update(counter)
+        return overlay.annotationDocument.annotations
+    }
+
+    func testClearedCounterNoteCanBeUndoneAfterEncodingFails() async {
+        let annotations = clearLastCounterNote()
+        let sut = makeCoordinator(encode: { _, _ in throw EncodeFailure() })
+        await started(sut)
+        overlay.onEvent?(.committed)
+        overlay.onEvent?(.finish(.save, displayID: 1, rect: CGRect(x: 0, y: 0, width: 50, height: 50),
+                                 annotations: annotations))
+        await sut.pendingTask?.value
+
+        XCTAssertEqual(toasts.shown, [.failed])
+        XCTAssertEqual(sut.state, .editing)
+        XCTAssertEqual(overlay.exportVisibilityChanges, [true, false])
+        XCTAssertTrue(overlay.annotationDocument.undo())
+        XCTAssertEqual(overlay.annotationDocument.annotations.first?.counterNote, "Recoverable note")
+    }
+
+    func testClearedCounterNoteCanBeUndoneAfterSavingFails() async {
+        let annotations = clearLastCounterNote()
+        output.saveFails = true
+        let sut = makeCoordinator(encode: { _, _ in Data([1, 2, 3]) })
+        await started(sut)
+        overlay.onEvent?(.committed)
+        overlay.onEvent?(.finish(.save, displayID: 1, rect: CGRect(x: 0, y: 0, width: 50, height: 50),
+                                 annotations: annotations))
+        await sut.pendingTask?.value
+
+        XCTAssertEqual(toasts.shown, [.savedAsCopy(reason: "disk full")])
+        XCTAssertEqual(sut.state, .editing)
+        XCTAssertEqual(overlay.exportVisibilityChanges, [true, false])
+        XCTAssertTrue(overlay.annotationDocument.undo())
+        XCTAssertEqual(overlay.annotationDocument.annotations.first?.counterNote, "Recoverable note")
+    }
+
     func testCounterNoteUploadFailureAllowsAnotherOutput() async {
         let encoded = Data([1, 2, 3])
         let sut = makeCoordinator(encode: { _, _ in encoded })
@@ -861,7 +908,7 @@ final class ScreenshotCoordinatorTests: XCTestCase {
         let state = sut.state
         overlay.onEvent?(.finish(.upload(hostID: host), displayID: 1, rect: rect, annotations: [counter]))
         await sut.pendingTask?.value
-        XCTAssertEqual(sut.state, .finishing)
+        XCTAssertEqual(sut.state, .idle)
         XCTAssertTrue(overlay.isShowing)
         XCTAssertEqual(overlay.exportVisibilityChanges, [true])
         XCTAssertNotNil(uploadCompleted)
@@ -872,6 +919,30 @@ final class ScreenshotCoordinatorTests: XCTestCase {
         await sut.pendingTask?.value
         XCTAssertEqual(output.copied, [encoded])
         XCTAssertEqual(sut.state, .idle)
+    }
+
+    func testSlowCounterNoteUploadDoesNotInterruptNewCapture() async throws {
+        let sut = makeCoordinator(encode: { _, _ in Data([1, 2, 3]) })
+        var uploadCompleted: ((Bool) -> Void)?
+        sut.onUpload = { _, _, completion in uploadCompleted = completion }
+        await started(sut)
+        overlay.onEvent?(.committed)
+        var counter = ScreenshotAnnotation(kind: .counter(center: CGPoint(x: 20, y: 20)))
+        counter.counterNote = "First capture"
+        let rect = CGRect(x: 0, y: 0, width: 100, height: 60)
+        overlay.onEvent?(.finish(.upload(hostID: UUID()), displayID: 1, rect: rect, annotations: [counter]))
+        await sut.pendingTask?.value
+        let finishUpload = try XCTUnwrap(uploadCompleted)
+
+        await started(sut)
+        overlay.onEvent?(.committed)
+        XCTAssertEqual(overlay.presented.count, 2)
+        let dismissals = overlay.dismissals
+        finishUpload(false)
+        XCTAssertEqual(sut.state, .editing)
+        XCTAssertTrue(overlay.isShowing)
+        XCTAssertEqual(overlay.exportVisibilityChanges, [true])
+        XCTAssertEqual(overlay.dismissals, dismissals)
     }
 
     func testFailedSaveAndCopyReportsFailure() async {
