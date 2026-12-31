@@ -94,6 +94,7 @@ final class ScreenshotCoordinator {
     private(set) var capturesForStitch = false
     /// Loading opened files, so tests can wait for it.
     private(set) var openTask: Task<Void, Never>?
+    private var pendingFileLoads = 0
     /// Where opened images are edited: the display with the pointer, in global Quartz points.
     var editorScreen: () -> CGRect = {
         let pointer = NSEvent.mouseLocation
@@ -115,7 +116,13 @@ final class ScreenshotCoordinator {
     /// Bumped by every teardown, so a capture or delivery from an earlier session is ignored.
     private var session = 0
     /// The suspended editor can be restored on upload failure until another capture or editor takes over.
-    private var uploadRecoveryID: UUID?
+    private struct UploadRecovery {
+        let id = UUID()
+        let state: State
+        let action: ScreenshotOutputAction
+        var failedWhileOpening = false
+    }
+    private var uploadRecovery: UploadRecovery?
     var isRecordingActive: () -> Bool = { false }
     var onRecordingRequested: ((ScreenRecordingFormat, ScreenRecordingTarget?) -> Void)?
     /// Records the saved file when there is no successful pasteboard copy for history to capture.
@@ -406,8 +413,9 @@ final class ScreenshotCoordinator {
         } else {
             notes = ScreenshotCounterNote.entries(in: annotations, crop: rect)
         }
-        let keepsEditor = !notes.isEmpty || overlay.hasCounterNoteHistory(displayID: displayID)
-        let recoveryState: State? = keepsEditor && state != .editingLongImage ? state : nil
+        let hasNoteHistory = state == .editingLongImage
+            ? longImageEditor.hasCounterNoteHistory : overlay.hasCounterNoteHistory(displayID: displayID)
+        let recoveryState = !notes.isEmpty || hasNoteHistory ? state : nil
         let image: CGImage
         do {
             // Only the rendered image leaves the overlay, so nothing under a mosaic is ever copied or saved.
@@ -478,8 +486,8 @@ final class ScreenshotCoordinator {
         let source = editSource
         state = .finishing
         stopCapturingDisplays()
-        if recoveryState != nil {
-            overlay.setExportInProgress(true)
+        if let recoveryState {
+            setExportInProgress(true, editor: recoveryState)
         } else {
             overlay.dismiss()
             longImageEditor.dismiss()
@@ -500,77 +508,74 @@ final class ScreenshotCoordinator {
         }
     }
 
-    private func deliver(_ png: Data?, action: ScreenshotOutputAction, source: ScreenshotEditSource? = nil,
+    private func deliver(_ png: Data?, action: ScreenshotOutputAction, source: ScreenshotEditSource?,
                          session: Int, recoveryState: State?) {
         guard session == self.session, state == .finishing else { return }
-        if let recoveryState {
-            guard let png else {
-                completeCounterExport(success: false, action: action, session: session, recoveryState: recoveryState)
-                toast.show(.failed)
-                return
-            }
-            if case let .upload(hostID) = action, let onUpload {
-                analytics.event(.screenshot, "action_executed", properties: ["action": action.analyticsName])
-                let recoveryID = UUID()
-                uploadRecoveryID = recoveryID
-                pendingTask = nil
-                state = .idle
-                onUpload(png, hostID) { [weak self] success in
-                    guard let self, self.uploadRecoveryID == recoveryID, self.state == .idle else { return }
-                    self.uploadRecoveryID = nil
-                    self.resolveCounterExport(success: success, action: action, recoveryState: recoveryState)
-                }
-                return
-            }
-            let succeeded = send(png, action: action)
-            completeCounterExport(success: succeeded, action: action, session: session, recoveryState: recoveryState)
-            return
+        defer {
+            if recoveryState == nil { teardown() }
         }
-        defer { teardown() }
         guard let png else {
-            analyticsRun?.finish(.failed, properties: ["error_kind": "encoding_failed"])
+            if let recoveryState {
+                resolveExport(success: false, action: action, recoveryState: recoveryState)
+            } else {
+                analyticsRun?.finish(.failed, properties: ["error_kind": "encoding_failed"])
+            }
             toast.show(.failed)
             return
         }
-        // An opened file keeps its original: Save writes a copy beside it.
-        if case let .file(url, _) = source, action == .save || action == .copyAndSave {
+        if let recoveryState, case let .upload(hostID) = action, let onUpload {
             analytics.event(.screenshot, "action_executed", properties: ["action": action.analyticsName])
-            let copied = action == .copyAndSave && output.copy(png)
-            do {
-                let saved = try output.saveCopy(png, nextTo: url)
-                if !copied { onSavedWithoutCopy?(saved) }
-                analyticsRun?.finish(.completed, properties: ["action": action.analyticsName, "result_type": "saved"])
-                toast.show(.saved(saved))
-            } catch {
-                let recovered = copied || output.copy(png)
-                analyticsRun?.finish(.failed, properties: ["action": action.analyticsName, "error_kind": "save_failed",
-                                                          "result_type": recovered ? "clipboard_fallback" : "failed"])
-                toast.show(recovered ? .savedAsCopy(reason: error.localizedDescription) : .failed)
+            let recovery = UploadRecovery(state: recoveryState, action: action)
+            uploadRecovery = recovery
+            if recoveryState == .editingLongImage {
+                longImageEditor.setExportInProgress(true, hideWindow: true)
+            }
+            pendingTask = nil
+            state = .idle
+            onUpload(png, hostID) { [weak self] success in
+                self?.completeUpload(success: success, recoveryID: recovery.id)
             }
             return
         }
-        send(png, action: action, run: analyticsRun)
+        let succeeded = send(png, action: action, source: source, run: recoveryState == nil ? analyticsRun : nil)
+        if let recoveryState, session == self.session, state == .finishing {
+            resolveExport(success: succeeded, action: action, recoveryState: recoveryState)
+        }
     }
 
-    private func completeCounterExport(success: Bool, action: ScreenshotOutputAction, session: Int, recoveryState: State) {
-        guard session == self.session, state == .finishing else { return }
-        resolveCounterExport(success: success, action: action, recoveryState: recoveryState)
+    private func completeUpload(success: Bool, recoveryID: UUID) {
+        guard let recovery = uploadRecovery, recovery.id == recoveryID, state == .idle else { return }
+        // Let an in-flight open claim its editor first. If loading fails, the screenshot can still return.
+        if !success, pendingFileLoads > 0 {
+            uploadRecovery?.failedWhileOpening = true
+            return
+        }
+        uploadRecovery = nil
+        resolveExport(success: success, action: recovery.action, recoveryState: recovery.state)
     }
 
-    private func resolveCounterExport(success: Bool, action: ScreenshotOutputAction, recoveryState: State) {
+    private func resolveExport(success: Bool, action: ScreenshotOutputAction, recoveryState: State) {
         if success {
             analyticsRun?.finish(.completed, properties: ["action": action.analyticsName])
             teardown()
         } else {
             state = recoveryState
             pendingTask = nil
-            overlay.setExportInProgress(false)
+            setExportInProgress(false, editor: recoveryState)
+        }
+    }
+
+    private func setExportInProgress(_ inProgress: Bool, editor: State) {
+        if editor == .editingLongImage {
+            longImageEditor.setExportInProgress(inProgress, hideWindow: false)
+        } else {
+            overlay.setExportInProgress(inProgress)
         }
     }
 
     private func beginReplacing(_ url: URL, type: UTType, image: CGImage, scale: CGFloat) {
         state = .finishing
-        longImageEditor.setReplacingOriginal(true)
+        setExportInProgress(true, editor: .editingLongImage)
         let session = session
         let encodeReplacement = encodeReplacement
         pendingTask = Task { [weak self] in
@@ -583,7 +588,7 @@ final class ScreenshotCoordinator {
         guard session == self.session, state == .finishing else { return }
         analytics.event(.screenshot, "action_executed", properties: ["action": "replaceOriginal"])
         guard let data else {
-            resumeAfterReplaceFailure()
+            resolveExport(success: false, action: .replaceOriginal, recoveryState: .editingLongImage)
             toast.show(.failed)
             return
         }
@@ -595,20 +600,15 @@ final class ScreenshotCoordinator {
         } catch {
             // The edits are not lost: they go to the clipboard, with the reason.
             let recovered = (try? encode(image, scale)).map { output.copy($0) } ?? false
-            resumeAfterReplaceFailure()
+            resolveExport(success: false, action: .replaceOriginal, recoveryState: .editingLongImage)
             toast.show(recovered ? .savedAsCopy(reason: error.localizedDescription) : .failed)
         }
     }
 
-    private func resumeAfterReplaceFailure() {
-        state = .editingLongImage
-        pendingTask = nil
-        longImageEditor.setReplacingOriginal(false)
-    }
-
     /// Copies or saves an encoded screenshot and says how it went.
     @discardableResult
-    private func send(_ png: Data, action: ScreenshotOutputAction, run: FeatureUsageAnalytics.Run? = nil) -> Bool {
+    private func send(_ png: Data, action: ScreenshotOutputAction, source: ScreenshotEditSource? = nil,
+                      run: FeatureUsageAnalytics.Run? = nil) -> Bool {
         analytics.event(.screenshot, "action_executed", properties: ["action": action.analyticsName])
         switch action {
         case .copy:
@@ -632,7 +632,13 @@ final class ScreenshotCoordinator {
         case .save, .copyAndSave:
             let copied = action == .copyAndSave && output.copy(png)
             do {
-                let url = try output.save(png, in: saveDirectory(), date: now())
+                let url: URL
+                // An opened file keeps its original: Save writes a copy beside it.
+                if case let .file(original, _) = source {
+                    url = try output.saveCopy(png, nextTo: original)
+                } else {
+                    url = try output.save(png, in: saveDirectory(), date: now())
+                }
                 if !copied { onSavedWithoutCopy?(url) }
                 run?.finish(.completed, properties: ["action": action.analyticsName, "result_type": "saved"])
                 toast.show(.saved(url))
@@ -659,7 +665,7 @@ final class ScreenshotCoordinator {
             if request.intent == .stitch { addToStitch([]) }
             return
         }
-        discardUploadRecovery()
+        pendingFileLoads += 1
         openTask = Task { [weak self] in
             let results = await Task.detached(priority: .userInitiated) {
                 urls.map { url in Result { try ScreenshotImageLoader.load(url) } }
@@ -669,6 +675,12 @@ final class ScreenshotCoordinator {
     }
 
     private func didLoad(_ results: [Result<ScreenshotLoadedImage, Error>], request: FeatureScreenshotOpenRequest) {
+        defer {
+            pendingFileLoads -= 1
+            if pendingFileLoads == 0, let recovery = uploadRecovery, recovery.failedWhileOpening {
+                completeUpload(success: false, recoveryID: recovery.id)
+            }
+        }
         let images = results.compactMap { try? $0.get() }
         if images.count < results.count {
             let tooLarge = results.contains {
@@ -856,13 +868,13 @@ final class ScreenshotCoordinator {
     }
 
     private func discardUploadRecovery() {
-        guard uploadRecoveryID != nil else { return }
+        guard uploadRecovery != nil else { return }
         analyticsRun?.finish(.completed, properties: ["action": "upload", "result_type": "upload_started"])
         teardown()
     }
 
     private func teardown() {
-        uploadRecoveryID = nil
+        uploadRecovery = nil
         // A capture for the stitch panel, kept or abandoned, returns to it.
         if capturesForStitch {
             capturesForStitch = false

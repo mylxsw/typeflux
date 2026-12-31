@@ -78,6 +78,7 @@ final class ScreenshotLongImageCanvas: NSView {
     private(set) var textView: ScreenshotAnnotationTextView?
     private var textOrigin: CGPoint = .zero
     private(set) var counterNotes: ScreenshotCounterNoteControls?
+    var isExportInProgress = false
 
     /// Finds sensitive text on the whole image and keeps the panel that suggests mosaics.
     let sensitiveInfo: ScreenshotSensitiveInfoController
@@ -252,6 +253,7 @@ final class ScreenshotLongImageCanvas: NSView {
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard !isExportInProgress else { return false }
         // While typing, ⌘C, ⌘A, ⌘Z and the like belong to the text field.
         if let textView { return textView.commitIfRequested(event) }
         if let counterNotes, counterNotes.editingID != nil {
@@ -279,7 +281,7 @@ final class ScreenshotLongImageCanvas: NSView {
     func handleKeyDown(_ keyCode: UInt16, modifiers: NSEvent.ModifierFlags,
                        characters: String? = nil, isRepeat: Bool = false) -> Bool {
         typealias Key = ScreenshotOverlayView.Key
-        guard textView == nil, counterNotes?.editingID == nil else { return false }
+        guard !isExportInProgress, textView == nil, counterNotes?.editingID == nil else { return false }
         let command = modifiers.contains(.command)
         if isCropping { return handleCropKey(keyCode, modifiers: modifiers, characters: characters) }
         if let clipboard = ScreenshotAnnotationClipboardCommand(keyCode: keyCode, modifiers: modifiers) {
@@ -362,6 +364,7 @@ final class ScreenshotLongImageCanvas: NSView {
     }
 
     func perform(_ action: ScreenshotEditorToolbarModel.Action) {
+        guard !isExportInProgress else { return }
         if !action.keepsTextEditing { endTextEditing() }
         endCounterNoteEditing()
         switch action {
@@ -413,7 +416,7 @@ final class ScreenshotLongImageCanvas: NSView {
         if let textView, let style = editor.shownStyle, let size = editor.shownSize {
             textView.apply(style: style, fontSize: size)
         }
-        window?.makeFirstResponder(textView ?? self)
+        if !isExportInProgress { window?.makeFirstResponder(textView ?? self) }
         refresh()
     }
 

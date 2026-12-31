@@ -135,7 +135,10 @@ final class ScreenshotCounterNoteControls {
             if isExpanded { preview.scrollerStyle = .overlay }
             footer.update(layout, dark: dark, editingID: editingID)
         }
-        placeChip(near: selected, in: bounds, avoiding: [toolbar, toggle.isHidden ? .null : toggle.frame])
+        let expandedPreview = isExpanded ? previewFrame ?? .null : .null
+        placeChip(near: selected, in: bounds,
+                  avoiding: [toolbar, toggle.isHidden ? .null : toggle.frame, expandedPreview])
+        if chip.frame.intersects(expandedPreview) { chip.isHidden = true }
         placeEditor(near: selected, in: bounds, avoiding: toolbar)
         return reserved
     }

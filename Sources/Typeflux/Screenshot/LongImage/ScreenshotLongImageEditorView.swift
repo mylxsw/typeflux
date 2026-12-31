@@ -32,7 +32,6 @@ final class ScreenshotLongImageEditorView: NSView {
     private let info = NSTextField(labelWithString: "")
     private(set) var toolbar: ScreenshotToolbarHostingView?
     private var hasFitted = false
-    var isReplacingOriginal = false
 
     init(frame: CGRect, canvas: ScreenshotLongImageCanvas) {
         self.canvas = canvas
@@ -69,19 +68,19 @@ final class ScreenshotLongImageEditorView: NSView {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     override var isFlipped: Bool { true }
-    override var acceptsFirstResponder: Bool { isReplacingOriginal }
+    override var acceptsFirstResponder: Bool { canvas.isExportInProgress }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         guard let hit = super.hitTest(point) else { return nil }
-        return isReplacingOriginal ? self : hit
+        return canvas.isExportInProgress ? self : hit
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        !isReplacingOriginal && super.performKeyEquivalent(with: event)
+        !canvas.isExportInProgress && super.performKeyEquivalent(with: event)
     }
 
     override func keyDown(with event: NSEvent) {
-        if !isReplacingOriginal { super.keyDown(with: event) }
+        if !canvas.isExportInProgress { super.keyDown(with: event) }
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -307,12 +306,14 @@ protocol ScreenshotLongImagePresenting: AnyObject {
     ///   - screen: where to show the editor, a display frame in global Quartz points.
     func present(_ image: ScreenSnapshot.Display, on screen: CGRect, options: ScreenshotLongImageOptions,
                  onEvent: @escaping (ScreenshotOverlayEvent) -> Void)
-    func setReplacingOriginal(_ replacing: Bool)
+    var hasCounterNoteHistory: Bool { get }
+    func setExportInProgress(_ inProgress: Bool, hideWindow: Bool)
     func dismiss()
 }
 
 extension ScreenshotLongImagePresenting {
-    func setReplacingOriginal(_ replacing: Bool) {}
+    var hasCounterNoteHistory: Bool { false }
+    func setExportInProgress(_ inProgress: Bool, hideWindow: Bool) {}
 
     func present(_ image: ScreenSnapshot.Display, on screen: CGRect,
                  onEvent: @escaping (ScreenshotOverlayEvent) -> Void) {
@@ -346,13 +347,22 @@ final class ScreenshotLongImageEditorController: ScreenshotLongImagePresenting {
 
     var isPresented: Bool { panel != nil }
 
-    func setReplacingOriginal(_ replacing: Bool) {
-        guard let editorView else { return }
-        editorView.isReplacingOriginal = replacing
-        if replacing {
-            panel?.makeFirstResponder(editorView)
+    var hasCounterNoteHistory: Bool {
+        editorView?.canvas.editor.document.hasCounterNoteHistory == true
+    }
+
+    func setExportInProgress(_ inProgress: Bool, hideWindow: Bool) {
+        guard let editorView, let panel else { return }
+        editorView.canvas.isExportInProgress = inProgress
+        if inProgress {
+            panel.makeFirstResponder(editorView)
+            if hideWindow { panel.suspendForExport() }
         } else {
-            panel?.makeFirstResponder(editorView.canvas)
+            if !panel.isVisible {
+                panel.orderFrontRegardless()
+                panel.makeKey()
+            }
+            panel.makeFirstResponder(editorView.canvas)
         }
     }
 
