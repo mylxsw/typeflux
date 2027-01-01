@@ -8218,3 +8218,25 @@
 "features.hotkeys.useAlternative" = "使用 %@";
 "features.onboarding.recall.title" = "記住選單列入口";
 "features.chat.sendUnavailable" = "AI 對話視窗已停用，無法傳送新訊息。正在產生的回覆會繼續完成。";
+
+/* Feature diagnostics, permission usage and toolbox */
+"menu.toolbox.askSelection" = "選取文字提問";
+"menu.toolbox.startVoice" = "啟動語音輸入";
+"menu.toolbox.stopVoice" = "結束語音輸入";
+"ring.noAvailableActions" = "沒有可用的操作";
+"features.permissions.usedBy" = "正在使用此權限：%@";
+"features.permissions.canRevoke" = "沒有啟用的功能使用此權限，可以在系統設定中撤銷。";
+"features.permissions.unused" = "沒有啟用的功能使用此權限。";
+"features.diagnostics.title" = "功能程序";
+"features.diagnostics.footnote" = "待命功能會在需要時啟動。記憶體顯示各程序目前的用量。";
+"features.diagnostics.host" = "其他功能";
+"features.diagnostics.hostDetail" = "隨主程式執行，共享主程式資源。";
+"features.diagnostics.hostDisabled" = "隨主程式執行，共享主程式資源。已停用：%@。";
+"features.diagnostics.state.disabled" = "已停用，程序未執行";
+"features.diagnostics.state.standby" = "待命，使用時啟動";
+"features.diagnostics.state.starting" = "正在啟動";
+"features.diagnostics.state.running" = "執行中";
+"features.diagnostics.state.reclaimed" = "閒置後已回收";
+"features.diagnostics.state.retiring" = "正在結束程序";
+"features.diagnostics.state.failed" = "啟動失敗";
+"features.diagnostics.state.shared" = "正在為其他功能執行";

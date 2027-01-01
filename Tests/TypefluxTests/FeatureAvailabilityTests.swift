@@ -235,6 +235,69 @@ struct FeatureAvailabilityTests {
         #expect(EventTapHotkeyService.needsEventTap(holds: [], chords: [.rightCommandAsk], ring: nil))
     }
 
+    @Test func questionAndScreenshotDestinationsFollowEnabledFeatures() {
+        var availability = FeatureAvailability()
+        #expect(availability.questionDestination == .launcher)
+        #expect(availability.screenshotDestination(for: .askAI) == .launcher)
+        #expect(availability.screenshotDestination(for: .recognizeText) == .launcher)
+        #expect(availability.screenshotDestination(for: .translate) == .translation)
+
+        availability.setEnabled(false, for: .launcher)
+        #expect(availability.questionDestination == .chat)
+        #expect(availability.screenshotDestination(for: .askAI) == .chat)
+        #expect(availability.screenshotDestination(for: .recognizeText) == nil)
+        #expect(availability.screenshotDestination(for: .translate) == .translation)
+
+        availability.setEnabled(false, for: .chat)
+        availability.setEnabled(false, for: .translation)
+        #expect(availability.questionDestination == nil)
+        #expect(ScreenshotFollowUp.allCases.allSatisfy { availability.screenshotDestination(for: $0) == nil })
+
+        availability.setEnabled(true, for: .launcher)
+        #expect(availability.questionDestination == .launcher)
+        #expect(availability.screenshotDestination(for: .askAI) == .launcher)
+    }
+
+    @Test func ringAndLauncherHideActionsWithDisabledDependencies() throws {
+        var availability = FeatureAvailability(disabledFeatures: [.screenshot, .translation])
+        let capture = RingActionKind.feature(.screenshotTranslation)
+        let app = RingActionKind.app(bundleIdentifier: "com.example.app", name: "App")
+        let translationKeyword = try #require(AskTranslatePlugin.keywords.first { $0.contains("fy") })
+        let translate = RingActionKind.keyword(keyword: translationKeyword.keyword, pluginID: translationKeyword.pluginID)
+
+        #expect(!availability.permitsRingAction(capture, keywords: []))
+        #expect(!availability.permitsRingAction(translate, keywords: [translationKeyword]))
+        #expect(!availability.permitsLauncherKeyword(translationKeyword))
+        let translateResult = AskPluginAction(kind: .translate("Sample text"), title: "", symbol: "")
+        let copyResult = AskPluginAction(kind: .copy("Sample text"), title: "", symbol: "")
+        #expect(!availability.permitsLauncherAction(translateResult))
+        #expect(availability.permitsLauncherAction(copyResult))
+        #expect(availability.permitsRingAction(app, keywords: []))
+
+        availability.setEnabled(true, for: .translation)
+        #expect(availability.permitsLauncherAction(translateResult))
+        #expect(availability.permitsRingAction(translate, keywords: [translationKeyword]))
+        #expect(!availability.permitsRingAction(capture, keywords: []))
+        availability.setEnabled(true, for: .screenshot)
+        #expect(availability.permitsRingAction(capture, keywords: []))
+        availability.setEnabled(false, for: .launcher)
+        #expect(!availability.permitsRingAction(translate, keywords: [translationKeyword]))
+        #expect(!availability.permitsRingAction(.feature(.screenshotText), keywords: []))
+    }
+
+    @Test func permissionUsageFollowsEachConsumerAndTheIndexParent() {
+        var availability = FeatureAvailability(disabledFeatures: [.voice, .screenshot])
+        #expect(availability.enabledFeatures(using: .microphone) == [.launcher, .chat])
+        #expect(availability.enabledFeatures(using: .screenRecording) == [.chat])
+        #expect(availability.enabledFeatures(using: .fullDiskAccess) == [.launcher, .fileIndex])
+        availability.setEnabled(false, for: .chat)
+        availability.setEnabled(false, for: .launcher)
+        #expect(availability.enabledFeatures(using: .microphone).isEmpty)
+        #expect(availability.enabledFeatures(using: .fullDiskAccess).isEmpty)
+        availability.setEnabled(true, for: .launcher)
+        #expect(availability.enabledFeatures(using: .fullDiskAccess) == [.launcher, .fileIndex])
+    }
+
     private func withDefaults(_ body: (UserDefaults) throws -> Void) throws {
         let suite = "feature-availability-" + UUID().uuidString
         let defaults = try #require(UserDefaults(suiteName: suite))

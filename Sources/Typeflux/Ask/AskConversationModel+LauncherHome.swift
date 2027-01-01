@@ -58,7 +58,7 @@ extension AskConversationModel {
             fallbackKeywordIDs: launcherHomeFallbackKeywordIDs,
             applications: quickAppsEnabled ? appIndex.applications() : [],
             // A temporary question starts a new conversation; resuming one is not what it offers.
-            conversations: draft.temporary == true ? [] : conversations,
+            conversations: draft.temporary == true || chatFeatureDisabled ? [] : conversations,
             now: now
         )
     }
@@ -98,6 +98,7 @@ extension AskConversationModel {
 
     /// Opens a conversation from the home in the workspace window.
     func openConversationFromLauncher(_ id: String) {
+        guard !chatFeatureDisabled else { return }
         guard FeatureProcess.owns(.chat) else {
             FeatureProcess.send(.init(destination: .chat, action: "selectChat", payload: Data(id.utf8))); return
         }

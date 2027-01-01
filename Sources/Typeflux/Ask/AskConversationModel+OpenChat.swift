@@ -2,7 +2,7 @@ import Foundation
 
 extension AskConversationModel {
     var canOpenChatFromLauncher: Bool {
-        !isOpeningChat && !recordingIsActive() && !voiceInput.isOccupied && !capturing
+        !chatFeatureDisabled && !isOpeningChat && !recordingIsActive() && !voiceInput.isOccupied && !capturing
             && !isLoadingAttachments(launcher: true) && !isLoadingAttachments(launcher: false)
     }
 
@@ -10,6 +10,7 @@ extension AskConversationModel {
     /// edits or account changes during that await abort the handoff intact.
     @discardableResult
     func openChatFromLauncher(incomingDraft: AskDraft? = nil) async -> Bool {
+        guard !chatFeatureDisabled else { return false }
         if !FeatureProcess.owns(.chat) { return await openFeatureChat(incomingDraft: incomingDraft) }
         if incomingDraft == nil, plugins.keyword?.pluginID == AskQuickAskPlugin.id, quickAsk?.conversationId != nil {
             return await openQuickAskInChat()
@@ -32,7 +33,7 @@ extension AskConversationModel {
             default: break
             }
         }
-        let transfers = !otherPlugin && incoming.hasChatInput
+        let transfers = !otherPlugin && (incoming.hasChatInput || incomingDraft?.sentSelection != nil)
         let handoffID = transfers && incoming.temporary != true ? reserveChatDraft(incoming, account: account).id : nil
         do {
             if transfers {
@@ -47,7 +48,7 @@ extension AskConversationModel {
                 }
             }
             let recoveryKey = transfers ? try await stageChatDraft(incoming, account: account) : nil
-            guard !Task.isCancelled, owner == account, session()?.owner == sessionOwner, source == launcherDraft,
+            guard !Task.isCancelled, !chatFeatureDisabled, owner == account, session()?.owner == sessionOwner, source == launcherDraft,
                   previous == draft, generation == selectionGeneration, plugins.keyword == keyword,
                   !recordingIsActive(), !voiceInput.isOccupied, !capturing,
                   !isLoadingAttachments(launcher: true), !isLoadingAttachments(launcher: false) else { return false }
@@ -59,8 +60,10 @@ extension AskConversationModel {
                 draftPermissionMode = mode; launcherPermissionMode = .standard
                 draft = incoming
                 clearCapturedContentFeedback(launcher: true)
-                launcherDraft = newQuestionDraft()
-                restoreLauncherContextMarker(false)
+                if incomingDraft == nil || modelLibrary.settings.featureAvailability.isEnabled(.launcher) {
+                    launcherDraft = newQuestionDraft()
+                    restoreLauncherContextMarker(false)
+                }
             }
             // Invalidate an in-flight cache restore even on an empty open.
             captureGeneration = UUID()

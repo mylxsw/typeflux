@@ -202,7 +202,9 @@ extension AskConversationModel {
     /// the workflows' keywords that do not clash with them.
     var launcherKeywords: [AskKeyword] {
         let builtIn = modelLibrary.settings.effectiveAskLauncherKeywords(reserving: workflows?.workflows ?? [])
-        return builtIn + AskWorkflowStore.keywords(of: workflowPlugins(), excluding: builtIn).keywords
+        let availability = modelLibrary.settings.featureAvailability
+        return (builtIn + AskWorkflowStore.keywords(of: workflowPlugins(), excluding: builtIn).keywords)
+            .filter(availability.permitsLauncherKeyword)
     }
 
     /// The installed workflows as launcher plugins.
@@ -301,6 +303,7 @@ extension AskConversationModel {
     // One case per kind of action; splitting it would only scatter them.
     // swiftlint:disable:next cyclomatic_complexity function_body_length
     func performPluginAction(_ action: AskPluginAction) -> PluginActionOutcome {
+        guard modelLibrary.settings.featureAvailability.permitsLauncherAction(action) else { return .stay }
         if plugins.plugin?.id == AskEmojiPlugin.id {
             guard plugins.isPlanCurrent, plugins.output != nil else { return .stay }
             switch action.kind {

@@ -214,7 +214,10 @@ struct AskComposer: View {
         guard !launcher else { return [] }
         return AskAttachmentStrip.contentItems(draft: draft.wrappedValue, screenshotState: screenshotState,
                                                capturing: model.capturingScreenshot)
-            .filter { $0.kind != .selection }
+            .filter {
+                $0.kind != .selection && ($0.kind != .screenshot || !model.screenshotFeatureDisabled
+                    || (draft.wrappedValue.includeScreenshot && draft.wrappedValue.screenshot != nil))
+            }
     }
     /// The launcher's captured app, selection and screenshot; nil when nothing was captured.
     private var contextToken: AskLauncherContext.Token? {
@@ -260,7 +263,7 @@ struct AskComposer: View {
     }
 
     private var launcherButtonOpensChat: Bool {
-        commandHeld && !model.launcherDraft.canSend && !plugins.isActive && !paletteOpen
+        !model.chatFeatureDisabled && commandHeld && !model.launcherDraft.canSend && !plugins.isActive && !paletteOpen
             && !model.launcherHistoryMode && model.workflowApproval == nil && quickActions == nil
             && !active && !voice.isActive && !model.recordingIsActive()
     }
@@ -323,7 +326,8 @@ struct AskComposer: View {
                                   enabled: info.selected(in: rows) != nil || (searching && !rows.isEmpty))
             } else {
                 action = .plugin(display, current: launcherPluginInputIsCurrent,
-                                 canAskAI: model.canOpenChatFromLauncher && model.submissionPreflights[true] == nil,
+                                 canAskAI: (model.chatFeatureDisabled || model.canOpenChatFromLauncher)
+                                     && model.submissionPreflights[true] == nil,
                                  canRunWithoutInput: plugins.plugin?.runsWithoutInput == true && plugins.request == nil)
             }
         } else if showsQuickResults, let results = presentedQuickResults {
@@ -817,14 +821,25 @@ struct AskComposer: View {
     private var pluginDisplay: AskPluginDisplay? {
         guard launcher else { return nil }
         if let plugin = plugins.plugin {
+            let availability = model.modelLibrary.settings.featureAvailability
+            let filteredOutput = plugins.output.map { $0.filteringActions(availability.permitsLauncherAction) }
+            let phase: AskPluginSession.Phase = switch plugins.phase {
+            case let .done(plan, output):
+                .done(plan, filteredOutput ?? output)
+            case let .failed(plan, failure):
+                .failed(plan, failure.filteringActions(availability.permitsLauncherAction))
+            default:
+                plugins.phase
+            }
             let asks = AskPluginDisplay.offersAskAI(question: draft.wrappedValue.text,
                                                     selection: draft.wrappedValue.sentSelection,
-                                                    usesSelection: plugin.usesSelectionInput, output: plugins.output)
+                                                    usesSelection: plugin.usesSelectionInput, output: filteredOutput)
             return AskPluginDisplay(hint: nil, title: plugins.activeTitle ?? plugin.title, symbol: plugin.symbol,
                                     optionName: plugin.optionName,
                                     phase: model.terminalCommandSending && plugin.id == AskTerminalCommandPlugin.id
-                                        ? plugins.plan.map { .running($0) } ?? plugins.phase : plugins.phase,
-                                    previous: plugins.previous, partial: plugins.partial,
+                                        ? plugins.plan.map { .running($0) } ?? phase : phase,
+                                    previous: plugins.previous.map { $0.filteringActions(availability.permitsLauncherAction) },
+                                    partial: plugins.partial.map { $0.filteringActions(availability.permitsLauncherAction) },
                                     comparing: plugins.comparing, highlighted: asks ? pluginHighlight : 0,
                                     offersAskAI: asks && ![AskKillAppPlugin.id, AskSystemMonitorPlugin.id,
                                                           AskSystemInfoPlugin.id, AskEmojiPlugin.id,
@@ -1033,7 +1048,9 @@ struct AskComposer: View {
         if plugins.keyword?.pluginID == AskQuickAskPlugin.id {
             switch key {
             case .enter, .commandEnter: model.submitQuickAsk(); return true
-            case .commandO: Task { await model.openQuickAskInChat() }; return true
+            case .commandO:
+                guard !model.chatFeatureDisabled else { return false }
+                Task { await model.openQuickAskInChat() }; return true
             default: return false
             }
         }
@@ -1237,7 +1254,9 @@ struct AskComposer: View {
         guard plugins.isActive, !active, !voice.isActive, model.workflowApproval == nil else { return false }
         // Notes and Reminders use their own open-original action.
         if plugins.plugin is AskAppleProductivitySearchPlugin { return false }
-        if plugins.keyword?.pluginID == AskQuickAskPlugin.id { return model.quickAsk?.persisted == true }
+        if plugins.keyword?.pluginID == AskQuickAskPlugin.id {
+            return !model.chatFeatureDisabled && model.quickAsk?.persisted == true
+        }
         if pluginDisplay?.calendar == true || pluginDisplay?.systemMonitor == true { return true }
         // `sys` carries only its filter as output: there is no result to move into a window.
         if pluginDisplay?.systemInfo == true { return false }
@@ -2081,7 +2100,7 @@ struct AskComposer: View {
     private var submissionIssue: AskSubmissionIssue? { model.displayedSubmissionIssue(launcher: launcher) }
 
     private var showsScreenshotPermissionHint: Bool {
-        !draft.wrappedValue.includeScreenshot && !model.screenCaptureAllowed
+        !model.screenshotFeatureDisabled && !draft.wrappedValue.includeScreenshot && !model.screenCaptureAllowed
             && model.screenshotCapability(launcher: launcher).canAttach
     }
 
@@ -2228,6 +2247,7 @@ struct AskComposer: View {
     }
 
     private func openChat() {
+        guard !model.chatFeatureDisabled else { return }
         if plugins.keyword?.pluginID == AskQuickAskPlugin.id, model.quickAsk?.conversationId != nil {
             Task { await model.openQuickAskInChat() }; return
         }
@@ -2848,11 +2868,13 @@ struct AskComposer: View {
                     .modifier(AskLauncherShortcutBadge(key: "O", leadingInset: 24, topInset: -5))
                 }
                 let primary = launcherButtonAction
-                AskLauncherOpenChatButton(mode: primary.mode, enabled: primary.enabled, waiting: primary.waiting,
-                                         disabledReason: primary.disabledReason,
-                                         hintOverride: launcherButtonOpensChat ? primary.title + " · ⌘O" : nil,
-                                         tint: AskTheme.sendFill, ink: AskTheme.sendInk, glows: false,
-                                         action: runLauncherButtonAction)
+                if primary.mode != .openChat || !model.chatFeatureDisabled {
+                    AskLauncherOpenChatButton(mode: primary.mode, enabled: primary.enabled, waiting: primary.waiting,
+                                              disabledReason: primary.disabledReason,
+                                              hintOverride: launcherButtonOpensChat ? primary.title + " · ⌘O" : nil,
+                                              tint: AskTheme.sendFill, ink: AskTheme.sendInk, glows: false,
+                                              action: runLauncherButtonAction)
+                }
             }
         }
         .padding(.horizontal, chrome.horizontalInset)
@@ -3159,7 +3181,7 @@ struct AskComposer: View {
         let storage = AskLocalModeStatus.make(model: model, signedIn: model.isSignedIn, launcher: launcher)
         return AskAddMenuContext(
             switches: AskAddMenuSwitch.make(
-                items: contextItems,
+                items: contextItems.filter { !model.screenshotFeatureDisabled || $0.kind != .screenshot },
                 selectionText: value.selection.flatMap { $0.isEmpty ? nil : $0 },
                 screenshot: model.capturingScreenshot ? nil : screenshotThumbnail,
                 actions: { kind in
@@ -3258,6 +3280,10 @@ struct AskComposer: View {
     }
 
     private var screenshotAction: (() -> Void)? {
+        if model.screenshotFeatureDisabled {
+            return draft.wrappedValue.includeScreenshot && draft.wrappedValue.screenshot != nil
+                ? { remove(.screenshot) } : nil
+        }
         switch screenshotState {
         case .unavailable: return nil
         case .attached: return { remove(.screenshot) }

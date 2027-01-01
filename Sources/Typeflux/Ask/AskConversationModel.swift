@@ -709,7 +709,14 @@ final class AskConversationModel: ObservableObject {
         }
         featureAvailabilityObserver = NotificationCenter.default.publisher(for: .featureAvailabilityDidChange)
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .sink { [weak self] _ in
+                guard let self else { return }
+                let availability = self.modelLibrary.settings.featureAvailability
+                if let keyword = plugins.keyword, !availability.permitsLauncherKeyword(keyword) {
+                    plugins.deactivate()
+                }
+                objectWillChange.send()
+            }
         authObserver = NotificationCenter.default.publisher(for: .authDidLogout).sink { [weak self] _ in
             if Thread.isMainThread { MainActor.assumeIsolated { self?.resetSession() } }
             else { Task { @MainActor in self?.resetSession() } }
@@ -812,8 +819,12 @@ final class AskConversationModel: ObservableObject {
 
     var isBusy: Bool { selected.map { busyIds.contains($0.id) || $0.run?.isActive == true } ?? false }
     var hasPendingSubmission: Bool { selectedId.map { pendingSends[$0] != nil } ?? false }
+    var screenshotFeatureDisabled: Bool {
+        !modelLibrary.settings.featureAvailability.isEnabled(.screenshot)
+    }
+
     var chatFeatureDisabled: Bool {
-        FeatureProcess.role == .chat && !FeatureAvailability(defaults: defaults).isEnabled(.chat)
+        !modelLibrary.settings.featureAvailability.isEnabled(.chat)
     }
 
     private var permitsNewChatWork: Bool {
@@ -934,11 +945,24 @@ final class AskConversationModel: ObservableObject {
     }
 
     /// New questions inherit screen access without requesting it. Saved drafts keep their choice.
-    func newQuestionDraft() -> AskDraft { AskDraft(includeScreenshot: capture.screenCaptureAllowed) }
+    func newQuestionDraft() -> AskDraft { AskDraft(includeScreenshot: !screenshotFeatureDisabled && capture.screenCaptureAllowed) }
 
     var screenCaptureAllowed: Bool { capture.screenCaptureAllowed }
 
     func makeLauncherSelectionRequest() -> ReadOnlySelectionRequest { capture.makeSelectionRequest() }
+    func openChatForSelection(_ request: ReadOnlySelectionRequest) async {
+        let generation = AuthState.shared.sessionGeneration
+        let context = await capture.capture(includeScreenshot: false, includeSelection: true, request: request)
+        guard !Task.isCancelled, AuthState.shared.sessionGeneration == generation, !chatFeatureDisabled else { return }
+        let incoming = AskDraft(includeScreenshot: false, selection: context.selection, source: context.source,
+                                sourceBundleID: context.sourceBundleID, capturedAt: context.capturedAt)
+        if !FeatureProcess.owns(.chat), incoming.sentSelection != nil, session() != nil {
+            _ = await transferFeatureDraft(incoming, submit: false, clearingLauncher: false)
+        } else {
+            _ = await openChatFromLauncher(incomingDraft: incoming)
+        }
+    }
+
     func restoreLauncherContextMarker(_ restored: Bool) { launcherContextRestored = restored }
 
     func prepareLauncher(request: ReadOnlySelectionRequest? = nil) async {
@@ -951,12 +975,13 @@ final class AskConversationModel: ObservableObject {
         let expectedOwner = owner
         let expectedSessionOwner = session()?.owner
         let generation = UUID(); captureGeneration = generation; capturing = false; capturingScreenshot = false
-        if !capture.screenCaptureAllowed { launcherDraft.includeScreenshot = false }
+        if screenshotFeatureDisabled || !capture.screenCaptureAllowed { launcherDraft.includeScreenshot = false }
         clearCapturedContentFeedback(launcher: true)
         capturing = true; capturingScreenshot = launcherDraft.includeScreenshot; launcherContextRestored = false
         let memoryGeneration = memoryPurgeGeneration
         defer { if generation == captureGeneration { capturing = false; capturingScreenshot = false } }
-        let context = await capture.capture(includeScreenshot: launcherDraft.includeScreenshot, includeSelection: true, request: request)
+        let context = await capture.capture(includeScreenshot: !screenshotFeatureDisabled && launcherDraft.includeScreenshot,
+                                            includeSelection: true, request: request)
         guard !Task.isCancelled, generation == captureGeneration,
               owner == expectedOwner, session()?.owner == expectedSessionOwner else { return }
         launcherDraft.selection = context.selection
@@ -1017,7 +1042,7 @@ final class AskConversationModel: ObservableObject {
     func openScreenCaptureSettings() { capture.openScreenCaptureSettings() }
 
     func refreshScreenshot(launcher: Bool) async {
-        guard !Task.isCancelled, !capturing || capturingScreenshot,
+        guard !Task.isCancelled, !screenshotFeatureDisabled, !capturing || capturingScreenshot,
               screenshotCapability(launcher: launcher).canAttach else { return }
         guard capture.requestScreenCapturePermission() else {
             captureWarning = AskContextCapture.missingScreenshotWarning(allowed: false)
@@ -1030,7 +1055,7 @@ final class AskConversationModel: ObservableObject {
         let draftKey = capturedContentKey(launcher: launcher)
         defer { if captureGeneration == generation { capturing = false; capturingScreenshot = false } }
         let context = await capture.capture(includeScreenshot: true, includeSelection: false)
-        guard !Task.isCancelled, captureGeneration == generation,
+        guard !Task.isCancelled, !screenshotFeatureDisabled, captureGeneration == generation,
               owner == expectedOwner, session()?.owner == expectedSessionOwner,
               capturedContentKey(launcher: launcher) == draftKey else { return }
         guard let screenshot = context.screenshot else {
@@ -1385,6 +1410,12 @@ final class AskConversationModel: ObservableObject {
         if consumeModeCommand(launcher: true) { return }
         normalizeScreenshotChoices()
         guard canSendLauncher else { return }
+        if chatFeatureDisabled {
+            guard !quickAskRunning, let keyword = AskQuickAskPlugin.keywords.first else { return }
+            plugins.enter(keyword)
+            startQuickAsk(keyword: keyword, keepsAttachments: true, recordInput: recordInput)
+            return
+        }
         if !FeatureProcess.owns(.chat) {
             let incoming = launcherDraft
             Task { _ = await transferFeatureDraft(incoming, submit: true) }
@@ -3460,31 +3491,36 @@ extension AskConversationModel {
     }
 
     var canSubmitQuickAsk: Bool {
-        canSendLauncher && launcherDraft.hasText && quickAsk?.conversationId == nil
+        canSendLauncher && (chatFeatureDisabled || launcherDraft.hasText) && quickAsk?.conversationId == nil
             && !quickAskRunning && !isOpeningChat
     }
 
     func submitQuickAsk() {
-        guard canSubmitQuickAsk else { return }
+        guard canSubmitQuickAsk, let keyword = plugins.keyword, keyword.pluginID == AskQuickAskPlugin.id else { return }
+        startQuickAsk(keyword: keyword, keepsAttachments: chatFeatureDisabled)
+    }
+
+    private func startQuickAsk(keyword: AskKeyword, keepsAttachments: Bool, recordInput: Bool = true) {
         guard let account = credentials() else {
             submissionIssues[true] = .init(text: L("ask.loginRequired"), offersSignIn: true)
             return
         }
-        guard let keyword = plugins.keyword, keyword.pluginID == AskQuickAskPlugin.id else { return }
         preserveTemporaryDraft()
         // Advanced inputs stay in the draft so opening Chat can transfer them intact.
-        guard (launcherDraft.attachments ?? []).isEmpty, (launcherDraft.skills ?? []).isEmpty,
-              (launcherDraft.mcpServers ?? []).isEmpty else {
+        guard keepsAttachments || ((launcherDraft.attachments ?? []).isEmpty && (launcherDraft.skills ?? []).isEmpty
+                                  && (launcherDraft.mcpServers ?? []).isEmpty) else {
             submissionIssues[true] = .init(text: L("ask.quickAsk.advanced"))
             return
         }
         var submitted = launcherDraft
-        submitted.includeScreenshot = false
-        submitted.screenshot = nil
+        if !keepsAttachments || screenshotFeatureDisabled {
+            submitted.includeScreenshot = false
+            submitted.screenshot = nil
+        }
         submitted.skills = nil
         submitted.mcpServers = nil
         quickAsk = AskQuickAskSession(owner: account.account, submitted: submitted, keyword: keyword)
-        if submitted.temporary != true { recordLauncherInput(destination: .keyword, label: L("ask.quickAsk.title")) }
+        if recordInput, submitted.temporary != true { recordLauncherInput(destination: .keyword, label: L("ask.quickAsk.title")) }
         submit(submitted, newConversation: true, launcher: true, quickAskGeneration: quickAsk?.generation)
     }
 
@@ -3517,6 +3553,7 @@ extension AskConversationModel {
 
     @discardableResult
     func openQuickAskInChat(focusComposer: Bool = false) async -> Bool {
+        guard !chatFeatureDisabled else { return false }
         if !FeatureProcess.owns(.chat) { return await transferFeatureQuickAsk() }
         guard canOpenChatFromLauncher, let quick = quickAsk,
               quick.owner == owner, session()?.owner == owner,

@@ -63,16 +63,21 @@ struct AskQuickAskView: View {
                 } else if !model.quickAskAnswer.isEmpty {
                     Button(L("ask.quickAsk.copy")) { model.copyPluginText(model.quickAskAnswer) }
                         .accessibilityIdentifier("ask.quickAsk.copy")
-                    Button(L("ask.quickAsk.followUp")) {
-                        Task { await model.openQuickAskInChat(focusComposer: true) }
+                    if !model.chatFeatureDisabled {
+                        Button(L("ask.quickAsk.followUp")) {
+                            Task { await model.openQuickAskInChat(focusComposer: true) }
+                        }
+                        .accessibilityIdentifier("ask.quickAsk.followUp")
+                        .disabled(model.quickAsk?.persisted != true || model.isOpeningChat)
                     }
-                    .accessibilityIdentifier("ask.quickAsk.followUp")
-                    .disabled(model.quickAsk?.persisted != true || model.isOpeningChat)
                 }
                 Spacer(minLength: 0)
-                Button(L("ask.quickAsk.open")) { Task { await model.openChatFromLauncher() } }
-                    .accessibilityIdentifier("ask.quickAsk.open")
-                    .disabled(!model.canOpenChatFromLauncher || (model.quickAsk?.conversationId != nil && model.quickAsk?.persisted != true))
+                if !model.chatFeatureDisabled {
+                    Button(L("ask.quickAsk.open")) { Task { await model.openChatFromLauncher() } }
+                        .accessibilityIdentifier("ask.quickAsk.open")
+                        .disabled(!model.canOpenChatFromLauncher
+                                  || (model.quickAsk?.conversationId != nil && model.quickAsk?.persisted != true))
+                }
                 if model.quickAsk?.conversationId != nil {
                     Button(L("ask.quickAsk.new")) { model.newQuickAskQuestion() }
                         .accessibilityIdentifier("ask.quickAsk.new")

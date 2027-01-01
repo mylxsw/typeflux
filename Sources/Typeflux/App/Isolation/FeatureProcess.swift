@@ -351,6 +351,7 @@ actor FeatureSupervisor {
     private var children: [FeatureRole: Child] = [:]
     private var starting: [FeatureRole: Task<Child, Error>] = [:]
     private var stopped = false
+    private var lastStop: [FeatureRole: FeatureProcessState] = [:]
     private var launches: [FeatureRole: [ContinuousClock.Instant]] = [:]
     private var channelGenerations: [FeatureRole: UUID] = [:]
     private var liveChannels: Set<UUID> = []
@@ -410,12 +411,7 @@ actor FeatureSupervisor {
                 return Data()
             }
             if command.action == "resources" {
-                var snapshots = [FeatureResourceSnapshot.capture(role: .host)]
-                for (role, child) in children {
-                    if let data = try? await child.peer.request("ui", payload: JSONEncoder().encode(FeatureCommand(destination: role, action: "resourceSnapshot")), timeout: .seconds(1)),
-                       let snapshot = try? JSONDecoder().decode(FeatureResourceSnapshot.self, from: data) { snapshots.append(snapshot) }
-                }
-                return try JSONEncoder().encode(snapshots.sorted { $0.role.rawValue < $1.role.rawValue })
+                return try JSONEncoder().encode(await resourceSnapshots())
             }
             if command.action == "indexSnapshot" {
                 for (role, child) in children where role == .chat {
@@ -627,6 +623,7 @@ actor FeatureSupervisor {
                     """)
             return
         }
+        lastStop[role] = reason == .idle ? .reclaimed : .standby
         await child.peer.stop()
         child.process.cancel()
         await child.process.value
@@ -654,6 +651,37 @@ actor FeatureSupervisor {
             Task { await self.retireIfIdle(role, reason: .disabled) }
         }
         return true
+    }
+
+    private func resourceSnapshots() async -> [FeatureResourceSnapshot] {
+        var samples = [FeatureResourceSnapshot.capture(role: .host)]
+        for (role, child) in children {
+            let channel = channelGenerations[role]
+            let command = FeatureCommand(destination: role, action: "resourceSnapshot")
+            if let data = try? await child.peer.request("ui", payload: JSONEncoder().encode(command), timeout: .seconds(1)),
+               let sample = try? JSONDecoder().decode(FeatureResourceSnapshot.self, from: data),
+               channelGenerations[role] == channel, children[role] != nil {
+                samples.append(sample)
+            }
+        }
+        return samples.sorted { $0.role.rawValue < $1.role.rawValue }
+    }
+
+    func featureDiagnostics() async -> [FeatureProcessDiagnostic] {
+        let channels = channelGenerations
+        let resources = Dictionary(uniqueKeysWithValues: await resourceSnapshots().map { ($0.role, $0) })
+        let available = availability()
+        return FeatureRole.processRoles.filter { $0 != .host }.map { role in
+            let live = children[role] != nil || starting[role] != nil
+            let resource = live && channelGenerations[role] == channels[role] ? resources[role] : nil
+            let state = FeatureProcessState.resolve(
+                role: role, enabled: available.isRoleAvailable(role), live: live,
+                ready: resource != nil || moduleStates[role] != nil,
+                retiring: retirements[role] != nil || pendingDisabledRetirements.contains(role),
+                lastStop: lastStop[role]
+            )
+            return FeatureProcessDiagnostic(role: role, state: state, resource: resource)
+        }
     }
 
     func runningFeatureOwners() -> Set<FeatureRole> {
@@ -825,6 +853,7 @@ actor FeatureSupervisor {
     private func childExited(role: FeatureRole, channel: UUID) {
         liveChannels.remove(channel)
         if channelGenerations[role] == channel {
+            if lastStop[role] == nil { lastStop[role] = .failed }
             moduleStates[role] = nil
             pendingStatuses[role] = nil
             if role != .background, !stopped, let backend = children[.background] {
@@ -895,6 +924,7 @@ actor FeatureSupervisor {
         launches[role] = (launches[role] ?? []).filter { $0.duration(to: now) < .seconds(60) }
         guard (launches[role]?.count ?? 0) < 3 else { throw FeatureRPC.Failure.busy }
         launches[role, default: []].append(now)
+        lastStop[role] = nil
         let channel = UUID()
         channelGenerations[role] = channel
         liveChannels.insert(channel)
@@ -967,7 +997,12 @@ actor FeatureSupervisor {
             if stopped || !liveChannels.contains(channel) { await child.peer.stop(); child.process.cancel(); throw FeatureRPC.Failure.unavailable }
             children[role] = child
             return child
-        } catch { starting[role] = nil; liveChannels.remove(channel); throw error }
+        } catch {
+            starting[role] = nil
+            liveChannels.remove(channel)
+            if !stopped, availability().isRoleAvailable(role) { lastStop[role] = .failed }
+            throw error
+        }
     }
 }
 

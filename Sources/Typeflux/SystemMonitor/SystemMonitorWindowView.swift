@@ -8,6 +8,7 @@ struct SystemMonitorWindowView: View {
     @ObservedObject var model: SystemMonitorWindowModel
     @ObservedObject var store: SystemMonitorStore
     @State private var hovering = false
+    @State private var launcherAvailable = FeatureAvailability(defaults: .standard).isEnabled(.launcher)
 
     static let fullWidth: CGFloat = 380
     static let compactWidth: CGFloat = 272
@@ -30,6 +31,9 @@ struct SystemMonitorWindowView: View {
             }
             .fixedSize()
             .onHover { hovering = $0 }
+            .onReceive(NotificationCenter.default.publisher(for: .featureAvailabilityDidChange)) { _ in
+                launcherAvailable = FeatureAvailability(defaults: .standard).isEnabled(.launcher)
+            }
             .background(GeometryReader { geometry in
                 Color.clear.onChange(of: geometry.size) { _ in controller.contentSizeChanged() }
             })
@@ -65,38 +69,41 @@ struct SystemMonitorWindowView: View {
         .padding(.bottom, 10)
     }
 
-    private func metricRow(_ metric: SystemMonitorMetric) -> some View {
+    @ViewBuilder private func metricRow(_ metric: SystemMonitorMetric) -> some View {
         let display = SystemMonitorMetricDisplay.make(metric, snapshot: store.snapshot, machine: store.machine)
-        return Button { controller.openInLauncher(metric) } label: {
-            HStack(spacing: 10) {
-                HStack(spacing: 6) {
-                    Image(systemName: SystemMonitorMetricDisplay.symbol(metric)).font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(SystemMonitorTheme.color(metric))
-                    Text(SystemMonitorMetricDisplay.title(metric)).font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(StudioTheme.textSecondary)
-                }
-                .frame(width: 64, alignment: .leading)
-                SystemMonitorChart(series: .make(metric, history: store.history)).frame(height: 30)
-                VStack(alignment: .trailing, spacing: 1) {
-                    HStack(alignment: .firstTextBaseline, spacing: 2) {
-                        Text(display.value).font(.system(size: 15, weight: .semibold)).monospacedDigit()
-                            .foregroundStyle(SystemMonitorTheme.color(display.level) ?? StudioTheme.textPrimary)
-                        Text(display.unit.replacingOccurrences(of: " ↓", with: "")).font(.system(size: 10.5))
-                            .foregroundStyle(StudioTheme.textTertiary)
-                    }
-                    Text(display.detail).font(.system(size: 10.5)).monospacedDigit()
-                        .foregroundStyle(StudioTheme.textTertiary).lineLimit(1)
-                }
-                .frame(width: 118, alignment: .trailing)
+        let row = HStack(spacing: 10) {
+            HStack(spacing: 6) {
+                Image(systemName: SystemMonitorMetricDisplay.symbol(metric)).font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(SystemMonitorTheme.color(metric))
+                Text(SystemMonitorMetricDisplay.title(metric)).font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(StudioTheme.textSecondary)
             }
-            .frame(height: 46)
-            .contentShape(Rectangle())
+            .frame(width: 64, alignment: .leading)
+            SystemMonitorChart(series: .make(metric, history: store.history)).frame(height: 30)
+            VStack(alignment: .trailing, spacing: 1) {
+                HStack(alignment: .firstTextBaseline, spacing: 2) {
+                    Text(display.value).font(.system(size: 15, weight: .semibold)).monospacedDigit()
+                        .foregroundStyle(SystemMonitorTheme.color(display.level) ?? StudioTheme.textPrimary)
+                    Text(display.unit.replacingOccurrences(of: " ↓", with: "")).font(.system(size: 10.5))
+                        .foregroundStyle(StudioTheme.textTertiary)
+                }
+                Text(display.detail).font(.system(size: 10.5)).monospacedDigit()
+                    .foregroundStyle(StudioTheme.textTertiary).lineLimit(1)
+            }
+            .frame(width: 118, alignment: .trailing)
         }
-        .buttonStyle(.plain)
-        .help(L("system.monitor.window.openInLauncher"))
+        .frame(height: 46)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityLabel(SystemMonitorMetricDisplay.title(metric) + " " + display.value + display.unit)
         .accessibilityIdentifier("system.monitor.window.row.\(metric.rawValue)")
+        if launcherAvailable {
+            Button { controller.openInLauncher(metric) } label: { row }
+                .buttonStyle(.plain)
+                .help(L("system.monitor.window.openInLauncher"))
+        } else {
+            row
+        }
     }
 
     private var processSection: some View {
@@ -330,7 +337,9 @@ struct SystemMonitorWindowView: View {
                 }
             }
             Divider()
-            Button(L("system.monitor.window.openInLauncher")) { controller.openInLauncher(nil) }
+            if launcherAvailable {
+                Button(L("system.monitor.window.openInLauncher")) { controller.openInLauncher(nil) }
+            }
             Button(L("system.monitor.window.activityMonitor")) { controller.openActivityMonitor() }
             Button(L("system.monitor.window.close")) { controller.close() }
         } label: {

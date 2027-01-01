@@ -40,6 +40,7 @@ final class AskVoiceInput: ObservableObject {
     /// Levels and live text for the recording views.
     let live = AskVoiceLive()
     var recorder: (any AskVoiceRecording)?
+    var recorderForNextSession: (() -> any AskVoiceRecording)?
     /// Identifies the recording that live data belongs to; late callbacks from
     /// an earlier recording are ignored.
     private var session = UUID()
@@ -61,8 +62,10 @@ final class AskVoiceInput: ObservableObject {
     @discardableResult
     func begin(in editor: AskComposerTextView.Editor, locked: Bool = false,
                auxiliary: Bool = false, hotkeyUptime: TimeInterval? = nil) -> Bool {
-        guard !isOccupied, let recorder, editor.isEditable, !editor.hasMarkedText(),
-              editor.window?.firstResponder === editor else { return false }
+        guard !isOccupied, editor.isEditable, !editor.hasMarkedText(),
+              editor.window?.firstResponder === editor,
+              let recorder = recorderForNextSession?() ?? self.recorder else { return false }
+        self.recorder = recorder
         self.editor = editor
         buttonPressedAt = nil
         context = editor.contextID

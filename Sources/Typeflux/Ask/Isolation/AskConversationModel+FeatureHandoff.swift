@@ -103,7 +103,8 @@ extension AskConversationModel {
             launcherPermissionMode = AskPermissionMode(rawValue: handoff.permission) ?? .standard
             launcherDraft.reasoningEffort = handoff.reasoning
             pendingDraftHandoff = .init(id: handoff.id, owner: handoff.owner, draft: launcherDraft)
-            guard await openChatFromLauncher() else { return false }
+            let selectionOnly = !launcherDraft.hasChatInput && launcherDraft.sentSelection != nil
+            guard await openChatFromLauncher(incomingDraft: selectionOnly ? launcherDraft : nil) else { return false }
         }
         guard session()?.owner == handoff.owner, AuthState.shared.sessionGeneration == handoff.generation else { return false }
         // A rejected submit keeps the source intact and may be retried explicitly.
