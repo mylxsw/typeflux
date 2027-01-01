@@ -1,12 +1,17 @@
 import Combine
 import Foundation
 
+enum FeatureRetirementBlock: String, Codable, Sendable {
+    case recording, voiceProcessing, screenshotEditing, screenRecording, chatGeneration
+}
+
 struct FeatureStatus: Codable, Sendable, Equatable {
     let role: FeatureRole
     let activity: AgentActivityInput
     let pins: Int
     let clickThroughPins: Int
     var voiceStatus: AppStatus? = nil
+    var retirementBlock: FeatureRetirementBlock?
     var modules: [ModuleID: ModuleHealth] = [:]
 }
 
@@ -27,6 +32,7 @@ final class FeatureActivityMirror: AgentActivityControlling {
     var clickThroughPins: Int { states[.screenshot]?.clickThroughPins ?? 0 }
     var agentActivityInput: AgentActivityInput { .init(runs: states.values.flatMap(\.activity.runs)) }
     var agentActivityChanges: AnyPublisher<Void, Never> { changes.eraseToAnyPublisher() }
+    func retirementBlock(for role: FeatureRole) -> FeatureRetirementBlock? { states[role]?.retirementBlock }
     func remove(_ role: FeatureRole) {
         guard states.removeValue(forKey: role) != nil else { return }
         changes.send()

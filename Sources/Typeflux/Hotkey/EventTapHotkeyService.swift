@@ -185,6 +185,21 @@ final class EventTapHotkeyService: HotkeyService {
         inputLock.lock(); defer { inputLock.unlock() }
         let bindings = settingsStore.hotkeyAssignments
         let nextActivation = bindings[.builtIn(.activation)]
+        if !settingsStore.featureAvailability.isEnabled(.voice) {
+            // Keep only the release of a gesture that already started recording.
+            // Its binding has been released and the remaining key-up is passed through.
+            switch arbiter.phase {
+            case .pendingModifierActivation, .active(.activation):
+                if let activationBinding { pendingVoiceRelease = (.activation, activationBinding) }
+            case .active(.auxiliary):
+                if let auxiliaryBinding { pendingVoiceRelease = (.auxiliary, auxiliaryBinding) }
+            default: break
+            }
+            if pendingVoiceRelease != nil {
+                arbiter = HotkeyGestureArbiter()
+                syncPendingModifierActivationTimer()
+            }
+        }
         if arbiter.hasPendingModifierActivation, activationBinding?.signature != nextActivation?.signature {
             arbiter = HotkeyGestureArbiter()
             syncPendingModifierActivationTimer()
@@ -214,6 +229,7 @@ final class EventTapHotkeyService: HotkeyService {
     private var ringLatency: ShortcutLatencyTrace?
     private let beginShortcutTrace: (FeatureRole) -> ShortcutLatencyTrace?
     private var arbiter = HotkeyGestureArbiter()
+    private var pendingVoiceRelease: (action: HotkeyAction, binding: HotkeyBinding)?
     private var modifierDoubleTap = ModifierDoubleTapDetector()
     private var pendingModifierActivationWorkItem: DispatchWorkItem?
     private var accessibilityRetryWorkItem: DispatchWorkItem?
@@ -286,14 +302,15 @@ final class EventTapHotkeyService: HotkeyService {
         updateEventListening()
     }
 
-    private func applySettings() {
+    func applySettings() {
+        guard isRunning else { start(); return }
         refreshBindings()
         registerSystemHotkeys()
         updateEventListening()
     }
 
     private func updateEventListening() {
-        if needsEventTap {
+        if needsEventTap || inputLock.withLock({ pendingVoiceRelease != nil }) {
             if eventTap == nil, localMonitor == nil { installEventTapIfPossible() }
         } else {
             inputLock.withLock { stopEventListening() }
@@ -365,6 +382,7 @@ final class EventTapHotkeyService: HotkeyService {
         arbiter = HotkeyGestureArbiter()
         modifierDoubleTap = ModifierDoubleTapDetector()
         recordingStopGesture = RecordingStopGesture()
+        pendingVoiceRelease = nil
     }
 
     private func registerSystemHotkeys() {
@@ -529,6 +547,13 @@ final class EventTapHotkeyService: HotkeyService {
     ) -> Bool {
         inputLock.lock(); defer { inputLock.unlock() }
         guard let eventType else { return false }
+
+        if let pending = pendingVoiceRelease,
+           Self.releasesVoiceBinding(pending.binding, eventType: eventType, keyCode: keyCode, flags: modifierFlags) {
+            pendingVoiceRelease = nil
+            handleGestureEvents([.end(pending.action)], context: .init(uptime: timestamp))
+            DispatchQueue.main.async { [weak self] in self?.updateEventListening() }
+        }
 
         if let event = ringModifier.handle(type: eventType, keyCode: keyCode, flags: modifierFlags,
                                            binding: ringModifierBinding) {
@@ -708,6 +733,14 @@ final class EventTapHotkeyService: HotkeyService {
 
     private func filteredFlags(_ flags: NSEvent.ModifierFlags) -> UInt {
         UInt(flags.intersection([.command, .shift, .control, .option, .function]).rawValue)
+    }
+
+    static func releasesVoiceBinding(
+        _ binding: HotkeyBinding, eventType: HotkeyPhysicalEventType, keyCode: Int, flags: UInt
+    ) -> Bool {
+        if eventType == .keyUp { return keyCode == binding.keyCode && binding.physicalModifierKeys.isEmpty }
+        guard eventType == .flagsChanged, binding.physicalModifierKeys.contains(keyCode) else { return false }
+        return flags & HotkeyBinding.modifierFlag(for: keyCode) == 0
     }
 
     private func physicalEventType(for type: NSEvent.EventType) -> HotkeyPhysicalEventType? {

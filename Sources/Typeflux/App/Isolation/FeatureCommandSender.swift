@@ -19,8 +19,8 @@ final class FeatureCommandSender {
     }
 
     static func isStateUpdate(_ command: FeatureCommand) -> Bool {
-        ["status", "indexSnapshot", "focus", "preferences", "changed", "voiceState"].contains(command.action)
-            || command.action.hasPrefix("semantic.busy")
+        let snapshots = ["status", "indexSnapshot", "focus", "preferences", "settings", "changed", "voiceState"]
+        return snapshots.contains(command.action) || command.action.hasPrefix("semantic.busy")
     }
 
     func send(_ command: FeatureCommand) {

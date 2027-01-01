@@ -173,6 +173,8 @@ final class ScreenRecordingCoordinator: ObservableObject {
 
 extension ScreenRecordingCoordinator {
     func start() {
+        guard !FeatureProcess.idleShutdownCommitted,
+              FeatureAvailability(defaults: defaults).isEnabled(.screenshot) else { return }
         guard canStart, let target = choices.first(where: { $0.id == selectedID })?.target else { return }
         guard permission.isGranted else {
             permissionFailure = .permission

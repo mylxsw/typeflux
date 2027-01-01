@@ -17,6 +17,7 @@ enum FeatureRole: String, Codable, Sendable, CaseIterable {
     func owns(_ destination: FeatureRole) -> Bool { self == destination.processOwner }
 
     static let processRoles: [FeatureRole] = [.host, .voice, .chat, .screenshot, .background]
+    static let retirableRoles = Set(processRoles.filter { $0 != .host })
 }
 
 struct FeatureRoutedCommand: Codable, Sendable {
@@ -36,18 +37,22 @@ struct FeatureCommand: Codable, Sendable {
 }
 
 private extension FeatureCommand {
+    static let finishingVoiceEvents = [
+        "onRecordingStop", "onActivationPressEnded", "onAuxiliaryPressEnded", "onActivationCancelled"
+    ]
+
     /// A disabled feature may finish a session on its existing worker.
     var finishesExistingWork: Bool {
         switch (destination, action) {
-        case (.voice, "voice.transcribe"), (.voice, "voice.cancel"), (.voice, "voice.event"),
-             (.voice, "cancelRecording"), (.chat, "stopConversation"):
+        case (.voice, "voice.start"), (.voice, "voice.transcribe"), (.voice, "voice.cancel"), (.voice, "voice.event"),
+             (.voice, "cancelRecording"), (.chat, "stopConversation"), (.chat, "voice.update"),
+             (.chat, "quickProgress"), (.screenshot, "restorePins"), (.screenshot, "closePins"):
             true
         case (.background, _) where action.hasPrefix("semantic.busy."):
             true
-        case (.voice, "hotkey"), (.chat, "hotkey"):
+        case (.voice, "hotkey"), (.chat, "hotkey"), (.chat, "composerHotkey"):
             if let event = try? JSONDecoder().decode(FeatureHotkeyEvent.self, from: payload) {
-                ["onRecordingStop", "onActivationPressEnded", "onAuxiliaryPressEnded", "onActivationCancelled"]
-                    .contains(event.name)
+                FeatureCommand.finishingVoiceEvents.contains(event.name)
             } else { false }
         default: false
         }
@@ -63,6 +68,7 @@ enum FeatureProcess {
     nonisolated static var enabled: Bool { configuration.value.enabled }
     private(set) static var peer: FeatureRPC?
     private(set) static var supervisor: FeatureSupervisor?
+    private(set) static var idleShutdownCommitted = false
     static let immediateWarmRoles: [FeatureRole] = [.voice, .background]
     static let deferredWarmRoles: [FeatureRole] = [.screenshot]
     static var handle: (@MainActor (FeatureCommand) async throws -> Data)?
@@ -70,6 +76,7 @@ enum FeatureProcess {
     private static var deferredWarmup: Task<Void, Never>?
     private static var services: Task<Void, Never>?
     private static var preferencesUpdate: Task<Void, Never>?
+    private static var observedAvailability: FeatureAvailability?
     private static var observers: [NSObjectProtocol] = []
     private static var preferences: NSDictionary?
     private static var applyingNotification = false
@@ -120,11 +127,18 @@ enum FeatureProcess {
             UserDefaults.standard.synchronize()
         }
         preferences = UserDefaults.standard.dictionaryRepresentation() as NSDictionary
+        observedAvailability = FeatureAvailability(defaults: .standard)
         observers.append(SettingsChangeObserver.observe {
             let next = UserDefaults.standard.dictionaryRepresentation() as NSDictionary
             guard preferences?.isEqual(next) != true else { return }
             preferences = next
             preferencesUpdate?.cancel()
+            let availability = FeatureAvailability(defaults: .standard)
+            if availability != observedAvailability {
+                observedAvailability = availability
+                send(.init(destination: .host, action: "preferences"))
+                return
+            }
             preferencesUpdate = Task {
                 do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
                 send(.init(destination: .host, action: "preferences"))
@@ -189,6 +203,15 @@ enum FeatureProcess {
             }
 
         }
+    }
+
+    /// A second RPC after an acknowledgement timeout must be able to join the
+    /// cleanup that already crossed the commit point, even after re-enabling.
+    static func finishIdleShutdown(_ cleanup: @MainActor () async -> Bool) async -> Bool {
+        idleShutdownCommitted = true
+        let finished = await cleanup()
+        idleShutdownCommitted = finished
+        return finished
     }
 
     static func preventWarmup() {
@@ -278,6 +301,7 @@ enum FeatureProcess {
         if command.action == "settings" {
             UserDefaults.standard.synchronize()
             preferences = UserDefaults.standard.dictionaryRepresentation() as NSDictionary
+            observedAvailability = FeatureAvailability(defaults: .standard)
         }
         if command.action == "auth" {
             try JSONDecoder().decode(FeatureAuth.self, from: command.payload).apply()
@@ -289,7 +313,8 @@ enum FeatureProcess {
         if command.action == "shutdown" {
             services?.cancel()
             ready?.cancel()
-        } else if role != .background || !command.action.hasPrefix("media.") {
+        } else if !["settings", "idleAllowed", "shutdownIfIdle"].contains(command.action),
+                  role != .background || !command.action.hasPrefix("media.") {
             try await ready?.value
         }
         // File-backed media uses the inherited peer and private job directory,
@@ -332,7 +357,13 @@ actor FeatureSupervisor {
     private var callsInFlight: [UUID: Int] = [:]
     private var routesInFlight: [FeatureRole: Int] = [:]
     private var routeEpoch: [FeatureRole: UInt64] = [:]
-    private var backgroundRetirement: Task<Void, Never>?
+    private var retirementChecks: Set<FeatureRole> = []
+    private var retirements: [FeatureRole: Task<Void, Never>] = [:]
+    private var pendingDisabledRetirements: Set<FeatureRole> = []
+    private var disabledRetirementMonitor: Task<Void, Never>?
+    private var settingsChangeInFlight = false
+    private var settingsChangeQueued = false
+    private var appliedAvailability: FeatureAvailability
     private var focusedRole: FeatureRole = .host
     private var focusUptime: TimeInterval = 0
     private var voiceOwner: FeatureRole?
@@ -348,6 +379,7 @@ actor FeatureSupervisor {
         self.api = api; self.cache = cache; self.auth = auth; self.preparation = preparation
         self.executableURL = executableURL
         self.availability = availability
+        appliedAvailability = availability()
         var values = ProcessInfo.processInfo.environment
         values.merge(TypefluxDataDirectories.featureEnvironment) { _, value in value }
         self.environment = environment ?? values
@@ -370,31 +402,11 @@ actor FeatureSupervisor {
         guard !stopped || draining || stateUpdate else { throw FeatureRPC.Failure.unavailable }
         if command.destination == .host {
             if command.action == "retireFeature" {
-                guard let role = FeatureRole(rawValue: String(decoding: command.payload, as: UTF8.self)),
-                      [.chat, .screenshot, .background].contains(role), (routesInFlight[role] ?? 0) == 0,
-                      let child = children[role] else { return Data() }
-                let channel = channelGenerations[role]
-                let epoch = routeEpoch[role]
-                let reply = try await child.peer.request("ui", payload: JSONEncoder().encode(FeatureCommand(destination: role, action: "idleAllowed")), timeout: .seconds(2))
-                guard try JSONDecoder().decode(Bool.self, from: reply), (routesInFlight[role] ?? 0) == 0,
-                      channelGenerations[role] == channel,
-                      routeEpoch[role] == epoch,
-                      role != .background || backgroundRetirement == nil
-                else { return Data() }
-                if role == .background {
-                    let retirement = Task { await self.retireBackground(child, channel: channel) }
-                    backgroundRetirement = retirement
-                    await retirement.value
-                    return Data()
+                guard let value = String(bytes: command.payload, encoding: .utf8),
+                      let role = FeatureRole(rawValue: value) else {
+                    throw FeatureRPC.Failure.invalidMessage
                 }
-                children[role] = nil
-                do {
-                    _ = try await child.peer.request("ui", payload: JSONEncoder().encode(FeatureCommand(destination: role, action: "shutdown")), timeout: .seconds(10))
-                } catch {
-                    if channelGenerations[role] == channel { children[role] = child }
-                    return Data()
-                }
-                await child.peer.stop(); child.process.cancel(); await child.process.value
+                await retireIfIdle(role, reason: .idle)
                 return Data()
             }
             if command.action == "resources" {
@@ -481,6 +493,11 @@ actor FeatureSupervisor {
             if command.action == "hotkey", let event = try? JSONDecoder().decode(FeatureHotkeyEvent.self, from: command.payload),
                event.target == nil, event.name != "onPersonaPickerRequested", event.name != "onError" {
                 let target = voiceOwner ?? focusedRole
+                if !availability().isEnabled(.voice) {
+                    guard FeatureCommand.finishingVoiceEvents.contains(event.name) else {
+                        throw FeatureRPC.Failure.unavailable
+                    }
+                }
                 if target != .host, [.chat, .launcher, .voice].contains(target) {
                     return try await route(.init(destination: target, action: "hotkey", payload: command.payload, latency: command.latency), timeout: timeout)
                 }
@@ -510,7 +527,7 @@ actor FeatureSupervisor {
         defer { routesInFlight[owner, default: 1] -= 1 }
         let child: Child
         if !allowed || owner == .background && command.action.hasPrefix("media.") && command.action != "media.submit" {
-            guard let existing = children[owner], owner != .background || backgroundRetirement == nil else {
+            guard let existing = children[owner], retirements[owner] == nil else {
                 throw FeatureRPC.Failure.unavailable
             }
             child = existing
@@ -549,16 +566,94 @@ actor FeatureSupervisor {
         }
     }
 
-    private func retireBackground(_ child: Child, channel: UUID?) async {
-        defer { backgroundRetirement = nil }
+    private func retireIfIdle(_ role: FeatureRole, reason: FeatureRetirementReason) async {
+        guard FeatureRole.retirableRoles.contains(role), !stopped,
+              retirementChecks.insert(role).inserted else { return }
+        defer { retirementChecks.remove(role) }
+        guard retirements[role] == nil, (routesInFlight[role] ?? 0) == 0,
+              let child = children[role], let channel = channelGenerations[role] else { return }
+
+        let epoch = routeEpoch[role]
+        func stillEligible() -> Bool {
+            !stopped && channelGenerations[role] == channel && liveChannels.contains(channel)
+                && (routesInFlight[role] ?? 0) == 0 && routeEpoch[role] == epoch
+                && canRetire(role, reason: reason)
+        }
+
         do {
-            _ = try await child.peer.request("ui", payload: JSONEncoder().encode(
-                FeatureCommand(destination: .background, action: "shutdown")), timeout: .seconds(10))
+            guard stillEligible() else { return }
+            if reason == .disabled {
+                // Refresh even after a reconnect or a lost ordinary settings broadcast.
+                _ = try await child.peer.request("ui", payload: JSONEncoder().encode(
+                    FeatureCommand(destination: role, action: "settings")), timeout: .seconds(2))
+                guard stillEligible() else { return }
+            }
+            let idleCheck = FeatureCommand(destination: role, action: "idleAllowed", payload: reason.payload)
+            let payload = try JSONEncoder().encode(idleCheck)
+            let reply = try await child.peer.request("ui", payload: payload, timeout: .seconds(2))
+            guard try JSONDecoder().decode(Bool.self, from: reply), stillEligible() else { return }
         } catch { return }
+
+        let retirement = Task { await self.retire(child, role: role, reason: reason) }
+        retirements[role] = retirement
+        await retirement.value
+    }
+
+    private func canRetire(_ role: FeatureRole, reason: FeatureRetirementReason) -> Bool {
+        guard reason == .disabled else { return true }
+        return !settingsChangeInFlight && pendingDisabledRetirements.contains(role)
+            && !availability().isRoleAvailable(role)
+    }
+
+    private func retire(_ child: Child, role: FeatureRole, reason: FeatureRetirementReason) async {
+        defer { retirements[role] = nil }
+        do {
+            guard !stopped, canRetire(role, reason: reason) else { return }
+            let payload = try JSONEncoder().encode(FeatureCommand(
+                destination: role, action: "shutdownIfIdle", payload: reason.payload))
+            let timeout: Duration = role == .background ? .seconds(60) : .seconds(30)
+            do {
+                _ = try await child.peer.request("ui", payload: payload, timeout: timeout)
+            } catch FeatureRPC.Failure.timedOut {
+                // The peer may still be completing its committed cleanup.
+                _ = try await child.peer.request("ui", payload: payload, timeout: timeout)
+            }
+        } catch FeatureRPC.Failure.busy {
+            return
+        } catch {
+            Logger(subsystem: "ai.gulu.app.typeflux", category: "Shutdown")
+                .error("""
+                    Retirement refused by \(role.rawValue, privacy: .public): \(String(describing: error), privacy: .public)
+                    """)
+            return
+        }
         await child.peer.stop()
         child.process.cancel()
         await child.process.value
-        if channelGenerations[.background] == channel { children[.background] = nil }
+        // A graceful stop is not a crash. Repeated toggles must not exhaust
+        // the crash-loop launch budget for a healthy worker.
+        launches[role] = nil
+    }
+
+    private func monitorDisabledRetirements() {
+        guard disabledRetirementMonitor == nil, !pendingDisabledRetirements.isEmpty else { return }
+        disabledRetirementMonitor = Task { [weak self] in
+            while await self?.retryDisabledRetirements() == true {
+                do { try await Task.sleep(for: .seconds(2)) } catch { return }
+            }
+        }
+    }
+
+    private func retryDisabledRetirements() -> Bool {
+        pendingDisabledRetirements = pendingDisabledRetirements.filter { children[$0] != nil || starting[$0] != nil }
+        guard !stopped, !pendingDisabledRetirements.isEmpty else {
+            disabledRetirementMonitor = nil
+            return false
+        }
+        for role in pendingDisabledRetirements where !retirementChecks.contains(role) {
+            Task { await self.retireIfIdle(role, reason: .disabled) }
+        }
+        return true
     }
 
     private func takeStatuses() -> [FeatureStatus] {
@@ -580,10 +675,36 @@ actor FeatureSupervisor {
     }
 
     func settingsChanged() async {
-        _ = try? await FeatureProcess.receive(.init(destination: .host, action: "settings"))
-        for (role, child) in children {
-            Task { _ = try? await child.peer.request("ui", payload: JSONEncoder().encode(
-                FeatureCommand(destination: role, action: "settings"))) }
+        settingsChangeQueued = true
+        guard !settingsChangeInFlight else { return }
+        settingsChangeInFlight = true
+        defer { settingsChangeInFlight = false }
+        while settingsChangeQueued {
+            settingsChangeQueued = false
+            let snapshot = availability()
+            do {
+                _ = try await FeatureProcess.receive(.init(destination: .host, action: "settings"))
+            } catch { continue }
+            guard snapshot == availability() else {
+                settingsChangeQueued = true
+                continue
+            }
+            for (role, child) in children {
+                await child.stateSender.send(.init(destination: role, action: "settings"))
+            }
+            let liveRoles = Set(children.keys).union(starting.keys)
+            pendingDisabledRetirements = liveRoles.filter { !snapshot.isRoleAvailable($0) }
+            monitorDisabledRetirements()
+
+            let resumeIndex = !appliedAvailability.isRoleAvailable(.background) && snapshot.isRoleAvailable(.background)
+            appliedAvailability = snapshot
+            if resumeIndex && (children[.background] == nil || retirements[.background] != nil) {
+                // Indexing resumes without waiting for a search. As at startup,
+                // a failed warmup is left to the next explicit request.
+                Task {
+                    _ = try? await self.route(.init(destination: .background, action: "ping"), timeout: .seconds(30))
+                }
+            }
         }
     }
 
@@ -651,6 +772,7 @@ actor FeatureSupervisor {
         stopped = true
         for task in starting.values { task.cancel() }
         starting.removeAll()
+        for retirement in Array(retirements.values) { await retirement.value }
         let owned = children
         // Keep existing service routes available while presentation owners drain.
         var failed = Set<FeatureRole>()
@@ -700,6 +822,7 @@ actor FeatureSupervisor {
         liveChannels.remove(channel)
         if channelGenerations[role] == channel {
             moduleStates[role] = nil
+            pendingStatuses[role] = nil
             if role != .background, !stopped, let backend = children[.background] {
                 let inactive = FeatureForegroundActivity(busy: false)
                 Task {
@@ -755,7 +878,7 @@ actor FeatureSupervisor {
     private func child(for command: FeatureCommand) async throws -> Child {
         let role = command.destination.processOwner, latency = command.latency
         guard role != .host else { throw FeatureRPC.Failure.invalidMessage }
-        if role == .background, let retirement = backgroundRetirement {
+        if let retirement = retirements[role] {
             await retirement.value
             try Task.checkCancellation()
         }

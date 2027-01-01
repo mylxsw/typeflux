@@ -116,16 +116,83 @@ extension AppCoordinator {
         }
     }
 
-    var allowsFeatureRetirement: Bool {
-        guard !NSApp.windows.contains(where: { $0.isVisible }), ManagedProcess.activeApplicationProcesses == 0,
-              !featureScreenshotForwarder.isBusy, !FeatureScreenshotForwarder.shared.isBusy else { return false }
-        switch FeatureProcess.role {
-        case .chat: return di.existingAskConversationWindowController?.model.allowsFeatureRetirement ?? true
-        case .screenshot:
-            return di.screenshotCoordinator.state == .idle && di.screenshotCoordinator.pins.pinCount == 0 && !di.screenRecordingSessions.isBusy
-                && di.imageHostUploads.isIdle
-        default: return false
+    private var voiceRetirementBlock: FeatureRetirementBlock? {
+        if workflowController?.isRecording == true { return .recording }
+        if featureVoiceOwner.editorOwner != nil || workflowController?.processingTask != nil
+            || workflowController?.isAudioRecorderStarted == true
+            || workflowController?.isAudioRecorderStarting == true {
+            return .voiceProcessing
         }
+        return nil
+    }
+
+    private var retirementBlock: FeatureRetirementBlock? {
+        switch FeatureProcess.role {
+        case .voice:
+            return voiceRetirementBlock
+        case .screenshot:
+            if di.screenRecordingSessions.isBusy { return .screenRecording }
+            if di.screenshotCoordinator.state != .idle || di.screenshotCoordinator.pins.pinCount > 0 {
+                return .screenshotEditing
+            }
+        case .chat:
+            if di.existingAskConversationWindowController?.model.hasFeatureRetirementWork == true {
+                return .chatGeneration
+            }
+        default: break
+        }
+        return nil
+    }
+
+    private func isRetirementBlocked(_ reason: FeatureRetirementReason) -> Bool {
+        if retirementBlock != nil || featureScreenshotForwarder.isBusy || FeatureScreenshotForwarder.shared.isBusy {
+            return true
+        }
+        let role = FeatureProcess.role
+        // Idle inference helpers are drained by shutdown. Their process count
+        // cannot be used as a busy signal for an explicitly disabled voice owner.
+        if reason == .disabled, role == .voice { return false }
+        if ManagedProcess.activeApplicationProcesses > 0 { return true }
+        let chat = di.existingAskConversationWindowController?.model
+        if reason == .disabled, role == .chat { return chat?.holdsTemporaryChat == true }
+        return NSApp.windows.contains(where: \.isVisible)
+            || (role == .chat && chat?.allowsFeatureRetirement == false)
+            || (role == .screenshot && !di.imageHostUploads.isIdle)
+    }
+
+    private func allowsFeatureRetirement(_ reason: FeatureRetirementReason) -> Bool {
+        let role = FeatureProcess.role
+        if reason == .disabled { di.settingsStore.defaults.synchronize() }
+        let available = di.settingsStore.featureAvailability.isRoleAvailable(role)
+        return reason.allowsRetirement(role: role, available: available,
+                                       blocked: isRetirementBlocked(reason), needsCaptureRecovery: needsCaptureRecovery)
+    }
+
+    private func shutdownFeature(_ command: FeatureCommand) async throws {
+        let reason = command.action == "shutdownIfIdle"
+            ? try FeatureRetirementReason(payload: command.payload) : nil
+        if reason != nil, FeatureProcess.idleShutdownCommitted {
+            guard await prepareForTermination() else { throw FeatureRPC.Failure.unavailable }
+            FeatureIsolationProbe.flushCoverage()
+            return
+        }
+        if let reason, !allowsFeatureRetirement(reason) { throw FeatureRPC.Failure.busy }
+        guard workflowController?.isRecording != true, workflowController?.processingTask == nil,
+              featureVoiceOwner.editorOwner == nil, !featureScreenshotForwarder.isBusy, !FeatureScreenshotForwarder.shared.isBusy,
+              di.existingAskConversationWindowController?.model.voiceInput.isOccupied != true else { throw FeatureRPC.Failure.busy }
+        if reason == nil, FeatureProcess.role == .screenshot, di.screenRecordingSessions.isBusy {
+            await di.screenRecordingSessions.prepareForTermination()
+        }
+        guard await di.existingAskConversationWindowController?.model.flushFeatureDrafts() != false else { throw FeatureRPC.Failure.unavailable }
+        if let reason {
+            guard allowsFeatureRetirement(reason) else { throw FeatureRPC.Failure.busy }
+            guard await FeatureProcess.finishIdleShutdown({ await prepareForTermination() }) else {
+                throw FeatureRPC.Failure.unavailable
+            }
+        } else {
+            guard await prepareForTermination() else { throw FeatureRPC.Failure.unavailable }
+        }
+        FeatureIsolationProbe.flushCoverage()
     }
 
     private var needsCaptureRecovery: Bool {
@@ -134,7 +201,7 @@ extension AppCoordinator {
 
     func publishFeatureStatus() {
         if FeatureProcess.enabled, featureIdleRequest == nil,
-           featureIdlePolicy.shouldRetire(role: FeatureProcess.role, blocked: !allowsFeatureRetirement,
+           featureIdlePolicy.shouldRetire(role: FeatureProcess.role, blocked: isRetirementBlocked(.idle),
                                           uptime: ProcessInfo.processInfo.systemUptime,
                                           needsCaptureRecovery: needsCaptureRecovery) {
             featureIdleRequest = Task { [weak self] in
@@ -148,6 +215,7 @@ extension AppCoordinator {
             pins: role == .screenshot ? di.screenshotCoordinator.pins.pinCount : 0,
             clickThroughPins: role == .screenshot ? di.screenshotCoordinator.pins.clickThroughCount : 0,
             voiceStatus: role == .voice ? di.appState.status : nil,
+            retirementBlock: role == .host ? nil : retirementBlock,
             modules: Dictionary(uniqueKeysWithValues: di.moduleRegistry.registrations.compactMap {
                 guard role.modules.contains($0.id), let health = $0.health.current else { return nil }
                 return ($0.id, health)
@@ -294,7 +362,7 @@ extension AppCoordinator {
             AskFileIndex.shared.applyRemoteStatus(snapshot.names)
             SemanticFileSearchService.shared.applyRemoteSnapshot(snapshot.content)
         case "idleAllowed":
-            return try JSONEncoder().encode(allowsFeatureRetirement && (FeatureProcess.role != .screenshot || needsCaptureRecovery))
+            return try JSONEncoder().encode(allowsFeatureRetirement(FeatureRetirementReason(payload: command.payload)))
         case "ping": return Data()
         case "recoverModule":
             let request = try JSONDecoder().decode(FeatureModuleRecovery.self, from: command.payload)
@@ -310,14 +378,8 @@ extension AppCoordinator {
         case "dictation": workflowController?.handlePressBegan(intent: .dictation, startLocked: true)
         case "persona": workflowController?.handlePersonaPickerRequested()
         case "retryHistory": workflowController?.retry(record: try JSONDecoder().decode(HistoryRecord.self, from: command.payload))
-        case "shutdown":
-            guard workflowController?.isRecording != true, workflowController?.processingTask == nil,
-                  featureVoiceOwner.editorOwner == nil, !featureScreenshotForwarder.isBusy, !FeatureScreenshotForwarder.shared.isBusy,
-                  di.existingAskConversationWindowController?.model.voiceInput.isOccupied != true else { throw FeatureRPC.Failure.busy }
-            if FeatureProcess.role == .screenshot, di.screenRecordingSessions.isBusy { await di.screenRecordingSessions.prepareForTermination() }
-            guard await di.existingAskConversationWindowController?.model.flushFeatureDrafts() != false else { throw FeatureRPC.Failure.unavailable }
-            guard await prepareForTermination() else { throw FeatureRPC.Failure.unavailable }
-            FeatureIsolationProbe.flushCoverage()
+        case "shutdown", "shutdownIfIdle":
+            try await shutdownFeature(command)
         case "settings":
             if FeatureProcess.role == .host { try FeatureShortcutHost.shared.handle(.init(destination: .shortcuts, action: "settings")) }
             di.modelLibrary.reloadFeaturePreferences()

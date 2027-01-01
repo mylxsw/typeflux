@@ -63,6 +63,39 @@ struct FeatureAvailabilityTests {
         #expect(FeatureAvailability().permits(command))
     }
 
+    @Test(arguments: [FeatureRole.voice, .screenshot, .chat, .background])
+    func disabledOwnerWaitsForWorkAndCancelsNegotiationOnReenable(role: FeatureRole) {
+        let reason = FeatureRetirementReason.disabled
+        #expect(!reason.allowsRetirement(role: role, available: false, blocked: true))
+        #expect(reason.allowsRetirement(role: role, available: false, blocked: false))
+        #expect(!reason.allowsRetirement(role: role, available: true, blocked: false))
+    }
+
+    @Test func retirementReasonPreservesRoutineVoiceAndScreenshotPolicies() throws {
+        let routine = try FeatureRetirementReason(payload: Data())
+        #expect(routine == .idle)
+        #expect(try FeatureRetirementReason(payload: FeatureRetirementReason.disabled.payload) == .disabled)
+        #expect(throws: FeatureRPC.Failure.invalidMessage) {
+            try FeatureRetirementReason(payload: Data("invalid".utf8))
+        }
+        #expect(!routine.allowsRetirement(role: .voice, available: true, blocked: false))
+        #expect(!routine.allowsRetirement(role: .screenshot, available: true, blocked: false))
+        #expect(routine.allowsRetirement(role: .screenshot, available: true, blocked: false, needsCaptureRecovery: true))
+        #expect(!FeatureRetirementReason.disabled.allowsRetirement(role: .host, available: false, blocked: false))
+    }
+
+    @Test func outstandingVoiceReleaseMatchesOnlyItsPhysicalKeyOrChord() {
+        let function = HotkeyBinding.defaultActivation
+        let auxiliary = HotkeyBinding.defaultAuxiliary
+        let regular = HotkeyBinding(keyCode: 31, modifierFlags: function.modifierFlags)
+        #expect(EventTapHotkeyService.releasesVoiceBinding(function, eventType: .flagsChanged, keyCode: 63, flags: 0))
+        #expect(!EventTapHotkeyService.releasesVoiceBinding(function, eventType: .flagsChanged, keyCode: 63, flags: function.modifierFlags))
+        #expect(!EventTapHotkeyService.releasesVoiceBinding(function, eventType: .flagsChanged, keyCode: 56, flags: 0))
+        #expect(EventTapHotkeyService.releasesVoiceBinding(auxiliary, eventType: .flagsChanged, keyCode: 56, flags: function.modifierFlags))
+        #expect(EventTapHotkeyService.releasesVoiceBinding(regular, eventType: .keyUp, keyCode: 31, flags: 0))
+        #expect(!EventTapHotkeyService.releasesVoiceBinding(regular, eventType: .keyDown, keyCode: 31, flags: 0))
+    }
+
     @Test func preferenceBroadcastDiffReportsTheSwitchAndStaysSilentOnRepeat() throws {
         try withDefaults { defaults in
             let writer = SettingsStore(defaults: defaults)

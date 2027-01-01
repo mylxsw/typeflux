@@ -808,7 +808,15 @@ final class AskConversationModel: ObservableObject {
 
     var isBusy: Bool { selected.map { busyIds.contains($0.id) || $0.run?.isActive == true } ?? false }
     var hasPendingSubmission: Bool { selectedId.map { pendingSends[$0] != nil } ?? false }
-    var canSend: Bool { !isLoadingAttachments(launcher: false) && (canSendNow || canQueue || (isEditingQueued && draft.canSend)) }
+    private var permitsNewChatWork: Bool {
+        guard FeatureProcess.role == .chat else { return true }
+        return !FeatureProcess.idleShutdownCommitted && FeatureAvailability(defaults: defaults).isEnabled(.chat)
+    }
+
+    var canSend: Bool {
+        permitsNewChatWork && !isLoadingAttachments(launcher: false)
+            && (canSendNow || canQueue || (isEditingQueued && draft.canSend))
+    }
     private var canSendNow: Bool { submissionPreflights[false] == nil && !isLoadingSelection && (selectedId == nil || selected != nil) && draft.canSend && !isBusy && (selected.map { pendingSends[$0.id] == nil && !($0.run == nil && $0.messages.last?.role == "user") } ?? true) && !capturing && !recordingIsActive() && !voiceInput.isOccupied }
     /// A busy conversation takes the follow-up into its queue instead.
     var canQueue: Bool {
@@ -1390,6 +1398,7 @@ final class AskConversationModel: ObservableObject {
 
     @discardableResult
     func submitDraft() -> Bool {
+        guard permitsNewChatWork else { return false }
         if consumeModeCommand(launcher: false) { return true }
         normalizeScreenshotChoices()
         guard !isLoadingAttachments(launcher: false) else { return false }
@@ -1423,7 +1432,7 @@ final class AskConversationModel: ObservableObject {
         defer {
             if !transferred, let id = queuedConversation { restoreQueuedSubmission(id) }
         }
-        guard submissionPreflights[launcher] == nil else { return false }
+        guard permitsNewChatWork, submissionPreflights[launcher] == nil else { return false }
         guard submitted.referencesWithinLimit, submitted.text.utf8.count <= 32000,
               (submitted.sentSelection?.utf8.count ?? 0) <= 64000,
               (submitted.sentSource?.utf8.count ?? 0) <= 1000,
@@ -1698,6 +1707,7 @@ final class AskConversationModel: ObservableObject {
     /// Own the internal recovery like any other cancellable execution. Drafts,
     /// user messages, original run identity and permission mode stay unchanged.
     func startInternalRecovery() {
+        guard permitsNewChatWork else { return }
         guard let value = selected, let run = value.run, !busyIds.contains(value.id), !recoveryWorking,
               run.deviceId == deviceId, run.status != "completed", run.status != "cancelled",
               let current = credentials(for: value.id), admitAgentCommand(value) else { return }
@@ -1737,6 +1747,7 @@ final class AskConversationModel: ObservableObject {
     }
 
     func resume() {
+        guard permitsNewChatWork else { return }
         selectionObservation?.cancel(); selectionObservation = nil
         guard let value = selected, !busyIds.contains(value.id),
               let current = credentials(for: value.id) else { return }
@@ -1825,6 +1836,7 @@ final class AskConversationModel: ObservableObject {
     /// Continues the selected run where the server paused it for credits. The server
     /// re-checks the balance; a run that is still short stays paused with the new details.
     func resumeCreditPause() {
+        guard permitsNewChatWork else { return }
         guard let value = selected, let run = value.run, run.isPausedForCredits, !busyIds.contains(value.id),
               let current = credentials(for: value.id) else { return }
         guard admitAgentCommand(value) else { return }
@@ -1874,6 +1886,7 @@ final class AskConversationModel: ObservableObject {
     /// Answer the same question again in place. Sending it as a new message
     /// would duplicate the question in the transcript and pay for the extra turn.
     func regenerate(_ messageId: String) {
+        guard permitsNewChatWork else { return }
         selectionObservation?.cancel(); selectionObservation = nil
         guard let value = selected, !busyIds.contains(value.id),
               let current = credentials(for: value.id) else { return }
@@ -3033,6 +3046,7 @@ extension AskConversationModel {
     }
 
     func resumeQueue() {
+        guard permitsNewChatWork else { return }
         guard let value = selected, !recoveryWorking else { return }
         let id = value.id
         if queueDisposition(value, ignoringPause: true) == .blocked(.recovery) {
@@ -3087,6 +3101,7 @@ extension AskConversationModel {
 
     /// Hands the exact queued draft to its captured run at the existing safe boundary.
     func steerQueued(_ itemId: String) {
+        guard permitsNewChatWork else { return }
         guard let value = selected, canSteer, let current = credentials(for: value.id), let run = value.run,
               !steeringIds.contains(itemId), admitAgentCommand(value) else { return }
         if sendQueue.isEditing(value.id, itemId: itemId) { saveQueuedEdit(advancing: false) }
@@ -3547,9 +3562,17 @@ extension AskConversationModel {
 
 extension AskConversationModel {
     /// Keep incomplete input and tool runs alive if persistence cannot be proved.
+    var hasFeatureRetirementWork: Bool {
+        !busyIds.isEmpty || !pendingSends.isEmpty || !submissionPreflights.isEmpty ||
+            isLoadingSelection || capturing || voiceInput.isOccupied || !agentActivityInput.runs.isEmpty
+    }
+
+    var holdsTemporaryChat: Bool {
+        !temporaryConversations.isEmpty || temporaryDraft?.hasChatInput == true
+            || (draft.temporary == true && draft.hasChatInput)
+    }
+
     var allowsFeatureRetirement: Bool {
-        busyIds.isEmpty && pendingSends.isEmpty && submissionPreflights.isEmpty &&
-            !isLoadingSelection && !capturing && !voiceInput.isOccupied &&
-            !draft.hasChatInput && !launcherDraft.hasChatInput && agentActivityInput.runs.isEmpty
+        !hasFeatureRetirementWork && !holdsTemporaryChat && !draft.hasChatInput && !launcherDraft.hasChatInput
     }
 }

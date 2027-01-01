@@ -176,7 +176,10 @@ final class FeatureBackgroundRuntime {
             })
         }
         FeatureProcess.handle = { [weak self] command in
-            guard let self, !stopped || command.action == "shutdown" else { throw FeatureRPC.Failure.unavailable }
+            let lifecycleActions = ["shutdown", "shutdownIfIdle", "idleAllowed", "settings"]
+            guard let self, !stopped || lifecycleActions.contains(command.action) else {
+                throw FeatureRPC.Failure.unavailable
+            }
             return try await handle(command)
         }
         let preparation = Task {
@@ -217,6 +220,14 @@ final class FeatureBackgroundRuntime {
     private var allowsRetirement: Bool {
         names.status.phase == .off && content.phase == .off && !media.hasUnacknowledgedJobs && !isForegroundBusy && FeatureHelperBudget.shared
             .activeCount == 0
+    }
+
+    private func allowsRetirement(for reason: FeatureRetirementReason) -> Bool {
+        // A prior request may have committed cleanup before its RPC timed out.
+        if stopped { return true }
+        if reason == .disabled { UserDefaults.standard.synchronize() }
+        let available = FeatureAvailability(defaults: .standard).isRoleAvailable(.background)
+        return reason.allowsRetirement(role: .background, available: available, blocked: !allowsRetirement)
     }
 
     private func setBusy(_ owner: String, busy: Bool, uptime: TimeInterval = ProcessInfo.processInfo.systemUptime) {
@@ -286,10 +297,16 @@ final class FeatureBackgroundRuntime {
             }
         #endif
         switch command.action {
-        case "idleAllowed": return try encode(allowsRetirement)
+        case "idleAllowed":
+            return try encode(allowsRetirement(for: FeatureRetirementReason(payload: command.payload)))
         case "ping": break
-        case "settings": names.start(); content.start()
-        case "shutdown":
+        case "settings":
+            if !stopped { names.start(); content.start() }
+        case "shutdown", "shutdownIfIdle":
+            if command.action == "shutdownIfIdle" {
+                let reason = try FeatureRetirementReason(payload: command.payload)
+                guard allowsRetirement(for: reason) else { throw FeatureRPC.Failure.busy }
+            }
             try await shutdown.run { [self] in
                 stopped = true
                 idleTask?.cancel(); media.stop(); healthObservations.forEach { $0.cancel() }
