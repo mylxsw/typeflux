@@ -205,9 +205,13 @@ def native_environment(bundle, environment, tools):
     result = dict(environment)
     products = str(bundle.parent)
     developer = tools["xctest"].parents[2]
-    frameworks = str(developer / "Platforms/MacOSX.platform/Developer/Library/Frameworks")
-    libraries = str(developer / "Platforms/MacOSX.platform/Developer/usr/lib")
-    for key, paths in (("DYLD_LIBRARY_PATH", [products, libraries]), ("DYLD_FRAMEWORK_PATH", [products, frameworks])):
+    platform = developer / "Platforms/MacOSX.platform/Developer"
+    # XCTestSwiftSupport loads XCTestCore from the platform's PrivateFrameworks.
+    for key, paths in (
+        ("DYLD_LIBRARY_PATH", [products, str(platform / "usr/lib")]),
+        ("DYLD_FRAMEWORK_PATH", [products, str(platform / "Library/Frameworks"),
+                                 str(platform / "Library/PrivateFrameworks")]),
+    ):
         result[key] = os.pathsep.join([*paths, *([result[key]] if result.get(key) else [])])
     return result
 
@@ -310,6 +314,8 @@ def run_native(mode, tests, workers, bundle, tools, environment, pattern, cwd, i
         with ThreadPoolExecutor(max_workers=len(jobs)) as executor:
             for code, output in executor.map(worker, jobs):
                 print(output, end="", flush=True)
+                if code:
+                    print(f"Error: XCTest worker exited with return code {code}", flush=True)
                 status = status or code
     if status or not swift_tests:
         return status

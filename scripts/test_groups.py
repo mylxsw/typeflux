@@ -245,6 +245,8 @@ def main(argv=None):
         print(f"Error: {error}", file=sys.stderr)
         return 1
     except subprocess.CalledProcessError as error:
+        tool = Path(error.cmd[0]).name
+        print(f"Error: {tool} exited with return code {error.returncode}", file=sys.stderr, flush=True)
         return error.returncode if error.returncode >= 0 else 128 - error.returncode
     finally:
         print(f"Total wall time: {time.monotonic() - started:.2f}s", flush=True)

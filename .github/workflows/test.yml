@@ -55,13 +55,38 @@ jobs:
       - name: Test development scripts
         run: make test-scripts
 
-      - name: Run macOS test groups
-        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.python.outcome == 'success' }}
+      - name: Prepare macOS test host preferences
+        id: test-preferences
         run: |
+          # XCTest discovery can localize ring titles while constructing test
+          # cases. Initialize only the hosts' standard preferences to avoid
+          # reentering localization startup on a clean VM.
+          for domain in com.apple.dt.xctest.tool swiftpm-xctest-helper swiftpm-testing-helper native-swift-testing; do
+            /usr/bin/defaults write "$domain" ring.hotkeySeeded -bool true
+          done
+
+          # The settings tests assume Control-Option-Space belongs to the
+          # system's next-input-source action. Make that preference deterministic
+          # on the ephemeral runner while preserving the other shortcut entries.
+          /usr/bin/defaults write com.apple.symbolichotkeys AppleSymbolicHotKeys -dict-add 61 '
+            <dict><key>enabled</key><true/><key>value</key><dict>
+              <key>parameters</key><array><integer>32</integer><integer>49</integer><integer>786432</integer></array>
+              <key>type</key><string>standard</string>
+            </dict></dict>'
+
+      - name: Run macOS test groups
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.python.outcome == 'success' && steps.test-preferences.outcome == 'success' }}
+        run: |
+          xcodebuild -version
           status=0
           for group in unit integration; do
             echo "::group::macOS $group"
-            python3 scripts/test_groups.py "$group" || status=1
+            if python3 scripts/test_groups.py "$group"; then
+              echo "macOS $group passed"
+            else
+              echo "::error::macOS $group exited with status $?"
+              status=1
+            fi
             echo "::endgroup::"
           done
           exit "$status"

@@ -61,6 +61,21 @@ class RuntimeTests(unittest.TestCase):
         discovery, _, inputs, artifacts, _ = result
         RUNTIME.save_build(self.directory, discovery, inputs, artifacts)
 
+    def test_native_environment_searches_platform_private_frameworks(self):
+        developer = Path(self.environment["DEVELOPER_DIR"])
+        platform = developer / "Platforms/MacOSX.platform/Developer"
+        environment = dict(self.environment, DYLD_FRAMEWORK_PATH="/existing/frameworks")
+        result = RUNTIME.native_environment(self.bundle, environment, {"xctest": developer / "usr/bin/xctest"})
+
+        self.assertEqual(result["DYLD_FRAMEWORK_PATH"].split(os.pathsep), [
+            str(self.bundle.parent), str(platform / "Library/Frameworks"),
+            str(platform / "Library/PrivateFrameworks"), "/existing/frameworks",
+        ])
+        self.assertEqual(result["DYLD_LIBRARY_PATH"].split(os.pathsep), [
+            str(self.bundle.parent), str(platform / "usr/lib"),
+        ])
+        self.assertEqual(environment["DYLD_FRAMEWORK_PATH"], "/existing/frameworks")
+
     def test_file_fingerprints_match_sha256_without_file_digest(self):
         cache = self.directory / "files.json"
         with patch.object(RUNTIME, "hashlib", SimpleNamespace(sha256=hashlib.sha256)):
