@@ -84,8 +84,12 @@ class Fingerprints:
         else:
             value = None
         if not isinstance(value, str) or len(value) != 64:
+            # macOS system Python 3.9 lacks hashlib.file_digest.
+            hasher = hashlib.sha256()
             with path.open("rb") as file:
-                value = hashlib.file_digest(file, "sha256").hexdigest()
+                while chunk := file.read(256 * 1024):
+                    hasher.update(chunk)
+            value = hasher.hexdigest()
         self.seen[str(path)] = {"stat": signature, "hash": value}
         return value
 

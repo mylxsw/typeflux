@@ -1,6 +1,7 @@
 """Verify cache invalidation, compact source contracts and bounded native execution."""
 
 from contextlib import redirect_stdout
+import hashlib
 import importlib.util
 import io
 import json
@@ -59,6 +60,20 @@ class RuntimeTests(unittest.TestCase):
     def save(self, result):
         discovery, _, inputs, artifacts, _ = result
         RUNTIME.save_build(self.directory, discovery, inputs, artifacts)
+
+    def test_file_fingerprints_match_sha256_without_file_digest(self):
+        cache = self.directory / "files.json"
+        with patch.object(RUNTIME, "hashlib", SimpleNamespace(sha256=hashlib.sha256)):
+            for data in (b"", bytes(range(256)) * 2048 + b"tail"):
+                with self.subTest(size=len(data)):
+                    self.binary.write_bytes(data)
+                    fingerprints = RUNTIME.Fingerprints(cache)
+                    expected = hashlib.sha256(data).hexdigest()
+                    self.assertEqual(fingerprints.file(self.binary), expected)
+                    fingerprints.save()
+                    cached = RUNTIME.Fingerprints(cache)
+                    with patch.object(Path, "open", side_effect=AssertionError("unexpected file read")):
+                        self.assertEqual(cached.file(self.binary), expected)
 
     def test_cache_reuses_only_identical_inputs_and_products(self):
         result, run = self.prepare()
