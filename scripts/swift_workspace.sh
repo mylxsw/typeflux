@@ -48,6 +48,13 @@ if [[ "$changes" =~ $untracked_or_unmerged ]]; then
     exec "$@"
 fi
 
+# Git status can omit these paths even when their on-disk contents differ.
+hidden_input='(^|[[:cntrl:]])[a-zS] '
+if ! indexed=$(LC_ALL=C git ls-files -v) || [[ "$indexed" =~ $hidden_input ]]; then
+    echo 'Typeflux: Git index hides local changes or cannot be inspected. Running in the current checkout.' >&2
+    exec "$@"
+fi
+
 berth_args=(run --project typeflux --profile swiftpm-make --swift --keep .build)
 if [[ "$mode" == helper && -z "$changes" ]]; then
     snapshot_option=path

@@ -120,6 +120,22 @@ class SwiftWorkspaceTests(unittest.TestCase):
                                      ["swift", "build", "--product", "TypefluxChatWindowHelper"])
                     self.assertIn(diagnostic, result.stderr)
 
+    def test_hidden_index_edits_use_native_with_or_without_other_changes(self):
+        for flag in ("S", "h"):
+            for changes in ("", " M Sources/Visible.swift"):
+                for mode in ("1", "helper"):
+                    with self.subTest(flag=flag, changes=changes, mode=mode):
+                        self.tool("git", f"""case "$1" in
+                            ls-files) printf '%s\n' '{flag} Sources/Hidden.swift' ;;
+                            --no-optional-locks) printf '%s\n' '{changes}' ;;
+                        esac""")
+                        result = self.run_workspace("build", TYPEFLUX_BUILDBERTH=mode,
+                                                    SWIFT_BUILD_PRODUCT="TypefluxChatWindowHelper")
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertEqual(result.stdout.splitlines(),
+                                         ["swift", "build", "--product", "TypefluxChatWindowHelper"])
+                        self.assertIn("Git index hides local changes", result.stderr)
+
     def test_default_uses_native_without_worktree_support(self):
         self.tool("buildberth", r"printf 'Usage of buildberth run:\n  -path value\n'")
         result = self.run_workspace("build")

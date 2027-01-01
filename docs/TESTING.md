@@ -97,7 +97,9 @@ Use `TYPEFLUX_BUILDBERTH=0` (or direct `swift build`) for checkout-local
 `.build`, including when reusing a warm native build or relying on ignored
 local inputs. The wrapper also builds in the current checkout when `CI` is
 nonempty, BuildBerth or the needed snapshot capability is missing, Git status
-fails, the checkout is sparse, or it has untracked files or merge conflicts. BuildBerth
+fails, or the checkout has untracked files, merge conflicts, or files marked
+skip-worktree or assume-unchanged. The default worktree snapshot also falls
+back for sparse checkouts. BuildBerth
 and compiler failures propagate with their original diagnostics. Dev app bundling, release, coverage and iOS
 commands continue to use their existing local paths.
 
