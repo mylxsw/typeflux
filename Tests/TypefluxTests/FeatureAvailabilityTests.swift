@@ -1,0 +1,237 @@
+import Foundation
+import Testing
+@testable import Typeflux
+
+@Suite(.exclusiveUIState)
+@MainActor
+struct FeatureAvailabilityTests {
+    @Test func newPreferencesDefaultOnAndLegacyOptOutsAreReadWithoutWriting() throws {
+        try withDefaults { defaults in
+            #expect(AppFeature.allCases.allSatisfy(FeatureAvailability(defaults: defaults).isEnabled))
+            defaults.set(false, forKey: FeatureAvailability.legacyClipboardKey)
+            defaults.set(false, forKey: FeatureAvailability.legacyWindowKey)
+            let settings = SettingsStore(defaults: defaults)
+            #expect(!settings.clipboardHistoryEnabled)
+            #expect(!settings.windowManagementEnabled)
+            #expect(defaults.object(forKey: FeatureAvailability.disabledKey) == nil)
+
+            settings.clipboardHistoryEnabled = true
+            #expect(defaults.bool(forKey: FeatureAvailability.legacyClipboardKey))
+            defaults.set(false, forKey: FeatureAvailability.legacyClipboardKey)
+            #expect(settings.clipboardHistoryEnabled, "The disable list wins over an obsolete projection")
+            #expect(!settings.windowManagementEnabled)
+        }
+    }
+
+    @Test func parentDisablesIndexWorkButRetainsItsPreferenceAndUnknownIDs() throws {
+        try withDefaults { defaults in
+            defaults.set(["futureFeature"], forKey: FeatureAvailability.disabledKey)
+            let settings = SettingsStore(defaults: defaults)
+            settings.askQuickFileSearchEnabled = true
+            settings.setFeatureEnabled(false, for: .launcher)
+            #expect(!settings.featureAvailability.isEnabled(.fileIndex))
+            #expect(settings.askQuickFileSearchEnabled && !settings.fileIndexWorkEnabled)
+            #expect(!settings.featureAvailability.disabledFeatures.contains(.fileIndex))
+
+            settings.setFeatureEnabled(false, for: .fileIndex)
+            settings.setFeatureEnabled(true, for: .launcher)
+            #expect(!settings.featureAvailability.isRoleAvailable(.background))
+            settings.setFeatureEnabled(true, for: .fileIndex)
+            #expect(settings.fileIndexWorkEnabled)
+            #expect(defaults.stringArray(forKey: FeatureAvailability.disabledKey) == ["futureFeature"])
+        }
+    }
+
+    @Test func rolesAndPermissionsDistinguishOptionalFeaturesAndSharedServices() {
+        let disabled = FeatureAvailability(disabledFeatures: Set(AppFeature.allCases))
+        #expect(FeatureRole.allCases.filter(disabled.isRoleAvailable) == [.host, .shortcuts, .settings, .help])
+        #expect(AppFeature.notes.roles == [.notes, .wordBook])
+        #expect(AppFeature.screenshot.requiredPermissions == [.screenRecording])
+        #expect(AppFeature.voice.requiredPermissions == [.microphone, .accessibility])
+        #expect(!disabled.permits(.init(destination: .background, action: "files.search")))
+        #expect(!disabled.permits(.init(destination: .background, action: "ping")))
+        #expect(disabled.permits(.init(destination: .background, action: "media.wait")))
+    }
+
+    @Test func screenshotTranslationCannotLaunchCaptureWhenTranslationIsDisabled() throws {
+        let event = FeatureHotkeyEvent(name: "onShortcutRequested", target: .action(.screenshotTranslation))
+        let payload = try JSONEncoder().encode(event)
+        let command = FeatureCommand(destination: .screenshot, action: "hotkey", payload: payload)
+        let unavailable = FeatureAvailability(disabledFeatures: [.translation])
+        #expect(unavailable.isRoleAvailable(.screenshot))
+        #expect(!unavailable.permits(command))
+        #expect(FeatureAvailability().permits(command))
+    }
+
+    @Test func preferenceBroadcastDiffReportsTheSwitchAndStaysSilentOnRepeat() throws {
+        try withDefaults { defaults in
+            let writer = SettingsStore(defaults: defaults)
+            let reader = SettingsStore(defaults: defaults)
+            var changes = FeaturePreferenceChanges(defaults: reader.defaults)
+            writer.setFeatureEnabled(false, for: .voice)
+            #expect(changes.notifications(in: reader.defaults) == [.featureAvailabilityDidChange])
+            #expect(!reader.featureAvailability.isRoleAvailable(.voice))
+            #expect(changes.notifications(in: reader.defaults).isEmpty)
+            writer.setFeatureEnabled(true, for: .voice)
+            #expect(changes.notifications(in: reader.defaults) == [.featureAvailabilityDidChange])
+            #expect(reader.featureAvailability.isRoleAvailable(.voice))
+        }
+    }
+
+    @Test func disablingRingPreservesItsConfigurationAndReleasesItsShortcut() throws {
+        try withDefaults { defaults in
+            let settings = SettingsStore(defaults: defaults)
+            settings.ringConfiguration.centerTitle = "Custom"
+            settings.setHotkey(.init(keyCode: 18, modifierFlags: 1_572_864), for: .ring)
+            let savedRing = defaults.data(forKey: "ring.configuration.json")
+            let savedBinding = settings.actionHotkeys[.ring]
+            settings.setFeatureEnabled(false, for: .ring)
+            #expect(!settings.ringConfiguration.isUsable)
+            #expect(EventTapHotkeyService.shortcutBindings(in: settings)[.action(.ring)] == nil)
+            #expect(defaults.data(forKey: "ring.configuration.json") == savedRing)
+            #expect(settings.actionHotkeys[.ring] == savedBinding)
+            settings.setFeatureEnabled(true, for: .ring)
+            #expect(settings.ringConfiguration.isUsable)
+            #expect(EventTapHotkeyService.shortcutBindings(in: settings)[.action(.ring)] == savedBinding)
+        }
+    }
+
+    @Test func effectiveTargetsApplyBothKeywordAndScreenshotTranslationDependencies() throws {
+        try withDefaults { defaults in
+            let settings = SettingsStore(defaults: defaults)
+            let translation = HotkeyBinding(keyCode: 19, modifierFlags: 1_572_864)
+            let keyword = KeywordHotkey(binding: .init(keyCode: 20, modifierFlags: 1_572_864),
+                                        keyword: "fy", pluginID: "translate")
+            settings.setHotkey(translation, for: .screenshotTranslation)
+            settings.keywordHotkeys = [keyword]
+            settings.setFeatureEnabled(false, for: .screenshot)
+            #expect(EventTapHotkeyService.shortcutBindings(in: settings)[.action(.screenshotTranslation)] == nil)
+            #expect(settings.hotkeyAssignments[.keyword(keyword.id)] != nil)
+            settings.setFeatureEnabled(true, for: .screenshot)
+            settings.setFeatureEnabled(false, for: .translation)
+            #expect(settings.hotkeyAssignments[.action(.screenshotTranslation)] == nil)
+            #expect(settings.hotkeyAssignments[.keyword(keyword.id)] == nil)
+            settings.setFeatureEnabled(true, for: .translation)
+            settings.setFeatureEnabled(false, for: .launcher)
+            #expect(settings.hotkeyAssignments[.keyword(keyword.id)] == nil)
+            let bindings = EventTapHotkeyService.shortcutBindings(in: settings)
+            #expect(bindings[.action(.screenshotTranslation)] == translation)
+        }
+    }
+
+    @Test func dictionaryKeywordDependsOnTheWordBook() throws {
+        try withDefaults { defaults in
+            let settings = SettingsStore(defaults: defaults)
+            let keyword = KeywordHotkey(binding: .init(keyCode: 21, modifierFlags: 1_572_864),
+                                        keyword: "dict", pluginID: AskTranslatePlugin.id)
+            settings.keywordHotkeys = [keyword]
+            settings.setFeatureEnabled(false, for: .translation)
+            #expect(settings.hotkeyAssignments[.keyword(keyword.id)] != nil)
+            settings.setFeatureEnabled(false, for: .notes)
+            #expect(settings.hotkeyAssignments[.keyword(keyword.id)] == nil)
+            #expect(settings.keywordHotkeys == [keyword])
+        }
+    }
+
+    @Test func restoredShortcutYieldsToIncumbentAndReturnsWhenTheKeyIsFree() throws {
+        try withDefaults { defaults in
+            let settings = SettingsStore(defaults: defaults)
+            let key = try #require(settings.historyHotkey)
+            let history = HotkeyTarget.builtIn(.history)
+            let translation = HotkeyTarget.action(.translate)
+            settings.clipboardHistoryEnabled = false
+            #expect(HotkeyConflictChecker.check(key, for: translation, among: settings.hotkeyAssignments).canSave)
+            settings.setHotkey(key, for: .translate)
+            settings.clipboardHistoryEnabled = true
+            let reopened = SettingsStore(defaults: defaults)
+            #expect(reopened.storedHotkeyAssignments[history] == key)
+            #expect(reopened.hotkeyAssignments[history] == nil)
+            #expect(EventTapHotkeyService.shortcutBindings(in: reopened)[translation] == key)
+            let conflict = HotkeyConflictChecker.check(key, for: history, among: reopened.hotkeyAssignments)
+            #expect(conflict.problem == .taken(translation))
+
+            reopened.setHotkey(nil, for: .translate)
+            #expect(reopened.hotkeyAssignments[history] == key)
+        }
+    }
+
+    @Test func inactiveBuiltInCannotBlockTheDefaultAuxiliaryGesture() throws {
+        try withDefaults { defaults in
+            let settings = SettingsStore(defaults: defaults)
+            settings.askHotkey = .defaultAuxiliary
+            #expect(settings.auxiliaryHotkey == nil)
+            settings.setFeatureEnabled(false, for: .launcher)
+            #expect(settings.hotkeyAssignments[.builtIn(.auxiliary)] == .defaultAuxiliary)
+        }
+    }
+
+    @Test func listenerIsNeededForHoldsAndModifierGestures() {
+        let chord = HotkeyBinding.defaultAsk
+        #expect(!EventTapHotkeyService.needsEventTap(holds: [nil], chords: [chord, nil], ring: chord))
+        #expect(EventTapHotkeyService.needsEventTap(holds: [.defaultActivation], chords: [], ring: nil))
+        #expect(EventTapHotkeyService.needsEventTap(holds: [], chords: [], ring: .defaultActivation))
+        #expect(EventTapHotkeyService.needsEventTap(holds: [], chords: [.rightCommandAsk], ring: nil))
+    }
+
+    private func withDefaults(_ body: (UserDefaults) throws -> Void) throws {
+        let suite = "feature-availability-" + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        try body(defaults)
+    }
+}
+
+extension FeatureAvailabilityTests {
+    @Test func deniedRoutesNeverUseLaunchBudgetAndEnablementRecoversFromFailure() async throws {
+        let state = RouteAvailability()
+        let supervisor = FeatureSupervisor(api: AskTestAPI(), cache: try AskConversationCache.inMemory(),
+                                           auth: FeatureAuth.capture(),
+                                           executableURL: URL(fileURLWithPath: "/nonexistent/typeflux-feature"),
+                                           availability: { state.availability })
+        let trace = ShortcutLatencyTrace(id: UUID(), feature: .screenshot, date: Date(), uptime: 1)
+        let ping = FeatureCommand(destination: .screenshot, action: "ping", latency: trace)
+        let sink = ShortcutLatency.EventSink { event in
+            if event.stage == .spawnRequested { state.recordLaunch() }
+        }
+
+        await ShortcutLatency.$eventSink.withValue(sink) {
+            for _ in 0..<4 {
+                await #expect(throws: FeatureRPC.Failure.unavailable) { try await supervisor.route(ping) }
+            }
+            #expect(state.launchCount == 0)
+            state.setScreenshotEnabled(true)
+            await #expect(throws: FeatureRPC.Failure.unavailable) {
+                try await supervisor.route(ping, timeout: .seconds(2))
+            }
+            #expect(state.launchCount == 1)
+
+            state.setScreenshotEnabled(false)
+            await #expect(throws: FeatureRPC.Failure.unavailable) { try await supervisor.route(ping) }
+            #expect(state.launchCount == 1)
+
+            state.setScreenshotEnabled(true)
+            await #expect(throws: FeatureRPC.Failure.unavailable) {
+                try await supervisor.route(ping, timeout: .seconds(2))
+            }
+            #expect(state.launchCount == 2)
+        }
+        #expect(await supervisor.shutdown())
+    }
+}
+
+private final class RouteAvailability: @unchecked Sendable {
+    private let lock = NSLock()
+    private var current = FeatureAvailability(disabledFeatures: [.screenshot])
+    private var launches = 0
+
+    var availability: FeatureAvailability { lock.withLock { current } }
+    var launchCount: Int { lock.withLock { launches } }
+
+    func setScreenshotEnabled(_ enabled: Bool) {
+        lock.withLock { current.setEnabled(enabled, for: .screenshot) }
+    }
+
+    func recordLaunch() {
+        lock.withLock { launches += 1 }
+    }
+}

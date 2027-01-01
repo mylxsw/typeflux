@@ -1114,8 +1114,13 @@ final class SettingsStore {
                 return binding
             }
             let fallback = HotkeyBinding.defaultAuxiliary
-            return [activationHotkey, askHotkey, personaHotkey, historyHotkey, screenshotHotkey]
-                .compactMap { $0 }.contains { $0.conflicts(with: fallback) } ? nil : fallback
+            let availability = featureAvailability
+            let builtIns: [BuiltInHotkey] = [.activation, .ask, .persona, .history, .screenshot]
+            let hasConflict = builtIns.contains { key in
+                FeatureAvailability.features(for: .builtIn(key)).allSatisfy(availability.isEnabled)
+                    && hotkey(key)?.conflicts(with: fallback) == true
+            }
+            return hasConflict ? nil : fallback
         }
         set {
             let value = newValue.flatMap { try? JSONEncoder().encode($0) }

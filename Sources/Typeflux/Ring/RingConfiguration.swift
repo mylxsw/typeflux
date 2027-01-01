@@ -57,9 +57,12 @@ struct RingConfiguration: Codable, Equatable, Sendable {
         actions.count < Self.maxActions
     }
 
+    /// Projected by SettingsStore and deliberately excluded from ring JSON.
+    var featureEnabled = true
+
     /// A configured shortcut can open the ring only when there is something to choose.
     var isUsable: Bool {
-        !actions.isEmpty || appProfiles.contains(where: \.isActive)
+        featureEnabled && (!actions.isEmpty || appProfiles.contains(where: \.isActive))
     }
 
     /// The profile the ring opens with while this app is in front: switched on and not empty.

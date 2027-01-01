@@ -45,6 +45,24 @@ enum HotkeyConflictChecker {
         return Result(overridesSystemShortcut: isCommonSystemShortcut(binding))
     }
 
+    /// A binding restored by a feature switch may be dormant even though its value is saved.
+    /// Preserve existing assignments, then consider restored groups in enablement order.
+    static func retainingOwners(
+        in candidates: [HotkeyTarget: HotkeyBinding],
+        restoredPriorities: [HotkeyTarget: Int]
+    ) -> [HotkeyTarget: HotkeyBinding] {
+        var owners = candidates.filter { restoredPriorities[$0.key] == nil }
+        for priority in Set(restoredPriorities.values).sorted() {
+            let group = orderedTargets(restoredPriorities.keys.filter { restoredPriorities[$0] == priority })
+            for target in group {
+                guard let binding = candidates[target],
+                      owner(of: binding, excluding: target, among: owners) == nil else { continue }
+                owners[target] = binding
+            }
+        }
+        return owners
+    }
+
     /// The shortcut that already has `binding`, in page order so the answer is stable.
     static func owner(of binding: HotkeyBinding, excluding target: HotkeyTarget,
                       among assignments: [HotkeyTarget: HotkeyBinding]) -> HotkeyTarget? {

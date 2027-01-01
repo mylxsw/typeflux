@@ -73,13 +73,13 @@ private final class SystemHotkeyRegistrar {
     func register(_ binding: HotkeyBinding?) {
         unregister()
 
-        guard let binding, (binding.pressCount ?? 1) == 1, !binding.isModifierOnlyTrigger else {
+        guard let binding, SystemHotkeyPool.canRegister(binding), let code = UInt32(exactly: binding.keyCode) else {
             return
         }
 
         var newHotkeyRef: EventHotKeyRef?
         let status = RegisterEventHotKey(
-            UInt32(binding.keyCode),
+            code,
             carbonModifierFlags(from: binding.modifierFlags),
             hotkeyID,
             GetApplicationEventTarget(),
@@ -179,13 +179,19 @@ final class EventTapHotkeyService: HotkeyService {
 
     func refreshBindings() {
         inputLock.lock(); defer { inputLock.unlock() }
-        activationBinding = settingsStore.activationHotkey
-        auxiliaryBinding = settingsStore.auxiliaryHotkey
-        askBinding = settingsStore.askHotkey
-        personaBinding = settingsStore.personaHotkey
-        historyBinding = settingsStore.historyHotkey
-        screenshotBinding = settingsStore.screenshotHotkey
-        let configuredRingBinding = Self.shortcutBindings(in: settingsStore)[.action(.ring)]
+        let bindings = settingsStore.hotkeyAssignments
+        let nextActivation = bindings[.builtIn(.activation)]
+        if arbiter.hasPendingModifierActivation, activationBinding?.signature != nextActivation?.signature {
+            arbiter = HotkeyGestureArbiter()
+            syncPendingModifierActivationTimer()
+        }
+        activationBinding = nextActivation
+        auxiliaryBinding = bindings[.builtIn(.auxiliary)]
+        askBinding = bindings[.builtIn(.ask)]
+        personaBinding = bindings[.builtIn(.persona)]
+        historyBinding = bindings[.builtIn(.history)]
+        screenshotBinding = bindings[.builtIn(.screenshot)]
+        let configuredRingBinding = bindings[.action(.ring)]
         let nextRingBinding = configuredRingBinding?.isSingleModifierTrigger == true ? configuredRingBinding : nil
         if ringModifierBinding?.signature != nextRingBinding?.signature {
             if ringModifier.isActive { dispatchRingModifierEvent(.cancelled) }
@@ -213,7 +219,9 @@ final class EventTapHotkeyService: HotkeyService {
     /// Feature and keyword shortcuts: plain key chords the system delivers.
     private let shortcutPool = SystemHotkeyPool(name: "Shortcuts")
     private var windowHotkeyRetry: Timer?
+    private var carbonBuiltInsDown: Set<HotkeyTarget> = []
     private var hotkeySettingsObserver: NSObjectProtocol?
+    private var isRunning = false
     private var lastHistoryRequestAt: Date?
     private var lastScreenshotRequestAt: Date?
 
@@ -232,11 +240,26 @@ final class EventTapHotkeyService: HotkeyService {
             self?.requestScreenshot()
         }
         shortcutPool.onPressed = { [weak self] target in
+            guard let self else { return }
+            if case .builtIn = target, !carbonBuiltInsDown.insert(target).inserted { return }
             ErrorLogStore.shared.log("Hotkey(System): shortcut \(target)")
-            self?.onShortcutRequested?(target)
+            switch target {
+            case .builtIn(.ask):
+                onAskPressBegan?(HotkeyEventContext())
+            case .builtIn(.persona):
+                onPersonaPickerRequested?()
+            default:
+                onShortcutRequested?(target)
+            }
         }
         shortcutPool.onReleased = { [weak self] target in
-            self?.onShortcutReleased?(target)
+            guard let self else { return }
+            if case .builtIn = target {
+                let wasDown = carbonBuiltInsDown.remove(target) != nil
+                if wasDown, target == .builtIn(.ask) { onAskPressEnded?() }
+            } else {
+                onShortcutReleased?(target)
+            }
         }
     }
 
@@ -249,15 +272,40 @@ final class EventTapHotkeyService: HotkeyService {
         refreshBindings()
         registerSystemHotkeys()
         settingsStore.windowHotkeyFailures = { [weak self] in self?.shortcutPool.failedWindowActions ?? [] }
+        isRunning = true
         hotkeySettingsObserver = NotificationCenter.default.addObserver(
-            forName: .hotkeySettingsDidChange,
-            object: settingsStore,
-            queue: .main
+            forName: .hotkeySettingsDidChange, object: settingsStore, queue: .main
         ) { [weak self] _ in
-            self?.refreshBindings()
-            self?.registerSystemHotkeys()
+            self?.applySettings()
         }
-        installEventTapIfPossible()
+        updateEventListening()
+    }
+
+    private func applySettings() {
+        refreshBindings()
+        registerSystemHotkeys()
+        updateEventListening()
+    }
+
+    private func updateEventListening() {
+        if needsEventTap {
+            if eventTap == nil, localMonitor == nil { installEventTapIfPossible() }
+        } else {
+            inputLock.withLock { stopEventListening() }
+        }
+    }
+
+    private var needsEventTap: Bool {
+        inputLock.withLock {
+            Self.needsEventTap(holds: [activationBinding, auxiliaryBinding],
+                               chords: [askBinding, personaBinding, historyBinding, screenshotBinding],
+                               ring: ringModifierBinding)
+        }
+    }
+
+    static func needsEventTap(holds: [HotkeyBinding?], chords: [HotkeyBinding?], ring: HotkeyBinding?) -> Bool {
+        holds.contains { $0 != nil } || chords.compactMap { $0 }.contains { !SystemHotkeyPool.canRegister($0) }
+            || ring?.isSingleModifierTrigger == true
     }
 
     func settleActivationGesture() {
@@ -267,6 +315,22 @@ final class EventTapHotkeyService: HotkeyService {
 
     func stop() {
         inputLock.lock(); defer { inputLock.unlock() }
+        isRunning = false
+        stopEventListening()
+        if let hotkeySettingsObserver { NotificationCenter.default.removeObserver(hotkeySettingsObserver) }
+        hotkeySettingsObserver = nil
+        historySystemHotkey.unregister()
+        screenshotSystemHotkey.unregister()
+        windowHotkeyRetry?.invalidate()
+        windowHotkeyRetry = nil
+        shortcutPool.unregisterAll()
+        carbonBuiltInsDown.removeAll()
+        if ringModifier.isActive { dispatchRingModifierEvent(.cancelled) }
+        ringModifier = RingModifierHotkey()
+        ringModifierBinding = nil
+    }
+
+    private func stopEventListening() {
         if let tap = eventTap {
             CGEvent.tapEnable(tap: tap, enable: false)
             if let source = runLoopSource {
@@ -288,27 +352,21 @@ final class EventTapHotkeyService: HotkeyService {
         pendingModifierActivationWorkItem = nil
         accessibilityRetryWorkItem?.cancel()
         accessibilityRetryWorkItem = nil
-        if let hotkeySettingsObserver {
-            NotificationCenter.default.removeObserver(hotkeySettingsObserver)
-        }
-        hotkeySettingsObserver = nil
-        historySystemHotkey.unregister()
-        screenshotSystemHotkey.unregister()
-        windowHotkeyRetry?.invalidate()
-        windowHotkeyRetry = nil
-        shortcutPool.unregisterAll()
         arbiter = HotkeyGestureArbiter()
         modifierDoubleTap = ModifierDoubleTapDetector()
         recordingStopGesture = RecordingStopGesture()
-        if ringModifier.isActive { dispatchRingModifierEvent(.cancelled) }
-        ringModifier = RingModifierHotkey()
-        ringModifierBinding = nil
     }
 
     private func registerSystemHotkeys() {
-        historySystemHotkey.register(settingsStore.historyHotkey)
-        screenshotSystemHotkey.register(settingsStore.screenshotHotkey)
-        shortcutPool.register(Self.shortcutBindings(in: settingsStore))
+        historySystemHotkey.register(historyBinding)
+        screenshotSystemHotkey.register(screenshotBinding)
+        var bindings = Self.shortcutBindings(in: settingsStore)
+        if !needsEventTap {
+            bindings[.builtIn(.ask)] = askBinding
+            bindings[.builtIn(.persona)] = personaBinding
+        }
+        carbonBuiltInsDown.removeAll()
+        shortcutPool.register(bindings)
         windowHotkeyRetry?.invalidate()
         windowHotkeyRetry = nil
         guard !shortcutPool.failedWindowActions.isEmpty else { return }
@@ -320,18 +378,14 @@ final class EventTapHotkeyService: HotkeyService {
     /// The feature shortcuts and the keyword shortcuts that are switched on. The ring's
     /// shortcut is registered only when assigned and the ring has actions.
     static func shortcutBindings(in settingsStore: SettingsStore) -> [HotkeyTarget: HotkeyBinding] {
-        var bindings: [HotkeyTarget: HotkeyBinding] = [:]
-        let ringUsable = settingsStore.ringConfiguration.isUsable
-        for (action, binding) in settingsStore.actionHotkeys where action != .ring || ringUsable {
-            bindings[.action(action)] = binding
+        let keywords = Set(settingsStore.keywordHotkeys.filter(\.enabled).map(\.id))
+        return settingsStore.hotkeyAssignments.filter { target, _ in
+            switch target {
+            case .builtIn: false
+            case let .keyword(id): keywords.contains(id)
+            case .action, .window: true
+            }
         }
-        for hotkey in settingsStore.keywordHotkeys where hotkey.enabled {
-            if let binding = hotkey.binding { bindings[.keyword(hotkey.id)] = binding }
-        }
-        if settingsStore.windowManagementEnabled {
-            for (action, binding) in settingsStore.windowHotkeys { bindings[.window(action)] = binding }
-        }
-        return bindings
     }
 
     private func installEventTapIfPossible() {
@@ -389,7 +443,7 @@ final class EventTapHotkeyService: HotkeyService {
         guard accessibilityRetryWorkItem == nil else { return }
 
         let workItem = DispatchWorkItem { [weak self] in
-            guard let self else { return }
+            guard let self, isRunning, accessibilityRetryWorkItem != nil else { return }
             accessibilityRetryWorkItem = nil
 
             guard PrivacyGuard.isAccessibilityGranted() else {

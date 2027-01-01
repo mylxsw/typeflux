@@ -67,9 +67,9 @@ final class FeatureShortcutHost {
     private let settings: SettingsStore
     private var bindings: Bindings?
     private var currentBindings: Bindings {
-        .init(primary: [settings.activationHotkey, settings.auxiliaryHotkey, settings.askHotkey,
-            settings.personaHotkey, settings.historyHotkey, settings.screenshotHotkey],
-            shortcuts: EventTapHotkeyService.shortcutBindings(in: settings))
+        let assignments = settings.hotkeyAssignments
+        return .init(primary: BuiltInHotkey.allCases.map { assignments[.builtIn($0)] },
+                     shortcuts: EventTapHotkeyService.shortcutBindings(in: settings))
     }
     private let service: any HotkeyService
     private let dispatch: @MainActor (FeatureCommand) async throws -> Void
@@ -159,7 +159,7 @@ extension FeatureHotkeyEvent {
         case .action(.openWordBook): return .wordBook
         case .action(.openHelp): return .help
         case .action(.translate): return .translation
-        case .keyword, .window: return .launcher
+        case .keyword: return .launcher
         default: return .host
         }
     }

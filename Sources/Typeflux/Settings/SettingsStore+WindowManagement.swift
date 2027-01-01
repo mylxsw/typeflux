@@ -2,11 +2,8 @@ import AppKit
 
 extension SettingsStore {
     var windowManagementEnabled: Bool {
-        get { defaults.object(forKey: "windowManagement.enabled") as? Bool ?? true }
-        set {
-            defaults.set(newValue, forKey: "windowManagement.enabled")
-            NotificationCenter.default.post(name: .hotkeySettingsDidChange, object: self)
-        }
+        get { featureAvailability.isEnabled(.windowManagement) }
+        set { setFeatureEnabled(newValue, for: .windowManagement) }
     }
 
     var windowManagementGap: Int {
