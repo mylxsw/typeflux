@@ -133,12 +133,16 @@ extension FeatureBackgroundRuntimeTests {
         _ = try await call("media.submit", job)
         for _ in 0..<100 where jobs.isBusy { try await Task.sleep(for: .milliseconds(2)) }
         #expect(!jobs.isBusy)
-        let canRetireBeforeWait = try await JSONDecoder().decode(Bool.self, from: call("idleAllowed", false))
+        func idleAllowed() async throws -> Bool {
+            let reply = try await runtime.handle(.init(destination: .background, action: "idleAllowed"))
+            return try JSONDecoder().decode(Bool.self, from: reply)
+        }
+        let canRetireBeforeWait = try await idleAllowed()
         #expect(!canRetireBeforeWait)
         let reply = try JSONDecoder().decode(FeatureMediaReply.self, from: await call("media.wait", job.id))
         #expect(reply.finished && reply.result?.stdout == "fixture")
         _ = try await call("media.ack", job.id)
-        #expect(try await JSONDecoder().decode(Bool.self, from: call("idleAllowed", false)))
+        #expect(try await idleAllowed())
         _ = try await call("shutdown", false)
     }
 

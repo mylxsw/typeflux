@@ -124,15 +124,24 @@ final class FeatureShortcutHost {
         case "start":
             if !FeatureIsolationProbe.enabled { service.start(); bindings = currentBindings }
         case "settings":
-            let next = currentBindings
-            guard next != bindings else { return }
-            if !FeatureIsolationProbe.enabled { service.start(); bindings = next }
+            refreshBindings()
         case "stop", "shutdown": service.stop()
         case "settle": service.settleActivationGesture()
         case "recording": recording.value = try JSONDecoder().decode(Bool.self, from: command.payload)
         case "ping": break
         default: throw FeatureRPC.Failure.invalidMessage
         }
+    }
+
+    private func refreshBindings() {
+        let next = currentBindings
+        guard next != bindings, !FeatureIsolationProbe.enabled else { return }
+        if let eventTap = service as? EventTapHotkeyService {
+            eventTap.applySettings()
+        } else {
+            service.start()
+        }
+        bindings = next
     }
 
     private func send(_ command: FeatureCommand) {
