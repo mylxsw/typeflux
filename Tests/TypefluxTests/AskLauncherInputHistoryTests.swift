@@ -213,9 +213,9 @@ struct AskLauncherInputHistoryTests {
         await f.model.prepareLauncher()
         #expect(f.model.launcherDraft.selection == "Selected words")
         f.model.launcherDraft.text = "typed"
-        f.model.persistDrafts()
-        try await Task.sleep(for: .milliseconds(350))
-        #expect(try await f.cache.draft(key: "launcher", owner: "owner")?.text.isEmpty == true)
+        try #require(await f.model.flushFeatureDrafts())
+        let saved = try #require(try await f.cache.draft(key: "launcher", owner: "owner"))
+        #expect(saved.text.isEmpty)
         #expect(f.model.launcherDraft.text == "typed")
         #expect(f.model.launcherInputHistory.history.entries.isEmpty)
     }

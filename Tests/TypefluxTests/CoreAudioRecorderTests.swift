@@ -674,7 +674,7 @@ struct CoreAudioRecorderTests {
         #expect(abs(samples[160] - 0.55) < 0.001)
     }
 
-    @Test func instantVoiceInputReleasesWarmInputAfterIdleTimeoutDisableBuiltInOrSleep() throws {
+    @Test func instantVoiceInputReleasesWarmInputAfterIdleTimeoutDisableBuiltInOrSleep() async throws {
         let fixture = Fixture()
         defer { fixture.cleanup() }
         fixture.settings.instantVoiceInputEnabled = true
@@ -693,8 +693,14 @@ struct CoreAudioRecorderTests {
         try timeoutRecorder.start(levelHandler: { _ in })
         _ = try timeoutRecorder.stop()
         #expect(timeoutRecorder.isWarmWindowActiveForTesting)
-        Thread.sleep(forTimeInterval: 0.12)
-        timeoutRecorder.drainForTesting()
+        // The idle work item closes the window. The no-packet watchdog can stop
+        // the fake input independently, so wait for the window itself to close.
+        let deadline = ContinuousClock.now + .seconds(3)
+        while timeoutRecorder.queue.sync(execute: { timeoutRecorder.warmWindowIsActive }),
+              ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(!timeoutRecorder.queue.sync { timeoutRecorder.warmWindowIsActive })
         #expect(!timeoutRecorder.isWarmWindowActiveForTesting)
         #expect(firstInput.stops == 1)
 

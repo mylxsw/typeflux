@@ -62,8 +62,16 @@ struct AskSubmissionPreflightTests {
         #expect(issue.errorDescription == L("ask.local.modelRequired"))
         #expect(shown == 0)
         if launcher {
-            try await Task.sleep(for: .milliseconds(350))
-            #expect(try await fixture.cache.draft(key: "launcher", owner: fixture.model.owner)?.text.isEmpty == true)
+            // Observe the rejection's write without scheduling another save.
+            let owner = fixture.model.owner
+            let deadline = ContinuousClock.now + .seconds(3)
+            var saved = try await fixture.cache.draft(key: "launcher", owner: owner)
+            while saved == nil, ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(10))
+                saved = try await fixture.cache.draft(key: "launcher", owner: owner)
+            }
+            let draft = try #require(saved, "Preflight rejection must persist an empty launcher draft")
+            #expect(draft.text.isEmpty)
         }
     }
 
