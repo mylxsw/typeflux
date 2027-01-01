@@ -249,6 +249,7 @@ struct ScreenshotStitchView: View {
 
     private var moreMenu: some View {
         VStack(spacing: 1) {
+            moreRow("pin", L("screenshot.tool.pin"), action: .pin)
             moreRow("square.and.arrow.up", L("screenshot.upload.title"), action: .toggleUploadMenu)
             moreRow("square.and.arrow.down.on.square", L("screenshot.more.copyAndSave"), action: .copyAndSave)
             ForEach(ScreenshotFollowUp.allCases, id: \.rawValue) { followUp in

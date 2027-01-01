@@ -131,6 +131,8 @@ final class ScreenshotStitchModel: ObservableObject { // swiftlint:disable:this 
     private(set) var lastRenderDuration: Duration?
 
     private let store: ScreenshotStitchSettingsStore
+    /// Changes even if an edit is undone while its earlier export is in flight.
+    private(set) var editRevision: UInt64 = 0
     private var undoStack: [(state: Snapshot, label: String)] = []
     private var redoStack: [(state: Snapshot, label: String)] = []
     /// Changes under the same key (one slider's drag) undo as one step.
@@ -466,6 +468,7 @@ final class ScreenshotStitchModel: ObservableObject { // swiftlint:disable:this 
         if recordingUndo {
             change(key: key, label: label) { $0.marks = marks }
         } else {
+            editRevision &+= 1
             self.marks = marks
         }
     }
@@ -475,6 +478,7 @@ final class ScreenshotStitchModel: ObservableObject { // swiftlint:disable:this 
     }
 
     private func apply(_ snapshot: Snapshot, key: String? = nil) {
+        editRevision &+= 1
         lastChangeKey = key
         let layoutChanged = items != snapshot.items || settings != snapshot.settings
             || placements != snapshot.placements || canvas != snapshot.canvas
@@ -721,13 +725,19 @@ final class ScreenshotStitchModel: ObservableObject { // swiftlint:disable:this 
         let clips = Dictionary(uniqueKeysWithValues: projected.compactMap { projection in
             projection.clip.map { (projection.annotation.id, $0) }
         })
+        let notes = ScreenshotCounterNote.entries(in: annotations, crop: geometry.bounds)
         let image = await Task.detached(priority: .userInitiated) {
             guard let base = try? ScreenshotStitchRenderer.render(pieces, layout: layout, settings: settings,
                                                                   scale: scale) else { return nil as CGImage? }
             guard !annotations.isEmpty else { return base }
             let display = ScreenSnapshot.Display(id: 0, frame: geometry.bounds, scale: scale, image: base)
-            return try? ScreenshotRenderer.render(display, crop: geometry.bounds,
-                                                  annotations: annotations, mosaicClips: clips)
+            guard let rendered = try? ScreenshotRenderer.render(display, crop: geometry.bounds,
+                                                                annotations: annotations, mosaicClips: clips)
+            else { return nil }
+            guard !notes.isEmpty else { return rendered }
+            let footer = ScreenshotCounterNoteLayout(notes: notes, width: CGFloat(rendered.width) / scale)
+            return try? footer.appending(to: rendered, scale: scale,
+                                         dark: ScreenshotCounterNoteLayout.prefersDarkBackground(base, scale: scale))
         }.value
         guard !Task.isCancelled else { return nil }
         return image.map { ($0, scale) }

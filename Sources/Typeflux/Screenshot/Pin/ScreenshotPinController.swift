@@ -194,6 +194,11 @@ final class ScreenshotPinView: NSView {
         let scale = max(scale, 1)
         imageSize = CGSize(width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale)
         super.init(frame: frame)
+        let fittedZoom = min(frame.width / imageSize.width, frame.height / imageSize.height)
+        if fittedZoom < 0.99 {
+            state.zoom = fittedZoom
+            state.minimumZoom = min(fittedZoom, state.minimumZoom)
+        }
         wantsLayer = true
         layer?.cornerRadius = 4
         layer?.masksToBounds = true

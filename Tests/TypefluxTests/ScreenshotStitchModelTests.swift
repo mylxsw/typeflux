@@ -405,6 +405,61 @@ extension ScreenshotStitchModelTests {
         XCTAssertEqual(model.marks.count, 1)
     }
 
+    func testCounterNotesFollowStitchHistoryAndVisibleProjections() async throws {
+        let model = makeModel()
+        model.insert([loaded(), loaded()].map { ScreenshotStitchModel.Item.make($0) })
+        await model.settle()
+        let geometry = try XCTUnwrap(model.preview?.annotationGeometry)
+        let counters = geometry.images.map { image in
+            ScreenshotAnnotation(kind: .counter(center: CGPoint(x: image.visible.midX, y: image.visible.midY)))
+        }
+        model.replaceMarks(counters.map { ScreenshotStitchMark($0, in: geometry) }, label: "screenshot.tool.counter")
+        let markup = model.markup
+        markup.setAnnotating(true)
+        markup.setCounterNote("  First  ", for: counters[0].id)
+        markup.setCounterNote("Second", for: counters[1].id)
+        markup.selectCounter(counters[1].id)
+        markup.perform(.counterStart(4))
+        markup.perform(.counterLabel(.letter))
+
+        func notes() throws -> [ScreenshotCounterNote] {
+            let preview = try XCTUnwrap(model.preview)
+            let annotations = model.marks.flatMap { $0.project(in: preview.annotationGeometry).map(\.annotation) }
+            return ScreenshotCounterNote.entries(in: annotations, crop: preview.annotationGeometry.bounds)
+        }
+
+        XCTAssertEqual(try notes().map(\.text), ["First", "Second"])
+        XCTAssertEqual(try notes().last?.label, "E")
+        model.update { $0.arrangement = .grid }
+        await model.settle()
+        XCTAssertEqual(try notes().map(\.text), ["First", "Second"])
+        markup.perform(.undo)
+        await model.settle()
+
+        let secondFrame = geometry.images[1].visible
+            .applying(CGAffineTransform(scaleX: model.outputScale, y: model.outputScale))
+        model.setCanvasRect(secondFrame.integral)
+        await model.settle()
+        XCTAssertEqual(try notes().map(\.id), [counters[1].id])
+        XCTAssertEqual(try notes().last?.label, "E")
+        markup.perform(.undo)
+        await model.settle()
+        XCTAssertEqual(try notes().map(\.id), counters.map(\.id))
+
+        markup.selectCounter(counters[0].id)
+        markup.deleteMark()
+        XCTAssertEqual(try notes().last?.label, "D")
+        markup.perform(.undo)
+        XCTAssertEqual(try notes().last?.label, "E")
+        markup.perform(.redo)
+        XCTAssertEqual(try notes().map(\.text), ["Second"])
+
+        markup.setCounterNote("  ", for: counters[1].id)
+        XCTAssertTrue(try notes().isEmpty)
+        markup.perform(.undo)
+        XCTAssertEqual(try notes().map(\.text), ["Second"])
+    }
+
     func testWholeCanvasCropCanBeReopenedAndUndone() async throws {
         let model = makeModel()
         model.insert([ScreenshotStitchModel.Item.make(loaded(400, 600))])

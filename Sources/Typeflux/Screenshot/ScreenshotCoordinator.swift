@@ -736,14 +736,25 @@ final class ScreenshotCoordinator {
     /// The stitch panel's buttons.
     func handleStitch(_ event: ScreenshotStitchEvent) {
         switch event {
-        case let .deliver(image, scale, action):
+        case let .deliver(image, scale, action, completion):
             analytics.event(.screenshot, "stitch_delivered", properties: ["action": action.analyticsName])
             if case let .followUp(followUp) = action {
-                guard let followUpHandler else { toast.show(.failed); return }
+                guard let followUpHandler else {
+                    toast.show(.failed)
+                    completion?(false)
+                    return
+                }
+                completion?(true)
                 followUpHandler.handle(followUp, image: ScreenshotFollowUpImage(image: image, scale: scale,
                                                                                isLongImage: true))
+            } else if action == .pin {
+                let rect = ScreenshotPinState.fittedFrame(imageSize: CGSize(width: CGFloat(image.width) / scale,
+                                                                            height: CGFloat(image.height) / scale),
+                                                          in: editorScreen())
+                completion?(true)
+                pins.pin(image, scale: scale, at: rect) { [weak self] event in self?.handlePin(event) }
             } else {
-                encodeThenOutput(image, scale: scale, action: action)
+                encodeThenOutput(image, scale: scale, action: action, completion: completion)
             }
         case .openImageHostSettings:
             onOpenImageHostSettings?()
@@ -786,16 +797,24 @@ final class ScreenshotCoordinator {
         }
     }
 
-    private func encodeThenOutput(_ image: CGImage, scale: CGFloat, action: ScreenshotOutputAction) {
+    private func encodeThenOutput(_ image: CGImage, scale: CGFloat, action: ScreenshotOutputAction,
+                                  completion: ((Bool) -> Void)? = nil) {
         let encode = encode
         pinTask = Task { [weak self] in
             let png = await Task.detached(priority: .userInitiated) { try? encode(image, scale) }.value
-            guard let self else { return }
+            guard let self else { completion?(false); return }
             guard let png else {
                 self.toast.show(.failed)
+                completion?(false)
                 return
             }
-            self.send(png, action: action)
+            if let completion, case let .upload(hostID) = action, let onUpload = self.onUpload {
+                self.analytics.event(.screenshot, "action_executed", properties: ["action": action.analyticsName])
+                onUpload(png, hostID, completion)
+            } else {
+                let success = self.send(png, action: action)
+                completion?(success)
+            }
         }
     }
 
