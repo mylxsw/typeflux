@@ -79,6 +79,7 @@ final class ScreenshotStitchAnnotationSession: ObservableObject {
     func setAnnotating(_ enabled: Bool) {
         guard enabled != isAnnotating, model?.isEmpty == false else { return }
         if isCropping { cancelCrop() }
+        surface?.finishCounterNote()
         surface?.finishText()
         model?.commitCanvasDraft()
         model?.endCoalescingChanges()
@@ -98,6 +99,7 @@ final class ScreenshotStitchAnnotationSession: ObservableObject {
 
     func selectTool(_ tool: ScreenshotAnnotationTool) {
         if isCropping { cancelCrop() }
+        surface?.finishCounterNote()
         surface?.finishText()
         if isAnnotating, editor.tool == tool {
             setAnnotating(false)
@@ -206,6 +208,25 @@ final class ScreenshotStitchAnnotationSession: ObservableObject {
             editor.mouseUp(at: point, shift: shift)
             commit()
         }
+        changed()
+    }
+
+    func setCounterNote(_ text: String, for id: UUID) {
+        guard let model, let index = model.marks.firstIndex(where: { $0.id == id }),
+              model.marks[index].fragments.first?.annotation.tool == .counter else { return }
+        let note = ScreenshotCounterNote.normalized(text)
+        guard model.marks[index].fragments[0].annotation.counterNote != note else { return }
+        // Edit the stored counter so a draft can still commit after its image is trimmed or moved.
+        var marks = model.marks
+        marks[index].fragments[0].annotation.counterNote = note
+        model.endCoalescingChanges()
+        model.replaceMarks(marks, label: "screenshot.tool.counter")
+        synchronize()
+        changed()
+    }
+
+    func selectCounter(_ id: UUID) {
+        synchronize(selection: id)
         changed()
     }
 
@@ -328,6 +349,7 @@ final class ScreenshotStitchAnnotationSession: ObservableObject {
 extension ScreenshotStitchAnnotationSession {
     // swiftlint:disable:next cyclomatic_complexity
     func perform(_ action: Toolbar.Action) {
+        surface?.finishCounterNote()
         if !action.keepsTextEditing { surface?.finishText() }
         switch action {
         case let .tool(tool): selectTool(tool)
@@ -369,6 +391,7 @@ extension ScreenshotStitchAnnotationSession {
     }
 
     func deleteMark() {
+        surface?.finishCounterNote()
         surface?.finishText()
         let tool = editor.selected?.tool
         if editor.deleteSelected() { commit(label: tool) }
@@ -387,6 +410,7 @@ extension ScreenshotStitchAnnotationSession {
 
     private func history(redo: Bool) {
         guard !editor.isDragging, !isCropping else { return }
+        surface?.finishCounterNote()
         surface?.finishText()
         if editor.geometryRequest != nil { preparation.cancel(); editor.cancelGeometry() }
         if redo { model?.redo() } else { model?.undo() }
@@ -452,6 +476,7 @@ extension ScreenshotStitchAnnotationSession {
     }
 
     func close() {
+        surface?.finishCounterNote()
         surface?.finishText()
         if isCropping { cancelCrop() }
         if isAnnotating { setAnnotating(false) }
@@ -476,9 +501,12 @@ extension ScreenshotStitchAnnotationSession {
             if code == Key.escape || code == Key.returnKey || code == Key.enter { answerClose(discard: false) }
             return true
         }
-        if flags == .command, code == 14, !typingInField || isTyping {
-            setAnnotating(!isAnnotating)
-            return true
+        if flags == .command, code == 14 {
+            if surface?.isEditingCounterNote == true { return true }
+            if !typingInField || isTyping {
+                setAnnotating(!isAnnotating)
+                return true
+            }
         }
         if isTyping, surface?.commitTextIfRequested(event) == true { return true }
         guard !typingInField, !isTyping else { return false }

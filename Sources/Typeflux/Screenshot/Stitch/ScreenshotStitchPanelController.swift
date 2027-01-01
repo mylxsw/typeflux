@@ -5,8 +5,8 @@ import UniformTypeIdentifiers
 
 /// What the stitch panel hands back to `ScreenshotCoordinator`.
 enum ScreenshotStitchEvent {
-    /// Copy or Save: the panel has closed, the joined image is to be delivered.
-    case deliver(CGImage, scale: CGFloat, ScreenshotOutputAction)
+    /// Delivers the rendered image. Upload acknowledges completion so its editor can survive a failure.
+    case deliver(CGImage, scale: CGFloat, ScreenshotOutputAction, completion: ((Bool) -> Void)? = nil)
     case openImageHostSettings
     /// "Capture one": the panel is hidden until the capture ends.
     case capture
@@ -42,6 +42,7 @@ final class ScreenshotStitchPanelController: NSObject, ScreenshotStitchPresentin
     /// The latest file load or export, so a second click cannot start another export meanwhile.
     private(set) var work: Task<Void, Never>?
     private var isExporting = false
+    private var activeUpload: UUID?
     private let primaryDisplayHeight: () -> CGFloat
     private let settingsStore: ScreenshotStitchSettingsStore
     private let toolStyles: ScreenshotToolStyleStore
@@ -72,6 +73,7 @@ final class ScreenshotStitchPanelController: NSObject, ScreenshotStitchPresentin
     func open(adding images: [ScreenshotLoadedImage], on screen: CGRect,
               onEvent: @escaping (ScreenshotStitchEvent) -> Void) -> Int {
         self.onEvent = onEvent
+        activeUpload = nil
         let model = model ?? ScreenshotStitchModel(
             store: settingsStore, toolStyles: toolStyles, textMeasurer: textMeasurer, sensitiveScanner: sensitiveScanner
         )
@@ -104,6 +106,7 @@ final class ScreenshotStitchPanelController: NSObject, ScreenshotStitchPresentin
         model?.markup.close()
         model?.cancelWork()
         isExporting = false
+        activeUpload = nil
         picker.end()
         quickLook = nil
         panel?.delegate = nil
@@ -133,11 +136,13 @@ final class ScreenshotStitchPanelController: NSObject, ScreenshotStitchPresentin
         case .save: deliver(.save)
         case .capture:
             guard picker.isActive ? !picker.isFull : model.remainingCapacity > 0 else { return }
+            activeUpload = nil
             hide()
             onEvent?(.capture)
         case .addFiles:
             chooseFiles { [weak self] urls in self?.add(urls) }
         case .pick:
+            activeUpload = nil
             model.markup.setAnnotating(false)
             model.selection = nil
             model.commitCanvasDraft()
@@ -166,6 +171,7 @@ final class ScreenshotStitchPanelController: NSObject, ScreenshotStitchPresentin
 
     private func requestClose() {
         guard let model else { return }
+        model.markup.surface?.finishCounterNote()
         model.markup.surface?.finishText()
         if model.marks.isEmpty {
             close()
@@ -176,11 +182,42 @@ final class ScreenshotStitchPanelController: NSObject, ScreenshotStitchPresentin
 
     private func deliver(_ action: ScreenshotOutputAction) {
         guard let model, !model.markup.editor.isDragging else { return }
+        if case .upload = action, activeUpload != nil { return }
+        model.markup.surface?.finishCounterNote()
         model.markup.surface?.finishText()
         if model.markup.isCropping { model.markup.perform(.applyCrop) }
-        export { [weak self] image, scale in
-            self?.close()
-            self?.onEvent?(.deliver(image, scale: scale, action))
+        guard model.canExport, !isExporting else { return }
+        if case .upload = action {
+            upload(action, model: model)
+        } else {
+            export { [weak self] image, scale in
+                self?.close()
+                self?.onEvent?(.deliver(image, scale: scale, action))
+            }
+        }
+    }
+
+    private func upload(_ action: ScreenshotOutputAction, model: ScreenshotStitchModel) {
+        guard let onEvent else { return }
+        model.commitCanvasDraft()
+        let revision = model.editRevision
+        let id = UUID()
+        activeUpload = id
+        export(failed: { [weak self] in
+            if self?.activeUpload == id { self?.activeUpload = nil }
+        }) { [weak self, weak model] image, scale in
+            guard self?.activeUpload == id else { return }
+            // Uploads can outlive this editor. Only close the unchanged session that requested the upload.
+            onEvent(.deliver(image, scale: scale, action, completion: { [weak self, weak model] success in
+                guard let self, let model, model === self.model, self.activeUpload == id else { return }
+                self.activeUpload = nil
+                if success, model.editRevision == revision, model.pendingCount == 0,
+                   model.canvasDraft == ScreenshotStitchModel.CanvasDraft(), !model.isAdjustingCanvas,
+                   !model.markup.editor.isDragging, !model.markup.isCropping, !model.markup.isTyping,
+                   model.markup.surface?.isEditingCounterNote != true, !self.isExporting, !model.markup.asksToClose {
+                    self.close()
+                }
+            }))
         }
     }
 
@@ -224,14 +261,18 @@ final class ScreenshotStitchPanelController: NSObject, ScreenshotStitchPresentin
         }
     }
 
-    private func export(_ deliver: @escaping (CGImage, CGFloat) -> Void) {
-        guard let model, model.canExport, !isExporting else { return }
+    private func export(failed: (() -> Void)? = nil, _ deliver: @escaping (CGImage, CGFloat) -> Void) {
+        guard let model else { return }
         isExporting = true
         work = Task { [weak self, weak model] in
             let result = await model?.export()
             guard let self, let model, model === self.model, !Task.isCancelled else { return }
             self.isExporting = false
-            guard let result else { self.onEvent?(.notice(.failed)); return }
+            guard let result else {
+                failed?()
+                self.onEvent?(.notice(.failed))
+                return
+            }
             deliver(result.image, result.scale)
         }
     }
