@@ -2,6 +2,10 @@ import AppKit
 import Carbon.HIToolbox
 import Foundation
 
+extension Notification.Name {
+    static let occupiedSystemShortcutsDidChange = Notification.Name("Hotkey.occupiedSystemShortcutsDidChange")
+}
+
 private let historySystemHotkeyID = EventHotKeyID(signature: 0x5459_4853, id: 1) // TYHS
 private let screenshotSystemHotkeyID = EventHotKeyID(signature: 0x5459_4853, id: 2)
 
@@ -270,6 +274,7 @@ final class EventTapHotkeyService: HotkeyService {
         ErrorLogStore.shared.log("Hotkey: starting")
 
         refreshBindings()
+        settingsStore.occupiedSystemShortcuts = { [weak self] in self?.shortcutPool.occupiedBindings ?? [:] }
         registerSystemHotkeys()
         settingsStore.windowHotkeyFailures = { [weak self] in self?.shortcutPool.failedWindowActions ?? [] }
         isRunning = true
@@ -314,7 +319,12 @@ final class EventTapHotkeyService: HotkeyService {
     }
 
     func stop() {
-        inputLock.lock(); defer { inputLock.unlock() }
+        inputLock.lock()
+        let hadOccupiedShortcuts = !shortcutPool.occupiedBindings.isEmpty
+        defer {
+            inputLock.unlock()
+            if hadOccupiedShortcuts { publishOccupiedShortcuts() }
+        }
         isRunning = false
         stopEventListening()
         if let hotkeySettingsObserver { NotificationCenter.default.removeObserver(hotkeySettingsObserver) }
@@ -366,13 +376,19 @@ final class EventTapHotkeyService: HotkeyService {
             bindings[.builtIn(.persona)] = personaBinding
         }
         carbonBuiltInsDown.removeAll()
+        let previouslyOccupied = shortcutPool.occupiedBindings
         shortcutPool.register(bindings)
+        if previouslyOccupied != shortcutPool.occupiedBindings { publishOccupiedShortcuts() }
         windowHotkeyRetry?.invalidate()
         windowHotkeyRetry = nil
         guard !shortcutPool.failedWindowActions.isEmpty else { return }
         windowHotkeyRetry = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] timer in
             if self?.shortcutPool.retryWindowFailures().isEmpty != false { timer.invalidate() }
         }
+    }
+
+    private func publishOccupiedShortcuts() {
+        NotificationCenter.default.post(name: .occupiedSystemShortcutsDidChange, object: settingsStore)
     }
 
     /// The feature shortcuts and the keyword shortcuts that are switched on. The ring's

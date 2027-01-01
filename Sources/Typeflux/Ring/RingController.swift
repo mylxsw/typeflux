@@ -44,7 +44,7 @@ protocol RingMenuPresenting: AnyObject {
     func activatePointedItem() -> Bool
 }
 
-/// Opens the ring for the `.ring` shortcut and runs the chosen slice. When the app in front has
+/// Opens the ring from the shortcut or the menu bar and runs the chosen slice. When the app in front has
 /// actions of its own, the ring opens with them; a click in the middle switches to the global ones.
 @MainActor
 final class RingController {
@@ -52,6 +52,11 @@ final class RingController {
     enum Page: Equatable {
         case global
         case app(UUID)
+    }
+
+    private enum EntryPoint: String {
+        case hotkey
+        case menu
     }
 
     private let settingsStore: SettingsStore
@@ -70,6 +75,7 @@ final class RingController {
     /// What the menu was last given, so unrelated settings changes do not redraw an open ring.
     private var presented: RingMenuPresentation?
     private var gesture = RingHotkeyGesture()
+    private var entryPoint = EntryPoint.hotkey
     private var previousApplication: NSRunningApplication?
     private var observers: [NSObjectProtocol] = []
 
@@ -115,7 +121,8 @@ final class RingController {
             page = .global
         }
         applyPage()
-        if !canOpen || (menu.isVisible && displayedActions.isEmpty) {
+        let shortcutRemoved = entryPoint == .hotkey && settingsStore.actionHotkeys[.ring] == nil
+        if !configuration.isUsable || shortcutRemoved || (menu.isVisible && displayedActions.isEmpty) {
             gesture.reset()
             if menu.isVisible {
                 menu.dismiss()
@@ -123,37 +130,46 @@ final class RingController {
         }
     }
 
-    private var canOpen: Bool {
-        settingsStore.actionHotkeys[.ring] != nil && configuration.isUsable
-    }
-
     var analytics = FeatureUsageAnalytics()
+
+    func openFromMenu() {
+        guard configuration.isUsable, !menu.isVisible, !isRecordingActive() else { return }
+        gesture.reset()
+        show(at: pointerLocation(), entryPoint: .menu, takesKeyboardFocus: true)
+    }
 
     func pressBegan() {
         let location = pointerLocation()
-        guard canOpen, !isRecordingActive() else { ShortcutLatency.record(.blocked); return }
+        guard let binding = settingsStore.actionHotkeys[.ring], configuration.isUsable, !isRecordingActive() else {
+            ShortcutLatency.record(.blocked)
+            return
+        }
         switch gesture.pressBegan(isVisible: menu.isVisible, at: now()) {
         case .show:
-            let front = frontmostApplication()
-            previousApplication = front?.processIdentifier == ProcessInfo.processInfo.processIdentifier ? nil : front
-            openPage(for: previousApplication?.bundleIdentifier)
-            guard !displayedActions.isEmpty else {
-                gesture.reset()
-                ShortcutLatency.record(.blocked)
-                return
-            }
-            let takesFocus = settingsStore.actionHotkeys[.ring]?.isSingleModifierTrigger != true
-            ShortcutLatency.measure(.ringShowStarted, .ringShowFinished) {
-                menu.show(at: location, takesKeyboardFocus: takesFocus)
-                analytics.event(.ring, "opened", properties: ["entry_point": "hotkey"])
-            }
-            ShortcutLatency.presentationOrdered { [weak menu] in menu?.isVisible == true }
+            show(at: location, entryPoint: .hotkey, takesKeyboardFocus: !binding.isSingleModifierTrigger)
         case .dismiss:
             ShortcutLatency.record(.dismissed)
             menu.dismiss()
         case .ignore:
             ShortcutLatency.record(.superseded)
         }
+    }
+
+    private func show(at location: CGPoint, entryPoint: EntryPoint, takesKeyboardFocus: Bool) {
+        let front = frontmostApplication()
+        previousApplication = front?.processIdentifier == ProcessInfo.processInfo.processIdentifier ? nil : front
+        openPage(for: previousApplication?.bundleIdentifier)
+        guard !displayedActions.isEmpty else {
+            gesture.reset()
+            ShortcutLatency.record(.blocked)
+            return
+        }
+        self.entryPoint = entryPoint
+        ShortcutLatency.measure(.ringShowStarted, .ringShowFinished) {
+            menu.show(at: location, takesKeyboardFocus: takesKeyboardFocus)
+            analytics.event(.ring, "opened", properties: ["entry_point": entryPoint.rawValue])
+        }
+        ShortcutLatency.presentationOrdered { [weak menu] in menu?.isVisible == true }
     }
 
     func pressEnded() {
@@ -172,7 +188,7 @@ final class RingController {
 
     func cancelPress() {
         gesture.reset()
-        if menu.isVisible {
+        if entryPoint == .hotkey, menu.isVisible {
             menu.dismiss()
         }
     }

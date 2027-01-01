@@ -3,9 +3,22 @@ import SwiftUI
 /// A single-line name cell, with useful keyword names and actionable warnings.
 struct HotkeySettingsName: View {
     let row: HotkeyRow
+    var warning: String?
     let edit: (UUID) -> Void
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            name
+            if let warning {
+                Text(warning)
+                    .font(.system(size: 11))
+                    .foregroundStyle(TFColors.danger)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private var name: some View {
         HStack(spacing: 8) {
             if case let .keyword(id) = row.target {
                 Button {
@@ -72,12 +85,13 @@ struct HotkeyRecordingButton: View {
     let binding: HotkeyBinding?
     let isRecording: Bool
     let help: String
+    var isOccupied = false
     let identifier: String
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            HotkeyKeysView(binding: binding, isRecording: isRecording)
+            HotkeyKeysView(binding: binding, isRecording: isRecording, isOccupied: isOccupied)
                 .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
                 .contentShape(Rectangle())
         }

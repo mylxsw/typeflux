@@ -145,6 +145,58 @@ final class RingControllerTests: XCTestCase {
         XCTAssertEqual(menu.dismissals, 1)
     }
 
+    func testMenuOpenWithoutShortcutWaitsForSelection() async throws {
+        store.setHotkey(nil, for: .ring)
+        let controller = makeController()
+        defer { withExtendedLifetime(controller) {} }
+
+        controller.openFromMenu()
+        XCTAssertEqual(menu.shownAt, [pointer])
+        XCTAssertTrue(menu.takesKeyboardFocus)
+        let id = store.ringConfiguration.actions[3].id.uuidString
+        menu.pointed = id
+        time = 1
+        controller.pressEnded()
+        controller.cancelPress()
+        XCTAssertTrue(menu.isVisible)
+        XCTAssertEqual(menu.activations, 0)
+        XCTAssertTrue(features.isEmpty)
+
+        menu.onSelect(id)
+        try await waitUntil { self.features == [.screenshot] }
+    }
+
+    func testMenuOpenRespectsRecordingAndEmptyRing() {
+        let controller = makeController()
+        controller.isRecordingActive = { true }
+        controller.openFromMenu()
+        XCTAssertTrue(menu.shownAt.isEmpty)
+
+        controller.isRecordingActive = { false }
+        controller.openFromMenu()
+        store.setHotkey(nil, for: .ring)
+        XCTAssertTrue(menu.isVisible)
+        var configuration = store.ringConfiguration
+        configuration.actions = []
+        store.ringConfiguration = configuration
+        XCTAssertFalse(menu.isVisible)
+        controller.openFromMenu()
+        XCTAssertEqual(menu.shownAt, [pointer])
+    }
+
+    func testDisablingRingClosesTheMenuOpenedWithoutAShortcut() {
+        store.setHotkey(nil, for: .ring)
+        let controller = makeController()
+        controller.openFromMenu()
+        XCTAssertTrue(menu.isVisible)
+
+        defaults.set([AppFeature.ring.rawValue], forKey: FeatureAvailability.disabledKey)
+        controller.reload()
+        XCTAssertFalse(menu.isVisible)
+        controller.openFromMenu()
+        XCTAssertEqual(menu.shownAt, [pointer])
+    }
+
     func testQuickTapWithPointerMovementWaitsForClick() async throws {
         let controller = makeController()
         defer { withExtendedLifetime(controller) {} }

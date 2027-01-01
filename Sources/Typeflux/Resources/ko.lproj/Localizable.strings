@@ -4614,6 +4614,8 @@
 "hotkeys.conflict.gesture" = "이 동작은 이 키 입력 방식을 지원하지 않습니다. 다른 단축키를 선택하세요.";
 "hotkeys.conflict.needsModifier" = "입력 중 잘못 실행되지 않도록 ⌘, ⌥, ⌃ 중 하나를 포함하세요(F1–F19는 가능).";
 "hotkeys.conflict.system" = "macOS나 자주 쓰는 앱의 단축키입니다. 설정하면 Typeflux가 우선합니다.";
+"hotkeys.conflict.occupied" = "다른 앱에서 이 단축키를 사용 중입니다.";
+"hotkeys.conflict.occupied.ring" = "다른 앱에서 이 단축키를 사용 중입니다. 메뉴 막대의 도구 상자에서 링을 열 수 있습니다.";
 "hotkeys.recording" = "키를 누르세요…";
 "hotkeys.recording.hint" = "새 키 조합을 누르세요. 다시 클릭하면 취소됩니다.";
 "hotkeys.recordHelp" = "클릭하여 새 단축키 기록";

@@ -4635,6 +4635,8 @@
 "hotkeys.conflict.gesture" = "此操作不支持这种按键方式，请换一个快捷键。";
 "hotkeys.conflict.needsModifier" = "需要包含 ⌘、⌥ 或 ⌃，否则打字时会误触发（F1–F19 除外）。";
 "hotkeys.conflict.system" = "这是 macOS 或常用应用的快捷键，设置后会覆盖它们。";
+"hotkeys.conflict.occupied" = "已被其他应用占用。";
+"hotkeys.conflict.occupied.ring" = "已被其他应用占用，按下不会响应。仍可从菜单栏的「工具箱」使用。";
 "hotkeys.recording" = "请按键…";
 "hotkeys.recording.hint" = "按下新的组合键，再点一次取消。";
 "hotkeys.recordHelp" = "点击录制新的快捷键";

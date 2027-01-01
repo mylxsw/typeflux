@@ -105,6 +105,7 @@ enum VoiceProcessingTimeout: Int, CaseIterable, Identifiable {
 }
 
 final class SettingsStore {
+    var occupiedSystemShortcuts: (() -> [HotkeyTarget: String])?
     var windowHotkeyFailures: (() -> Set<WindowAction>)?
     struct TextLLMConfiguration {
         let provider: LLMRemoteProvider
