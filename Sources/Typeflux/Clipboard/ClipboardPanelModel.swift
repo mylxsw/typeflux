@@ -330,7 +330,7 @@ final class ClipboardPanelModel: ObservableObject {
         }
         let searchIndex = searchIndex
         visibleEntries = ClipboardFeed.filter(
-            entries, category: category, query: query, sourceBundleID: appFilter?.bundleID
+            entries, category: category, query: query, sourceBundleID: appFilter?.bundleID, searchesAllCategories: true
         ) { [searchIndex] entry in
             searchIndex?[entry.id] ?? ClipboardFeed.searchableText(of: entry)
         }

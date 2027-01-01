@@ -122,8 +122,8 @@ final class ClipboardFeedTests: XCTestCase {
         XCTAssertEqual(ClipboardFeed.filter(entries, category: .all, query: "").count, 3)
         XCTAssertEqual(ClipboardFeed.filter(entries, category: .voice, query: "").map(\.title), ["dictated report"])
         XCTAssertTrue(ClipboardFeed.filter(entries, category: .snippet, query: "").isEmpty)
-        XCTAssertEqual(ClipboardFeed.filter(entries, category: .all, query: " report ").count, 3)
-        XCTAssertEqual(ClipboardFeed.filter(entries, category: .voice, query: " report ").count, 3)
+        XCTAssertEqual(ClipboardFeed.filter(entries, category: .all, query: " report ").count, 2)
+        XCTAssertEqual(ClipboardFeed.filter(entries, category: .voice, query: " report ").count, 1)
         XCTAssertEqual(ClipboardFeed.filter(entries, category: .all, query: "safari").count, 1)
     }
 
@@ -146,14 +146,19 @@ final class ClipboardFeedTests: XCTestCase {
             .clipboard(snippet.id), .clipboard(olderSnippet.id)
         ]
         for category in ClipboardCategory.allCases {
-            let matches = ClipboardFeed.filter(entries, category: category, query: "  PROJECT\n")
+            let matches = ClipboardFeed.filter(
+                entries, category: category, query: "  PROJECT\n", searchesAllCategories: true
+            )
             XCTAssertEqual(matches.map(\.origin), allMatches)
         }
-        let appMatches = ClipboardFeed.filter(entries, category: .voice, query: "project", sourceBundleID: safari)
+        let appMatches = ClipboardFeed.filter(
+            entries, category: .voice, query: "project", sourceBundleID: safari, searchesAllCategories: true
+        )
         XCTAssertEqual(appMatches.map(\.origin), [.clipboard(copied.id), .clipboard(capture.id), .clipboard(snippet.id)])
         XCTAssertEqual(appMatches.map(\.category), [.all, .screenshot, .snippet])
         XCTAssertEqual(entries.first { $0.origin == .voice(spoken.id) }?.category, .voice)
-        XCTAssertEqual(ClipboardFeed.filter(entries, category: .voice, query: " \n").map(\.origin), [.voice(spoken.id)])
+        let emptySearch = ClipboardFeed.filter(entries, category: .voice, query: " \n", searchesAllCategories: true)
+        XCTAssertEqual(emptySearch.map(\.origin), [.voice(spoken.id)])
     }
 
     func testScreenshotTabIncludesImagesAndRecordingsAndKeepsSearchAndClipboardHistory() {

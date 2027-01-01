@@ -43,6 +43,7 @@ struct ClipboardPanelView: View {
     @State private var hoveredIndex: Int?
     @State private var showingNumberHints = false
     @State private var rowFrames = ClipboardRowFrames()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.askGlassMaterialOverride) private var materialOverride
@@ -59,6 +60,7 @@ struct ClipboardPanelView: View {
                     preview
                 }
             }
+            .animation(model.showsPreview ? searchTransition : nil, value: model.isSearching)
             Divider().opacity(0.6)
             footer
         }
@@ -104,6 +106,7 @@ struct ClipboardPanelView: View {
     }
 
     private var layoutCategory: ClipboardCategory { model.isSearching ? .all : model.category }
+    private var searchTransition: Animation? { reduceMotion ? nil : .easeInOut(duration: 0.15) }
 
     private var viewportWidth: CGFloat {
         layout.width ?? Self.size(showsPreview: model.showsPreview, category: layoutCategory).width
@@ -179,7 +182,7 @@ extension ClipboardPanelView {
         .padding(.leading, 18)
         .padding(.trailing, 10)
         .frame(height: 54)
-        .animation(.easeInOut(duration: 0.15), value: model.isSearching)
+        .animation(searchTransition, value: model.isSearching)
     }
 
     // MARK: - List

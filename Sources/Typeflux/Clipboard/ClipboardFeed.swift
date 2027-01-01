@@ -80,20 +80,24 @@ enum ClipboardFeed {
         query.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// Browse one tab with an empty query, or search across tabs. `searchText` can read a prebuilt index.
+    /// Stay within the requested tab unless the panel opts into searching all categories.
+    /// `searchText` can read a prebuilt index.
     static func filter(
         _ entries: [ClipboardEntry],
         category: ClipboardCategory,
         query: String,
         sourceBundleID: String? = nil,
+        searchesAllCategories: Bool = false,
         searchText: (ClipboardEntry) -> String = searchableText(of:)
     ) -> [ClipboardEntry] {
         let needle = searchTerm(for: query)
-        if needle.isEmpty {
+        if needle.isEmpty || !searchesAllCategories {
             return entries.filter { entry in
                 guard sourceBundleID == nil || entry.sourceBundleID == sourceBundleID else { return false }
                 let entryCategory = entry.category
-                return entryCategory == category || (category == .all && entryCategory == .screenshot)
+                let matchesCategory = entryCategory == category || (category == .all && entryCategory == .screenshot)
+                guard matchesCategory else { return false }
+                return needle.isEmpty || searchText(entry).localizedCaseInsensitiveContains(needle)
             }
         }
 

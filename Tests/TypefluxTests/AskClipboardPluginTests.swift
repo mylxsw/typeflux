@@ -58,6 +58,25 @@ struct AskClipboardPluginTests {
         #expect(plugin.nextOptions(after: plan, request: request(), step: 1) == nil)
     }
 
+    @Test func `clip keeps matching transcriptions and snippets out of results`() async throws {
+        let directory = ClipboardTestSupport.temporaryDirectory("AskClipboardPluginTests")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = ClipboardTestSupport.makeFile(named: "Project.png", in: directory)
+        let copied = ClipboardTestSupport.entry(.text, text: "Project notes", isPinned: true)
+        let capture = ClipboardTestSupport.entry(.image, filePaths: [file.path])
+        let voice = ClipboardTestSupport.entry(.voice, text: "Project transcription")
+        var snippet = ClipboardTestSupport.entry(.text, text: "Project address")
+        snippet.snippet = ClipboardSnippet(name: "Address", alias: "project")
+        let snapshot = [voice, capture, snippet, copied]
+        let plugin = AskClipboardPlugin(entries: { snapshot })
+
+        for query in ["", "  PROJECT "] {
+            let input = request(text: query)
+            let results = try await plugin.run(input, plan: plugin.plan(input))
+            #expect(results.items.map(\.id) == [copied.id, capture.id])
+        }
+    }
+
     @Test func `empty and no match rows do not paste`() async throws {
         var rows: [ClipboardEntry] = []
         let plugin = AskClipboardPlugin(entries: { rows })

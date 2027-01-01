@@ -52,8 +52,7 @@ struct ClipboardPreviewPane: View {
             }
             .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         } else if entry.hasInlineMedia {
-            ClipboardInlineMedia(entry: entry, info: info, isExpanded: true, isMissing: false,
-                                 fillsPreview: fillsMediaPreview)
+            mediaPreview(for: entry, info: info)
         } else if entry.kind == .pdf {
             VStack(alignment: .leading, spacing: 10) {
                 ClipboardThumbnailView(
@@ -71,6 +70,24 @@ struct ClipboardPreviewPane: View {
                 ClipboardEntryPreview(entry: entry, isMissing: false)
                     .frame(maxWidth: .infinity, alignment: .topLeading)
             }
+        }
+    }
+
+    @ViewBuilder
+    private func mediaPreview(for entry: ClipboardEntry, info: ClipboardMediaInfo?) -> some View {
+        let media = ClipboardInlineMedia(
+            entry: entry, info: info, isExpanded: true, isMissing: false, fillsPreview: true
+        )
+        if entry.kind == .image || entry.kind == .video {
+            // Both heights are concrete so the search transition can interpolate the media frame.
+            GeometryReader { viewport in
+                let compactHeight = entry.kind == .image
+                    ? ClipboardInlineMedia.selectedImageHeight : ClipboardInlineMedia.selectedVideoHeight
+                let height = fillsMediaPreview ? viewport.size.height : min(compactHeight, viewport.size.height)
+                media.frame(height: height)
+            }
+        } else {
+            media
         }
     }
 
