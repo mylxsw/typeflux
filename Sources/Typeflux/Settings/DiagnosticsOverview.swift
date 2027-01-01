@@ -22,7 +22,6 @@ struct DiagnosticsOverview: View {
                     moduleTable
                 }
                 .help(L("diagnostics.current"))
-                FeatureProcessDiagnosticsView(settingsStore: SettingsStore())
                 DiagnosticsCard(title: L("diagnostics.hangSamples"), symbol: "waveform.path.ecg",
                                 folder: DiagnosticsReport.hangDirectory, folderLabel: L("diagnostics.hangFolder")) {
                     hangRecords

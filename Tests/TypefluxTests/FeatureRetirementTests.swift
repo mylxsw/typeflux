@@ -6,6 +6,48 @@ import Testing
 @Suite(.exclusiveUIState)
 @MainActor
 struct FeatureRetirementTests {
+    @Test func diagnosticsDoNotStartWorkersOrBlockIdleRetirement() async throws {
+        let fixture = try RetirementPeerFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let supervisor = FeatureSupervisor(api: AskTestAPI(), cache: try AskConversationCache.inMemory(),
+            auth: FeatureAuth.capture(), executableURL: fixture.executable, environment: fixture.environment,
+            availability: { fixture.availability })
+
+        do {
+            try fixture.setMode("idle", for: .chat)
+            let cold = await supervisor.featureDiagnostics()
+            #expect(cold.count == FeatureRole.retirableRoles.count)
+            #expect(cold.allSatisfy { $0.state == .standby && $0.resource == nil })
+            #expect(await supervisor.runningFeatureOwners().isEmpty)
+
+            let pid = try await ping(.chat, supervisor: supervisor)
+            let live = await supervisor.featureDiagnostics().first { $0.role == .chat }
+            #expect(live?.state == .running)
+            #expect(live?.resource?.pid == pid)
+
+            // Leave a snapshot unanswered so retirement competes with an in-flight sample.
+            try fixture.setMode("sampling", for: .chat)
+            async let sampling = supervisor.featureDiagnostics()
+            try await waitUntil { fixture.log(for: .chat).contains("resourceSnapshot:sampling:") }
+            _ = try await supervisor.route(.init(destination: .host, action: "retireFeature",
+                payload: Data(FeatureRole.chat.rawValue.utf8)))
+            let interrupted = await sampling.first { $0.role == .chat }
+            #expect(interrupted?.resource == nil)
+            try await waitUntil { kill(pid, 0) == -1 && errno == ESRCH }
+
+            let after = await supervisor.featureDiagnostics().first { $0.role == .chat }
+            #expect(after?.state == .reclaimed)
+            #expect(await supervisor.runningFeatureOwners().isEmpty)
+            #expect(fixture.log(for: .chat).components(separatedBy: "launch:").count - 1 == 1)
+            #expect(FeatureRole.retirableRoles.subtracting([.chat]).allSatisfy { fixture.log(for: $0).isEmpty })
+            print("Diagnostics fixture: cold owners=0; sampled chat PID \(pid); idle retirement during snapshot exited PID \(pid); final owners=0")
+        } catch {
+            _ = await supervisor.shutdown()
+            throw error
+        }
+        #expect(await supervisor.shutdown())
+    }
+
     @Test func disableDrainsWorkersAfterRefusalAndReenableCancelsPendingRetirement() async throws {
         let fixture = try RetirementPeerFixture()
         defer { try? FileManager.default.removeItem(at: fixture.root) }
@@ -153,13 +195,17 @@ private final class RetirementPeerFixture: @unchecked Sendable {
             if action == "settings":
                 applied = (root / "host-applied").exists()
             print(action + ":" + mode + ":" + ("applied" if applied else "unapplied"), file=log)
+            if action == "resourceSnapshot" and mode == "sampling":
+                continue
             reply = {"version": 1, "id": message["id"]}
-            if action == "shutdownIfIdle" and mode != "idle":
+            if action == "shutdownIfIdle" and mode not in ("idle", "sampling"):
                 reply["failure"] = "unavailable"
             else:
                 payload = {
                     "ping": str(os.getpid()).encode(),
-                    "idleAllowed": b"true" if applied and mode != "busy" else b"false",
+                    "idleAllowed": b"true" if (applied or not command["payload"]) and mode != "busy" else b"false",
+                    "resourceSnapshot": json.dumps({"role": role, "pid": os.getpid(), "startedAt": 1,
+                        "uptime": 1, "managedOperations": 0, "helperSlots": 0}).encode(),
                 }.get(action, b"")
                 reply["payload"] = base64.b64encode(payload).decode()
             data = json.dumps(reply).encode()
