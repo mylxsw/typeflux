@@ -1,26 +1,53 @@
 import Combine
+import Foundation
 import Testing
 @testable import Typeflux
 
 @Suite(.serialized, .exclusiveUIState)
 @MainActor
 struct OnboardingNavigationTests {
-    @Test func `all routes keep six progress stages and always reach recall`() {
-        let cases: [(OnboardingViewModel.ServiceRoute, [OnboardingStep])] = [
-            (.cloud, [.welcome, .route, .cloud, .permissions, .fileSearch, .shortcuts, .try, .recall]),
-            (.custom, [.welcome, .route, .speech, .llm, .permissions, .fileSearch, .shortcuts, .try, .recall]),
-            (.launcherOnly, [.welcome, .route, .permissions, .fileSearch, .shortcuts, .try, .recall])
+    @Test func `feature selections set the actual steps and number them without gaps`() {
+        let all = Set(AppFeature.topLevel)
+        struct Path {
+            let route: OnboardingViewModel.ServiceRoute
+            let features: Set<AppFeature>
+            let middle: [OnboardingStep]
+
+            init(_ route: OnboardingViewModel.ServiceRoute, _ features: Set<AppFeature>, _ middle: [OnboardingStep]) {
+                self.route = route
+                self.features = features
+                self.middle = middle
+            }
+        }
+        let cases: [Path] = [
+            .init(.cloud, all, [.cloud, .permissions, .fileSearch, .shortcuts, .try]),
+            .init(.custom, all, [.speech, .llm, .permissions, .fileSearch, .shortcuts, .try]),
+            .init(.launcherOnly, all, [.permissions, .fileSearch, .shortcuts, .try]),
+            .init(.custom, [.voice], [.speech, .llm, .permissions, .shortcuts, .try]),
+            .init(.cloud, [.launcher], [.permissions, .fileSearch, .shortcuts, .try]),
+            .init(.cloud, [.notes], [.shortcuts]),
+            .init(.cloud, [], [])
         ]
-        for (route, expected) in cases {
-            #expect(OnboardingStep.visibleSteps(for: route) == expected)
+        for path in cases {
+            let steps = OnboardingStep.visibleSteps(for: path.route, features: path.features)
+            #expect(steps == [.welcome, .route, .features] + path.middle + [.recall])
+            #expect(steps[0].pill(in: steps) == nil)
+            for (index, step) in steps.enumerated().dropFirst() {
+                #expect(step.pill(in: steps) == String(format: "%02d / %02d", index, steps.count - 1))
+                #expect(step.analyticsName == step.rawValue)
+            }
         }
-        for step in OnboardingStep.allCases {
-            #expect(step.analyticsName == step.rawValue)
-            #expect(step.isCentered == [.route, .cloud].contains(step))
-        }
-        #expect(OnboardingStep.allCases.map(\.pill) == [
-            nil, "01 / 06", "01 / 06", "01 / 06", "01 / 06", "02 / 06", "03 / 06", "04 / 06", "05 / 06", "06 / 06"
-        ])
+    }
+
+    @Test func `narrow selections limit privileges and shortcut targets`() {
+        #expect(OnboardingStep.permissions(for: []).isEmpty)
+        #expect(OnboardingStep.permissions(for: [.voice]) == [.microphone, .accessibility])
+        #expect(OnboardingStep.permissions(for: [.launcher]) == [.accessibility, .fullDiskAccess])
+        #expect(OnboardingStep.shortcutTargets(for: [.voice]) == OnboardingShortcutsModel.voiceTargets)
+        #expect(OnboardingStep.shortcutTargets(for: [.launcher]) == [.builtIn(.ask)])
+        let captureTargets = OnboardingStep.shortcutTargets(for: [.screenshot, .translation])
+        #expect(captureTargets.contains(.action(.screenshotTranslation)))
+        #expect(!OnboardingStep.shortcutTargets(for: [.screenshot]).contains(.action(.screenshotTranslation)))
     }
 
     @Test func `recovery prioritizes speech then AI then permissions without erasing settings`() async throws {
@@ -59,12 +86,13 @@ struct OnboardingNavigationTests {
             #expect(model.currentStep == .route && model.skipConfirmation == nil)
             model.chooseRoute(.launcherOnly)
             model.advance()
-            // Picking the tools route is the confirmation: no skip dialog, straight to permissions.
+            #expect(model.currentStep == .features)
+            model.advance()
             #expect(model.skipConfirmation == nil)
             #expect(model.currentStep == .permissions)
             #expect(model.speechSkipped && model.aiSkipped)
             model.goBack()
-            #expect(model.currentStep == .route)
+            #expect(model.currentStep == .features)
             model.currentStep = .shortcuts
             model.advance()
             #expect(model.currentStep == .try)
@@ -87,7 +115,8 @@ struct OnboardingNavigationTests {
             model.permissionsModel.canContinue = false; model.permissionsModel.primaryAction = action
             model.shortcutsModel.canContinue = false; model.shortcutsModel.primaryAction = action
             model.tryModel.canContinue = false; model.tryModel.primaryAction = action
-            for step in OnboardingStep.allCases where ![.welcome, .recall, .cloud, .fileSearch].contains(step) {
+            let unadaptedPages: Set<OnboardingStep> = [.welcome, .features, .recall, .cloud, .fileSearch]
+            for step in OnboardingStep.allCases where !unadaptedPages.contains(step) {
                 model.currentStep = step
                 #expect(!model.canAdvance)
                 #expect(!model.isPageBusy)
@@ -124,7 +153,7 @@ struct OnboardingNavigationTests {
 
     @Test func `page tables resolve in all five languages and preserve format arguments`() {
         for language in AppLanguage.allCases {
-            for step in OnboardingStep.allCases where step != .welcome {
+            for step in OnboardingStep.allCases where step != .welcome && step != .features {
                 #expect(OnboardingStrings.text("title", table: step.table, language: language) != "title")
                 #expect(OnboardingStrings.text("eyebrow", table: step.table, language: language) != "eyebrow")
                 if step != .try {

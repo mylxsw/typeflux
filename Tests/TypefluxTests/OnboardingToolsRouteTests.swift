@@ -32,7 +32,7 @@ struct OnboardingToolsRouteTests {
 
     // MARK: - Navigation and deferred state
 
-    @Test func `choosing the tools route goes straight to permissions and keeps saved models`() async throws {
+    @Test func `the tools route shows feature selection before permissions and keeps saved models`() async throws {
         try await UI.withFixture { settings in
             settings.sttProvider = .whisperAPI
             let recorder = AnalyticsEventRecorder()
@@ -41,14 +41,22 @@ struct OnboardingToolsRouteTests {
             model.chooseRoute(.launcherOnly)
             #expect(model.currentStep == .route, "selection alone never navigates")
             model.advance()
+            #expect(model.currentStep == .features)
+            model.advance()
             #expect(model.currentStep == .permissions)
             #expect(model.skipConfirmation == nil)
             #expect(model.serviceRoute == .launcherOnly && model.speechSkipped && model.aiSkipped)
             #expect(settings.onboardingSpeechDeferred && settings.onboardingAIDeferred)
             #expect(settings.sttProvider == .whisperAPI, "deferring must not clear an existing provider")
             #expect(recorder.events.last?.name == "onboarding_step_completed")
-            #expect(recorder.events.last?.properties == ["step": "route", "skipped": "true", "route": "launcherOnly"])
-            #expect(model.visibleSteps == [.welcome, .route, .permissions, .fileSearch, .shortcuts, .try, .recall])
+            let properties = ["step": "features", "skipped": "false", "route": "launcherOnly"]
+            #expect(recorder.events.last?.properties == properties)
+            let steps: [OnboardingStep] = [
+                .welcome, .route, .features, .permissions, .fileSearch, .shortcuts, .try, .recall
+            ]
+            #expect(model.visibleSteps == steps)
+            model.goBack()
+            #expect(model.currentStep == .features)
             model.goBack()
             #expect(model.currentStep == .route)
             model.chooseRoute(.cloud)
@@ -100,7 +108,7 @@ struct OnboardingToolsRouteTests {
             model.permissionsModel = permissions
             model.chooseRoute(.cloud)
             let cloudOptional = permissions.optional
-            #expect(cloudOptional == SettingsPermission.allCases.filter { !$0.isRequired })
+            #expect(cloudOptional == [.screenRecording])
             #expect(permissions.copyKey("subtitle") == "subtitle")
             #expect(permissions.copyKey("accessibility.summary") == "accessibility.summary")
             permissions.applyRouteDefaults()
@@ -109,10 +117,11 @@ struct OnboardingToolsRouteTests {
             model.currentStep = .route
             model.chooseRoute(.launcherOnly)
             model.advance()
+            model.advance()
             #expect(permissions.required == [.accessibility])
             #expect(permissions.optional.first == .screenRecording)
-            #expect(Set(permissions.optional) == Set(cloudOptional))
-            #expect(!permissions.optional.contains(.microphone) && !permissions.optional.contains(.speechRecognition))
+            #expect(permissions.optional == [.screenRecording, .microphone])
+            #expect(!permissions.optional.contains(.speechRecognition))
             #expect(permissions.copyKey("subtitle") == "subtitle.launcherOnly")
             #expect(permissions.copyKey("screenRecording.summary") == "screenRecording.summary.launcherOnly")
             #expect(permissions.copyKey("calendar.summary") == "calendar.summary")

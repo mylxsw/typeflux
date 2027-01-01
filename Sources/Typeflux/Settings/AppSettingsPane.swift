@@ -3,6 +3,7 @@ import Foundation
 /// App preferences remain under the existing Settings entry point.
 enum AppSettingsPane: String, CaseIterable, SettingsPaneItem {
     case general
+    case features
     case appearance
     case permissions
     case hotkeys
@@ -15,6 +16,7 @@ enum AppSettingsPane: String, CaseIterable, SettingsPaneItem {
     var title: String {
         switch self {
         case .general: L("settings.general")
+        case .features: L("settings.features")
         case .hotkeys: L("studio.section.hotkeys")
         case .appearance: L("settings.pane.appearance")
         case .permissions: L("settings.permissions")
@@ -25,6 +27,7 @@ enum AppSettingsPane: String, CaseIterable, SettingsPaneItem {
     var symbol: String {
         switch self {
         case .general: "gearshape"
+        case .features: "switch.2"
         case .hotkeys: "keyboard"
         case .appearance: "paintpalette"
         case .permissions: "lock.shield"

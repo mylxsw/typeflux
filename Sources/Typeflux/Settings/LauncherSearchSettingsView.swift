@@ -20,6 +20,10 @@ struct LauncherSearchSettingsView: View {
     var index: any AskFileSearching = AskFileIndex.shared
     var fullDiskAccess: () -> Bool = { AskFullDiskAccess.isGranted() }
     var semanticService: SemanticFileSearchService = .shared
+    var features: FeatureSettingsModel?
+    var featureEnabled: Bool?
+
+    private var launcherEnabled: Bool { featureEnabled ?? settings.featureAvailability.isEnabled(.launcher) }
 
     @State var tab: Tab = .general
     @State var search = AskLauncherSearchSettings()
@@ -38,14 +42,20 @@ struct LauncherSearchSettingsView: View {
                      identifier: { "launcher.search.tab." + $0.rawValue })
                 .accessibilityIdentifier("launcher.search.tabs")
             switch tab {
-            case .general: generalTab
-            case .apps: appsTab
+            case .general: generalTab.featureControlsEnabled(launcherEnabled)
+            case .apps: appsTab.featureControlsEnabled(launcherEnabled)
             case .files: filesTab
-            case .browsers: browsersTab
-            case .exclude: excludeTab
+            case .browsers: browsersTab.featureControlsEnabled(launcherEnabled)
+            case .exclude: excludeTab.featureControlsEnabled(filesEnabled)
             }
         }
         .onAppear(perform: reload)
+        .onReceive(NotificationCenter.default.publisher(for: .featureAvailabilityDidChange)) { _ in
+            filesEnabled = settings.fileIndexWorkEnabled
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .askLauncherSearchSettingsDidChange)) { _ in
+            filesEnabled = settings.fileIndexWorkEnabled
+        }
         .onReceive(NotificationCenter.default.publisher(for: AskFileIndex.didChange)) { _ in status = index.status }
     }
 
@@ -130,13 +140,8 @@ struct LauncherSearchSettingsView: View {
     // MARK: - Files
 
     @ViewBuilder private var filesTab: some View {
-        TFFormSection {
-            TFFormRow(title: L("launcher.search.files.master.title"), detail: L("launcher.search.files.master.subtitle"),
-                      icon: "doc.text.magnifyingglass") {
-                TFSwitch(title: L("launcher.search.files.master.title"),
-                         isOn: Binding(get: { filesEnabled }, set: setFilesEnabled))
-                    .accessibilityIdentifier("launcher.search.files.enabled")
-            }
+        if let features, launcherEnabled {
+            FeatureDisabledBanner(feature: .fileIndex).environmentObject(features)
         }
         TFFormSection(title: L("launcher.search.files.roots"), count: search.fileRoots.count,
                       footnote: L("launcher.search.files.exclusionsHint")) {
@@ -158,6 +163,7 @@ struct LauncherSearchSettingsView: View {
                 update { $0.fileRoots = AskLauncherSearchSettings.defaultFileRoots }
             }
         }
+        .featureControlsEnabled(filesEnabled)
         TFFormSection(title: L("launcher.search.index")) {
             nameIndexRow
             TFDivider.form
@@ -293,19 +299,11 @@ extension LauncherSearchSettingsView {
         settings.askQuickAppSearchEnabled = enabled
     }
 
-    /// Reuses the existing preference and index lifecycle when file search changes.
-    func setFilesEnabled(_ enabled: Bool) {
-        filesEnabled = enabled
-        settings.askQuickFileSearchEnabled = enabled
-        index.start()
-        status = index.status
-    }
-
     func reload() {
         search = settings.askLauncherSearchSettings
         browserPreferences = settings.askBrowserSearchSettings
         appsEnabled = settings.askQuickAppSearchEnabled
-        filesEnabled = settings.askQuickFileSearchEnabled
+        filesEnabled = settings.fileIndexWorkEnabled
         previewEnabled = settings.askFilePreviewEnabled
         status = index.status
         let check = fullDiskAccess

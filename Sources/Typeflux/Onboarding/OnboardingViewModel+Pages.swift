@@ -21,7 +21,7 @@ extension OnboardingViewModel {
 
     var pageReadiness: Bool? {
         switch currentStep {
-        case .welcome, .recall: nil
+        case .welcome, .features, .recall: nil
         case .route: routeModel.canContinue
         case .cloud: true
         case .speech: speechModel.canContinue
@@ -35,7 +35,7 @@ extension OnboardingViewModel {
 
     var isPageBusy: Bool {
         switch currentStep {
-        case .welcome, .recall, .fileSearch: false
+        case .welcome, .features, .recall, .fileSearch: false
         case .route: routeModel.isBusy
         case .cloud: false
         case .speech: speechModel.isBusy
@@ -48,7 +48,7 @@ extension OnboardingViewModel {
 
     var pagePrimaryAction: (() -> Void)? {
         switch currentStep {
-        case .welcome, .recall, .fileSearch: nil
+        case .welcome, .features, .recall, .fileSearch: nil
         case .route: routeModel.primaryAction
         case .cloud: nil
         case .speech: speechModel.primaryAction

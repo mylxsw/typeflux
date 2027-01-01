@@ -104,9 +104,11 @@ final class OnboardingWindowController: NSObject {
         window?.delegate = nil
         window?.close()
         window = nil
+        let completed = viewModel?.settingsStore.isOnboardingCompleted == true
         viewModel?.cloudModel.endSession()
         viewModel = nil
 
+        if completed, FeatureProcess.enabled { FeatureSettingsRequest.openFeatures() }
         handler?()
     }
 }

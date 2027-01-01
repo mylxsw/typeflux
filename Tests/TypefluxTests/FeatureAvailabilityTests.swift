@@ -42,6 +42,35 @@ struct FeatureAvailabilityTests {
         }
     }
 
+    @Test func changingSeveralFeaturesPreservesDormantBindingsAndGroupsEachShortcutOnce() throws {
+        try withDefaults { defaults in
+            let settings = SettingsStore(defaults: defaults)
+            let model = HotkeySettingsModel(settingsStore: settings, workflows: AskWorkflowStore(settings: settings))
+            let key = HotkeyBinding(keyCode: 19, modifierFlags: 1_572_864)
+            let translation = HotkeyTarget.action(.translate)
+            let capture = HotkeyTarget.action(.screenshotTranslation)
+            let keyword = KeywordHotkey(binding: .init(keyCode: 23, modifierFlags: 1_572_864),
+                                        keyword: "fy", pluginID: "translate")
+            settings.setHotkey(key, for: .screenshotTranslation)
+            settings.keywordHotkeys = [keyword]
+
+            settings.setFeaturesEnabled([.screenshot: false, .translation: false])
+            #expect(model.disabledRows.values.flatMap { $0 }.filter { $0.target == capture }.count == 1)
+            #expect(model.disabledRows[.translation]?.contains { $0.target == .keyword(keyword.id) } == true)
+            #expect(!model.canEdit(capture) && !model.canEdit(.keyword(keyword.id)))
+            #expect(settings.storedHotkeyAssignments[capture] == key)
+            #expect(settings.hotkeyAssignments[capture] == nil)
+
+            settings.setFeatureEnabled(true, for: .translation)
+            settings.setHotkey(key, for: .translate)
+            settings.setFeatureEnabled(true, for: .screenshot)
+            let restored = try #require(model.activeRows.first { $0.target == capture })
+            #expect(model.conflictingOwner(of: restored, among: settings.hotkeyAssignments) == translation)
+            #expect(settings.hotkeyAssignments[translation] == key)
+            #expect(settings.hotkeyAssignments[capture] == nil)
+        }
+    }
+
     @Test func rolesAndPermissionsDistinguishOptionalFeaturesAndSharedServices() {
         let disabled = FeatureAvailability(disabledFeatures: Set(AppFeature.allCases))
         #expect(FeatureRole.allCases.filter(disabled.isRoleAvailable) == [.host, .shortcuts, .settings, .help])

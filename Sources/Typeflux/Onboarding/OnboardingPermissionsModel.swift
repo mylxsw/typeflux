@@ -38,16 +38,26 @@ final class OnboardingPermissionsModel: ObservableObject {
 
     var required: [SettingsPermission] {
         guard let session else { return [] }
-        guard session.serviceRoute != .launcherOnly else { return [.accessibility] }
-        return [.microphone, .accessibility] + (session.settingsStore.sttProvider == .appleSpeech
-            ? [.speechRecognition] : [])
+        let relevant = OnboardingStep.permissions(for: session.selectedFeatures)
+        var required = relevant.filter(\.isRequired)
+        if session.serviceRoute == .launcherOnly || !session.selectedFeatures.contains(.voice) {
+            required.remove(.microphone)
+        } else if session.settingsStore.sttProvider == .appleSpeech {
+            required.insert(.speechRecognition)
+        }
+        return [SettingsPermission.microphone, .accessibility, .speechRecognition].filter(required.contains)
     }
 
     var optional: [SettingsPermission] {
-        let all = SettingsPermission.allCases.filter { !$0.isRequired }
-        // Screenshots and recording are the tools route's first optional need.
-        guard isLauncherOnly, all.contains(.screenRecording) else { return all }
-        return [.screenRecording] + all.filter { $0 != .screenRecording }
+        guard let session else { return [] }
+        var relevant = OnboardingStep.permissions(for: session.selectedFeatures)
+        if session.fileSearchChoice == .off { relevant.remove(.fullDiskAccess) }
+        if session.serviceRoute == .launcherOnly || !session.selectedFeatures.contains(.voice) {
+            if !session.selectedFeatures.contains(.chat) { relevant.remove(.microphone) }
+        }
+        return [SettingsPermission.screenRecording, .fullDiskAccess, .microphone].filter {
+            relevant.contains($0) && !required.contains($0)
+        }
     }
 
     var isLauncherOnly: Bool {
@@ -114,7 +124,7 @@ final class OnboardingPermissionsModel: ObservableObject {
 
     private func updateReadiness(_ statuses: [SettingsPermission: SettingsPermissionStatus]) {
         let required = required
-        let loaded = !required.isEmpty && required.allSatisfy { statuses[$0] != nil }
+        let loaded = session != nil && required.allSatisfy { statuses[$0] != nil }
         let ready = loaded && required.allSatisfy { statuses[$0] == .granted }
         if loaded {
             // Keep legacy availability and analytics coherent before enabling continuation.

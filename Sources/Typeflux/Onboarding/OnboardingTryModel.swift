@@ -13,6 +13,15 @@ final class OnboardingTryModel: ObservableObject {
             rawValue
         }
 
+        var appFeature: AppFeature {
+            switch self {
+            case .voice: .voice
+            case .launcher: .launcher
+            case .ring: .ring
+            case .chat: .chat
+            }
+        }
+
         var iconSymbol: String {
             switch self {
             case .voice: "mic"
@@ -115,19 +124,24 @@ final class OnboardingTryModel: ObservableObject {
 
     /// Features the current setup can practice come first; the rest wait for AI setup.
     var availableFeatures: [Feature] {
-        Feature.allCases.filter(isConnected)
+        selectedFeatures.filter(isConnected)
     }
 
     var unavailableFeatures: [Feature] {
-        Feature.allCases.filter { !isConnected($0) }
+        selectedFeatures.filter { !isConnected($0) }
+    }
+
+    private var selectedFeatures: [Feature] {
+        guard let session else { return [] }
+        return Feature.allCases.filter { session.selectedFeatures.contains($0.appFeature) }
     }
 
     /// The practice opens on something the user can finish right away.
     var defaultFeature: Feature {
-        if session?.serviceRoute == .launcherOnly {
+        if session?.serviceRoute == .launcherOnly, selectedFeatures.contains(.launcher) {
             return .launcher
         }
-        return availableFeatures.first ?? .launcher
+        return availableFeatures.first ?? selectedFeatures.first ?? .launcher
     }
 
     func prepareForEntry() {

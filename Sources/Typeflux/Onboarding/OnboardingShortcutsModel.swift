@@ -19,11 +19,13 @@ final class OnboardingShortcutsModel: ObservableObject {
     private let systemReader: () -> SystemSymbolicHotkeys
     private var systemShortcuts: SystemSymbolicHotkeys
 
-    static let targets: [HotkeyTarget] = [.builtIn(.activation), .builtIn(.auxiliary), .builtIn(.persona),
+    nonisolated static let targets: [HotkeyTarget] = [.builtIn(.activation), .builtIn(.auxiliary), .builtIn(.persona),
                                           .builtIn(.ask), .action(.ring), .builtIn(.history), .builtIn(.screenshot),
-                                          .action(.translate)]
-    static let voiceTargets = Array(targets.prefix(3))
-    static let toolTargets = Array(targets.dropFirst(3))
+                                          .action(.translate), .action(.openChat), .action(.openNotes),
+                                          .action(.openWordBook),
+                                          .action(.screenshotTranslation)]
+    nonisolated static let voiceTargets = Array(targets.prefix(3))
+    nonisolated static let toolTargets = Array(targets.dropFirst(3))
 
     init(session: OnboardingViewModel, systemReader: @escaping () -> SystemSymbolicHotkeys = { .current },
          openKeyboardSettings: (() -> Void)? = nil) {
@@ -64,6 +66,10 @@ final class OnboardingShortcutsModel: ObservableObject {
         if let problem = shortcuts.check(binding, for: target).problem {
             return describe(problem)
         }
+        let occupied = FeatureProcess.enabled
+            ? FeatureShortcutHost.shared.occupiedSystemShortcuts
+            : shortcuts.settingsStore.occupiedSystemShortcuts?() ?? [:]
+        if occupied[target] == binding.signature { return L("hotkeys.conflict.occupied") }
         if isGlobeConflict(target) {
             return Self.text("fnConflict")
         }
@@ -79,8 +85,12 @@ final class OnboardingShortcutsModel: ObservableObject {
 
     /// Shortcuts the page currently shows; a folded voice group keeps its conflicts out of the hint.
     var visibleTargets: [HotkeyTarget] {
-        guard session?.serviceRoute == .launcherOnly, !voiceExpanded else { return Self.targets }
-        return Self.toolTargets
+        guard let session else { return [] }
+        let applicable = OnboardingStep.shortcutTargets(for: session.selectedFeatures)
+        if session.serviceRoute == .launcherOnly, !voiceExpanded {
+            return applicable.filter(Self.toolTargets.contains)
+        }
+        return applicable
     }
 
     var conflictCount: Int {
@@ -91,7 +101,7 @@ final class OnboardingShortcutsModel: ObservableObject {
         if case let .taken(owner) = problem {
             let name: String = switch owner {
             case let .builtIn(key): Self.text(key.rawValue)
-            case let .action(action) where Self.targets.contains(owner): Self.text(action.rawValue)
+            case let .action(action): action.title
             default: HotkeyConflictMessages.name(of: owner, in: shortcuts.settingsStore)
             }
             return Self.text("internalConflict", arguments: [name])
@@ -100,6 +110,7 @@ final class OnboardingShortcutsModel: ObservableObject {
     }
 
     func startRecording(_ target: HotkeyTarget) {
+        guard visibleTargets.contains(target) else { return }
         stopRecording()
         recordingTarget = target
         errors[target] = nil
@@ -120,6 +131,7 @@ final class OnboardingShortcutsModel: ObservableObject {
 
     @discardableResult
     func apply(_ binding: HotkeyBinding?, to target: HotkeyTarget, recorded: Bool = false) -> Bool {
+        guard visibleTargets.contains(target) else { return false }
         stopRecording()
         if let binding {
             let voice = target == .builtIn(.activation) || target == .builtIn(.auxiliary)
@@ -151,24 +163,29 @@ final class OnboardingShortcutsModel: ObservableObject {
         }
     }
 
-    func restore(_ target: HotkeyTarget) {
-        let value: HotkeyBinding? = switch target {
+    private func defaultBinding(for target: HotkeyTarget) -> HotkeyBinding? {
+        switch target {
         case let .builtIn(key): key.defaultBinding
         case .action(.ring): RingConfiguration.defaultHotkey
         default: nil
         }
-        apply(value, to: target)
+    }
+
+    func restore(_ target: HotkeyTarget) {
+        apply(defaultBinding(for: target), to: target)
     }
 
     func restoreAll() {
         stopRecording()
-        // Remove the page's old assignments first, so swapped keys can be restored.
-        for target in Self.targets {
+        // Clear the old assignments for defaults first so swapped keys can be restored.
+        // Optional shortcuts without defaults keep their saved assignments.
+        let defaults = visibleTargets.filter { defaultBinding(for: $0) != nil }
+        for target in defaults {
             write(nil, to: target)
         }
         shortcuts.reload()
         errors = [:]
-        for target in Self.targets {
+        for target in defaults {
             restore(target)
         }
     }
@@ -190,7 +207,7 @@ final class OnboardingShortcutsModel: ObservableObject {
             .auxiliaryHotkey
         var assignments = store.hotkeyAssignments
         assignments[.builtIn(.activation)] = activation
-        assignments[.builtIn(.ask)] = ask
+        if session?.selectedFeatures.contains(.launcher) == true { assignments[.builtIn(.ask)] = ask }
         assignments[.builtIn(.auxiliary)] = auxiliary
         for target in [HotkeyTarget.builtIn(.activation), .builtIn(.ask), .builtIn(.auxiliary)] {
             if let candidate = assignments[target],

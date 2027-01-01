@@ -12,7 +12,7 @@ struct OnboardingTryPage: View {
                 eyebrow: OnboardingStrings.text("eyebrow", table: "OnboardingTry"),
                 title: OnboardingStrings.text("title", table: "OnboardingTry"),
                 subtitle: nil,
-                pill: OnboardingStep.try.pill
+                pill: OnboardingStep.try.pill(in: viewModel.visibleSteps)
             )
             HStack(alignment: .top, spacing: 18) {
                 featureList

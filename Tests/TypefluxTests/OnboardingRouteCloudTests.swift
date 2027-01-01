@@ -55,7 +55,10 @@ struct OnboardingRouteCloudTests {
             #expect(session.currentStep == .route && session.serviceRoute == .custom)
             session.chooseRoute(.cloud)
             session.advance()
+            #expect(session.currentStep == .features)
+            session.advance()
             #expect(session.currentStep == .cloud)
+            session.goBack()
             session.goBack()
             session.requestSetupSkip()
             #expect(session.skipConfirmation == .allModels)
@@ -265,7 +268,7 @@ struct OnboardingRouteCloudTests {
                 continuation?.resume(returning: .none); continuation = nil
                 try await TestUI.wait { !model.isBusy }
                 #expect(!model.entitlementReady && model.canContinue == false)
-                #expect(session.currentStep == (replaceAccount ? .cloud : .route))
+                #expect(session.currentStep == (replaceAccount ? .cloud : .features))
             }
         }
     }
@@ -293,7 +296,7 @@ struct OnboardingRouteCloudTests {
             api.fail = false
             await model.start()
             session.goBack()
-            #expect(model.phase == .cancelled && session.currentStep == .route)
+            #expect(model.phase == .cancelled && session.currentStep == .features)
             await login.receive(callback)
             #expect(api.exchanges == 0)
             await model.switchAccount()
@@ -411,7 +414,7 @@ extension OnboardingRouteCloudTests {
             let global = coordinator(api: globalAPI, browser: CloudFixtureBrowser())
             await AppLoginURLRouter.handle([callback], login: global, isLoggedIn: { state.isLoggedIn },
                                            showLogin: { presentations += 1 }, handleBilling: {})
-            #expect(model.phase == .cancelled && session.currentStep == .route)
+            #expect(model.phase == .cancelled && session.currentStep == .features)
             #expect(api.exchanges == 0 && globalAPI.exchanges == 0 && presentations == 0)
             model.endSession()
         }

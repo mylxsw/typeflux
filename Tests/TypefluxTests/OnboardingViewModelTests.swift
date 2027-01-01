@@ -92,9 +92,11 @@ struct OnboardingViewModelTests {
     @Test func `model setup precedes permissions`() async throws {
         try await fixture { _, model, _ in
             model.chooseRoute(.custom)
-            #expect(Array(model.visibleSteps.prefix(5)) == [.welcome, .route, .speech, .llm, .permissions])
+            #expect(Array(model.visibleSteps.prefix(6)) == [.welcome, .route, .features, .speech, .llm, .permissions])
             model.advance()
             #expect(model.currentStep == .route)
+            model.advance()
+            #expect(model.currentStep == .features)
             model.advance()
             #expect(model.currentStep == .speech)
         }
@@ -302,13 +304,15 @@ struct OnboardingViewModelTests {
 
     @Test func `back follows the selected service route`() async throws {
         try await fixture { _, model, _ in
-            model.chooseRoute(.custom); model.advance(); model.advance()
+            model.chooseRoute(.custom); model.advance(); model.advance(); model.advance()
             #expect(model.currentStep == .speech)
             model.goBack()
+            #expect(model.currentStep == .features)
+            model.goBack()
             #expect(model.currentStep == .route)
-            model.chooseRoute(.cloud); model.advance()
+            model.chooseRoute(.cloud); model.advance(); model.advance()
             #expect(model.currentStep == .cloud)
-            model.goBack(); model.goBack()
+            model.goBack(); model.goBack(); model.goBack()
             #expect(model.currentStep == .welcome)
         }
     }

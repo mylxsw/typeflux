@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// Settings → Shortcuts: compact, aligned tables for global and keyword shortcuts.
@@ -7,29 +8,37 @@ struct HotkeySettingsView: View {
     @StateObject private var recorder = HotkeyRecorder()
     @State private var recordingTarget: HotkeyTarget?
     @State private var editing: KeywordHotkeyDraftItem?
+    @State private var showDisabled = false
+    @ObservedObject private var features: FeatureSettingsModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var occupiedBindings: [HotkeyTarget: String] = [:]
     var compact = false
 
-    init(viewModel: StudioViewModel, settingsStore: SettingsStore, compact: Bool = false) {
+    init(viewModel: StudioViewModel, settingsStore: SettingsStore,
+         features: FeatureSettingsModel? = nil, compact: Bool = false) {
         self.compact = compact
         self.viewModel = viewModel
+        self.features = features ?? FeatureSettingsModel(settings: settingsStore)
         _model = StateObject(wrappedValue: HotkeySettingsModel(settingsStore: settingsStore, workflows: .shared))
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: TFMetrics.sectionSpacing) {
-            TFFormSection {
-                TFFormRow(title: L("window.title"), icon: "macwindow") {
-                    Button(L("window.shortcuts.link")) { viewModel.navigate(toLauncherPane: .window) }
-                        .buttonStyle(.link)
-                        .accessibilityIdentifier("window.shortcuts.link")
+            if features.isEnabled(.windowManagement) {
+                TFFormSection {
+                    TFFormRow(title: L("window.title"), icon: "macwindow") {
+                        Button(L("window.shortcuts.link")) { viewModel.navigate(toLauncherPane: .window) }
+                            .buttonStyle(.link)
+                            .accessibilityIdentifier("window.shortcuts.link")
+                    }
                 }
             }
+            let (assignments, restoredTargets) = model.settingsStore.hotkeyAssignmentSnapshot
             ForEach(HotkeyGroup.allCases) { group in
-                let rows = model.rows.filter { $0.group == group }
-                if !rows.isEmpty || group == .keywords {
+                let rows = model.activeRows.filter { $0.group == group }
+                if !rows.isEmpty || (group == .keywords && features.isEnabled(.launcher)) {
                     TFFormSection(title: group.title, count: rows.count) {
-                        if group == .keywords {
+                        if group == .keywords, !model.options.isEmpty {
                             TFButton(title: L("hotkeys.keyword.add"), systemImage: "plus") { add(nil) }
                                 .accessibilityIdentifier("hotkeys.keyword.add")
                         }
@@ -39,10 +48,13 @@ struct HotkeySettingsView: View {
                         }
                         ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                             if index > 0 { TFDivider(inset: group == .keywords ? TFListGroupInset.form : 40) }
-                            rowView(row)
+                            rowView(row, assignments: assignments, restored: restoredTargets.contains(row.target))
                         }
                     }
                 }
+            }
+            if !model.disabledRows.isEmpty {
+                disabledSection(assignments: assignments)
             }
         }
         .onAppear {
@@ -51,6 +63,14 @@ struct HotkeySettingsView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .occupiedSystemShortcutsDidChange)) { _ in
             refreshOccupiedBindings()
+        }
+        .onChange(of: model.activeRows.map(\.target)) { targets in
+            if let recordingTarget, !targets.contains(recordingTarget) { stopRecording() }
+            if let id = editing?.draft.hotkey.id,
+               model.keywordHotkey(id) != nil, !targets.contains(.keyword(id)) {
+                editing = nil
+            }
+            if !features.isEnabled(.launcher) { editing = nil }
         }
         .onDisappear(perform: stopRecording)
         .sheet(item: $editing) { item in
@@ -68,17 +88,35 @@ struct HotkeySettingsView: View {
 
     // MARK: - Rows
 
-    private func rowView(_ row: HotkeyRow) -> some View {
+    private func rowView(
+        _ row: HotkeyRow, assignments: [HotkeyTarget: HotkeyBinding], restored: Bool
+    ) -> some View {
         let isOccupied = row.binding.map { occupiedBindings[row.target] == $0.signature } ?? false
+        let owner = model.conflictingOwner(of: row, among: assignments)
+        let blockedRestoration = row.binding != nil && (owner != nil || isOccupied && restored)
+        var presented = row
+        if blockedRestoration { presented.binding = nil }
         let warningKey = row.target == .action(.ring) ? "hotkeys.conflict.occupied.ring" : "hotkeys.conflict.occupied"
-        let warning = isOccupied ? L(warningKey) : nil
+        let warning: String? = if let owner, let saved = row.binding {
+            L("features.hotkeys.notRestored", HotkeyFormat.display(saved),
+              HotkeyConflictMessages.name(of: owner, in: model.settingsStore))
+        } else { isOccupied ? L(warningKey) : nil }
         return HStack(spacing: 10) {
-            HotkeySettingsName(row: row, warning: warning, edit: edit)
+            HotkeySettingsName(row: presented, warning: warning, edit: edit)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            HotkeyRecordingButton(title: row.title, binding: row.binding, isRecording: recordingTarget == row.target,
-                                  help: recordingHelp(for: row), isOccupied: isOccupied,
-                                  identifier: "hotkeys.binding." + identifier(row.target)) {
-                toggleRecording(row)
+            VStack(alignment: .trailing, spacing: 3) {
+                HotkeyRecordingButton(title: row.title, binding: presented.binding,
+                                      isRecording: recordingTarget == row.target,
+                                      help: recordingHelp(for: row), isOccupied: isOccupied && !blockedRestoration,
+                                      identifier: "hotkeys.binding." + identifier(row.target)) {
+                    toggleRecording(row)
+                }
+                if blockedRestoration, recordingTarget != row.target {
+                    HotkeyRestoreAlternative(record: { startRecording(row) },
+                                             suggest: { alternative(for: row) },
+                                             apply: { apply($0, to: row.target) })
+                        .id(row.binding?.signature)
+                }
             }
             .frame(width: keyColumnWidth)
             Group {
@@ -173,7 +211,7 @@ struct HotkeySettingsView: View {
     // MARK: - Actions
 
     private func edit(_ id: UUID) {
-        guard let hotkey = model.keywordHotkey(id) else { return }
+        guard model.canEdit(.keyword(id)), let hotkey = model.keywordHotkey(id) else { return }
         stopRecording()
         editing = KeywordHotkeyDraftItem(draft: KeywordHotkeyDraft(editing: hotkey))
     }
@@ -192,10 +230,11 @@ struct HotkeySettingsView: View {
     }
 
     private func startRecording(_ row: HotkeyRow) {
+        guard model.canEdit(row.target) else { return }
         recordingTarget = row.target
         let supportsAuxiliary = row.target == .builtIn(.auxiliary) || row.target == .action(.ring)
-        recorder.start(supportsAuxiliaryBindings: supportsAuxiliary,
-                       allowsModifierDoubleTap: HotkeyConflictChecker.modifierDoubleTapTargets.contains(row.target)) { binding in
+        let doubleTap = HotkeyConflictChecker.modifierDoubleTapTargets.contains(row.target)
+        recorder.start(supportsAuxiliaryBindings: supportsAuxiliary, allowsModifierDoubleTap: doubleTap) { binding in
             recordingTarget = nil
             apply(binding, to: row.target)
         }
@@ -207,22 +246,27 @@ struct HotkeySettingsView: View {
     }
 
     private func apply(_ binding: HotkeyBinding, to target: HotkeyTarget) {
+        guard model.canEdit(target) else { return }
         switch target {
         case let .builtIn(builtIn):
-            switch builtIn {
-            case .activation: viewModel.setActivationHotkey(binding)
-            case .auxiliary: viewModel.setAuxiliaryHotkey(binding)
-            case .persona: viewModel.setPersonaHotkey(binding)
-            case .ask: viewModel.setAskHotkey(binding)
-            case .history: viewModel.setHistoryHotkey(binding)
-            case .screenshot: viewModel.setScreenshotHotkey(binding)
-            }
+            applyBuiltIn(binding, to: builtIn)
         case let .action(action):
             report(model.setHotkey(binding, for: action), binding: binding)
         case let .window(action):
             model.settingsStore.setWindowHotkey(binding, for: action)
         case let .keyword(id):
             report(model.setBinding(binding, forKeywordHotkey: id), binding: binding)
+        }
+    }
+
+    private func applyBuiltIn(_ binding: HotkeyBinding, to target: BuiltInHotkey) {
+        switch target {
+        case .activation: viewModel.setActivationHotkey(binding)
+        case .auxiliary: viewModel.setAuxiliaryHotkey(binding)
+        case .persona: viewModel.setPersonaHotkey(binding)
+        case .ask: viewModel.setAskHotkey(binding)
+        case .history: viewModel.setHistoryHotkey(binding)
+        case .screenshot: viewModel.setScreenshotHotkey(binding)
         }
     }
 
@@ -254,6 +298,83 @@ struct HotkeySettingsView: View {
         case let .keyword(id):
             model.unsetBinding(forKeywordHotkey: id)
         }
+    }
+}
+
+extension HotkeySettingsView {
+    private func disabledSection(assignments: [HotkeyTarget: HotkeyBinding]) -> some View {
+        TFFormSection {
+            DisclosureGroup(isExpanded: $showDisabled.animation(reduceMotion ? nil : .easeInOut(duration: 0.24))) {
+                ForEach(AppFeature.allCases.filter { model.disabledRows[$0] != nil }, id: \.self) { feature in
+                    let rows = model.disabledRows[feature, default: []]
+                    let bindings = rows.compactMap(\.binding)
+                    TFDivider.form
+                    TFFormRow(title: feature.title,
+                              valueText: disabledShortcutDetail(rows, assignments: assignments), icon: feature.symbol) {
+                        ForEach(Array(bindings.prefix(compact ? 1 : 3).enumerated()), id: \.offset) { index, binding in
+                            if index > 0 { Divider().frame(height: 16).accessibilityHidden(true) }
+                            HotkeyKeysView(binding: binding).opacity(0.55)
+                        }
+                        TFButton(title: L("features.enable"), size: .small) { features.setEnabled(true, for: feature) }
+                    }
+                    .accessibilityIdentifier("hotkeys.disabled." + feature.rawValue)
+                }
+                .transition(reduceMotion ? .identity : .opacity)
+            } label: {
+                Text(L("features.hotkeys.disabled", model.disabledRows.count))
+                    .font(.system(size: 13, weight: .semibold))
+                    .accessibilityIdentifier("hotkeys.disabled")
+            }
+            .padding(.horizontal, 14).padding(.vertical, 8)
+        }
+    }
+
+    private func disabledShortcutDetail(_ rows: [HotkeyRow], assignments: [HotkeyTarget: HotkeyBinding]) -> String {
+        for row in rows {
+            if let binding = row.binding,
+               let owner = HotkeyConflictChecker.owner(of: binding, excluding: row.target, among: assignments) {
+                return L("features.hotkeys.used", HotkeyFormat.display(binding),
+                         HotkeyConflictMessages.name(of: owner, in: model.settingsStore))
+            }
+        }
+        let count = rows.compactMap(\.binding).count
+        return count == 0 ? L("settings.shortcuts.none") : L("features.hotkeys.released", count)
+    }
+
+    private func alternative(for row: HotkeyRow) -> HotkeyBinding? {
+        guard let binding = row.binding else { return nil }
+        let assignments = model.settingsStore.hotkeyAssignments
+        let symbols = SystemSymbolicHotkeys.current
+        let modifiers: [NSEvent.ModifierFlags] = [
+            [.option, .command], [.control, .option], [.control, .shift], [.option, .shift, .command]
+        ]
+        return modifiers.map { HotkeyBinding(keyCode: binding.keyCode, modifierFlags: $0.rawValue) }
+            .first { candidate in
+                candidate.signature != binding.signature && !symbols.contains(candidate)
+                    && HotkeyConflictChecker.check(candidate, for: row.target, among: assignments).canSave
+                    && SystemHotkeyPool.probeAvailability(of: candidate) == .available
+            }
+    }
+}
+
+private struct HotkeyRestoreAlternative: View {
+    let record: () -> Void
+    let suggest: () -> HotkeyBinding?
+    let apply: (HotkeyBinding) -> Void
+    @State private var suggestion: HotkeyBinding?
+
+    var body: some View {
+        Button(suggestion.map { L("features.hotkeys.useAlternative", HotkeyFormat.display($0)) }
+            ?? L("features.hotkeys.alternative")) {
+            if let suggestion, suggest()?.signature == suggestion.signature {
+                apply(suggestion)
+            } else {
+                record()
+            }
+        }
+        .buttonStyle(.link)
+        .font(.system(size: 11))
+        .onAppear { suggestion = suggest() }
     }
 }
 

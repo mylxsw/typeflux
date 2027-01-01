@@ -9,14 +9,33 @@ struct OnboardingRecallPage: View {
     }
 
     var body: some View {
-        VStack(spacing: 28) {
-            OnboardingEditorialHeader(eyebrow: text("eyebrow"), title: text("title"),
-                                      subtitle: text("subtitle"), pill: OnboardingStep.recall.pill,
-                                      centered: true)
+        let launcherEnabled = viewModel.selectedFeatures.contains(.launcher)
+        return VStack(spacing: 28) {
+            OnboardingEditorialHeader(
+                eyebrow: text("eyebrow"),
+                title: launcherEnabled ? text("title") : L("features.onboarding.recall.title"),
+                subtitle: launcherEnabled ? text("subtitle") : nil,
+                pill: OnboardingStep.recall.pill(in: viewModel.visibleSteps),
+                centered: true
+            )
             Spacer(minLength: 0)
+            if launcherEnabled {
+                launcherRecall
+            } else {
+                Label(L("features.onboarding.menuHelp"), systemImage: "questionmark.circle")
+            }
+            Text(L("features.onboarding.recall")).font(.system(size: 13)).foregroundStyle(.secondary)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 34).padding(.top, 6).padding(.bottom, 20)
+    }
+
+    private var launcherRecall: some View {
+        VStack(spacing: 24) {
             VStack(spacing: 16) {
                 Text(text("open")).font(.system(size: 14, weight: .semibold))
-                if let binding = viewModel.settingsStore.askHotkey {
+                if let binding = viewModel.settingsStore.hotkeyAssignments[.builtIn(.ask)],
+                   viewModel.shortcutsModel.conflict(.builtIn(.ask)) == nil {
                     OnboardingKeycaps(keys: HotkeyFormat.components(binding)
                         + (HotkeyFormat.pressCount(binding).map { ["×\($0)"] } ?? []))
                         .scaleEffect(1.4)
@@ -34,9 +53,7 @@ struct OnboardingRecallPage: View {
                 Text(text("help")).font(.system(size: 13)).foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
             }
-            Spacer(minLength: 0)
         }
-        .padding(.horizontal, 34).padding(.top, 6).padding(.bottom, 20)
     }
 }
 

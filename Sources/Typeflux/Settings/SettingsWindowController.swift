@@ -60,14 +60,17 @@ final class SettingsWindowController: NSObject {
         initialSection: StudioSection = .settings,
         initialModelDomain: StudioModelDomain? = nil,
         launcherPane: LauncherSettingsPane? = nil,
+        settingsPane: AppSettingsPane? = nil,
         modelManager: OllamaModelManaging = OllamaLocalModelManager(),
         localModelManager: LocalSTTModelManaging = LocalModelManager(),
         notificationService: LocalNotificationSending = NoopLocalNotificationService(),
         onRetryHistory: @escaping (HistoryRecord) -> Void = { _ in }
     ) {
         guard FeatureProcess.owns(.settings) else {
-            let request = FeatureSettingsRequest(section: initialSection.rawValue,
-                domain: initialModelDomain?.rawValue, pane: launcherPane?.rawValue)
+            let request = FeatureSettingsRequest(
+                section: initialSection.rawValue, domain: initialModelDomain?.rawValue,
+                pane: launcherPane?.rawValue, settingsPane: settingsPane?.rawValue
+            )
             if let payload = try? JSONEncoder().encode(request) {
                 FeatureProcess.send(.init(destination: .settings, action: "showSettings", payload: payload))
             }
@@ -83,6 +86,7 @@ final class SettingsWindowController: NSObject {
             } else {
                 viewModel?.navigate(to: initialSection)
             }
+            if let settingsPane { requestSettingsPane(settingsPane) }
             if let initialModelDomain { viewModel?.selectModelPageTab(ModelPageTab(domain: initialModelDomain)) }
             refreshAppearance()
             DockVisibilityController.shared.windowDidShow(window)
@@ -106,7 +110,8 @@ final class SettingsWindowController: NSObject {
         AppLocalization.shared.setLanguage(viewModel.appLanguage)
         let moduleHealth = ModuleHealthSettingsModel(registry: moduleRegistry)
         moduleHealthModel = moduleHealth
-        let view = StudioView(viewModel: viewModel, launcherPane: launcherPane ?? .basics, moduleHealth: moduleHealth)
+        let view = StudioView(viewModel: viewModel, launcherPane: launcherPane ?? .basics,
+                              settingsPane: settingsPane ?? .general, moduleHealth: moduleHealth)
         let window = SettingsImageWindow(
             contentRect: NSRect(
                 x: 0,

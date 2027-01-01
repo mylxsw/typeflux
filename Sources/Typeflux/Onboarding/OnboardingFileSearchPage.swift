@@ -12,7 +12,8 @@ struct OnboardingFileSearchPage: View {
         VStack(alignment: .leading, spacing: 20) {
             VStack(alignment: .leading, spacing: 8) {
                 OnboardingEditorialHeader(
-                    eyebrow: Self.text("eyebrow"), title: Self.text("title"), pill: OnboardingStep.fileSearch.pill
+                    eyebrow: Self.text("eyebrow"), title: Self.text("title"),
+                    pill: OnboardingStep.fileSearch.pill(in: viewModel.visibleSteps)
                 )
                 privacy
             }

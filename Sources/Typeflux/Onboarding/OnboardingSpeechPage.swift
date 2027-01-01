@@ -12,7 +12,7 @@ struct OnboardingSpeechPage: View {
                 eyebrow: OnboardingStrings.text("eyebrow", table: "OnboardingSpeech"),
                 title: OnboardingStrings.text("title", table: "OnboardingSpeech"),
                 subtitle: OnboardingStrings.text("subtitle", table: "OnboardingSpeech"),
-                pill: OnboardingStep.speech.pill
+                pill: OnboardingStep.speech.pill(in: viewModel.visibleSteps)
             )
 
             HStack(alignment: .top, spacing: 18) {

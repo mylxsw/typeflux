@@ -505,6 +505,7 @@ extension AppCoordinator {
                 initialSection: StudioSection(rawValue: request.section) ?? .settings,
                 initialModelDomain: request.domain.flatMap(StudioModelDomain.init(rawValue:)),
                 launcherPane: request.pane.flatMap(LauncherSettingsPane.init(rawValue:)),
+                settingsPane: request.settingsPane.flatMap(AppSettingsPane.init(rawValue:)),
                 modelManager: di.ollamaModelManager, localModelManager: di.localModelManager,
                 notificationService: di.notificationService,
                 onRetryHistory: { [weak self] in self?.workflowController?.retry(record: $0) })
@@ -608,4 +609,14 @@ struct FeatureSettingsRequest: Codable, Sendable {
     let section: String
     let domain: String?
     let pane: String?
+    var settingsPane: String?
+
+    @MainActor
+    static func openFeatures() {
+        let request = Self(section: StudioSection.settings.rawValue, domain: nil, pane: nil,
+                           settingsPane: AppSettingsPane.features.rawValue)
+        if let payload = try? JSONEncoder().encode(request) {
+            FeatureProcess.send(.init(destination: .settings, action: "showSettings", payload: payload))
+        }
+    }
 }

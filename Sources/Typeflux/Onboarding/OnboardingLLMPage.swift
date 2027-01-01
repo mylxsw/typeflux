@@ -13,7 +13,7 @@ struct OnboardingLLMPage: View {
                 title: OnboardingStrings.text("title", table: "OnboardingLlm"),
                 titleBadge: OnboardingStrings.text("titleBadge", table: "OnboardingLlm"),
                 subtitle: OnboardingStrings.text("subtitle", table: "OnboardingLlm"),
-                pill: OnboardingStep.llm.pill
+                pill: OnboardingStep.llm.pill(in: viewModel.visibleSteps)
             )
 
             HStack(alignment: .top, spacing: 18) {

@@ -191,6 +191,8 @@ struct StudioView: View {
     @StateObject private var interfaceStyleObserver: InterfaceStyleObserver
     @State private var launcherPane: LauncherSettingsPane
     @State private var settingsPane: AppSettingsPane
+    @StateObject private var features: FeatureSettingsModel
+    @State private var launcherSearchTab: LauncherSearchSettingsView.Tab = .general
     @StateObject private var moduleHealth: ModuleHealthSettingsModel
 
     /// `launcherPane` opens the Launcher page at one of its panes, e.g. the keyword list.
@@ -198,6 +200,7 @@ struct StudioView: View {
          settingsPane: AppSettingsPane = .general, agentPane: AgentSettingsPane = .overview,
          moduleHealth: ModuleHealthSettingsModel? = nil) {
         self.viewModel = viewModel
+        _features = StateObject(wrappedValue: FeatureSettingsModel(settings: viewModel.askToolSettings))
         _moduleHealth = StateObject(wrappedValue: moduleHealth ?? ModuleHealthSettingsModel(registry: nil))
         _interfaceStyleObserver = StateObject(wrappedValue: InterfaceStyleObserver(settings: viewModel.askToolSettings))
         _imageSettings = StateObject(wrappedValue: AskImageSettingsModel(
@@ -221,7 +224,8 @@ struct StudioView: View {
             onAccountAction: handleAccountAction,
             searchText: $viewModel.searchQuery,
             searchPlaceholder: viewModel.currentSection.searchPlaceholder,
-            accountDefaults: viewModel.askToolSettings.defaults
+            accountDefaults: viewModel.askToolSettings.defaults,
+            unavailableFeatures: features.availability.disabledFeatures
         ) { viewportSize in
             let viewportHeight = viewportContentHeight(from: viewportSize)
 
@@ -232,6 +236,10 @@ struct StudioView: View {
                         title: viewModel.currentSection.sidebarSection.sidebarTitle
                     )
                     .accessibilityIdentifier("studio.page.title")
+                }
+
+                if let feature = viewModel.currentSection.managedFeature, feature != .launcher {
+                    FeatureDisabledBanner(feature: feature)
                 }
 
                 if viewModel.currentSection.isVoiceInput {
@@ -250,6 +258,7 @@ struct StudioView: View {
                     }
                 } else if viewModel.currentSection == .personas {
                     personasPage
+                        .featureControlsEnabled(features.isEnabled(.voice))
                         .frame(maxHeight: .infinity)
                 } else {
                     currentPage(viewportWidth: viewportSize.width)
@@ -265,6 +274,8 @@ struct StudioView: View {
             )
             .id(viewModel.currentSection)
         }
+        .environmentObject(features)
+        .task(id: features.availability) { await features.observeStopping() }
         .interfaceStyle(following: interfaceStyleObserver)
         .onChange(of: interfaceStyleObserver.style) { viewModel.interfaceStyle = $0 }
         .onChange(of: interfaceStyleObserver.glassIntensity) { viewModel.liquidGlassIntensity = $0.value }
@@ -300,6 +311,7 @@ struct StudioView: View {
             settingsPane = pane
         }
         .onReceive(viewModel.$launcherPaneRequest.compactMap { $0 }) { pane in
+            launcherSearchTab = .general
             launcherPane = pane
         }
         .overlay(alignment: .bottom) {
@@ -557,6 +569,7 @@ struct StudioView: View {
             launcherPage(compact: SettingsPaneMetrics.isCompact(contentWidth: viewportWidth))
         case .ring:
             RingSettingsView(settingsStore: viewModel.askToolSettings)
+                .featureControlsEnabled(features.isEnabled(.ring))
         case .account:
             AccountView(authState: AuthState.shared) {
                 viewModel.navigate(to: .home)
@@ -726,14 +739,35 @@ struct StudioView: View {
         switch settingsPane {
         case .general:
             generalSettingsPage
+        case .features:
+            FeatureSettingsView(openDetails: openFeatureDetails)
         case .hotkeys:
-            HotkeySettingsView(viewModel: viewModel, settingsStore: viewModel.askToolSettings, compact: compact)
+            HotkeySettingsView(viewModel: viewModel, settingsStore: viewModel.askToolSettings,
+                               features: features, compact: compact)
         case .appearance:
             AppearanceSettingsView(viewModel: viewModel)
         case .permissions:
             PermissionsSettingsView()
         case .advanced:
             advancedSettingsPage
+        }
+    }
+
+    private func openFeatureDetails(_ feature: AppFeature) {
+        switch feature {
+        case .voice: viewModel.navigate(to: .home)
+        case .ring: viewModel.navigate(to: .ring)
+        case .chat: viewModel.navigate(to: .agent)
+        case .launcher: viewModel.navigate(toLauncherPane: .basics)
+        case .fileIndex:
+            viewModel.navigate(toLauncherPane: .search)
+            launcherSearchTab = .files
+        case .translation: viewModel.navigate(toLauncherPane: .translation)
+        case .clipboard: viewModel.navigate(toLauncherPane: .clipboard)
+        case .screenshot: viewModel.navigate(toLauncherPane: .capture)
+        case .windowManagement: viewModel.navigate(toLauncherPane: .window)
+        case .notes, .systemMonitor:
+            break
         }
     }
 
@@ -789,7 +823,7 @@ struct StudioView: View {
 
                  Divider().overlay(StudioTheme.border.opacity(StudioTheme.Opacity.divider))
                  */
-            }
+            }.featureControlsEnabled(features.isEnabled(.voice))
 
             if viewModel.isTextTransformationAvailable {
                 TFFormSection(title: L("settings.output.title")) {
@@ -1142,6 +1176,7 @@ struct StudioView: View {
                     .id(agentPane)
                 }
             }
+            .featureControlsEnabled(features.isEnabled(.chat))
         }
         .tfCompactLayout(compact)
         .sheet(isPresented: $isMCPImportPresented) { mcpImportSheet }
@@ -1158,18 +1193,25 @@ struct StudioView: View {
     }
 
     private func launcherPage(compact: Bool) -> some View {
-        TFPaneLayout(sections: [TFPaneSection(items: LauncherSettingsPane.allCases.map {
-            TFPaneItem($0, $0.title, systemImage: $0.symbol)
+        TFPaneLayout(sections: [TFPaneSection(items: LauncherSettingsPane.allCases.map { pane in
+            let disabled = !features.isEnabled(pane.managedFeature)
+            return TFPaneItem(pane, pane.title, systemImage: pane.symbol, status: disabled ? .inactive : nil,
+                              statusLabel: disabled ? L("features.state.disabled") : nil, showsStatusLabel: disabled)
         })], selection: $launcherPane) {
-            LauncherSettingsView(
-                settings: viewModel.askToolSettings, pane: launcherPane,
-                clipboardHistory: SettingsWindowController.shared.clipboardHistoryStore,
-                onEditShortcut: {
-                    settingsPane = .hotkeys
-                    viewModel.navigate(to: .settings)
-                }
-            )
-            .id(launcherPane)
+            VStack(alignment: .leading, spacing: TFMetrics.sectionSpacing) {
+                FeatureDisabledBanner(feature: launcherPane.managedFeature)
+                LauncherSettingsView(
+                    settings: viewModel.askToolSettings, pane: launcherPane,
+                    clipboardHistory: SettingsWindowController.shared.clipboardHistoryStore,
+                    onEditShortcut: {
+                        settingsPane = .hotkeys
+                        viewModel.navigate(to: .settings)
+                    },
+                    features: features, featureEnabled: features.isEnabled(launcherPane.managedFeature),
+                    startingSearchTab: launcherSearchTab
+                )
+                .id(launcherPane)
+            }
         }
         .tfCompactLayout(compact)
     }

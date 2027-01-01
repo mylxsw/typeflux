@@ -310,6 +310,7 @@ final class StatusBarController: NSObject {
         voiceInputItem.submenu = buildVoiceInputMenu()
         menu.addItem(voiceInputItem)
         menu.addItem(makeSettingsItem())
+        menu.addItem(makeItem(title: L("features.manage"), action: #selector(openFeatureSettings)))
         menu.addItem(NSMenuItem.separator())
 
         menu.addItem(makeItem(title: L("menu.help"), action: #selector(openHelp)))
@@ -630,7 +631,8 @@ final class StatusBarController: NSObject {
         }
     }
 
-    private func openStudio(_ section: StudioSection, modelDomain: StudioModelDomain? = nil) {
+    private func openStudio(_ section: StudioSection, modelDomain: StudioModelDomain? = nil,
+                            settingsPane: AppSettingsPane? = nil) {
         switch section {
         case .history:
             openHistory()
@@ -640,6 +642,7 @@ final class StatusBarController: NSObject {
                 historyStore: historyStore,
                 initialSection: section,
                 initialModelDomain: modelDomain,
+                settingsPane: settingsPane,
                 modelManager: modelManager,
                 localModelManager: localModelManager,
                 notificationService: notificationService,
@@ -766,7 +769,15 @@ final class StatusBarController: NSObject {
     }
 
     @objc private func openAskConversations() {
-        onOpenAskConversations()
+        if settingsStore.featureAvailability.isEnabled(.chat) {
+            onOpenAskConversations()
+        } else {
+            openFeatureSettings()
+        }
+    }
+
+    @objc private func openFeatureSettings() {
+        showAppSettings(.features)
     }
 
     @objc private func openWordBook() {
@@ -893,8 +904,7 @@ extension StatusBarController {
 
     /// Opens one pane of Settings, such as Shortcuts.
     func showAppSettings(_ pane: AppSettingsPane) {
-        openStudio(.settings)
-        SettingsWindowController.shared.requestSettingsPane(pane)
+        openStudio(.settings, settingsPane: pane)
     }
 
     /// Opens one pane of the launcher settings, such as Keywords.

@@ -4,14 +4,24 @@ import SwiftUI
 struct OnboardingView: View {
     @ObservedObject var viewModel: OnboardingViewModel
     let appearanceMode: AppearanceMode
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject private var localization = AppLocalization.shared
 
     var body: some View {
         ZStack {
             OnboardingBackdrop()
             VStack(spacing: 0) {
-                page.padding(.top, 52).padding(.bottom, 12)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                ZStack {
+                    page
+                        .id(viewModel.currentStep)
+                        .transition(reduceMotion ? .identity : .asymmetric(
+                            insertion: .offset(x: CGFloat(viewModel.stepDirection) * 18).combined(with: .opacity),
+                            removal: .opacity
+                        ))
+                }
+                .padding(.top, 52).padding(.bottom, 12)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: viewModel.currentStep)
                 OnboardingFooterBar(back: back, tertiary: tertiary, primary: primary,
                                     hint: footerHint) {
                     if viewModel.currentStep == .welcome {
@@ -68,6 +78,7 @@ struct OnboardingView: View {
         switch viewModel.currentStep {
         case .welcome: OnboardingWelcomePage(viewModel: viewModel)
         case .route: OnboardingRoutePage(viewModel: viewModel, model: viewModel.routeModel)
+        case .features: OnboardingFeaturesPage(viewModel: viewModel)
         case .cloud: OnboardingCloudPage(viewModel: viewModel, model: viewModel.cloudModel)
         case .speech: OnboardingSpeechPage(viewModel: viewModel, model: viewModel.speechModel)
         case .llm: OnboardingLLMPage(viewModel: viewModel, model: viewModel.llmModel)
@@ -85,6 +96,8 @@ struct OnboardingView: View {
 
     private var footerHint: String? {
         switch viewModel.currentStep {
+        case .features: L(viewModel.selectedFeatures.isEmpty
+            ? "features.onboarding.none" : "features.onboarding.recall")
         case .permissions: viewModel.permissionsModel.footerHint
         case .shortcuts: shortcutsHint
         default: nil

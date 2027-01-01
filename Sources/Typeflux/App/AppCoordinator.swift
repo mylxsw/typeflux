@@ -315,7 +315,8 @@ final class AppCoordinator {
         // whether the local-first fallback route is available, so the record
         // must already exist.
         di.bundledModelAutoSetup.applyIfNeeded()
-        if di.settingsStore.isOnboardingCompleted && !di.settingsStore.onboardingSpeechDeferred {
+        if di.settingsStore.isOnboardingCompleted,
+           di.settingsStore.featureAvailability.isEnabled(.voice), !di.settingsStore.onboardingSpeechDeferred {
             di.autoModelDownloadService.triggerIfNeeded()
         }
         AutoUpdater.shared.startAutoCheck(settingsStore: di.settingsStore)
@@ -732,7 +733,8 @@ final class AppCoordinator {
             permissionStatusAnalyticsMonitor: di.permissionStatusAnalyticsMonitor
         ) { [weak self] in
             self?.onboardingWindowController = nil
-            if let self, !di.settingsStore.onboardingSpeechDeferred {
+            if let self, di.settingsStore.featureAvailability.isEnabled(.voice),
+               !di.settingsStore.onboardingSpeechDeferred {
                 di.autoModelDownloadService.triggerIfNeeded()
             }
         }
