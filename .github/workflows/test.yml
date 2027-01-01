@@ -58,28 +58,21 @@ jobs:
       - name: Prepare macOS test host preferences
         id: test-preferences
         run: |
-          python3 - "$RUNNER_TEMP/typeflux-test-home/Library/Preferences" <<'PY'
-          import plistlib
-          import sys
-          from pathlib import Path
+          # XCTest discovery can localize ring titles while constructing test
+          # cases. Initialize only the hosts' standard preferences to avoid
+          # reentering localization startup on a clean VM.
+          for domain in com.apple.dt.xctest.tool swiftpm-xctest-helper swiftpm-testing-helper native-swift-testing; do
+            /usr/bin/defaults write "$domain" ring.hotkeySeeded -bool true
+          done
 
-          preferences = Path(sys.argv[1])
-          preferences.mkdir(parents=True)
-          # XCTest constructs cases that localize ring titles during discovery.
-          # Starting the hosts with initialized preferences avoids reentering
-          # localization initialization. Independently named suites stay empty.
-          hosts = ('com.apple.dt.xctest.tool', 'swiftpm-xctest-helper',
-                   'swiftpm-testing-helper', 'native-swift-testing')
-          for host in hosts:
-              (preferences / f'{host}.plist').write_bytes(plistlib.dumps({'ring.hotkeySeeded': True}))
-
-          # Match the reserved input-source shortcut assumed by the settings
-          # tests. This fixture is read only in the test processes' private home.
-          shortcuts = {'61': {'enabled': True, 'value': {'parameters': [32, 49, 786432], 'type': 'standard'}}}
-          (preferences / 'com.apple.symbolichotkeys.plist').write_bytes(
-              plistlib.dumps({'AppleSymbolicHotKeys': shortcuts})
-          )
-          PY
+          # The settings tests assume Control-Option-Space belongs to the
+          # system's next-input-source action. Make that preference deterministic
+          # on the ephemeral runner while preserving the other shortcut entries.
+          /usr/bin/defaults write com.apple.symbolichotkeys AppleSymbolicHotKeys -dict-add 61 '
+            <dict><key>enabled</key><true/><key>value</key><dict>
+              <key>parameters</key><array><integer>32</integer><integer>49</integer><integer>786432</integer></array>
+              <key>type</key><string>standard</string>
+            </dict></dict>'
 
       - name: Run macOS test groups
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.python.outcome == 'success' && steps.test-preferences.outcome == 'success' }}
@@ -88,7 +81,7 @@ jobs:
           status=0
           for group in unit integration; do
             echo "::group::macOS $group"
-            if CFFIXED_USER_HOME="$RUNNER_TEMP/typeflux-test-home" python3 scripts/test_groups.py "$group"; then
+            if python3 scripts/test_groups.py "$group"; then
               echo "macOS $group passed"
             else
               echo "::error::macOS $group exited with status $?"
