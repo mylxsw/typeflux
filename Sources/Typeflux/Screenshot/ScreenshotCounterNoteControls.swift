@@ -1,3 +1,4 @@
+// swiftlint:disable file_length
 import AppKit
 
 @MainActor
@@ -26,15 +27,26 @@ final class ScreenshotCounterNoteControls {
 
     var editingID: UUID? { card?.id }
     var draft: String? { card?.input.string }
+    var isEditorFocused: Bool {
+        guard let input = card?.input else { return false }
+        return input.window?.firstResponder === input
+    }
+
     var hasMarkedText: Bool { card?.input.hasMarkedText() == true }
 
-    init(in view: NSView) {
+    init(in view: NSView, footerIn document: NSView? = nil) {
         overlay = view
         preview.borderType = .noBorder
         preview.drawsBackground = false
         preview.hasVerticalScroller = true
         preview.autohidesScrollers = true
-        preview.documentView = footer
+        if let document {
+            footer.clipsToBounds = true
+            document.addSubview(footer)
+            footer.isHidden = true
+        } else {
+            preview.documentView = footer
+        }
         chip.styleAsOverlayPill()
         toggle.styleAsOverlayPill()
         let controls: [NSView] = [preview, chip, toggle]
@@ -84,6 +96,7 @@ final class ScreenshotCounterNoteControls {
         chip.isHidden = true
         toggle.isHidden = true
         preview.isHidden = true
+        if preview.documentView == nil { footer.isHidden = true }
         isExpanded = false
     }
 
@@ -93,6 +106,25 @@ final class ScreenshotCounterNoteControls {
         dark = (try? ScreenshotImageExporter.crop(display, to: crop)).map {
             ScreenshotCounterNoteLayout.prefersDarkBackground($0, scale: display.scale)
         } ?? false
+    }
+
+    func layoutDocumentFooter(notes: [ScreenshotCounterNote], below image: CGRect, dark: Bool) -> CGFloat {
+        let layout = measure(notes, width: image.width)
+        footer.isHidden = notes.isEmpty
+        if !notes.isEmpty {
+            footer.setFrameOrigin(CGPoint(x: image.minX, y: image.maxY))
+            footer.update(layout, dark: dark, editingID: editingID)
+        }
+        return layout.size.height
+    }
+
+    func layoutDocumentEditor(near selected: ScreenshotAnnotation?) {
+        guard let overlay else { return }
+        let bounds = overlay.bounds
+        let footerFrame = footer.isHidden ? CGRect.null : footer.convert(footer.bounds, to: overlay)
+        let visibleSelection = selected.flatMap { bounds.intersects($0.frame) ? $0 : nil }
+        placeChip(near: visibleSelection, in: bounds, avoiding: [footerFrame])
+        placeEditor(near: selected, in: bounds, avoiding: .null, previewFrame: footerFrame)
     }
 
     /// Returns the region the toolbar should avoid, including the preview when it fits.
@@ -139,7 +171,7 @@ final class ScreenshotCounterNoteControls {
         placeChip(near: selected, in: bounds,
                   avoiding: [toolbar, toggle.isHidden ? .null : toggle.frame, expandedPreview])
         if chip.frame.intersects(expandedPreview) { chip.isHidden = true }
-        placeEditor(near: selected, in: bounds, avoiding: toolbar)
+        placeEditor(near: selected, in: bounds, avoiding: toolbar, previewFrame: previewFrame ?? .null)
         return reserved
     }
 
@@ -176,8 +208,9 @@ final class ScreenshotCounterNoteControls {
         chip.frame = Self.placed(size, at: anchors, in: bounds, avoiding: obstacles + [frame])
     }
 
-    private func placeEditor(near selected: ScreenshotAnnotation?, in bounds: CGRect, avoiding toolbar: CGRect) {
-        guard let card, let selected else { return }
+    private func placeEditor(near selected: ScreenshotAnnotation?, in bounds: CGRect, avoiding toolbar: CGRect,
+                             previewFrame: CGRect) {
+        guard let card, let selected, let overlay, bounds.width > 66, bounds.height > 91 else { return }
         let size = card.fit(width: min(320, bounds.width - 16), maxHeight: min(206, bounds.height - 16))
         let frame = selected.frame
         var anchors = [
@@ -187,12 +220,13 @@ final class ScreenshotCounterNoteControls {
             CGPoint(x: frame.minX - size.width - 12, y: frame.midY - size.height / 2)
         ]
         var obstacles = [toolbar, frame]
-        if !preview.isHidden {
-            obstacles.append(preview.frame)
+        if !previewFrame.isNull {
+            obstacles.append(previewFrame)
             if editingFromRow, let row = footer.noteLayout?.rows.first(where: { $0.note.id == card.id }) {
-                let rect = footer.convert(row.frame, to: preview.superview)
-                if rect.intersects(preview.frame) {
-                    anchors.insert(CGPoint(x: rect.minX, y: preview.frame.minY - size.height - 8), at: 0)
+                let rect = footer.convert(row.frame, to: overlay).intersection(previewFrame)
+                if rect.intersects(bounds) {
+                    let rowTop = preview.isHidden ? rect.minY : previewFrame.minY
+                    anchors.insert(CGPoint(x: rect.minX, y: rowTop - size.height - 8), at: 0)
                 }
             }
         }
