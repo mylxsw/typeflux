@@ -47,7 +47,8 @@ final class SemanticSettingsAuthority: @unchecked Sendable {
 extension SettingsStore {
     func semanticScopeFingerprint(enabled: Bool? = nil, names: AskLauncherSearchSettings? = nil,
                                   fileSearchEnabled: Bool? = nil) -> String {
-        "\(enabled ?? semanticFileSearch.enabled)\u{3}\((names ?? askLauncherSearchSettings).fileIndexFingerprint)\u{3}\(fileSearchEnabled ?? askQuickFileSearchEnabled)"
+        let fileSearch = (fileSearchEnabled ?? askQuickFileSearchEnabled) && featureAvailability.isEnabled(.fileIndex)
+        return "\(enabled ?? semanticFileSearch.enabled)\u{3}\((names ?? askLauncherSearchSettings).fileIndexFingerprint)\u{3}\(fileSearch)"
     }
 
     /// Revoke before persistence and before the ordinary, asynchronously consumed

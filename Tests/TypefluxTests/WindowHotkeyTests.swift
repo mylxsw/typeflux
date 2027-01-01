@@ -29,7 +29,8 @@ struct WindowHotkeyTests {
             #expect(!reloaded.windowManagementEnabled)
             #expect(reloaded.windowManagementGap == 40)
             #expect(reloaded.windowShortcutRepeat == .display)
-            #expect(reloaded.hotkeyAssignments[.window(.leftHalf)] == binding)
+            #expect(reloaded.storedHotkeyAssignments[.window(.leftHalf)] == binding)
+            #expect(reloaded.hotkeyAssignments[.window(.leftHalf)] == nil)
             #expect(EventTapHotkeyService.shortcutBindings(in: reloaded)[.window(.leftHalf)] == nil)
             reloaded.windowManagementEnabled = true
             #expect(EventTapHotkeyService.shortcutBindings(in: reloaded)[.window(.leftHalf)] == binding)

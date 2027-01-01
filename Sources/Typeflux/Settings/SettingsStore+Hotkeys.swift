@@ -85,9 +85,8 @@ extension SettingsStore {
         }
     }
 
-    /// Every assigned shortcut. Keyword shortcuts that are switched off still hold their keys,
-    /// so turning one back on never collides.
-    var hotkeyAssignments: [HotkeyTarget: HotkeyBinding] {
+    /// The stored values, including dormant shortcuts shown in settings.
+    var storedHotkeyAssignments: [HotkeyTarget: HotkeyBinding] {
         var result: [HotkeyTarget: HotkeyBinding] = [:]
         for builtIn in BuiltInHotkey.allCases {
             if let binding = hotkey(builtIn) {
@@ -106,6 +105,27 @@ extension SettingsStore {
             }
         }
         return result
+    }
+
+    /// The assignments that own keys. A paused keyword still holds its key while its
+    /// features are enabled, so resuming the keyword never collides.
+    var hotkeyAssignments: [HotkeyTarget: HotkeyBinding] {
+        let stored = storedHotkeyAssignments
+        let keywords = keywordHotkeys
+        let definitions = keywords.isEmpty ? [] : effectiveAskLauncherKeywords
+        let keywordFeatures = keywords.reduce(into: [UUID: Set<AppFeature>]()) { result, hotkey in
+            result[hotkey.id] = FeatureAvailability.features(for: hotkey, resolved: hotkey.resolve(in: definitions))
+        }
+        let targets = featureAvailability.effectiveHotkeyTargets(
+            stored.keys, keywordFeatures: keywordFeatures, ringUsable: ringConfiguration.isUsable
+        )
+        let candidates = stored.filter { targets.contains($0.key) }
+        let order = defaults.stringArray(forKey: Self.featureRestorationOrderKey) ?? []
+        let priorities = candidates.keys.reduce(into: [HotkeyTarget: Int]()) { result, target in
+            result[target] = FeatureAvailability.features(for: target, keywordFeatures: keywordFeatures)
+                .compactMap { order.lastIndex(of: $0.rawValue).map { $0 + 1 } }.max()
+        }
+        return HotkeyConflictChecker.retainingOwners(in: candidates, restoredPriorities: priorities)
     }
 
     /// A keyword was renamed in the keyword list: its shortcuts follow it.

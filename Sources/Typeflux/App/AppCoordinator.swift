@@ -38,6 +38,10 @@ final class AppCoordinator {
     let featureTranslations = FeatureTranslationBridge()
     let featureScreenshotForwarder = FeatureScreenshotForwarder()
     private var moduleStartup: Task<Void, Never>?
+    private var clipboardWarmup: Task<Void, Never>?
+    private var launcherWarmup: Task<Void, Never>?
+    private var featureAvailabilityObserver: NSObjectProtocol?
+    private var hostAvailability: FeatureAvailability?
     var featureModuleStartup: Task<Void, Never>?
     #if DEBUG
     var featureProbeDroppedHandoffCounts: [String: Int] = [:]
@@ -80,13 +84,11 @@ final class AppCoordinator {
             guard let self else { return }
             // Packaged helpers share the background process. Its first launch can
             // take longer than an individual image request on a cold system.
-            if FeatureProcess.enabled {
+            if FeatureProcess.enabled, di.settingsStore.featureAvailability.isEnabled(.fileIndex) {
                 _ = try? await FeatureProcess.route(.init(destination: .background, action: "ping"), timeout: .seconds(30))
             }
             guard !Task.isCancelled else { return }
-            async let clipboard: Void = prewarmClipboardHistoryWhenReady()
-            await prewarmLauncherWhenReady()
-            await clipboard
+            startHostFeatureWarmups()
         }
         // Keep Awake and Lock Keyboard live where the launcher runs.
         PowerControlsCoordinator.shared.start()
@@ -149,15 +151,14 @@ final class AppCoordinator {
             textRecognizer: di.imageTextRecognizer
         )
         if FeatureProcess.owns(.clipboard) { workflowController.enforceClipboardRetentionPolicy() }
-        let clipboardPanelController = di.clipboardPanelController
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak clipboardPanelController, weak workflowController] in
-            guard let model = workflowController?.historyPanelModel else { return }
-            clipboardPanelController?.prewarm(model)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self, weak workflowController] in
+            guard let self, di.settingsStore.featureAvailability.isEnabled(.clipboard),
+                  let model = workflowController?.historyPanelModel else { return }
+            di.clipboardPanelController.prewarm(model)
         }
         let semanticSearch = SemanticFileSearchService.shared
         workflowController.onOpenImages = { [weak self] in self?.openImages($0) }
         workflowController.onForegroundActivityChanged = { [weak semanticSearch] busy in semanticSearch?.setForegroundBusy(busy) }
-        if FeatureProcess.owns(.clipboard) { di.clipboardMonitor.start() }
         if let ask = di.askConversationWindowController {
             ask.model.semanticSearch = semanticSearch
             workflowController.onAskRequested = { [weak ask] in ask?.toggleLauncher() }
@@ -168,7 +169,10 @@ final class AppCoordinator {
             let monitor = ask.model.systemMonitorWindow
             monitor.openInLauncher = { [weak model = ask.model] focus in model?.openSystemMonitorInLauncher(focus: focus) }
             // The monitor window comes back when it was open at quit.
-            DispatchQueue.main.async { if FeatureProcess.owns(.launcher) { monitor.restoreIfNeeded() } }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, di.settingsStore.featureAvailability.isEnabled(.systemMonitor) else { return }
+                monitor.restoreIfNeeded()
+            }
         } else {
             workflowController.onAskRequested = {
                 let alert = NSAlert()
@@ -222,10 +226,6 @@ final class AppCoordinator {
             di.translationPanel.otherScreenshotHandler = model
         }
         screenshotCoordinator.followUpHandler = di.translationPanel
-        let translationPanelController = di.translationPanelController
-        DispatchQueue.main.async { [weak translationPanelController] in
-            if FeatureProcess.owns(.launcher) { translationPanelController?.prewarm() }
-        }
         di.translationPanelModel.onModels = { [weak self] in
             guard let self else { return }
             SettingsWindowController.shared.show(settingsStore: di.settingsStore, historyStore: di.historyStore,
@@ -247,7 +247,12 @@ final class AppCoordinator {
         di.hotkeyService.onShortcutCancelled = { [weak self] target in
             if target == .action(.ring) { self?.ringController?.cancelPress() }
         }
-        if FeatureProcess.owns(.ring) { startRing(screenshotCoordinator: screenshotCoordinator) }
+        applyHostFeatureAvailability()
+        featureAvailabilityObserver = NotificationCenter.default.addObserver(
+            forName: .featureAvailabilityDidChange, object: di.settingsStore, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.applyHostFeatureAvailability() }
+        }
 
         statusBarController = StatusBarController(
             appState: di.appState,
@@ -335,9 +340,74 @@ final class AppCoordinator {
         }
     }
 
+    private func applyHostFeatureAvailability() {
+        let next = di.settingsStore.featureAvailability
+        let previous = hostAvailability
+        guard next != previous else { return }
+        hostAvailability = next
+
+        if next.isEnabled(.clipboard) {
+            di.clipboardMonitor.start()
+        } else {
+            di.clipboardMonitor.stop()
+            if previous?.isEnabled(.clipboard) == true { di.clipboardPanelController.dismiss() }
+            clipboardWarmup?.cancel()
+            clipboardWarmup = nil
+        }
+
+        if next.isEnabled(.ring) {
+            if ringController == nil { startRing(screenshotCoordinator: di.screenshotCoordinator) }
+        } else {
+            ringController?.cancelPress()
+            ringController = nil
+        }
+
+        if next.isEnabled(.translation), previous?.isEnabled(.translation) != true {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, hostAvailability?.isEnabled(.translation) == true else { return }
+                di.translationPanelController.prewarm()
+            }
+        } else if !next.isEnabled(.translation), previous?.isEnabled(.translation) == true {
+            di.translationPanelController.hide()
+        }
+
+        if !next.isEnabled(.systemMonitor), previous?.isEnabled(.systemMonitor) == true {
+            SystemMonitorWindowController.shared.close()
+        }
+
+        if !next.isEnabled(.launcher) {
+            launcherWarmup?.cancel()
+            launcherWarmup = nil
+            if previous?.isEnabled(.launcher) == true { di.existingAskConversationWindowController?.dismissLauncher() }
+        }
+
+        if previous != nil { startHostFeatureWarmups() }
+    }
+
+    private func startHostFeatureWarmups() {
+        let availability = di.settingsStore.featureAvailability
+        if availability.isEnabled(.clipboard), clipboardWarmup == nil {
+            clipboardWarmup = Task { [weak self] in await self?.prewarmClipboardHistoryWhenReady() }
+        }
+        if availability.isEnabled(.launcher), launcherWarmup == nil {
+            launcherWarmup = Task { [weak self] in await self?.prewarmLauncherWhenReady() }
+        }
+    }
+
+    private func stopHostFeatureWarmups() {
+        clipboardWarmup?.cancel()
+        launcherWarmup?.cancel()
+        clipboardWarmup = nil
+        launcherWarmup = nil
+        if let featureAvailabilityObserver { NotificationCenter.default.removeObserver(featureAvailabilityObserver) }
+        featureAvailabilityObserver = nil
+        hostAvailability = nil
+    }
+
     private func prewarmClipboardHistoryWhenReady() async {
         guard FeatureProcess.owns(.clipboard) else { return }
         try? await di.moduleRegistry.start(.clipboardThumbnails)
+        guard !Task.isCancelled else { return }
         await di.moduleRegistry.registrations.first { $0.id == .clipboardThumbnails }?.health.forEachReadyGeneration {
             ClipboardThumbnailRecovery.shared.becameReady()
             self.workflowController?.prewarmHistoryPanelSnapshot()
@@ -349,8 +419,7 @@ final class AppCoordinator {
         try? await di.moduleRegistry.start(.mediaPreviews)
         guard !Task.isCancelled else { return }
         di.askConversationWindowController?.prewarmLauncher()
-        if FeatureProcess.enabled { SemanticFileSearchService.shared.start() }
-        else { await SemanticFileSearchService.shared.startForApplication(using: di.moduleRegistry) }
+        await prewarmFileIndexIfEnabled()
         // Submissions from a retired helper generation are deliberately discarded.
         // Re-read the current installed-app list when its replacement is ready.
         guard let health = di.moduleRegistry.registrations.first(where: { $0.id == .mediaPreviews })?.health,
@@ -366,6 +435,15 @@ final class AppCoordinator {
                 model.launcherIconCache.previewServiceBecameReady()
                 model.prepareLauncherAppIcons()
             }
+        }
+    }
+
+    private func prewarmFileIndexIfEnabled() async {
+        guard di.settingsStore.featureAvailability.isEnabled(.fileIndex) else { return }
+        if FeatureProcess.enabled {
+            SemanticFileSearchService.shared.start()
+        } else {
+            await SemanticFileSearchService.shared.startForApplication(using: di.moduleRegistry)
         }
     }
 
@@ -467,6 +545,7 @@ final class AppCoordinator {
         di.existingAskConversationWindowController?.model.clipboardAction.preventNewWork()
         moduleStartup?.cancel()
         moduleStartup = nil
+        stopHostFeatureWarmups()
         di.moduleRegistry.preventNewWork()
         di.nativeSystemCommands.preventNewWork()
         di.localInferenceWorkers.preventNewWork()
@@ -507,6 +586,7 @@ final class AppCoordinator {
         di.existingAskConversationWindowController?.model.clipboardAction.preventNewWork()
         moduleStartup?.cancel()
         moduleStartup = nil
+        stopHostFeatureWarmups()
         di.moduleRegistry.preventNewWork()
         di.nativeSystemCommands.preventNewWork()
         di.localInferenceWorkers.preventNewWork()
@@ -539,6 +619,8 @@ final class AppCoordinator {
 
     /// A feature or keyword shortcut from Settings → Shortcuts.
     func handleShortcut(_ target: HotkeyTarget, screenshotCoordinator: ScreenshotCoordinator?) {
+        let availability = di.settingsStore.featureAvailability
+        guard FeatureAvailability.features(for: target).allSatisfy(availability.isEnabled) else { return }
         let destination = FeatureHotkeyEvent.destination(for: target)
         if !FeatureProcess.owns(destination), let data = try? JSONEncoder().encode(FeatureHotkeyEvent(name: "onShortcutRequested", target: target)) {
             FeatureProcess.send(.init(destination: destination, action: "hotkey", payload: data)); return

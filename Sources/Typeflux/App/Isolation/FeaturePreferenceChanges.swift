@@ -28,6 +28,7 @@ struct FeaturePreferenceChanges {
         if keys.contains("audio.recording.instantVoiceInput") { result.append(.instantVoiceInputDidChange) }
         if matches(["persona.items"]) { result.append(.personaStoreDidChange) }
         if matches(["persona."]) { result.append(.personaSelectionDidChange) }
+        if keys.contains(FeatureAvailability.disabledKey) { result.append(.featureAvailabilityDidChange) }
         if matches(["ring."]) { result.append(.ringSettingsDidChange) }
         if keys.contains("clipboard.pausedUntil") { result.append(.clipboardRecordingPauseDidChange) }
         return result

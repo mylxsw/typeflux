@@ -35,8 +35,9 @@ final class SemanticFileSearchService: ObservableObject, SemanticFileSearching {
     private let remote: Bool
     private var remoteEnabled = false
     var isEnabled: Bool {
-        if remote { return remoteEnabled && settings.semanticFileSearch.enabled && settings.askQuickFileSearchEnabled }
-        return !stopped && supported && preferences.enabled && settings.semanticFileSearch.enabled && settings.askQuickFileSearchEnabled
+        if remote { return remoteEnabled && settings.semanticFileSearch.enabled && settings.fileIndexWorkEnabled }
+        return !stopped && supported && preferences.enabled
+            && settings.semanticFileSearch.enabled && settings.fileIndexWorkEnabled
             && store != nil && scope != nil && (modelReady || hasPublishedContent) && !removing && fingerprint ==
             settingsFingerprint
     }
@@ -236,11 +237,11 @@ final class SemanticFileSearchService: ObservableObject, SemanticFileSearching {
 
     @discardableResult func setEnabled(_ enabled: Bool) -> Bool {
         if remote {
-            guard !enabled || (supported && settings.askQuickFileSearchEnabled) else { return false }
+            guard !enabled || (supported && settings.fileIndexWorkEnabled) else { return false }
             var next = settings.semanticFileSearch; next.enabled = enabled; settings.semanticFileSearch = next
             remoteSend("enabled", value: enabled); return true
         }
-        guard !enabled || (supported && settings.askQuickFileSearchEnabled) else { return false }
+        guard !enabled || (supported && settings.fileIndexWorkEnabled) else { return false }
         var next = settings.semanticFileSearch
         next.enabled = enabled
         if enabled,
@@ -308,7 +309,7 @@ final class SemanticFileSearchService: ObservableObject, SemanticFileSearching {
         guard !removing, !stopped else { return }
         preferences = settings.semanticFileSearch
         let names = settings.askLauncherSearchSettings
-        let key = "\(preferences.enabled)\u{3}\(names.fileIndexFingerprint)\u{3}\(settings.askQuickFileSearchEnabled)"
+        let key = "\(preferences.enabled)\u{3}\(names.fileIndexFingerprint)\u{3}\(settings.fileIndexWorkEnabled)"
         guard force || fingerprint != key || token.isCancelled else { return }
         if renewReaderAuthorization {
             readerAuthorization = readers.authorization()
@@ -341,7 +342,7 @@ final class SemanticFileSearchService: ObservableObject, SemanticFileSearching {
         queryWorker?.stop(); queryWorker = nil; queryState = .idle
         scope = nil; store = nil; queryValidator = nil
         guard supported, preferences.enabled,
-              settings.askQuickFileSearchEnabled else { phase = .off; return }
+              settings.fileIndexWorkEnabled else { phase = .off; return }
         self.mediaDownload = nil; self.mediaFailed = false
         self.phase = .preparing
         let directory = directory, model = self.modelURL, helper = helper, access = access
@@ -832,7 +833,7 @@ extension SemanticFileSearchService {
     private func ownsDownload(_ attempt: SemanticDownloadProgressDelivery.Source,
                               lifecycle: AskSearchCancellation, fingerprint: String) -> Bool {
         downloadAttempt === attempt && !lifecycle.isCancelled && !removing &&
-            fingerprint == settingsFingerprint && preferences.enabled && settings.askQuickFileSearchEnabled
+            fingerprint == settingsFingerprint && preferences.enabled && settings.fileIndexWorkEnabled
     }
 
     func downloadModel() {
@@ -1042,7 +1043,7 @@ extension SemanticFileSearchService {
     func canRetryProcessingItem(_ item: SemanticFileStore.ProcessingItem) -> Bool {
         if remote { return item.canRetry && isEnabled && modelReady }
         guard item.canRetry, supported, preferences.enabled, settings.semanticFileSearch.enabled,
-              settings.askQuickFileSearchEnabled, modelReady, let fingerprint,
+              settings.fileIndexWorkEnabled, modelReady, let fingerprint,
               ownsLifecycle(token, fingerprint: fingerprint),
               readerAuthorization?.allowsIndexing(in: readers) == true else { return false }
         let current = SemanticFilePolicy.scope(names: settings.askLauncherSearchSettings, fullDiskAccess: access())

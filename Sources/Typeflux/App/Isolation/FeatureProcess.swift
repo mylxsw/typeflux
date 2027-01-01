@@ -35,6 +35,25 @@ struct FeatureCommand: Codable, Sendable {
     var latency: ShortcutLatencyTrace? = nil
 }
 
+private extension FeatureCommand {
+    /// A disabled feature may finish a session on its existing worker.
+    var finishesExistingWork: Bool {
+        switch (destination, action) {
+        case (.voice, "voice.transcribe"), (.voice, "voice.cancel"), (.voice, "voice.event"),
+             (.voice, "cancelRecording"), (.chat, "stopConversation"):
+            true
+        case (.background, _) where action.hasPrefix("semantic.busy."):
+            true
+        case (.voice, "hotkey"), (.chat, "hotkey"):
+            if let event = try? JSONDecoder().decode(FeatureHotkeyEvent.self, from: payload) {
+                ["onRecordingStop", "onActivationPressEnded", "onAuxiliaryPressEnded", "onActivationCancelled"]
+                    .contains(event.name)
+            } else { false }
+        default: false
+        }
+    }
+}
+
 /// Installed only by the real application entry point. Injected test controllers
 /// continue to use their in-process dependencies and never launch applications.
 @MainActor
@@ -141,17 +160,19 @@ enum FeatureProcess {
             }
         } else {
             supervisor = FeatureSupervisor(api: api, cache: cache, auth: FeatureAuth.capture(), preparation: preparation)
-            for role in immediateWarmRoles {
+            let availability = FeatureAvailability(defaults: .standard)
+            for role in immediateWarmRoles where availability.isRoleAvailable(role) {
                 Task { _ = try? await supervisor?.route(.init(destination: role, action: "ping"), timeout: .seconds(30)) }
             }
             // Avoid competing with the initial warmup. Ping never presents a window
             // or registers shortcuts, and sequential startup bounds additional work.
-            if !FeatureIsolationProbe.enabled, !deferredWarmRoles.isEmpty {
+            let deferredRoles = deferredWarmRoles.filter(availability.isRoleAvailable)
+            if !FeatureIsolationProbe.enabled, !deferredRoles.isEmpty {
                 let warmSupervisor = supervisor
                 deferredWarmup = Task {
                     await preparation?.value
                     do { try await Task.sleep(for: .seconds(2)) } catch { return }
-                    for role in deferredWarmRoles {
+                    for role in deferredRoles {
                         guard !Task.isCancelled else { return }
                         _ = try? await warmSupervisor?.route(.init(destination: role, action: "ping"), timeout: .seconds(30))
                     }
@@ -201,7 +222,12 @@ enum FeatureProcess {
 
     static func route(_ command: FeatureCommand, timeout: Duration = .seconds(10)) async throws -> Data {
         guard timeout > .zero, timeout <= .seconds(180) else { throw FeatureRPC.Failure.invalidMessage }
-        if command.destination.processOwner == role, role != .host { return try await receive(command) }
+        if command.destination.processOwner == role, role != .host {
+            guard FeatureAvailability(defaults: .standard).permits(command) || command.finishesExistingWork else {
+                throw FeatureRPC.Failure.unavailable
+            }
+            return try await receive(command)
+        }
         if let peer {
             return try await peer.call("route", FeatureRoutedCommand(command: command, timeout: timeout), timeout: timeout)
         }
@@ -295,6 +321,7 @@ actor FeatureSupervisor {
     private let api: any AskAPI
     private let cache: any AskCaching
     private let preparation: Task<Void, Never>?
+    private let availability: @Sendable () -> FeatureAvailability
     private var auth: FeatureAuth
     private var children: [FeatureRole: Child] = [:]
     private var starting: [FeatureRole: Task<Child, Error>] = [:]
@@ -316,9 +343,11 @@ actor FeatureSupervisor {
 
     init(api: any AskAPI, cache: any AskCaching, auth: FeatureAuth, preparation: Task<Void, Never>? = nil,
          executableURL: URL = AskFileReader.executableURL,
-         environment: [String: String]? = nil) {
+         environment: [String: String]? = nil,
+         availability: @escaping @Sendable () -> FeatureAvailability = { FeatureAvailability(defaults: .standard) }) {
         self.api = api; self.cache = cache; self.auth = auth; self.preparation = preparation
         self.executableURL = executableURL
+        self.availability = availability
         var values = ProcessInfo.processInfo.environment
         values.merge(TypefluxDataDirectories.featureEnvironment) { _, value in value }
         self.environment = environment ?? values
@@ -462,6 +491,10 @@ actor FeatureSupervisor {
             }
             return try await FeatureProcess.receive(command)
         }
+        let allowed = availability().permits(command)
+        guard allowed || command.finishesExistingWork && children[command.destination.processOwner] != nil else {
+            throw FeatureRPC.Failure.unavailable
+        }
         if command.destination == .launcher, command.action == "toggleLauncher", let voiceOwner {
             Task { _ = try? await self.route(.init(destination: voiceOwner, action: "cancelRecording")) }
         }
@@ -476,11 +509,14 @@ actor FeatureSupervisor {
         routesInFlight[owner, default: 0] += 1
         defer { routesInFlight[owner, default: 1] -= 1 }
         let child: Child
-        if owner == .background, command.action.hasPrefix("media."), command.action != "media.submit" {
-            guard let existing = children[owner], backgroundRetirement == nil else { throw FeatureRPC.Failure.unavailable }
+        if !allowed || owner == .background && command.action.hasPrefix("media.") && command.action != "media.submit" {
+            guard let existing = children[owner], owner != .background || backgroundRetirement == nil else {
+                throw FeatureRPC.Failure.unavailable
+            }
             child = existing
         } else {
-            child = try await self.child(for: owner, latency: command.latency)
+            child = try await self.child(for: command)
+            guard availability().permits(command) else { throw FeatureRPC.Failure.unavailable }
         }
         let channel = channelGenerations[owner], deadline = ContinuousClock.now.advanced(by: timeout)
         let payload = try JSONEncoder().encode(command)
@@ -494,7 +530,8 @@ actor FeatureSupervisor {
             }
             while true {
                 try Task.checkCancellation()
-                guard channelGenerations[owner] == channel, liveChannels.contains(channel), !stopped else {
+                guard channelGenerations[owner] == channel, liveChannels.contains(channel), !stopped,
+                      availability().permits(command) else {
                     throw FeatureRPC.Failure.unavailable
                 }
                 let remaining = ContinuousClock.now.duration(to: deadline)
@@ -543,7 +580,7 @@ actor FeatureSupervisor {
     }
 
     func settingsChanged() async {
-        Task { @MainActor in _ = try? await FeatureProcess.receive(.init(destination: .host, action: "settings")) }
+        _ = try? await FeatureProcess.receive(.init(destination: .host, action: "settings"))
         for (role, child) in children {
             Task { _ = try? await child.peer.request("ui", payload: JSONEncoder().encode(
                 FeatureCommand(destination: role, action: "settings"))) }
@@ -690,13 +727,40 @@ actor FeatureSupervisor {
         }
     }
 
-    private func child(for role: FeatureRole, latency: ShortcutLatencyTrace?) async throws -> Child {
-        guard role != .host, role.processOwner == role else { throw FeatureRPC.Failure.invalidMessage }
+    private nonisolated func handleChildRequest(
+        _ method: String, payload: Data, role: FeatureRole, channel: UUID
+    ) async throws -> Data {
+        switch method {
+        case "bootstrap":
+            return try await bootstrap(for: role)
+        case "dispatch" where role == .shortcuts:
+            let command = try JSONDecoder().decode(FeatureCommand.self, from: payload)
+            ShortcutLatency.record(.hostReceived, trace: command.latency)
+            Task { _ = try? await self.route(command) }
+            return try JSONEncoder().encode(FeatureRPC.Empty())
+        case "route":
+            let request = try JSONDecoder().decode(FeatureRoutedCommand.self, from: payload)
+            guard (1...180000).contains(request.timeoutMilliseconds) else { throw FeatureRPC.Failure.invalidMessage }
+            let result = try await route(request.command, timeout: .milliseconds(request.timeoutMilliseconds))
+            return try JSONEncoder().encode(result)
+        default:
+            let apiRoles: Set<FeatureRole> = [.chat, .launcher, .settings, .notes, .wordBook, .help, .translation]
+            guard (method.hasPrefix("ask.") || method.hasPrefix("cache.")), apiRoles.contains(role) else {
+                throw FeatureRPC.Failure.invalidMessage
+            }
+            return try await handleAPI(method, payload: payload, role: role, channel: channel)
+        }
+    }
+
+    private func child(for command: FeatureCommand) async throws -> Child {
+        let role = command.destination.processOwner, latency = command.latency
+        guard role != .host else { throw FeatureRPC.Failure.invalidMessage }
         if role == .background, let retirement = backgroundRetirement {
             await retirement.value
             try Task.checkCancellation()
-            guard !stopped else { throw FeatureRPC.Failure.unavailable }
         }
+        let availability = self.availability
+        guard !stopped, availability().permits(command) else { throw FeatureRPC.Failure.unavailable }
         if let child = children[role] { return child }
         if let task = starting[role] { return try await task.value }
         ShortcutLatency.record(.spawnRequested, trace: latency)
@@ -738,28 +802,18 @@ actor FeatureSupervisor {
             }
             let peer = try FeatureRPC(descriptor: pair[0], reconnect: reconnectFactory, onReconnected: onReconnected)
             await peer.start { [weak self] method, payload in
-                if method == "bootstrap", let self { return try await self.bootstrap(for: role) }
-                if (method.hasPrefix("ask.") || method.hasPrefix("cache.")), [FeatureRole.chat, .launcher, .settings, .notes, .wordBook, .help, .translation].contains(role), let self {
-                    return try await self.handleAPI(method, payload: payload, role: role, channel: channel)
-                }
-                if method == "dispatch", role == .shortcuts, let self {
-                    let command = try JSONDecoder().decode(FeatureCommand.self, from: payload)
-                    ShortcutLatency.record(.hostReceived, trace: command.latency)
-                    Task { _ = try? await self.route(command) }
-                    return try JSONEncoder().encode(FeatureRPC.Empty())
-                }
-                if method == "route", let self {
-                    let request = try JSONDecoder().decode(FeatureRoutedCommand.self, from: payload)
-                    guard (1...180000).contains(request.timeoutMilliseconds) else { throw FeatureRPC.Failure.invalidMessage }
-                    let result = try await self.route(request.command, timeout: .milliseconds(request.timeoutMilliseconds))
-                    return try JSONEncoder().encode(result)
-                }
-                throw FeatureRPC.Failure.invalidMessage
+                guard let self else { throw FeatureRPC.Failure.invalidMessage }
+                return try await self.handleChildRequest(method, payload: payload, role: role, channel: channel)
+            }
+            if Task.isCancelled {
+                await peer.stop()
+                throw CancellationError()
             }
             let process = Task.detached {
+                // Opening the IPC peer suspended, so recheck before invoking the launcher.
                 let directory = open("/", O_RDONLY | O_DIRECTORY | O_CLOEXEC)
                 defer { if directory >= 0 { close(directory) }; inherited.closeOnce(); reconnect?.stop() }
-                if directory >= 0 {
+                if directory >= 0, !Task.isCancelled, availability().permits(command) {
                     let result = try? await ManagedProcess().run(.init(executable: executable,
                         arguments: ["--feature-process", role.rawValue, "--ipc-fd", "100"],
                         environment: childEnvironment,

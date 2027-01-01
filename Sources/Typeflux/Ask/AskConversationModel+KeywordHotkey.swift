@@ -4,6 +4,11 @@ import Foundation
 /// runs it on the selected text, as if the user typed the keyword and pressed Return.
 extension AskConversationModel {
     func runKeywordShortcut(_ hotkey: KeywordHotkey) {
+        let availability = modelLibrary.settings.featureAvailability
+        let keyword = hotkey.resolve(in: plugins.availableKeywords)
+        guard FeatureAvailability.features(for: hotkey, resolved: keyword).allSatisfy(availability.isEnabled) else {
+            return
+        }
         guard FeatureProcess.owns(.launcher) else {
             if let payload = try? JSONEncoder().encode(FeatureHotkeyEvent(name: "onShortcutRequested", target: .keyword(hotkey.id))) {
                 FeatureProcess.send(.init(destination: .launcher, action: "hotkey", payload: payload))
@@ -26,6 +31,10 @@ extension AskConversationModel {
             } else {
                 confirm(L("hotkeys.keyword.unavailable", hotkey.keyword), for: .seconds(4))
             }
+            return
+        }
+        let availability = modelLibrary.settings.featureAvailability
+        guard FeatureAvailability.features(for: hotkey, resolved: keyword).allSatisfy(availability.isEnabled) else {
             return
         }
         plugins.enter(keyword)

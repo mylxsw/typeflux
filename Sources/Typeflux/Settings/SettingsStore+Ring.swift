@@ -13,9 +13,9 @@ extension SettingsStore {
 
     var ringConfiguration: RingConfiguration {
         get {
-            guard let data = defaults.data(forKey: Self.ringConfigurationKey),
-                  var configuration = try? JSONDecoder().decode(RingConfiguration.self, from: data)
-            else { return RingConfiguration() }
+            var configuration = defaults.data(forKey: Self.ringConfigurationKey)
+                .flatMap { try? JSONDecoder().decode(RingConfiguration.self, from: $0) } ?? RingConfiguration()
+            configuration.featureEnabled = featureAvailability.isEnabled(.ring)
             if configuration.migrateLegacyChatTitles(), let migrated = try? JSONEncoder().encode(configuration) {
                 defaults.set(migrated, forKey: Self.ringConfigurationKey)
             }
@@ -27,7 +27,7 @@ extension SettingsStore {
             defaults.set(data, forKey: Self.ringConfigurationKey)
             NotificationCenter.default.post(name: .ringSettingsDidChange, object: self)
             // The shortcut is registered only while the ring can open.
-            if wasUsable != newValue.isUsable {
+            if wasUsable != ringConfiguration.isUsable {
                 NotificationCenter.default.post(name: .hotkeySettingsDidChange, object: self)
             }
         }

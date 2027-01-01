@@ -141,7 +141,7 @@ final class AskFileIndex: AskFileSearching, @unchecked Sendable {
 
     static func storedConfiguration() -> (enabled: Bool, settings: AskLauncherSearchSettings) {
         let store = SettingsStore()
-        return (store.askQuickFileSearchEnabled, store.askLauncherSearchSettings)
+        return (store.fileIndexWorkEnabled, store.askLauncherSearchSettings)
     }
 
     static var defaultSnapshotURL: URL {
