@@ -501,9 +501,12 @@ extension ScreenshotStitchAnnotationSession {
             if code == Key.escape || code == Key.returnKey || code == Key.enter { answerClose(discard: false) }
             return true
         }
-        if flags == .command, code == 14, !typingInField || isTyping || surface?.isEditingCounterNote == true {
-            setAnnotating(!isAnnotating)
-            return true
+        if flags == .command, code == 14 {
+            if surface?.isEditingCounterNote == true { return true }
+            if !typingInField || isTyping {
+                setAnnotating(!isAnnotating)
+                return true
+            }
         }
         if isTyping, surface?.commitTextIfRequested(event) == true { return true }
         guard !typingInField, !isTyping else { return false }
