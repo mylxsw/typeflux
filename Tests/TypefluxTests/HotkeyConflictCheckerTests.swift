@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 @testable import Typeflux
 import XCTest
 
@@ -8,6 +9,25 @@ final class HotkeyConflictCheckerTests: XCTestCase {
 
     private func chord(_ keyCode: Int, _ flags: NSEvent.ModifierFlags) -> HotkeyBinding {
         HotkeyBinding(keyCode: keyCode, modifierFlags: UInt(flags.rawValue))
+    }
+
+    func testExclusiveProbeOnlyAcceptsChordsCarbonCanRepresent() {
+        XCTAssertTrue(SystemHotkeyPool.canProbe(chord(kVK_ANSI_R, [.control, .option])))
+        XCTAssertTrue(SystemHotkeyPool.canProbe(chord(kVK_F5, [])))
+        XCTAssertFalse(SystemHotkeyPool.canProbe(chord(kVK_ANSI_R, [.control, .function])))
+        XCTAssertFalse(SystemHotkeyPool.canProbe(chord(kVK_CapsLock, [])))
+        XCTAssertFalse(SystemHotkeyPool.canProbe(chord(-1, [.command])))
+        for gesture in [HotkeyBinding.defaultActivation, .rightOptionActivation, .rightCommandAsk, .defaultAuxiliary] {
+            XCTAssertFalse(SystemHotkeyPool.canProbe(gesture))
+        }
+    }
+
+    func testExclusiveProbeDistinguishesOccupiedAndUnverifiedResults() {
+        typealias Result = SystemHotkeyPool.ProbeResult
+        XCTAssertEqual(Result(status: noErr, didRegister: true), .available)
+        XCTAssertEqual(Result(status: OSStatus(eventHotKeyExistsErr), didRegister: false), .occupied)
+        XCTAssertEqual(Result(status: noErr, didRegister: false), .notProbeable)
+        XCTAssertEqual(Result(status: OSStatus(paramErr), didRegister: false), .notProbeable)
     }
 
     func testPlainChordIsFree() {

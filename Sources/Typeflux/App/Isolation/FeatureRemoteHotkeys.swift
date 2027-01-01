@@ -110,6 +110,10 @@ final class FeatureShortcutHost {
         service.onError = { [weak self] value in self?.event(.init(name: "onError", message: value)) }
     }
 
+    var occupiedSystemShortcuts: [HotkeyTarget: String] {
+        settings.occupiedSystemShortcuts?() ?? [:]
+    }
+
     func windowHotkeyFailures() -> Set<WindowAction> {
         try? handle(.init(destination: .shortcuts, action: "settings"))
         return settings.windowHotkeyFailures?() ?? []

@@ -12,6 +12,7 @@ final class StatusBarController: NSObject {
         static let restorePinnedScreenshots = 9007
         static let closePinnedScreenshots = 9008
         static let microphone = 9009
+        static let ring = 9010
     }
 
     private enum MenuValue {
@@ -44,6 +45,7 @@ final class StatusBarController: NSObject {
     private let onScreenshot: () -> Void
     private let onScreenshotText: () -> Void
     private let onScreenRecording: () -> Void
+    private let onOpenRing: (() -> Void)?
     /// How many screenshots are pinned, and how many of them let clicks through.
     private let pinnedScreenshots: () -> (count: Int, clickThrough: Int)
     private let onRestorePinnedScreenshots: () -> Void
@@ -90,6 +92,7 @@ final class StatusBarController: NSObject {
         onScreenshot: @escaping () -> Void = {},
         onScreenshotText: @escaping () -> Void = {},
         onScreenRecording: @escaping () -> Void = {},
+        onOpenRing: (() -> Void)? = nil,
         pinnedScreenshots: @escaping () -> (count: Int, clickThrough: Int) = { (0, 0) },
         onRestorePinnedScreenshots: @escaping () -> Void = {},
         onClosePinnedScreenshots: @escaping () -> Void = {},
@@ -112,6 +115,7 @@ final class StatusBarController: NSObject {
         self.onScreenshot = onScreenshot
         self.onScreenshotText = onScreenshotText
         self.onScreenRecording = onScreenRecording
+        self.onOpenRing = onOpenRing
         self.pinnedScreenshots = pinnedScreenshots
         self.onRestorePinnedScreenshots = onRestorePinnedScreenshots
         self.onClosePinnedScreenshots = onClosePinnedScreenshots
@@ -351,6 +355,12 @@ final class StatusBarController: NSObject {
         }
         menu.addItem(makeItem(title: L("menu.notes"), action: #selector(openNotes)))
         menu.addItem(makeItem(title: L("ask.wordBook.title"), action: #selector(openWordBook)))
+        if onOpenRing != nil {
+            let item = makeItem(title: L("ring.title"), action: #selector(openRing))
+            item.tag = MenuTag.ring
+            item.isEnabled = settingsStore.ringConfiguration.isUsable
+            menu.addItem(item)
+        }
         return menu
     }
 
@@ -763,6 +773,11 @@ final class StatusBarController: NSObject {
         (wordBookWindow ?? .shared).show()
     }
 
+    @objc private func openRing() {
+        // Wait for menu tracking to end before ordering the clickable panel.
+        DispatchQueue.main.async { [onOpenRing] in onOpenRing?() }
+    }
+
     @objc private func openNotes() {
         AskNotesWindowController.shared.show()
     }
@@ -788,6 +803,9 @@ extension StatusBarController: NSMenuDelegate {
         // The shortcut may have changed in Settings since the menu was built.
         if let item = menu.item(withTag: MenuTag.screenshot) {
             applyScreenshotShortcut(to: item)
+        }
+        if let item = menu.item(withTag: MenuTag.ring) {
+            item.isEnabled = settingsStore.ringConfiguration.isUsable
         }
         updatePinnedScreenshotItems(in: [MenuTag.restorePinnedScreenshots, MenuTag.closePinnedScreenshots]
             .compactMap { menu.item(withTag: $0) })

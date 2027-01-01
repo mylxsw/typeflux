@@ -174,18 +174,21 @@ struct TFKeyCap: View {
     var style: Style = .hint
     /// Accent outline and text, e.g. while recording a shortcut.
     var highlighted = false
+    var tint: Color?
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: style == .key ? 6 : 5, style: .continuous)
+        let textColor = style == .key ? TFColors.textPrimary : TFColors.textTertiary
+        let borderColor = highlighted ? TFColors.accent.opacity(0.5) : TFColors.border
         Text(verbatim: text)
             .font(.system(size: style == .key ? 12 : 10.5, weight: style == .key ? .semibold : .medium))
-            .foregroundStyle(highlighted ? TFColors.accent : (style == .key ? TFColors.textPrimary : TFColors.textTertiary))
+            .foregroundStyle(tint ?? (highlighted ? TFColors.accent : textColor))
             .padding(.horizontal, style == .key ? 8 : 5)
             .frame(minWidth: style == .key ? 26 : nil, minHeight: style == .key ? 24 : 17)
             .frame(height: style == .key ? nil : 17)
             .background(fill, in: shape)
-            .overlay(shape.strokeBorder(highlighted ? TFColors.accent.opacity(0.5) : TFColors.border,
+            .overlay(shape.strokeBorder(tint?.opacity(0.5) ?? borderColor,
                                         lineWidth: style == .key ? 1 : TFMetrics.borderWidth))
             .shadow(color: style == .key && colorScheme != .dark && !highlighted ? .black.opacity(0.10) : .clear,
                     radius: 0, x: 0, y: 1)

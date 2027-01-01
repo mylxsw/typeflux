@@ -33,6 +33,23 @@ private func systemHotkeyPoolCallback(
 /// keyword shortcuts. They need no Accessibility permission and never pass through the
 /// gesture arbiter, which only handles voice input's holds and taps.
 final class SystemHotkeyPool {
+    enum ProbeResult: Equatable {
+        case available
+        case occupied
+        case notProbeable
+
+        init(status: OSStatus, didRegister: Bool) {
+            switch (status, didRegister) {
+            case (noErr, true): self = .available
+            case (OSStatus(eventHotKeyExistsErr), false): self = .occupied
+            default: self = .notProbeable
+            }
+        }
+    }
+
+    /// Conflicts seen immediately before installing the corresponding regular registrations.
+    private(set) var occupiedBindings: [HotkeyTarget: String] = [:]
+
     private let name: String
     private var refs: [UInt32: EventHotKeyRef] = [:]
     private var targets: [UInt32: HotkeyTarget] = [:]
@@ -72,7 +89,14 @@ final class SystemHotkeyPool {
         unregisterAll()
         for (target, binding) in bindings.sorted(by: { $0.value.signature < $1.value.signature }) {
             guard Self.canRegister(binding) else { continue }
-            if !register(binding, for: target) { failures[target] = binding }
+            // Window registrations are already exclusive and have their own retry policy.
+            let occupied = !target.usesExclusiveRegistration && Self.probeAvailability(of: binding) == .occupied
+            if !register(binding, for: target) {
+                failures[target] = binding
+            } else if occupied {
+                // A successful non-exclusive registration rules out another owner in this process.
+                occupiedBindings[target] = binding.signature
+            }
         }
         return Set(failures.keys)
     }
@@ -94,10 +118,8 @@ final class SystemHotkeyPool {
     }
 
     private func register(_ binding: HotkeyBinding, for target: HotkeyTarget, logFailure: Bool = true) -> Bool {
-        let exclusive: Bool
-        if case .window = target { exclusive = true } else { exclusive = false }
         let id = EventHotKeyID(signature: systemHotkeyPoolSignature, id: nextID)
-        let (status, ref) = Self.request(binding, id: id, exclusive: exclusive)
+        let (status, ref) = Self.request(binding, id: id, exclusive: target.usesExclusiveRegistration)
         guard status == noErr, let ref else {
             if logFailure {
                 ErrorLogStore.shared
@@ -109,6 +131,23 @@ final class SystemHotkeyPool {
         targets[nextID] = target
         nextID &+= 1
         return true
+    }
+
+    /// Call on the main thread before registering the chord here. Carbon returns the same
+    /// error for our own live registrations and an exclusive registration in another app.
+    static func probeAvailability(of binding: HotkeyBinding) -> ProbeResult {
+        guard canProbe(binding) else { return .notProbeable }
+        let id = EventHotKeyID(signature: 0x5459_4150, id: 1) // TYAP, never dispatched by the pool
+        let (status, ref) = request(binding, id: id, exclusive: true)
+        if let ref { UnregisterEventHotKey(ref) }
+        return ProbeResult(status: status, didRegister: ref != nil)
+    }
+
+    static func canProbe(_ binding: HotkeyBinding) -> Bool {
+        let carbonFlags: NSEvent.ModifierFlags = [.command, .option, .control, .shift]
+        // Carbon would drop flags such as Fn and probe a different chord.
+        return canRegister(binding) && (0...127).contains(binding.keyCode) && binding.keyCode != kVK_CapsLock
+            && binding.modifierFlags & ~carbonFlags.rawValue == 0
     }
 
     static func isWindowShortcutAvailable(_ binding: HotkeyBinding) -> Bool {
@@ -136,6 +175,7 @@ final class SystemHotkeyPool {
         refs = [:]
         targets = [:]
         failures = [:]
+        occupiedBindings = [:]
         heldWindowIDs = []
         ringLatency = nil
     }
@@ -218,5 +258,12 @@ final class SystemHotkeyPool {
         if status != noErr {
             ErrorLogStore.shared.log("Hotkey: failed to install \(name) hotkey handler, status \(status)")
         }
+    }
+}
+
+private extension HotkeyTarget {
+    var usesExclusiveRegistration: Bool {
+        if case .window = self { return true }
+        return false
     }
 }

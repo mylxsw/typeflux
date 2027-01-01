@@ -284,6 +284,7 @@ final class AppCoordinator {
                 if FeatureProcess.enabled { FeatureProcess.send(.init(destination: .screenshot, action: "screenRecording")) }
                 else { screenRecordingCoordinator?.show() }
             },
+            onOpenRing: { [weak self] in self?.ringController?.openFromMenu() },
             pinnedScreenshots: { [weak screenshotCoordinator] in
                 FeatureProcess.enabled ? (FeatureActivityMirror.shared.pins, FeatureActivityMirror.shared.clickThroughPins) : (screenshotCoordinator?.pins.pinCount ?? 0, screenshotCoordinator?.pins.clickThroughCount ?? 0)
             },

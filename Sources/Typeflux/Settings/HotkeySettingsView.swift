@@ -7,6 +7,7 @@ struct HotkeySettingsView: View {
     @StateObject private var recorder = HotkeyRecorder()
     @State private var recordingTarget: HotkeyTarget?
     @State private var editing: KeywordHotkeyDraftItem?
+    @State private var occupiedBindings: [HotkeyTarget: String] = [:]
     var compact = false
 
     init(viewModel: StudioViewModel, settingsStore: SettingsStore, compact: Bool = false) {
@@ -44,7 +45,13 @@ struct HotkeySettingsView: View {
                 }
             }
         }
-        .onAppear(perform: model.reload)
+        .onAppear {
+            model.reload()
+            refreshOccupiedBindings()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .occupiedSystemShortcutsDidChange)) { _ in
+            refreshOccupiedBindings()
+        }
         .onDisappear(perform: stopRecording)
         .sheet(item: $editing) { item in
             KeywordHotkeyEditorSheet(model: model, draft: item.draft) { editing = nil }
@@ -62,11 +69,14 @@ struct HotkeySettingsView: View {
     // MARK: - Rows
 
     private func rowView(_ row: HotkeyRow) -> some View {
-        HStack(spacing: 10) {
-            HotkeySettingsName(row: row, edit: edit)
+        let isOccupied = row.binding.map { occupiedBindings[row.target] == $0.signature } ?? false
+        let warningKey = row.target == .action(.ring) ? "hotkeys.conflict.occupied.ring" : "hotkeys.conflict.occupied"
+        let warning = isOccupied ? L(warningKey) : nil
+        return HStack(spacing: 10) {
+            HotkeySettingsName(row: row, warning: warning, edit: edit)
                 .frame(maxWidth: .infinity, alignment: .leading)
             HotkeyRecordingButton(title: row.title, binding: row.binding, isRecording: recordingTarget == row.target,
-                                  help: recordingHelp(for: row),
+                                  help: recordingHelp(for: row), isOccupied: isOccupied,
                                   identifier: "hotkeys.binding." + identifier(row.target)) {
                 toggleRecording(row)
             }
@@ -90,6 +100,12 @@ struct HotkeySettingsView: View {
         .padding(.horizontal, 14).frame(minHeight: 44)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("hotkeys.row." + identifier(row.target))
+    }
+
+    private func refreshOccupiedBindings() {
+        occupiedBindings = FeatureProcess.enabled
+            ? FeatureShortcutHost.shared.occupiedSystemShortcuts
+            : model.settingsStore.occupiedSystemShortcuts?() ?? [:]
     }
 
     private func recordingHelp(for row: HotkeyRow) -> String {
@@ -251,6 +267,7 @@ struct KeywordHotkeyDraftItem: Identifiable {
 struct HotkeyKeysView: View {
     let binding: HotkeyBinding?
     var isRecording = false
+    var isOccupied = false
 
     var body: some View {
         HStack(spacing: 4) {
@@ -258,7 +275,7 @@ struct HotkeyKeysView: View {
                 TFKeyCap(text: L("hotkeys.recording"), style: .key, highlighted: true)
             } else if let binding {
                 ForEach(Array(HotkeyFormat.components(binding).enumerated()), id: \.offset) { _, key in
-                    TFKeyCap(text: key, style: .key)
+                    TFKeyCap(text: key, style: .key, tint: isOccupied ? TFColors.danger : nil)
                 }
                 if let count = HotkeyFormat.pressCount(binding) {
                     Text("×\(count)").font(.system(size: 11.5, weight: .bold))

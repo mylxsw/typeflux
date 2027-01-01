@@ -4635,6 +4635,8 @@
 "hotkeys.conflict.gesture" = "This action does not support this key gesture. Choose another shortcut.";
 "hotkeys.conflict.needsModifier" = "Include ⌘, ⌥ or ⌃ so typing never sets it off (F1–F19 are fine).";
 "hotkeys.conflict.system" = "macOS or common apps use this shortcut; Typeflux will take it over.";
+"hotkeys.conflict.occupied" = "Another app reserves this shortcut.";
+"hotkeys.conflict.occupied.ring" = "Another app reserves this shortcut. Open Ring from Toolbox in the menu bar.";
 "hotkeys.recording" = "Press keys…";
 "hotkeys.recording.hint" = "Press the new key combination; click again to cancel.";
 "hotkeys.recordHelp" = "Click to record a new shortcut";
