@@ -136,6 +136,7 @@ final class LLMRemoteProviderTests: XCTestCase {
                 .openCodeGo,
                 .openCodeZen,
                 .openRouter,
+                .quickSilverPro,
                 .qwen,
                 .trustedRouter,
                 .grok,
@@ -432,6 +433,34 @@ extension LLMRemoteProviderTests {
         XCTAssertEqual(LLMRemoteProvider.defaultProvider, .openAI)
         XCTAssertFalse(OnboardingLLMProvider.primaryOrder.contains(.remote(.trustedRouter)))
         XCTAssertTrue(OnboardingLLMProvider.moreProviders.contains(.remote(.trustedRouter)))
+    }
+
+    func testQuickSilverProUsesOpenAICompatibleEndpoint() {
+        XCTAssertEqual(LLMRemoteProvider.quickSilverPro.defaultBaseURL, "https://api.quicksilverpro.io/v1")
+        XCTAssertEqual(LLMRemoteProvider.quickSilverPro.apiStyle, .openAICompatible)
+        XCTAssertEqual(LLMRemoteProvider.quickSilverPro.displayName, "QuickSilver Pro")
+        XCTAssertFalse(LLMRemoteProvider.quickSilverPro.supportsNativeStructuredOutput)
+        XCTAssertEqual(LLMRemoteProvider(rawValue: "quickSilverPro"), .quickSilverPro)
+    }
+
+    func testQuickSilverProSuggestedModelsUseBareIDs() {
+        let models = LLMRemoteProvider.quickSilverPro.suggestedModels
+        XCTAssertEqual(LLMRemoteProvider.quickSilverPro.defaultModel, "deepseek-v4.1-flash-1214")
+        XCTAssertEqual(Set(models).count, models.count)
+        XCTAssertTrue(models.allSatisfy { !$0.contains("/") })
+        XCTAssertTrue(LLMRemoteProvider.custom.suggestedModels.contains("deepseek-v4.1-flash-1214"))
+    }
+
+    func testQuickSilverProMapsToItsOwnStudioProvider() {
+        XCTAssertEqual(LLMRemoteProvider.quickSilverPro.studioProviderID, .quickSilverPro)
+        XCTAssertEqual(LLMRemoteProvider.from(providerID: .quickSilverPro), .quickSilverPro)
+        XCTAssertEqual(StudioModelProviderID.quickSilverPro.domain, .llm)
+    }
+
+    func testAddingQuickSilverProKeepsDefaultsAndPrimaryOnboardingOrder() {
+        XCTAssertEqual(LLMRemoteProvider.defaultProvider, .openAI)
+        XCTAssertFalse(OnboardingLLMProvider.primaryOrder.contains(.remote(.quickSilverPro)))
+        XCTAssertTrue(OnboardingLLMProvider.moreProviders.contains(.remote(.quickSilverPro)))
     }
 
     func testOpenAISuggestedModelsNotEmpty() {

@@ -133,6 +133,8 @@ struct ModelProviderIcon: View {
             "arrow.triangle.merge"
         case .trustedRouter:
             "lock.shield"
+        case .quickSilverPro:
+            "bolt.horizontal"
         case .openAI:
             "circle.hexagongrid"
         case .anthropic:
