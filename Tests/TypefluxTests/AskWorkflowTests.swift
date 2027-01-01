@@ -251,21 +251,24 @@ struct AskWorkflowRunnerTests {
     @Test func `slow consumers keep bounded progress and the final result`() async throws {
         let runner = AskWorkflowRunner()
         runner.killGrace = 0
-        let stream = runner.run(invocation(
+        let (events, producer) = runner.start(invocation(
             "/bin/sh",
             ["-c", "i=0; while [ $i -lt 100 ]; do echo $i; i=$((i+1)); sleep 0.005; done"]
         ))
-        // Let progress accumulate before creating a consumer.
-        try await Task.sleep(for: .seconds(2))
+        // Measure the backlog after production finishes, before any consumer drains it.
+        await producer.value
         var count = 0
+        var lastProgress: String?
         var final: AskWorkflowRunResult?
-        for try await event in stream {
+        for try await event in events {
             count += 1
-            if case let .finished(result) = event {
-                final = result
+            switch event {
+            case let .output(output): lastProgress = output
+            case let .finished(result): final = result
             }
         }
         #expect(count <= 2)
+        #expect(lastProgress == final?.stdout)
         #expect(final?.stdout.hasSuffix("99\n") == true)
         #expect(final?.exitCode == 0)
     }

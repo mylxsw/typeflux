@@ -15,7 +15,7 @@ struct PermissionsSettingsTests {
         #expect(SettingsPermission.allCases.filter { !$0.isRequired } == [
             .screenRecording, .camera, .calendar, .notifications, .automation, .fullDiskAccess
         ])
-        #expect(AppSettingsPane.allCases == [.general, .appearance, .permissions, .hotkeys, .advanced])
+        #expect(AppSettingsPane.allCases == [.general, .features, .appearance, .permissions, .hotkeys, .advanced])
         #expect(AppSettingsPane.permissions.symbol == "lock.shield")
         #expect(AppSettingsPane.permissions.id == "permissions")
         #expect(AppSettingsPane.permissions.title == L("settings.permissions"))

@@ -219,7 +219,10 @@ struct AskQuickSearchSessionTests {
         let apps = AskControlledSearchIndex(), files = AskControlledSearchIndex()
         apps.appSearch = { _ in [Self.app] }
         files.fileSearch = { _ in [Self.file] }
-        let session = AskQuickSearchSession()
+        // Exercise providers completing within the grace period independently of host scheduling.
+        let session = AskQuickSearchSession(publicationGrace: .seconds(5))
+        defer { session.cancel() }
+        session.fileDebounce = .zero
         var batches: [AskQuickResults] = []
         let subscription = session.$results.sink { result in
             if let result, !result.apps.isEmpty || !result.files.isEmpty { batches.append(result) }
