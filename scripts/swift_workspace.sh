@@ -20,7 +20,7 @@ if [[ -n "${SWIFT_JOBS:-}" ]]; then
     set -- "$@" --jobs "$SWIFT_JOBS"
 fi
 
-mode="${TYPEFLUX_BUILDBERTH:-}"
+mode="${TYPEFLUX_BUILDBERTH:-1}"
 if [[ -n "${CI:-}" || ( "$mode" != 1 && "$mode" != helper ) ]]; then
     exec "$@"
 fi
@@ -36,23 +36,44 @@ if ! command -v buildberth >/dev/null 2>&1; then
     exec "$@"
 fi
 
-# A snapshot only contains committed files. Build locally when there are edits.
+# Plain, untracked files may be build inputs. Keep those builds local unless
+# the caller adds the new source to the index (git add -N also works).
 if ! changes=$(git --no-optional-locks status --porcelain --untracked-files=normal); then
     echo 'Typeflux: could not check Git status. Running in the current checkout.' >&2
     exec "$@"
 fi
-if [[ -n "$changes" ]]; then
-    echo 'Typeflux: worktree has uncommitted changes. Running in the current checkout.' >&2
+untracked_or_unmerged='(^|[[:cntrl:]])(\?\?|DD|AU|UD|UA|DU|AA|UU) '
+if [[ "$changes" =~ $untracked_or_unmerged ]]; then
+    echo 'Typeflux: worktree has untracked files or unresolved conflicts. Running in the current checkout.' >&2
+    exec "$@"
+fi
+
+# Git status can omit these paths even when their on-disk contents differ.
+hidden_input='(^|[[:cntrl:]])[a-zS] '
+if ! indexed=$(LC_ALL=C git ls-files -v) || [[ "$indexed" =~ $hidden_input ]]; then
+    echo 'Typeflux: Git index hides local changes or cannot be inspected. Running in the current checkout.' >&2
     exec "$@"
 fi
 
 berth_args=(run --project typeflux --profile swiftpm-make --swift --keep .build)
-if [[ "$mode" == helper ]]; then
-    path_option='(^|[[:cntrl:]])[[:blank:]]+-{1,2}path([[:blank:]]|$)'
-    if ! run_help=$(buildberth run --help 2>&1) || [[ ! "$run_help" =~ $path_option ]]; then
-        echo 'Typeflux: BuildBerth does not advertise --path. Running in the current checkout.' >&2
+if [[ "$mode" == helper && -z "$changes" ]]; then
+    snapshot_option=path
+else
+    if [[ $(git config --bool core.sparseCheckout) == true ]]; then
+        echo 'Typeflux: sparse checkouts require a native build. Running in the current checkout.' >&2
         exec "$@"
     fi
+    # Keep clean and edited builds in one pool so .build is reused across edits.
+    snapshot_option=worktree
+    berth_args+=(--worktree)
+fi
+help_option="(^|[[:cntrl:]])[[:blank:]]+-{1,2}${snapshot_option}([[:space:]]|$)"
+if ! run_help=$(buildberth run --help 2>&1) || [[ ! "$run_help" =~ $help_option ]]; then
+    echo "Typeflux: BuildBerth does not advertise --$snapshot_option. Running in the current checkout." >&2
+    exec "$@"
+fi
+
+if [[ "$snapshot_option" == path ]]; then
     # Package.swift enumerates Tests even when SwiftPM only builds the helper.
     berth_args+=(--path Package.swift --path Package.resolved --path Sources --path Packages
                  --path Tests --path scripts/swift_protobuf_cache.py --path scripts/swiftpm-git/git)

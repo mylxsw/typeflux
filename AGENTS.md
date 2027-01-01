@@ -8,8 +8,7 @@
 
 Use the package manifest in `Package.swift` as the source of truth.
 
-- `swift build`: compile the app target.
-- `TYPEFLUX_BUILDBERTH=1 make build` or `TYPEFLUX_BUILDBERTH=1 make test SUITE="AskCalculatorNumberTests"`: reuse the local SwiftPM slot across clean worktrees. See [cache scope and fallback](docs/TESTING.md#local-buildberth-cache).
+- `make build` or `make test SUITE="AskCalculatorNumberTests"`: reuse the local SwiftPM slot across worktrees, including indexed local edits. Use `TYPEFLUX_BUILDBERTH=0` or `swift build` for checkout-local SwiftPM output. See [cache scope and fallback](docs/TESTING.md#local-buildberth-cache).
 - `make test SUITE="LLMRouterTests"` or `make test FILTER="LLMRouterTests/testMethod"`: run an explicit focused scope at final validation.
 - `make test-plan SUITE="LLMRouterTests"`: build/discover and preview the scope without executing tests.
 - `make test-unit` or `make test-integration`: explicitly select a broader resource group when the change warrants it; see `docs/TESTING.md`.

@@ -42,19 +42,21 @@ intent explicit; it cannot verify whether an agent actually announced the run.
 
 ## Local BuildBerth cache
 
-With BuildBerth (`aaece2a` or compatible) on `PATH`, opt in from a clean Typeflux
-worktree. `make build`, `make test` and `make test-plan` use the `swiftpm-make`
-profile and share its slot across Typeflux worktrees with compatible Swift and
-SDK settings. Focused testing requires Python 3.11 or newer on `PATH`.
+With BuildBerth (`95ad917` or compatible) on `PATH`, `make build`, `make test`
+and `make test-plan` use the `swiftpm-make` pool by default. Compatible
+worktrees share the same pool before and after edits. Focused testing requires
+Python 3.11 or newer on `PATH`.
 
 ```bash
-TYPEFLUX_BUILDBERTH=1 make build SWIFT_BUILD_PRODUCT=TypefluxChatWindowHelper SWIFT_JOBS=2
-TYPEFLUX_BUILDBERTH=1 make test SUITE=AskCalculatorNumberTests SWIFT_JOBS=2
+make build SWIFT_BUILD_PRODUCT=TypefluxChatWindowHelper SWIFT_JOBS=2
+make test SUITE=AskCalculatorNumberTests SWIFT_JOBS=2
 ```
 
-BuildBerth runs the committed snapshot and keeps `.build` inside its exclusive
-slot. A cache hit can reuse compilation and test discovery. Each `make test`
-still executes the selected tests. Use `buildberth status` to inspect slots.
+BuildBerth snapshots the on-disk contents of tracked files and retains
+`.build` in its exclusive slot. To include a new file, use `git add -N` or
+stage it. A cache hit can reuse compilation and test discovery. Each
+`make test` still executes the selected tests. Use `buildberth status` to
+inspect slots.
 
 For clean checkouts that primarily build `TypefluxChatWindowHelper`, select its
 smaller snapshot for that invocation. This requires BuildBerth `95ad917` or
@@ -67,17 +69,15 @@ make build TYPEFLUX_BUILDBERTH=helper SWIFT_BUILD_PRODUCT=TypefluxChatWindowHelp
 The helper scope uses one slot across compatible worktrees. It includes the
 SwiftPM manifests, lockfile, sources and resources, local packages, the test
 directory read by the root manifest, and the Protobuf wrapper and Git shim.
-Older BuildBerth binaries and other products or test commands in helper mode
-fall back to the current checkout. A failure in a started BuildBerth build
-propagates.
+With indexed edits, the helper command uses the same full worktree pool as
+the default build. Older BuildBerth binaries and other products or test
+commands in helper mode fall back to the current checkout.
 
-The helper scope has its own pool. If you also use `TYPEFLUX_BUILDBERTH=1` for
-other builds or tests, both pools can retain a separate `.build`. On Mac Pro the
-helper source snapshot shrank from 538 MiB to 69 MiB. In the same helper
-workload, retaining one populated slot of each scope would add about 985 MiB
-over a single whole-repository slot, even with shared dependencies counted
-once. Keep using `TYPEFLUX_BUILDBERTH=1` for the helper too when sharing that
-whole-repository slot is the priority.
+The small helper snapshot has its own pool. On Mac Pro the helper snapshot
+shrank from 538 MiB to 69 MiB, but retaining both kinds of populated slot added
+about 985 MiB in the previous helper workload. Use the default mode for all
+builds and tests to share one pool. The new worktree pool is separate from
+any earlier commit-based pool.
 
 When Python 3 is available, this entry also shares the Git objects for the
 `Sources/protobuf/protobuf` submodule. The first successful SwiftPM checkout
@@ -93,11 +93,14 @@ To reclaim the cache, remove its directory when no Typeflux BuildBerth commands
 are running. Existing checkouts keep their object links. BuildBerth slot
 pruning manages the slots separately.
 
-Use the default command or `TYPEFLUX_BUILDBERTH=0` when you need products in the
-worktree's `.build` or rely on ignored local inputs. The current checkout is also
-used when `CI` is set to a nonempty value, BuildBerth is missing, or Git status
-fails or reports uncommitted changes. BuildBerth and compiler failures propagate
-with their original diagnostics. Dev app bundling, release, coverage and iOS
+Use `TYPEFLUX_BUILDBERTH=0` (or direct `swift build`) for checkout-local
+`.build`, including when reusing a warm native build or relying on ignored
+local inputs. The wrapper also builds in the current checkout when `CI` is
+nonempty, BuildBerth or the needed snapshot capability is missing, Git status
+fails, or the checkout has untracked files, merge conflicts, or files marked
+skip-worktree or assume-unchanged. The default worktree snapshot also falls
+back for sparse checkouts. BuildBerth
+and compiler failures propagate with their original diagnostics. Dev app bundling, release, coverage and iOS
 commands continue to use their existing local paths.
 
 ## Broader scopes and discovery
