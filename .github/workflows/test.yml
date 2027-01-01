@@ -31,7 +31,7 @@ jobs:
       github.event.issue.state == 'open' &&
       contains(github.event.comment.body, '@autotest') &&
       contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association))
-    runs-on: xcode-27
+    runs-on: macos-latest
     name: macOS
 
     steps:
@@ -55,12 +55,21 @@ jobs:
       - name: Test development scripts
         run: make test-scripts
 
+      - name: Prepare macOS test host preferences
+        id: test-preferences
+        run: |
+          # XCTest discovery can localize ring titles while constructing test cases.
+          # Use an initialized shortcut state in the hosts' standard defaults to
+          # prevent recursive localization startup on a fresh runner. Tests that
+          # use their own UserDefaults suites still start with a clean domain.
+          for domain in com.apple.dt.xctest.tool swiftpm-xctest-helper swiftpm-testing-helper native-swift-testing; do
+            /usr/bin/defaults write "$domain" ring.hotkeySeeded -bool true
+          done
+
       - name: Run macOS test groups
-        id: macos-tests
-        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.python.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.python.outcome == 'success' && steps.test-preferences.outcome == 'success' }}
         run: |
           xcodebuild -version
-          touch "$RUNNER_TEMP/gul269-test-start"
           status=0
           for group in unit integration; do
             echo "::group::macOS $group"
@@ -73,52 +82,6 @@ jobs:
             echo "::endgroup::"
           done
           exit "$status"
-
-      - name: Collect macOS test crash diagnostics
-        if: ${{ failure() && steps.macos-tests.outcome == 'failure' }}
-        run: |
-          sleep 10
-          diagnostics="$RUNNER_TEMP/gul269-diagnostics"
-          mkdir -p "$diagnostics"
-          python3 - "$diagnostics" <<'PY'
-          import json
-          import os
-          import sys
-          from pathlib import Path
-
-          output = Path(sys.argv[1])
-          started = (Path(os.environ['RUNNER_TEMP']) / 'gul269-test-start').stat().st_mtime
-          fields = ('procName', 'captureTime', 'osVersion', 'exception', 'termination',
-                    'faultingThread', 'lastExceptionBacktrace', 'threads')
-          directories = (Path.home() / 'Library/Logs/DiagnosticReports', Path('/Library/Logs/DiagnosticReports'))
-          for index, directory in enumerate(directories):
-              for pattern in ('swiftpm-xctest-helper*.ips', 'xctest*.ips', 'swiftpm-testing-helper*.ips', 'native-swift-testing*.ips'):
-                  for report in directory.glob(pattern):
-                      if report.stat().st_mtime < started:
-                          continue
-                      try:
-                          _, body = report.read_text().split('\n', maxsplit=1)
-                          crash = json.loads(body)
-                      except (OSError, ValueError) as error:
-                          print(f'Could not read {report.name}: {type(error).__name__}')
-                          continue
-                      summary = {key: crash[key] for key in fields if key in crash}
-                      summary['images'] = [image.get('name') for image in crash.get('usedImages', [])]
-                      (output / f'{index}-{report.stem}.json').write_text(json.dumps(summary, indent=2))
-                      print(f'Collected {report.name}')
-          PY
-          /usr/bin/log show --last 40m --style compact --predicate \
-            '(process == "ReportCrash" OR process == "diagnosticd" OR process == "tccd") AND (eventMessage CONTAINS[c] "xctest" OR eventMessage CONTAINS[c] "swiftpm-testing-helper")' \
-            > "$diagnostics/system-log.txt"
-
-      - name: Upload macOS test crash diagnostics
-        if: ${{ failure() && steps.macos-tests.outcome == 'failure' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: gul269-macos-test-crashes
-          path: ${{ runner.temp }}/gul269-diagnostics
-          if-no-files-found: error
-          retention-days: 1
 
   ios:
     if: >-
