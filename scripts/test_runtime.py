@@ -314,6 +314,8 @@ def run_native(mode, tests, workers, bundle, tools, environment, pattern, cwd, i
         with ThreadPoolExecutor(max_workers=len(jobs)) as executor:
             for code, output in executor.map(worker, jobs):
                 print(output, end="", flush=True)
+                if code:
+                    print(f"Error: XCTest worker exited with return code {code}", flush=True)
                 status = status or code
     if status or not swift_tests:
         return status

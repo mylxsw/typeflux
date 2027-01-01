@@ -31,7 +31,7 @@ jobs:
       github.event.issue.state == 'open' &&
       contains(github.event.comment.body, '@autotest') &&
       contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association))
-    runs-on: macos-latest
+    runs-on: xcode-27
     name: macOS
 
     steps:
@@ -58,10 +58,16 @@ jobs:
       - name: Run macOS test groups
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.python.outcome == 'success' }}
         run: |
+          xcodebuild -version
           status=0
           for group in unit integration; do
             echo "::group::macOS $group"
-            python3 scripts/test_groups.py "$group" || status=1
+            if python3 scripts/test_groups.py "$group"; then
+              echo "macOS $group passed"
+            else
+              echo "::error::macOS $group exited with status $?"
+              status=1
+            fi
             echo "::endgroup::"
           done
           exit "$status"
