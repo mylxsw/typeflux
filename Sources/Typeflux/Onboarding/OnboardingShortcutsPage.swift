@@ -5,6 +5,7 @@ struct OnboardingShortcutsPage: View {
     @ObservedObject var viewModel: OnboardingViewModel
     @ObservedObject var model: OnboardingShortcutsModel
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let columns = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
     private func text(_ key: String) -> String {
         OnboardingShortcutsModel.text(key)
@@ -13,16 +14,20 @@ struct OnboardingShortcutsPage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             OnboardingEditorialHeader(eyebrow: text("eyebrow"), title: text("title"),
-                                      subtitle: text("subtitle"), pill: OnboardingStep.shortcuts.pill)
+                                      subtitle: text("subtitle"),
+                                      pill: OnboardingStep.shortcuts.pill(in: viewModel.visibleSteps))
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
+                    let voice = model.visibleTargets.filter(OnboardingShortcutsModel.voiceTargets.contains)
+                    let tools = model.visibleTargets.filter(OnboardingShortcutsModel.toolTargets.contains)
                     if viewModel.serviceRoute == .launcherOnly {
-                        // Voice is deferred on the tools route: lead with tools and fold voice away.
-                        group("tools", targets: OnboardingShortcutsModel.toolTargets)
-                        deferredVoiceGroup.padding(.top, 8)
+                        if !tools.isEmpty { group("tools", targets: tools) }
+                        if viewModel.selectedFeatures.contains(.voice) {
+                            deferredVoiceGroup.padding(.top, 8)
+                        }
                     } else {
-                        group("voice", targets: OnboardingShortcutsModel.voiceTargets)
-                        group("tools", targets: OnboardingShortcutsModel.toolTargets).padding(.top, 8)
+                        if !voice.isEmpty { group("voice", targets: voice) }
+                        if !tools.isEmpty { group("tools", targets: tools).padding(.top, 8) }
                     }
                     HStack {
                         Button { model.restoreAll() } label: {
@@ -55,7 +60,9 @@ struct OnboardingShortcutsPage: View {
 
     private var deferredVoiceGroup: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Button { model.voiceExpanded.toggle() } label: {
+            Button {
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.24)) { model.voiceExpanded.toggle() }
+            } label: {
                 HStack(spacing: 8) {
                     Text(text("voice")).font(.system(size: 9.5, weight: .bold)).tracking(1.4)
                     Text(text("voiceDeferred")).font(.system(size: 10.5, weight: .semibold))
@@ -99,13 +106,15 @@ struct OnboardingShortcutsPage: View {
         let recording = model.recordingTarget == target
         let conflict = model.conflict(target)
         let voice = target == .builtIn(.activation) || target == .builtIn(.auxiliary)
+        let title = model.shortcuts.row(for: target)?.title ?? text(key(target))
+        let defaultHint = model.shortcuts.row(for: target)?.subtitle ?? text(key(target) + "Hint")
         return HStack(spacing: 12) {
             Image(systemName: model.shortcuts.row(for: target)?.icon ?? "keyboard")
                 .foregroundStyle(Color.accentColor).frame(width: 32, height: 32)
                 .background(.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10))
             VStack(alignment: .leading, spacing: 2) {
-                Text(text(key(target))).font(.system(size: 13, weight: .semibold))
-                Text(recording ? text(voice ? "cancelVoice" : "cancel") : conflict ?? text(key(target) + "Hint"))
+                Text(title).font(.system(size: 13, weight: .semibold))
+                Text(recording ? text(voice ? "cancelVoice" : "cancel") : conflict ?? defaultHint)
                     .font(.system(size: 11)).foregroundStyle(recording ? Color.accentColor
                         : conflict == nil ? Color.secondary : Color.orange)
                     .lineLimit(1)
@@ -133,8 +142,8 @@ struct OnboardingShortcutsPage: View {
                     .background(.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 7))
                     .overlay(RoundedRectangle(cornerRadius: 7).stroke(.primary.opacity(0.10), lineWidth: 1))
                 }
-            }.buttonStyle(.plain).accessibilityLabel(text(key(target)))
-            TFMenuButton(title: text(key(target)), systemImage: "ellipsis", kind: .plain, size: .small,
+            }.buttonStyle(.plain).accessibilityLabel(title)
+            TFMenuButton(title: title, systemImage: "ellipsis", kind: .plain, size: .small,
                          iconOnly: true, actions: model.menuActions(target),
                          identifier: "onboarding.shortcuts." + key(target))
                 .frame(width: 22)

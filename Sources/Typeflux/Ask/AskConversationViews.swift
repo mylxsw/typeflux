@@ -1344,7 +1344,10 @@ struct AskConversationView: View {
             // composer; it now rides in the footer next to the send button.
             // Nothing sits under the card: its shortcuts are in the placeholder
             // and on the send and microphone buttons' help.
-            if let suggestion = model.offlineSuggestion(launcher: false) {
+            if model.chatFeatureDisabled {
+                AskBanner(text: L("features.chat.sendUnavailable"), tone: .info, systemImage: "pause.circle",
+                          actionTitle: L("menu.openVoiceStudio"), action: FeatureSettingsRequest.openFeatures)
+            } else if let suggestion = model.offlineSuggestion(launcher: false) {
                 AskOfflineNotice(suggestion: suggestion, library: model.modelLibrary) {
                     model.applyOfflineSuggestion(suggestion, launcher: false)
                 }

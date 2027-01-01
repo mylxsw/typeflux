@@ -10,9 +10,13 @@ extension SettingsStore {
     }
 
     func setFeatureEnabled(_ enabled: Bool, for feature: AppFeature) {
+        setFeaturesEnabled([feature: enabled])
+    }
+
+    func setFeaturesEnabled(_ updates: [AppFeature: Bool]) {
         let previous = featureAvailability
         var next = previous
-        next.setEnabled(enabled, for: feature)
+        for (feature, enabled) in updates { next.setEnabled(enabled, for: feature) }
         guard previous != next else { return }
 
         // A restored binding yields to any binding used while it was dormant.

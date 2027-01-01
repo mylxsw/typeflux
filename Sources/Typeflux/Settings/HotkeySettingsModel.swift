@@ -7,6 +7,8 @@ import Foundation
 @MainActor
 final class HotkeySettingsModel: ObservableObject {
     @Published private(set) var rows: [HotkeyRow] = []
+    @Published private(set) var activeRows: [HotkeyRow] = []
+    @Published private(set) var disabledRows: [AppFeature: [HotkeyRow]] = [:]
     @Published private(set) var options: [KeywordHotkeyOption] = []
 
     let settingsStore: SettingsStore
@@ -39,10 +41,48 @@ final class HotkeySettingsModel: ObservableObject {
         let entries = AskKeywordListPresentation.workflowEntries(workflows.workflows) { [workflows] in
             workflows.isEnabled($0)
         }
-        options = HotkeySettingsPresentation.options(
+        let allOptions = HotkeySettingsPresentation.options(
             keywords: settingsStore.effectiveAskLauncherKeywords(reserving: workflows.workflows), workflows: entries
         )
-        rows = HotkeySettingsPresentation.rows(settingsStore: settingsStore, keywords: options.map(\.keyword))
+        let availability = settingsStore.featureAvailability
+        options = allOptions.filter { option in
+            let keyword = option.keyword
+            let hotkey = KeywordHotkey(binding: nil, keyword: keyword.keyword, pluginID: keyword.pluginID)
+            return FeatureAvailability.features(for: hotkey, resolved: keyword).allSatisfy(availability.isEnabled)
+        }
+        rows = HotkeySettingsPresentation.rows(settingsStore: settingsStore, keywords: allOptions.map(\.keyword))
+        let keywords = allOptions.map(\.keyword)
+        let keywordFeatures = settingsStore.keywordHotkeys.reduce(into: [UUID: Set<AppFeature>]()) { owners, hotkey in
+            owners[hotkey.id] = FeatureAvailability.features(for: hotkey, resolved: hotkey.resolve(in: keywords))
+        }
+        var active: [HotkeyRow] = []
+        var disabled = Dictionary(uniqueKeysWithValues: availability.disabledFeatures.map { feature in
+            (feature, [HotkeyRow]())
+        })
+        for row in rows {
+            let dependencies = FeatureAvailability.features(for: row.target, keywordFeatures: keywordFeatures)
+            if let owner = AppFeature.allCases.first(where: {
+                dependencies.contains($0) && availability.disabledFeatures.contains($0)
+            }) ?? (dependencies.contains(.fileIndex) && !availability.isEnabled(.launcher) ? .launcher : nil) {
+                disabled[owner, default: []].append(row)
+            } else {
+                active.append(row)
+            }
+        }
+        if !availability.isEnabled(.windowManagement) {
+            disabled[.windowManagement] = WindowAction.allCases.compactMap { action in
+                guard let binding = settingsStore.windowHotkeys[action] else { return nil }
+                return HotkeyRow(target: .window(action), group: .content, icon: "macwindow",
+                                 title: action.title, subtitle: "", binding: binding)
+            }
+        }
+        activeRows = active
+        disabledRows = disabled
+    }
+
+    func conflictingOwner(of row: HotkeyRow, among assignments: [HotkeyTarget: HotkeyBinding]) -> HotkeyTarget? {
+        guard let saved = row.binding, assignments[row.target] == nil else { return nil }
+        return HotkeyConflictChecker.owner(of: saved, excluding: row.target, among: assignments)
     }
 
     func row(for target: HotkeyTarget) -> HotkeyRow? {
@@ -52,6 +92,8 @@ final class HotkeySettingsModel: ObservableObject {
     func keywordHotkey(_ id: UUID) -> KeywordHotkey? {
         settingsStore.keywordHotkeys.first { $0.id == id }
     }
+
+    func canEdit(_ target: HotkeyTarget) -> Bool { activeRows.contains { $0.target == target } }
 
     func check(_ binding: HotkeyBinding, for target: HotkeyTarget) -> HotkeyConflictChecker.Result {
         HotkeyConflictChecker.check(binding, for: target, among: settingsStore.hotkeyAssignments)

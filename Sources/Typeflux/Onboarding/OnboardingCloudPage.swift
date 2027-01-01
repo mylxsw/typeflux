@@ -12,7 +12,8 @@ struct OnboardingCloudPage: View {
         VStack(spacing: 24) {
             Spacer(minLength: 0)
             OnboardingEditorialHeader(eyebrow: text("eyebrow"), title: text("title"),
-                                      subtitle: text("subtitle"), pill: OnboardingStep.cloud.pill, centered: true)
+                                      subtitle: text("subtitle"),
+                                      pill: OnboardingStep.cloud.pill(in: viewModel.visibleSteps), centered: true)
             VStack(spacing: 18) {
                 account
                 if model.signedIn {
@@ -123,31 +124,33 @@ struct OnboardingCloudPage: View {
     private var capabilities: some View {
         VStack(spacing: 0) {
             Divider().padding(.bottom, 6)
-            HStack(spacing: 12) {
-                capabilityLabel("speech", symbol: "waveform")
-                Spacer()
-                if let progress = model.downloadProgress {
-                    ProgressView(value: progress).frame(width: 120)
-                    Text("\(Int(progress * 100))%").foregroundStyle(.secondary).monospacedDigit()
-                        .frame(width: 30, alignment: .trailing)
-                } else if checkingEntitlement {
-                    if model.isBusy {
-                        ProgressView().controlSize(.small)
+            if viewModel.selectedFeatures.contains(.voice) {
+                HStack(spacing: 12) {
+                    capabilityLabel("speech", symbol: "waveform")
+                    Spacer()
+                    if let progress = model.downloadProgress {
+                        ProgressView(value: progress).frame(width: 120)
+                        Text("\(Int(progress * 100))%").foregroundStyle(.secondary).monospacedDigit()
+                            .frame(width: 30, alignment: .trailing)
+                    } else if checkingEntitlement {
+                        if model.isBusy {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Text("—").foregroundStyle(.secondary)
+                        }
+                    } else if model.cloudSpeech || model.localReady {
+                        Label(text(model.cloudSpeech ? "available" : "local"), systemImage: "checkmark")
+                            .foregroundStyle(.green)
                     } else {
-                        Text("—").foregroundStyle(.secondary)
+                        Text(text("notIncluded")).foregroundStyle(.orange)
+                        Button(action: model.downloadLocalModel) {
+                            Text(text("useLocal")).fontWeight(.semibold).padding(.horizontal, 13).frame(height: 30)
+                                .background(.primary.opacity(0.04), in: Capsule())
+                                .overlay(Capsule().stroke(.primary.opacity(0.14)))
+                        }.buttonStyle(.plain).disabled(viewModel.localModelManager == nil)
                     }
-                } else if model.cloudSpeech || model.localReady {
-                    Label(text(model.cloudSpeech ? "available" : "local"), systemImage: "checkmark")
-                        .foregroundStyle(.green)
-                } else {
-                    Text(text("notIncluded")).foregroundStyle(.orange)
-                    Button(action: model.downloadLocalModel) {
-                        Text(text("useLocal")).fontWeight(.semibold).padding(.horizontal, 13).frame(height: 30)
-                            .background(.primary.opacity(0.04), in: Capsule())
-                            .overlay(Capsule().stroke(.primary.opacity(0.14)))
-                    }.buttonStyle(.plain).disabled(viewModel.localModelManager == nil)
-                }
-            }.frame(height: 44)
+                }.frame(height: 44)
+            }
             HStack(spacing: 12) {
                 capabilityLabel("ai", symbol: "sparkles")
                 Spacer()

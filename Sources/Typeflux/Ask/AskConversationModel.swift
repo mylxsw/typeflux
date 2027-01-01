@@ -669,6 +669,7 @@ final class AskConversationModel: ObservableObject {
     private var imageAuthObserver: AnyCancellable?
     private var authObserver: AnyCancellable?
     private var modelObserver: AnyCancellable?
+    private var featureAvailabilityObserver: AnyCancellable?
     private var memoryObserver: AnyCancellable?
     @Published var readBatchProgress: [String: AskReadBatchProgress] = [:]
     private var pendingToolPermissionRevisions: [String: String] = [:]
@@ -706,6 +707,9 @@ final class AskConversationModel: ObservableObject {
                 objectWillChange.send()
             }
         }
+        featureAvailabilityObserver = NotificationCenter.default.publisher(for: .featureAvailabilityDidChange)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.objectWillChange.send() }
         authObserver = NotificationCenter.default.publisher(for: .authDidLogout).sink { [weak self] _ in
             if Thread.isMainThread { MainActor.assumeIsolated { self?.resetSession() } }
             else { Task { @MainActor in self?.resetSession() } }
@@ -808,9 +812,12 @@ final class AskConversationModel: ObservableObject {
 
     var isBusy: Bool { selected.map { busyIds.contains($0.id) || $0.run?.isActive == true } ?? false }
     var hasPendingSubmission: Bool { selectedId.map { pendingSends[$0] != nil } ?? false }
+    var chatFeatureDisabled: Bool {
+        FeatureProcess.role == .chat && !FeatureAvailability(defaults: defaults).isEnabled(.chat)
+    }
+
     private var permitsNewChatWork: Bool {
-        guard FeatureProcess.role == .chat else { return true }
-        return !FeatureProcess.idleShutdownCommitted && FeatureAvailability(defaults: defaults).isEnabled(.chat)
+        FeatureProcess.role != .chat || (!FeatureProcess.idleShutdownCommitted && !chatFeatureDisabled)
     }
 
     var canSend: Bool {

@@ -5,24 +5,25 @@ struct ClipboardSettingsView: View {
     @StateObject private var model: ClipboardSettingsModel
     /// Opens the shortcut settings, where the panel's shortcut is recorded.
     var onEditShortcut: () -> Void
+    var featureEnabled: Bool
 
-    init(settings: SettingsStore, history: ClipboardHistoryStore? = nil, onEditShortcut: @escaping () -> Void = {}) {
+    init(settings: SettingsStore, history: ClipboardHistoryStore? = nil,
+         onEditShortcut: @escaping () -> Void = {}, featureEnabled: Bool = true) {
         _model = StateObject(wrappedValue: ClipboardSettingsModel(store: settings, history: history))
         self.onEditShortcut = onEditShortcut
+        self.featureEnabled = featureEnabled
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: TFMetrics.sectionSpacing) {
             TFFormSection(title: L("clipboard.settings.section.recording")) {
-                toggleRow(icon: "doc.on.clipboard", title: "history.clipboard.title",
-                          isOn: Binding(get: { model.historyEnabled }, set: model.setHistoryEnabled))
-                TFDivider.formWithIcon
                 shortcutRow
                 TFDivider.formWithIcon
                 pickerRow(icon: "pause.circle", title: "clipboard.settings.pause",
                           options: model.pauseOptions.map { TFOption($0.value, $0.label) },
                           selection: Binding(get: { model.pause }, set: model.setPause))
             }
+            .featureControlsEnabled(featureEnabled)
             TFFormSection(title: L("clipboard.settings.section.storage")) {
                 pickerRow(icon: "calendar", title: "clipboard.settings.retention",
                           options: ClipboardRetention.allCases.map { TFOption($0, $0.title) },
@@ -41,6 +42,7 @@ struct ClipboardSettingsView: View {
                 toggleRow(icon: "doc.plaintext", title: "clipboard.settings.plainTextOnly",
                           detail: "clipboard.settings.plainTextOnly.subtitle",
                           isOn: Binding(get: { model.plainTextOnly }, set: model.setPlainTextOnly))
+                    .featureControlsEnabled(featureEnabled)
             }
             TFFormSection(title: L("clipboard.settings.section.panel")) {
                 toggleRow(icon: "cursorarrow.click", title: "clipboard.settings.singleClick",
@@ -63,7 +65,8 @@ struct ClipboardSettingsView: View {
                               selection: Binding(get: { model.panelPosition }, set: model.setPanelPosition))
                 }
             }
-            ClipboardIgnoredAppsSection(model: model)
+            .featureControlsEnabled(featureEnabled)
+            ClipboardIgnoredAppsSection(model: model).featureControlsEnabled(featureEnabled)
             if model.history != nil {
                 ClipboardUsageSection(model: model)
             }

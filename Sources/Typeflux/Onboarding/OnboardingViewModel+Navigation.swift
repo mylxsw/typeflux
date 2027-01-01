@@ -2,7 +2,7 @@ import SwiftUI
 
 extension OnboardingViewModel {
     var visibleSteps: [Step] {
-        Step.visibleSteps(for: serviceRoute)
+        Step.visibleSteps(for: serviceRoute, features: selectedFeatures)
     }
 
     var canGoBack: Bool {
@@ -43,14 +43,16 @@ extension OnboardingViewModel {
     func useCustomModels() {
         chooseRoute(.custom)
         stepDirection = 1
-        currentStep = .speech
+        currentStep = visibleSteps.drop(while: { $0 != .features }).dropFirst().first ?? .recall
     }
 
     func resumeDeferredSetup() {
         serviceRoute = .custom
         speechSkipped = settingsStore.onboardingSpeechDeferred
         aiSkipped = settingsStore.onboardingAIDeferred
-        currentStep = speechSkipped ? .speech : aiSkipped ? .llm : .permissions
+        let deferred = [speechSkipped ? Step.speech : nil, aiSkipped ? .llm : nil, .permissions]
+            .compactMap { $0 }.first(where: visibleSteps.contains)
+        currentStep = deferred ?? .features
     }
 
     func advance() {
@@ -63,11 +65,15 @@ extension OnboardingViewModel {
             }
             applyFileSearchChoice()
         }
-        if currentStep == .route, serviceRoute == .launcherOnly {
-            // Choosing the tools route is the confirmation; no second skip dialog.
-            reportCurrentStepCompleted(skipped: true)
-            enterLauncherOnly()
-            return
+        if currentStep == .features {
+            settingsStore.setFeaturesEnabled(Dictionary(uniqueKeysWithValues: AppFeature.topLevel.map {
+                ($0, selectedFeatures.contains($0))
+            }))
+            if serviceRoute == .launcherOnly {
+                reportCurrentStepCompleted(skipped: false)
+                enterLauncherOnly()
+                return
+            }
         }
         if currentStep == .cloud, cloudModel.canContinue == true {
             // Recheck before committing the setup the footer offered. An account
@@ -134,15 +140,15 @@ extension OnboardingViewModel {
         }
     }
 
-    /// Defers voice and AI setup without touching saved model settings, then continues to permissions.
+    /// Defers voice and AI setup and continues with the selected features.
     func enterLauncherOnly() {
         skipConfirmation = nil
         serviceRoute = .launcherOnly
         speechSkipped = true; aiSkipped = true
-        settingsStore.onboardingSpeechDeferred = true
-        settingsStore.onboardingAIDeferred = true
+        settingsStore.onboardingSpeechDeferred = selectedFeatures.contains(.voice)
+        settingsStore.onboardingAIDeferred = Step.configuresLanguage(for: selectedFeatures)
         stepDirection = 1
-        currentStep = .permissions
+        currentStep = visibleSteps.drop(while: { $0 != .features }).dropFirst().first ?? .recall
     }
 
     func advanceToNextStepOrComplete() {

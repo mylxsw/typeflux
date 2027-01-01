@@ -2,7 +2,8 @@ enum OnboardingFileSearchChoice: String, CaseIterable {
     case off, names, contents
 
     init(settings: SettingsStore) {
-        guard settings.askQuickFileSearchEnabled else {
+        guard !settings.featureAvailability.disabledFeatures.contains(.fileIndex),
+              settings.askQuickFileSearchEnabled else {
             self = .off
             return
         }
@@ -25,12 +26,14 @@ extension OnboardingViewModel {
         let enabled = fileSearchChoice != .off
         let contents = fileSearchChoice == .contents && OnboardingFileSearchChoice.supportsContents
 
-        // Stop any existing content work before changing a scope that will only be searched by name.
-        if !enabled { settingsStore.askQuickFileSearchEnabled = false }
+        guard enabled else {
+            settingsStore.setFeatureEnabled(false, for: .fileIndex)
+            return
+        }
+        // Stop content work before changing a scope that will only be searched by name.
         if !contents, settingsStore.semanticFileSearch.enabled {
             settingsStore.semanticFileSearch = .init()
         }
-        guard enabled else { return }
 
         var search = settingsStore.askLauncherSearchSettings
         if search.fileRoots != fileSearchFolders {
@@ -42,5 +45,6 @@ extension OnboardingViewModel {
         if contents, !settingsStore.semanticFileSearch.enabled {
             settingsStore.semanticFileSearch = .init(enabled: true)
         }
+        settingsStore.setFeatureEnabled(true, for: .fileIndex)
     }
 }

@@ -509,6 +509,7 @@ struct StudioShell<Content: View>: View {
     let searchText: Binding<String>
     let searchPlaceholder: String
     let accountDefaults: UserDefaults
+    let unavailableFeatures: Set<AppFeature>
     let content: (CGSize) -> Content
 
     init(
@@ -518,6 +519,7 @@ struct StudioShell<Content: View>: View {
         searchText: Binding<String>,
         searchPlaceholder: String,
         accountDefaults: UserDefaults,
+        unavailableFeatures: Set<AppFeature> = [],
         @ViewBuilder content: @escaping (CGSize) -> Content
     ) {
         self.currentSection = currentSection
@@ -526,6 +528,7 @@ struct StudioShell<Content: View>: View {
         self.searchText = searchText
         self.searchPlaceholder = searchPlaceholder
         self.accountDefaults = accountDefaults
+        self.unavailableFeatures = unavailableFeatures
         self.content = content
     }
 
@@ -565,7 +568,8 @@ struct StudioShell<Content: View>: View {
 
     private func sidebar(compact: Bool) -> some View {
         StudioSidebar(currentSection: currentSection, onSelect: onSelect,
-                      onAccountAction: onAccountAction, defaults: accountDefaults, compact: compact)
+                      onAccountAction: onAccountAction, defaults: accountDefaults, compact: compact,
+                      unavailableFeatures: unavailableFeatures)
     }
 
     private func compactNavigation(height: CGFloat) -> some View {
@@ -626,6 +630,7 @@ struct StudioSidebar: View {
     let onAccountAction: () -> Void
     let defaults: UserDefaults
     let compact: Bool
+    var unavailableFeatures: Set<AppFeature> = []
     @ObservedObject private var auth = AuthState.shared
     @ObservedObject private var localization = AppLocalization.shared
 
@@ -677,7 +682,12 @@ extension StudioSidebar {
                 Text(section.sidebarTitle)
                     .font(.studioBody(StudioTheme.Typography.body, weight: .medium))
 
-                Spacer()
+                Spacer(minLength: 2)
+                if let feature = section.managedFeature, unavailableFeatures.contains(feature) {
+                    Text(L("features.state.disabled"))
+                        .font(.system(size: 10)).foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
             }
             .foregroundStyle(Self.navigationColor(selected: isSelected, glass: style.usesGlass))
             .padding(.horizontal, StudioTheme.Insets.sidebarItemHorizontal)

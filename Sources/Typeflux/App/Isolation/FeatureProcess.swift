@@ -656,6 +656,10 @@ actor FeatureSupervisor {
         return true
     }
 
+    func runningFeatureOwners() -> Set<FeatureRole> {
+        Set(channelGenerations.compactMap { role, channel in liveChannels.contains(channel) ? role : nil })
+    }
+
     private func takeStatuses() -> [FeatureStatus] {
         let values = Array(pendingStatuses.values)
         pendingStatuses.removeAll(); mirrorScheduled = false

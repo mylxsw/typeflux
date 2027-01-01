@@ -43,6 +43,7 @@ final class OnboardingViewModel: ObservableObject {
     /// What the user dictated into the practice box.
     @Published var voicePracticeSucceeded = false
     @Published var voicePracticeText = ""
+    @Published var selectedFeatures: Set<AppFeature>
     @Published var serviceRoute: ServiceRoute = .cloud
     @Published var skipConfirmation: SkipTarget?
     @Published var fileSearchChoice: OnboardingFileSearchChoice
@@ -102,6 +103,7 @@ final class OnboardingViewModel: ObservableObject {
         onboardingStartedAt = now()
         self.onComplete = onComplete
 
+        selectedFeatures = Set(AppFeature.topLevel.filter(settingsStore.featureAvailability.isEnabled))
         appLanguage = settingsStore.appLanguage
         fileSearchChoice = OnboardingFileSearchChoice(settings: settingsStore)
         fileSearchFolders = settingsStore.askLauncherSearchSettings.fileRoots
@@ -135,11 +137,12 @@ final class OnboardingViewModel: ObservableObject {
     /// Closing early must leave onboarding pending for the next launch.
     func skipWithoutAnimation() {
         reportAbandonedIfNeeded()
-        settingsStore.onboardingSpeechDeferred = speechSkipped || !speechConfigured
-        settingsStore.onboardingAIDeferred = aiSkipped || !languageConfigured
+        saveModelDeferrals()
         settingsStore.onboardingPermissionsDeferred = settingsStore.onboardingPermissionsDeferred
             || !allRequiredPermissionsGranted
-        if !aiSkipped && languageConfigured { settingsStore.applyDefaultPersonaIfLLMConfigured() }
+        if selectedFeatures.contains(.voice), !aiSkipped, languageConfigured {
+            settingsStore.applyDefaultPersonaIfLLMConfigured()
+        }
         settingsStore.isOnboardingCompleted = false
     }
 
@@ -165,7 +168,7 @@ final class OnboardingViewModel: ObservableObject {
 
     /// Voice input cannot start while macOS keeps 🌐 for itself, unless another key replaces it.
     var needsGlobeKeySetup: Bool {
-        !speechSkipped && speechConfigured && !voiceHotkeyReady
+        selectedFeatures.contains(.voice) && !speechSkipped && speechConfigured && !voiceHotkeyReady
     }
 
     func refreshPermissions() {
@@ -217,20 +220,20 @@ final class OnboardingViewModel: ObservableObject {
             activation: replacement.activationHotkey, ask: replacement.askHotkey
         ) else { return }
         activationHotkey = replacement.activationHotkey
-        askHotkey = replacement.askHotkey
+        if selectedFeatures.contains(.launcher) { askHotkey = replacement.askHotkey }
         externalKeyboardShortcutReplacement = replacement
         settingsStore.activationHotkey = replacement.activationHotkey
-        settingsStore.askHotkey = replacement.askHotkey
+        if selectedFeatures.contains(.launcher) { settingsStore.askHotkey = replacement.askHotkey }
         showShortcutReplacementAppliedAlert = true
     }
 
     func restoreDefaultFNShortcuts() {
         guard updateAuxiliaryForReplacement(activation: .defaultActivation, ask: .defaultAsk) else { return }
         activationHotkey = .defaultActivation
-        askHotkey = .defaultAsk
+        if selectedFeatures.contains(.launcher) { askHotkey = .defaultAsk }
         externalKeyboardShortcutReplacement = nil
         settingsStore.activationHotkey = .defaultActivation
-        settingsStore.askHotkey = .defaultAsk
+        if selectedFeatures.contains(.launcher) { settingsStore.askHotkey = .defaultAsk }
         showShortcutReplacementAppliedAlert = true
     }
 
@@ -239,11 +242,16 @@ final class OnboardingViewModel: ObservableObject {
         let standardBindings = [63, 54, 61].map { HotkeyBinding.auxiliaryChord(baseKeyCode: $0) }
         let followsPreset = previous.map { value in standardBindings.contains { $0.conflicts(with: value) } } ?? false
         let next = followsPreset ? HotkeyBinding.auxiliaryChord(baseKeyCode: activation.keyCode) : previous
-        let existing = [settingsStore.personaHotkey, settingsStore.historyHotkey].compactMap { $0 }
-        let conflicts = existing.contains { $0.conflicts(with: activation) || $0.conflicts(with: ask) }
-            || next.map { candidate in
-                ([activation, ask] + existing).contains { $0.conflicts(with: candidate) }
-            } == true
+        var replacements: [HotkeyTarget: HotkeyBinding] = [.builtIn(.activation): activation]
+        replacements[.builtIn(.auxiliary)] = next
+        if selectedFeatures.contains(.launcher) { replacements[.builtIn(.ask)] = ask }
+        let retained = settingsStore.hotkeyAssignments.filter { target, _ in
+            target != .builtIn(.auxiliary) && replacements[target] == nil
+        }
+        let assignments = retained.merging(replacements) { _, replacement in replacement }
+        let conflicts = replacements.contains { target, binding in
+            HotkeyConflictChecker.check(binding, for: target, among: assignments).problem != nil
+        }
         guard !conflicts else {
             shortcutReplacementConflict = true
             return false
@@ -276,12 +284,21 @@ final class OnboardingViewModel: ObservableObject {
                 "route": serviceRoute.rawValue
             ]
         )
-        if !aiSkipped && languageConfigured { settingsStore.applyDefaultPersonaIfLLMConfigured() }
-        settingsStore.onboardingSpeechDeferred = speechSkipped || !speechConfigured
-        settingsStore.onboardingAIDeferred = aiSkipped || !languageConfigured
+        if selectedFeatures.contains(.voice), !aiSkipped, languageConfigured {
+            settingsStore.applyDefaultPersonaIfLLMConfigured()
+        }
+        saveModelDeferrals()
+        if !visibleSteps.contains(.permissions) { settingsStore.onboardingPermissionsDeferred = false }
         settingsStore.applyNewUserClipboardDefaults()
         settingsStore.isOnboardingCompleted = true
         onComplete()
+    }
+
+    private func saveModelDeferrals() {
+        settingsStore.onboardingSpeechDeferred = selectedFeatures.contains(.voice)
+            && (speechSkipped || !speechConfigured)
+        settingsStore.onboardingAIDeferred = Step.configuresLanguage(for: selectedFeatures)
+            && (aiSkipped || !languageConfigured)
     }
 
     func reportCurrentStepCompleted(skipped: Bool) {

@@ -243,15 +243,14 @@ enum PrivacyGuard {
 
     @MainActor
     static func requiredPermissionIDs(settingsStore: SettingsStore) -> [PermissionID] {
-        var required: [PermissionID] = [
-            .microphone,
-            .accessibility
-        ]
-
+        let availability = settingsStore.featureAvailability
+        if !availability.isEnabled(.voice) {
+            return [.launcher, .ring, .windowManagement].contains(where: availability.isEnabled) ? [.accessibility] : []
+        }
+        var required: [PermissionID] = [.microphone, .accessibility]
         if settingsStore.sttProvider == .appleSpeech || settingsStore.useAppleSpeechFallback {
             required.append(.speechRecognition)
         }
-
         return required
     }
 

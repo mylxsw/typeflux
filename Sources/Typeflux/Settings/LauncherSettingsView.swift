@@ -12,6 +12,9 @@ struct LauncherSettingsView: View {
     var clipboardHistory: ClipboardHistoryStore?
     /// Opens the shortcut settings from the clipboard pane.
     var onEditShortcut: () -> Void = {}
+    var features: FeatureSettingsModel?
+    var featureEnabled: Bool?
+    var startingSearchTab: LauncherSearchSettingsView.Tab = .general
     var inputSources: any AskLauncherInputSourceListing = SystemAskLauncherInputSourceSelector()
 
     @State var inputSourceID = ""
@@ -23,27 +26,32 @@ struct LauncherSettingsView: View {
     @State var launcherPosition: AskLauncherPosition = .center
     @State private var confirmingClearInputHistory = false
 
+    private var paneEnabled: Bool { featureEnabled ?? settings.featureAvailability.isEnabled(pane.managedFeature) }
+
     var body: some View {
         VStack(alignment: .leading, spacing: TFMetrics.sectionSpacing) {
             switch pane {
             case .basics:
                 basicsPane
             case .search:
-                LauncherSearchSettingsView(settings: settings)
+                LauncherSearchSettingsView(settings: settings, features: features,
+                                           featureEnabled: paneEnabled, tab: startingSearchTab)
             case .keywords:
                 TFPaneHeader(systemImage: pane.symbol, title: pane.title)
                 AskLauncherPluginSettingsView(settings: settings, workflows: workflows)
+                    .featureControlsEnabled(paneEnabled)
             case .translation:
                 TFPaneHeader(systemImage: pane.symbol, title: pane.title)
-                AskTranslationSettingsView(settings: settings)
+                AskTranslationSettingsView(settings: settings).featureControlsEnabled(paneEnabled)
             case .clipboard:
                 TFPaneHeader(systemImage: pane.symbol, title: pane.title)
-                ClipboardSettingsView(settings: settings, history: clipboardHistory, onEditShortcut: onEditShortcut)
+                ClipboardSettingsView(settings: settings, history: clipboardHistory,
+                                      onEditShortcut: onEditShortcut, featureEnabled: paneEnabled)
             case .capture:
                 TFPaneHeader(systemImage: pane.symbol, title: pane.title)
-                CaptureSettingsView(settings: settings)
+                CaptureSettingsView(settings: settings).featureControlsEnabled(paneEnabled)
             case .workflows:
-                AskWorkflowSettingsView(store: workflows, settings: settings)
+                AskWorkflowSettingsView(store: workflows, settings: settings).featureControlsEnabled(paneEnabled)
             case .window:
                 WindowManagementSettingsView(settings: settings)
             }
@@ -64,33 +72,38 @@ struct LauncherSettingsView: View {
 
     @ViewBuilder private var basicsPane: some View {
         TFPaneHeader(systemImage: pane.symbol, title: pane.title)
-        FeatureTriggerSettingsView(settings: settings, feature: .launcher)
-        TFFormSection {
-            launcherPositionRow
-            TFDivider.formWithIcon
-            TFFormRow(title: L("launcher.inputSource.title"), detail: L("launcher.inputSource.detail"), icon: "keyboard") {
-                TFPopUpButton(title: L("launcher.inputSource.title"),
-                              options: inputSourceOptions.map { TFOption($0.value, $0.label) },
-                              selection: Binding(get: { inputSourceID }, set: setInputSource),
-                              width: TFMetrics.formControlWidth, identifier: "launcher.settings.inputSource")
+        FeatureTriggerSettingsView(settings: settings, feature: .launcher).featureControlsEnabled(paneEnabled)
+        Group {
+            TFFormSection {
+                launcherPositionRow
+                TFDivider.formWithIcon
+                TFFormRow(title: L("launcher.inputSource.title"), detail: L("launcher.inputSource.detail"),
+                          icon: "keyboard") {
+                    TFPopUpButton(title: L("launcher.inputSource.title"),
+                                  options: inputSourceOptions.map { TFOption($0.value, $0.label) },
+                                  selection: Binding(get: { inputSourceID }, set: setInputSource),
+                                  width: TFMetrics.formControlWidth, identifier: "launcher.settings.inputSource")
+                }
+            }
+            TFFormSection {
+                TFFormRow(title: L("ask.settings.quick.calculator.title"), icon: "plus.forwardslash.minus") {
+                    TFSwitch(title: L("ask.settings.quick.calculator.title"),
+                             isOn: Binding(get: { quickCalculatorEnabled }, set: setQuickCalculator))
+                }
+                TFDivider.formWithIcon
+                TFFormRow(title: L("ask.settings.quick.numberConversions.title"), icon: "number") {
+                    TFSwitch(title: L("ask.settings.quick.numberConversions.title"),
+                             isOn: Binding(get: { quickNumberConversionsEnabled }, set: setQuickNumberConversions))
+                        .accessibilityIdentifier("launcher.settings.numberConversions")
+                }
             }
         }
-        TFFormSection {
-            TFFormRow(title: L("ask.settings.quick.calculator.title"), icon: "plus.forwardslash.minus") {
-                TFSwitch(title: L("ask.settings.quick.calculator.title"),
-                         isOn: Binding(get: { quickCalculatorEnabled }, set: setQuickCalculator))
-            }
-            TFDivider.formWithIcon
-            TFFormRow(title: L("ask.settings.quick.numberConversions.title"), icon: "number") {
-                TFSwitch(title: L("ask.settings.quick.numberConversions.title"),
-                         isOn: Binding(get: { quickNumberConversionsEnabled }, set: setQuickNumberConversions))
-                    .accessibilityIdentifier("launcher.settings.numberConversions")
-            }
-        }
+        .featureControlsEnabled(paneEnabled)
         TFFormSection {
             TFFormRow(title: L("ask.inputHistory.remember"), icon: "clock.arrow.circlepath") {
                 TFSwitch(title: L("ask.inputHistory.remember"),
                          isOn: Binding(get: { inputHistoryEnabled }, set: setInputHistoryEnabled))
+                    .disabled(!paneEnabled)
                     .accessibilityIdentifier("launcher.settings.inputHistory")
             }
             TFDivider.formWithIcon

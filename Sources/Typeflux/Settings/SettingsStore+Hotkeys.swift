@@ -109,7 +109,9 @@ extension SettingsStore {
 
     /// The assignments that own keys. A paused keyword still holds its key while its
     /// features are enabled, so resuming the keyword never collides.
-    var hotkeyAssignments: [HotkeyTarget: HotkeyBinding] {
+    var hotkeyAssignments: [HotkeyTarget: HotkeyBinding] { hotkeyAssignmentSnapshot.active }
+
+    var hotkeyAssignmentSnapshot: (active: [HotkeyTarget: HotkeyBinding], restoredTargets: Set<HotkeyTarget>) {
         let stored = storedHotkeyAssignments
         let keywords = keywordHotkeys
         let definitions = keywords.isEmpty ? [] : effectiveAskLauncherKeywords
@@ -125,7 +127,8 @@ extension SettingsStore {
             result[target] = FeatureAvailability.features(for: target, keywordFeatures: keywordFeatures)
                 .compactMap { order.lastIndex(of: $0.rawValue).map { $0 + 1 } }.max()
         }
-        return HotkeyConflictChecker.retainingOwners(in: candidates, restoredPriorities: priorities)
+        let active = HotkeyConflictChecker.retainingOwners(in: candidates, restoredPriorities: priorities)
+        return (active, Set(priorities.keys))
     }
 
     /// A keyword was renamed in the keyword list: its shortcuts follow it.

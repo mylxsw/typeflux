@@ -219,13 +219,16 @@ struct TFPaneItem<ID: Hashable>: Identifiable {
     var status: Status?
     /// Spoken (and shown in the compact picker) after the title, e.g. "Needs setup".
     var statusLabel: String?
+    var showsStatusLabel: Bool
 
-    init(_ id: ID, _ title: String, systemImage: String, status: Status? = nil, statusLabel: String? = nil) {
+    init(_ id: ID, _ title: String, systemImage: String, status: Status? = nil, statusLabel: String? = nil,
+         showsStatusLabel: Bool = false) {
         self.id = id
         self.title = title
         self.systemImage = systemImage
         self.status = status
         self.statusLabel = statusLabel
+        self.showsStatusLabel = showsStatusLabel
     }
 
     /// The title with its state, for VoiceOver and the compact picker.
@@ -286,7 +289,10 @@ struct TFPaneList<ID: Hashable>: View {
                     .foregroundStyle(TFColors.textPrimary)
                     .lineLimit(1)
                 Spacer(minLength: 4)
-                if let status = item.status {
+                if item.showsStatusLabel, let label = item.statusLabel {
+                    Text(label).font(.system(size: 10)).foregroundStyle(TFColors.textSecondary).lineLimit(1)
+                        .layoutPriority(1)
+                } else if let status = item.status {
                     TFStatusDot(level: status.level)
                 }
             }

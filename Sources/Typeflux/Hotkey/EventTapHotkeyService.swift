@@ -182,8 +182,11 @@ final class EventTapHotkeyService: HotkeyService {
     private var screenshotBinding: HotkeyBinding?
 
     func refreshBindings() {
+        refreshBindings(settingsStore.hotkeyAssignments)
+    }
+
+    private func refreshBindings(_ bindings: [HotkeyTarget: HotkeyBinding]) {
         inputLock.lock(); defer { inputLock.unlock() }
-        let bindings = settingsStore.hotkeyAssignments
         let nextActivation = bindings[.builtIn(.activation)]
         if !settingsStore.featureAvailability.isEnabled(.voice) {
             // Keep only the release of a gesture that already started recording.
@@ -238,6 +241,10 @@ final class EventTapHotkeyService: HotkeyService {
                                                                name: "Screenshot")
     /// Feature and keyword shortcuts: plain key chords the system delivers.
     private let shortcutPool = SystemHotkeyPool(name: "Shortcuts")
+    private var blockedRestorations: [HotkeyTarget: String] = [:]
+    private var occupiedShortcuts: [HotkeyTarget: String] {
+        shortcutPool.occupiedBindings.merging(blockedRestorations) { _, restored in restored }
+    }
     private var windowHotkeyRetry: Timer?
     private var carbonBuiltInsDown: Set<HotkeyTarget> = []
     private var hotkeySettingsObserver: NSObjectProtocol?
@@ -289,8 +296,7 @@ final class EventTapHotkeyService: HotkeyService {
         NSLog("[Hotkey] Starting event tap service...")
         ErrorLogStore.shared.log("Hotkey: starting")
 
-        refreshBindings()
-        settingsStore.occupiedSystemShortcuts = { [weak self] in self?.shortcutPool.occupiedBindings ?? [:] }
+        settingsStore.occupiedSystemShortcuts = { [weak self] in self?.occupiedShortcuts ?? [:] }
         registerSystemHotkeys()
         settingsStore.windowHotkeyFailures = { [weak self] in self?.shortcutPool.failedWindowActions ?? [] }
         isRunning = true
@@ -304,7 +310,6 @@ final class EventTapHotkeyService: HotkeyService {
 
     func applySettings() {
         guard isRunning else { start(); return }
-        refreshBindings()
         registerSystemHotkeys()
         updateEventListening()
     }
@@ -337,7 +342,7 @@ final class EventTapHotkeyService: HotkeyService {
 
     func stop() {
         inputLock.lock()
-        let hadOccupiedShortcuts = !shortcutPool.occupiedBindings.isEmpty
+        let hadOccupiedShortcuts = !occupiedShortcuts.isEmpty
         defer {
             inputLock.unlock()
             if hadOccupiedShortcuts { publishOccupiedShortcuts() }
@@ -351,6 +356,7 @@ final class EventTapHotkeyService: HotkeyService {
         windowHotkeyRetry?.invalidate()
         windowHotkeyRetry = nil
         shortcutPool.unregisterAll()
+        blockedRestorations = [:]
         carbonBuiltInsDown.removeAll()
         if ringModifier.isActive { dispatchRingModifierEvent(.cancelled) }
         ringModifier = RingModifierHotkey()
@@ -386,17 +392,30 @@ final class EventTapHotkeyService: HotkeyService {
     }
 
     private func registerSystemHotkeys() {
+        let previouslyOccupied = occupiedShortcuts
+        historySystemHotkey.unregister()
+        screenshotSystemHotkey.unregister()
+        shortcutPool.unregisterAll()
+
+        let (assignments, restoredTargets) = settingsStore.hotkeyAssignmentSnapshot
+        var usable = assignments
+        blockedRestorations = [:]
+        for (target, binding) in assignments where restoredTargets.contains(target) {
+            guard case .occupied = SystemHotkeyPool.probeAvailability(of: binding) else { continue }
+            usable[target] = nil
+            blockedRestorations[target] = binding.signature
+        }
+        refreshBindings(usable)
         historySystemHotkey.register(historyBinding)
         screenshotSystemHotkey.register(screenshotBinding)
-        var bindings = Self.shortcutBindings(in: settingsStore)
+        var bindings = Self.shortcutBindings(in: settingsStore, assignments: usable)
         if !needsEventTap {
             bindings[.builtIn(.ask)] = askBinding
             bindings[.builtIn(.persona)] = personaBinding
         }
         carbonBuiltInsDown.removeAll()
-        let previouslyOccupied = shortcutPool.occupiedBindings
         shortcutPool.register(bindings)
-        if previouslyOccupied != shortcutPool.occupiedBindings { publishOccupiedShortcuts() }
+        if previouslyOccupied != occupiedShortcuts { publishOccupiedShortcuts() }
         windowHotkeyRetry?.invalidate()
         windowHotkeyRetry = nil
         guard !shortcutPool.failedWindowActions.isEmpty else { return }
@@ -411,9 +430,10 @@ final class EventTapHotkeyService: HotkeyService {
 
     /// The feature shortcuts and the keyword shortcuts that are switched on. The ring's
     /// shortcut is registered only when assigned and the ring has actions.
-    static func shortcutBindings(in settingsStore: SettingsStore) -> [HotkeyTarget: HotkeyBinding] {
+    static func shortcutBindings(in settingsStore: SettingsStore,
+                                 assignments: [HotkeyTarget: HotkeyBinding]? = nil) -> [HotkeyTarget: HotkeyBinding] {
         let keywords = Set(settingsStore.keywordHotkeys.filter(\.enabled).map(\.id))
-        return settingsStore.hotkeyAssignments.filter { target, _ in
+        return (assignments ?? settingsStore.hotkeyAssignments).filter { target, _ in
             switch target {
             case .builtIn: false
             case let .keyword(id): keywords.contains(id)

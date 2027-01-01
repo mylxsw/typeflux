@@ -87,11 +87,11 @@ extension OnboardingViewModel {
         modelLibrary.rewriteReference = "cloud:default"
         aiSkipped = false
         settingsStore.onboardingAIDeferred = false
-        if authState.canUseCloudASR {
+        if selectedFeatures.contains(.voice), authState.canUseCloudASR {
             settingsStore.sttProvider = .typefluxOfficial
             settingsStore.onboardingSpeechDeferred = false
             speechSkipped = false
-        } else if settingsStore.sttProvider == .localModel, speechConfigured {
+        } else if selectedFeatures.contains(.voice), settingsStore.sttProvider == .localModel, speechConfigured {
             settingsStore.onboardingSpeechDeferred = false
             speechSkipped = false
         }

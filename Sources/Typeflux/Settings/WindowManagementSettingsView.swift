@@ -21,11 +21,7 @@ struct WindowManagementSettingsView: View {
 
     var body: some View {
         TFPaneHeader(systemImage: LauncherSettingsPane.window.symbol, title: L("window.title"),
-                     subtitle: L("window.subtitle")) {
-            TFSwitch(title: L("window.enabled"),
-                     isOn: Binding(get: { enabled }, set: { setEnabled($0) }))
-                .accessibilityIdentifier("window.enabled")
-        }
+                     subtitle: L("window.subtitle"))
         VStack(alignment: .leading, spacing: TFMetrics.sectionSpacing) {
             options
             TFFormSection(title: L("window.actions")) {
@@ -39,11 +35,12 @@ struct WindowManagementSettingsView: View {
                     .accessibilityIdentifier("window.presets")
                 }
             } content: {
+                let (assignments, restoredTargets) = settings.hotkeyAssignmentSnapshot
                 ForEach(Array(WindowAction.groups.enumerated()), id: \.offset) { index, group in
                     if index > 0 { TFDivider(inset: 0) }
                     ForEach(group) { action in
                         if action != group.first { TFDivider.form }
-                        row(action)
+                        row(action, assignments: assignments, restored: restoredTargets.contains(.window(action)))
                     }
                 }
             }
@@ -87,18 +84,33 @@ struct WindowManagementSettingsView: View {
         }
     }
 
-    private func row(_ action: WindowAction) -> some View {
-        HStack(spacing: 10) {
+    private func row(
+        _ action: WindowAction, assignments: [HotkeyTarget: HotkeyBinding], restored: Bool
+    ) -> some View {
+        let saved = bindings[action]
+        let target = HotkeyTarget.window(action)
+        let owner = saved.flatMap {
+            HotkeyConflictChecker.owner(of: $0, excluding: target, among: assignments)
+        }
+        let occupiedShortcuts = settings.occupiedSystemShortcuts?() ?? [:]
+        let occupied = saved.map { occupiedShortcuts[target] == $0.signature } ?? false
+        return HStack(spacing: 10) {
             WindowActionIcon(action: action)
                 .foregroundStyle(StudioTheme.textSecondary)
             Text(action.title).font(.system(size: 13, weight: .medium))
             Spacer(minLength: 8)
-            if let message = message(for: action) {
+            if let owner, let saved, restored {
+                TFFieldMessage(text: L("features.hotkeys.notRestored", HotkeyFormat.display(saved),
+                                       HotkeyConflictMessages.name(of: owner, in: settings)), tone: .warning)
+            } else if occupied, restored {
+                TFFieldMessage(text: L("hotkeys.conflict.occupied"), tone: .warning)
+            } else if let message = message(for: action) {
                 let tone: TFFieldMessage.Tone = recording == action && problem != nil ? .error : .warning
                 TFFieldMessage(text: message, tone: tone)
                     .multilineTextAlignment(.trailing)
             }
-            HotkeyRecordingButton(title: action.title, binding: bindings[action], isRecording: recording == action,
+            HotkeyRecordingButton(title: action.title, binding: restored && (owner != nil || occupied) ? nil : saved,
+                                  isRecording: recording == action,
                                   help: L("window.recordHelp"), identifier: "window.binding." + action.rawValue) {
                 toggleRecording(action)
             }
@@ -171,12 +183,6 @@ struct WindowManagementSettingsView: View {
     private func resetRecording() {
         recording = nil
         problem = nil
-    }
-
-    private func setEnabled(_ value: Bool) {
-        if !value { stopRecording() }
-        settings.windowManagementEnabled = value
-        reload()
     }
 
     private func reload() {

@@ -26,7 +26,7 @@ struct OnboardingPermissionsTests {
             settings.sttProvider = .whisperAPI
             await model.refresh()
             #expect(model.required == [.microphone, .accessibility])
-            #expect(model.optional.count == 6)
+            #expect(model.optional == [.screenRecording])
             #expect(model.optionalGranted == 0)
             #expect(model.nextPending == .microphone && model.canContinue == false)
             #expect(!session.canAdvance)

@@ -13,7 +13,8 @@ struct OnboardingRoutePage: View {
         VStack(spacing: 0) {
             Spacer(minLength: 0)
             OnboardingEditorialHeader(eyebrow: text("eyebrow"), title: text("title"),
-                                      subtitle: text("subtitle"), pill: OnboardingStep.route.pill, centered: true)
+                                      subtitle: text("subtitle"),
+                                      pill: OnboardingStep.route.pill(in: viewModel.visibleSteps), centered: true)
                 .padding(.bottom, 24)
             // Two model routes lead; the tools route sits one visual tier below as a full-width row.
             VStack(spacing: 14) {

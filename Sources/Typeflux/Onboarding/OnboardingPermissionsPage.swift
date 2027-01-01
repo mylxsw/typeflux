@@ -5,6 +5,7 @@ struct OnboardingPermissionsPage: View {
     @ObservedObject var viewModel: OnboardingViewModel
     @ObservedObject var model: OnboardingPermissionsModel
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static func text(_ key: String, arguments: [CVarArg] = []) -> String {
         OnboardingStrings.text(key, table: "OnboardingPermissions", arguments: arguments)
@@ -14,43 +15,52 @@ struct OnboardingPermissionsPage: View {
         VStack(alignment: .leading, spacing: 20) {
             OnboardingEditorialHeader(eyebrow: Self.text("eyebrow"), title: Self.text("title"),
                                       subtitle: Self.text(model.copyKey("subtitle")),
-                                      pill: OnboardingStep.permissions.pill)
+                                      pill: OnboardingStep.permissions.pill(in: viewModel.visibleSteps))
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    HStack(spacing: 10) {
-                        Text(Self.text("required")).font(.system(size: 13, weight: .bold))
-                        badge("\(model.requiredGranted) / \(model.required.count)", success: model.nextPending == nil)
-                    }
-                    VStack(spacing: 0) {
-                        ForEach(model.required) { permission in
-                            if permission != model.required.first {
-                                Divider()
-                            }
-                            row(permission)
+                    if !model.required.isEmpty {
+                        HStack(spacing: 10) {
+                            Text(Self.text("required")).font(.system(size: 13, weight: .bold))
+                            badge("\(model.requiredGranted) / \(model.required.count)", success: model.nextPending == nil)
                         }
-                    }.modifier(PermissionCard())
-                    if model.isLauncherOnly {
+                        VStack(spacing: 0) {
+                            ForEach(model.required) { permission in
+                                if permission != model.required.first {
+                                    Divider()
+                                }
+                                row(permission)
+                            }
+                        }.modifier(PermissionCard())
+                    }
+                    if model.isLauncherOnly, viewModel.selectedFeatures.contains(.voice) {
                         voiceDeferredNote
                     }
-                    VStack(spacing: 0) {
-                        Button { model.optionalExpanded.toggle() } label: {
-                            HStack(spacing: 12) {
-                                Text(Self.text("optional")).font(.system(size: 13, weight: .bold))
-                                Text(Self.text("optionalHint")).font(.system(size: 11.5)).foregroundStyle(.secondary)
-                                Spacer(minLength: 0)
-                                badge("\(model.optionalGranted) / \(model.optional.count)")
-                                Image(systemName: "chevron.right").font(.system(size: 11))
-                                    .rotationEffect(.degrees(model.optionalExpanded ? 90 : 0))
-                                    .foregroundStyle(.tertiary)
-                            }.padding(.horizontal, 16).padding(.vertical, 14).contentShape(Rectangle())
-                        }.buttonStyle(.plain).accessibilityIdentifier("onboarding.permissions.optional")
-                        if model.optionalExpanded {
-                            ForEach(model.optional) { permission in
-                                Divider()
-                                row(permission, compact: true)
+                    if !model.optional.isEmpty {
+                        VStack(spacing: 0) {
+                            Button {
+                                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.24)) {
+                                    model.optionalExpanded.toggle()
+                                }
+                            } label: {
+                                HStack(spacing: 12) {
+                                    Text(Self.text("optional")).font(.system(size: 13, weight: .bold))
+                                    Text(Self.text("optionalHint")).font(.system(size: 11.5))
+                                        .foregroundStyle(.secondary)
+                                    Spacer(minLength: 0)
+                                    badge("\(model.optionalGranted) / \(model.optional.count)")
+                                    Image(systemName: "chevron.right").font(.system(size: 11))
+                                        .rotationEffect(.degrees(model.optionalExpanded ? 90 : 0))
+                                        .foregroundStyle(.tertiary)
+                                }.padding(.horizontal, 16).padding(.vertical, 14).contentShape(Rectangle())
+                            }.buttonStyle(.plain).accessibilityIdentifier("onboarding.permissions.optional")
+                            if model.optionalExpanded {
+                                ForEach(model.optional) { permission in
+                                    Divider()
+                                    row(permission, compact: true)
+                                }
                             }
-                        }
-                    }.modifier(PermissionCard())
+                        }.modifier(PermissionCard())
+                    }
                 }.padding(.vertical, 3)
             }
         }
@@ -221,6 +231,7 @@ struct OnboardingPermissionsPage: View {
 
 private struct PermissionCard: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     func body(content: Content) -> some View {
         content.background(colorScheme == .dark ? Color.white.opacity(0.045) : .white,
                            in: RoundedRectangle(cornerRadius: 18))
