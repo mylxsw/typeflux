@@ -127,6 +127,13 @@ class SwiftWorkspaceTests(unittest.TestCase):
         self.assertEqual(result.stdout.splitlines(), ["swift", "build"])
         self.assertIn("does not advertise --worktree", result.stderr)
 
+    def test_default_uses_native_in_sparse_checkout(self):
+        self.tool("git", r"""if [ "$1" = config ]; then printf 'true\n'; fi""")
+        result = self.run_workspace("build")
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(result.stdout.splitlines(), ["swift", "build"])
+        self.assertIn("sparse checkouts", result.stderr)
+
     def test_missing_buildberth_uses_native_command(self):
         (self.bin / "buildberth").unlink()
         result = self.run_workspace("build", TYPEFLUX_BUILDBERTH="1")

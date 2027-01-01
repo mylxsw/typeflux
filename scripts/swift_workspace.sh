@@ -52,6 +52,10 @@ berth_args=(run --project typeflux --profile swiftpm-make --swift --keep .build)
 if [[ "$mode" == helper && -z "$changes" ]]; then
     snapshot_option=path
 else
+    if [[ $(git config --bool core.sparseCheckout) == true ]]; then
+        echo 'Typeflux: sparse checkouts require a native build. Running in the current checkout.' >&2
+        exec "$@"
+    fi
     # Keep clean and edited builds in one pool so .build is reused across edits.
     snapshot_option=worktree
     berth_args+=(--worktree)
