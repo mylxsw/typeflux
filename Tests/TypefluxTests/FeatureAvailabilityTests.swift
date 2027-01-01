@@ -288,13 +288,14 @@ struct FeatureAvailabilityTests {
     @Test func permissionUsageFollowsEachConsumerAndTheIndexParent() {
         var availability = FeatureAvailability(disabledFeatures: [.voice, .screenshot])
         #expect(availability.enabledFeatures(using: .microphone) == [.launcher, .chat])
-        #expect(availability.enabledFeatures(using: .fullDiskAccess) == [.fileIndex])
+        #expect(availability.enabledFeatures(using: .screenRecording) == [.chat])
+        #expect(availability.enabledFeatures(using: .fullDiskAccess) == [.launcher, .fileIndex])
         availability.setEnabled(false, for: .chat)
         availability.setEnabled(false, for: .launcher)
         #expect(availability.enabledFeatures(using: .microphone).isEmpty)
         #expect(availability.enabledFeatures(using: .fullDiskAccess).isEmpty)
         availability.setEnabled(true, for: .launcher)
-        #expect(availability.enabledFeatures(using: .fullDiskAccess) == [.fileIndex])
+        #expect(availability.enabledFeatures(using: .fullDiskAccess) == [.launcher, .fileIndex])
     }
 
     private func withDefaults(_ body: (UserDefaults) throws -> Void) throws {

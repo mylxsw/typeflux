@@ -35,9 +35,11 @@ enum AppFeature: String, CaseIterable, Codable, Sendable {
     var usedPermissions: Set<SettingsPermission> {
         switch self {
         case .voice: requiredPermissions.union([.speechRecognition])
-        case .launcher: requiredPermissions.union([.microphone, .speechRecognition, .calendar, .automation, .notifications])
+        case .launcher:
+            requiredPermissions.union([.microphone, .speechRecognition, .calendar, .automation, .notifications, .fullDiskAccess])
         case .screenshot: requiredPermissions.union([.microphone, .camera, .notifications])
-        case .chat: requiredPermissions.union([.speechRecognition, .accessibility, .automation, .notifications])
+        case .chat:
+            requiredPermissions.union([.speechRecognition, .accessibility, .screenRecording, .calendar, .automation, .notifications])
         case .ring: requiredPermissions.union([.automation])
         case .translation: requiredPermissions.union([.accessibility])
         default: requiredPermissions
