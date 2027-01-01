@@ -270,7 +270,9 @@ struct ClipboardCategoryTabs: View {
                     }
                     .contentShape(Rectangle())
                     .onTapGesture {
-                        withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) { model.category = category }
+                        withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                            model.selectCategory(category)
+                        }
                         onSelect()
                     }
                     .modifier(AskLauncherShortcutBadge(

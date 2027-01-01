@@ -127,6 +127,40 @@ final class ClipboardFeedTests: XCTestCase {
         XCTAssertEqual(ClipboardFeed.filter(entries, category: .all, query: "safari").count, 1)
     }
 
+    func testSearchFindsAllCategoriesOnceAndStillFiltersByApp() {
+        let safari = "com.apple.Safari"
+        let copied = item(text: "Project notes", offset: 2, pinned: true, bundleID: safari)
+        let capture = item(.files, filePaths: ["/tmp/Project.png"], offset: 1, bundleID: safari)
+        var snippet = item(text: "Address", offset: 3, bundleID: safari)
+        snippet.snippet = ClipboardSnippet(name: "Office", alias: "project address")
+        var olderSnippet = item(text: "Link", offset: -4)
+        olderSnippet.snippet = ClipboardSnippet(name: "Project link", alias: "")
+        let spoken = voice("Project transcription", offset: 0)
+        let entries = ClipboardFeed.entries(
+            clipboardItems: [copied, capture, snippet, olderSnippet, item(text: "unmatched", offset: -1, bundleID: safari)],
+            voiceRecords: [spoken],
+            pinnedVoiceRecordIDs: []
+        )
+        let allMatches: [ClipboardEntry.Origin] = [
+            .clipboard(copied.id), .clipboard(capture.id), .voice(spoken.id),
+            .clipboard(snippet.id), .clipboard(olderSnippet.id)
+        ]
+        for category in ClipboardCategory.allCases {
+            let matches = ClipboardFeed.filter(
+                entries, category: category, query: "  PROJECT\n", searchesAllCategories: true
+            )
+            XCTAssertEqual(matches.map(\.origin), allMatches)
+        }
+        let appMatches = ClipboardFeed.filter(
+            entries, category: .voice, query: "project", sourceBundleID: safari, searchesAllCategories: true
+        )
+        XCTAssertEqual(appMatches.map(\.origin), [.clipboard(copied.id), .clipboard(capture.id), .clipboard(snippet.id)])
+        XCTAssertEqual(appMatches.map(\.category), [.all, .screenshot, .snippet])
+        XCTAssertEqual(entries.first { $0.origin == .voice(spoken.id) }?.category, .voice)
+        let emptySearch = ClipboardFeed.filter(entries, category: .voice, query: " \n", searchesAllCategories: true)
+        XCTAssertEqual(emptySearch.map(\.origin), [.voice(spoken.id)])
+    }
+
     func testScreenshotTabIncludesImagesAndRecordingsAndKeepsSearchAndClipboardHistory() {
         let screenshot = ClipboardTestSupport.entry(.image, imagePath: "/store/shot.png", sourceAppName: "Typeflux")
         let images = ClipboardTestSupport.entry(.images, filePaths: ["/photos/one.png", "/photos/two.png"])

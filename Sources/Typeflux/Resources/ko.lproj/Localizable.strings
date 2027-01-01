@@ -393,7 +393,7 @@
 "clipboard.section.today" = "오늘";
 "clipboard.section.yesterday" = "어제";
 "clipboard.section.earlier" = "이전";
-"clipboard.search.placeholder" = "클립보드 검색";
+"clipboard.search.placeholder" = "전체 검색";
 "clipboard.search.clear" = "검색 지우기";
 "clipboard.search.noResults" = "“%@”와(과) 일치하는 항목이 없습니다";
 "clipboard.empty" = "아직 항목이 없습니다";
@@ -4660,9 +4660,7 @@
 "clipboard.tab.snippet.compact" = "스니펫";
 "clipboard.tab.voice.compact" = "받아쓰기";
 "clipboard.tab.screenshot.compact" = "스크린샷";
-"clipboard.screenshot.search" = "스크린샷 및 화면 녹화 검색";
 "clipboard.screenshot.empty" = "복사한 이미지와 동영상, 내보낸 화면 녹화가 여기에 표시됩니다.";
-"clipboard.transcription.search" = "받아쓰기 기록 검색";
 "clipboard.transcription.empty" = "받아쓰기 기록이 없습니다";
 "clipboard.action.saveSnippet" = "스니펫으로 저장…";
 "clipboard.action.editSnippet" = "스니펫 편집…";
@@ -4675,7 +4673,6 @@
 "clipboard.snippet.retentionHint" = "고정할 필요 없이 보관되며 기록 정리 시에도 유지됩니다.";
 "clipboard.snippet.save" = "저장";
 "clipboard.snippet.saved" = "스니펫이 저장되었습니다";
-"clipboard.snippet.search" = "스니펫 검색";
 "clipboard.snippet.empty" = "텍스트를 마우스 오른쪽 버튼으로 클릭하여 저장하세요.";
 "clipboard.snippet.confirmDelete" = "스니펫 “%@”을 삭제할까요? 되돌릴 수 없습니다.";
 "clipboard.snippet.error.invalidName" = "이름을 1~60자로 입력하세요.";

@@ -21,15 +21,6 @@ enum ClipboardCategory: String, CaseIterable, Identifiable {
         }
     }
 
-    var searchPlaceholderKey: String {
-        switch self {
-        case .all: "clipboard.search.placeholder"
-        case .voice: "clipboard.transcription.search"
-        case .snippet: "clipboard.snippet.search"
-        case .screenshot: "clipboard.screenshot.search"
-        }
-    }
-
     var emptyKey: String {
         switch self {
         case .all: "clipboard.empty"

@@ -4,7 +4,7 @@ import XCTest
 final class ClipboardPanelNumberShortcutTests: XCTestCase {
 
     @MainActor
-    func testNumberShortcutsResolveWithinTheFilteredCategory() {
+    func testNumberShortcutsFollowMixedSearchResultsAndTheRestoredTab() {
         let model = ClipboardPanelModel()
         model.reset(entries: [
             ClipboardTestSupport.entry(.voice, text: "voice match"),
@@ -16,22 +16,24 @@ final class ClipboardPanelNumberShortcutTests: XCTestCase {
             XCTAssertEqual(action, .paste)
             pasted.append(entry.title)
         }
+        model.selectCategory(.voice)
         model.query = "match"
 
         XCTAssertEqual(model.shortcutNumber(at: 0), 5)
-        XCTAssertNil(model.shortcutNumber(at: 1))
+        XCTAssertEqual(model.shortcutNumber(at: 1), 6)
+        XCTAssertNil(model.shortcutNumber(at: 2))
         model.quickPaste(number: 5)
         model.quickPaste(number: 6)
         model.quickPaste(number: 9)
-        XCTAssertEqual(pasted, ["text match"])
+        XCTAssertEqual(pasted, ["voice match", "text match"])
 
-        model.category = .voice
+        model.query = ""
         model.quickPaste(number: 5)
-        XCTAssertEqual(pasted, ["text match", "voice match"])
-        model.category = .snippet
+        XCTAssertEqual(pasted, ["voice match", "text match", "voice match"])
+        model.selectCategory(.snippet)
         XCTAssertNil(model.shortcutNumber(at: 0))
         model.quickPaste(number: 5)
-        XCTAssertEqual(pasted, ["text match", "voice match"])
+        XCTAssertEqual(pasted, ["voice match", "text match", "voice match"])
     }
 
     @MainActor

@@ -393,7 +393,7 @@
 "clipboard.section.today" = "今日";
 "clipboard.section.yesterday" = "昨日";
 "clipboard.section.earlier" = "それ以前";
-"clipboard.search.placeholder" = "クリップボードを検索";
+"clipboard.search.placeholder" = "すべてを検索";
 "clipboard.search.clear" = "検索をクリア";
 "clipboard.search.noResults" = "「%@」に一致する項目はありません";
 "clipboard.empty" = "まだ何もありません";
@@ -4660,9 +4660,7 @@
 "clipboard.tab.snippet.compact" = "定型文";
 "clipboard.tab.voice.compact" = "音声";
 "clipboard.tab.screenshot.compact" = "スクショ";
-"clipboard.screenshot.search" = "スクリーンショットと画面収録を検索";
 "clipboard.screenshot.empty" = "コピーした画像や動画、書き出した画面収録がここに表示されます。";
-"clipboard.transcription.search" = "文字起こしを検索";
 "clipboard.transcription.empty" = "文字起こし履歴はありません";
 "clipboard.action.saveSnippet" = "スニペットとして保存…";
 "clipboard.action.editSnippet" = "スニペットを編集…";
@@ -4675,7 +4673,6 @@
 "clipboard.snippet.retentionHint" = "ピン留め不要。履歴を消去してもスニペットは保持されます。";
 "clipboard.snippet.save" = "保存";
 "clipboard.snippet.saved" = "スニペットを保存しました";
-"clipboard.snippet.search" = "スニペットを検索";
 "clipboard.snippet.empty" = "テキストを右クリックしてスニペットを保存できます。";
 "clipboard.snippet.confirmDelete" = "スニペット「%@」を削除しますか？元に戻せません。";
 "clipboard.snippet.error.invalidName" = "名前は1〜60文字で入力してください。";

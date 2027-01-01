@@ -16,7 +16,7 @@ final class LocalizationResourceTests: XCTestCase {
                 XCTAssertLessThanOrEqual((value as NSString).size(withAttributes: [.font: font]).width, 64,
                                         "Tab too wide: \(value) in \(language.rawValue)")
             }
-            for key in ["clipboard.tab.screenshot", "clipboard.screenshot.search", "clipboard.screenshot.empty"] {
+            for key in ["clipboard.tab.screenshot", "clipboard.search.placeholder", "clipboard.screenshot.empty"] {
                 XCTAssertNotEqual(bundle.localizedString(forKey: key, value: nil, table: nil), key)
             }
         }

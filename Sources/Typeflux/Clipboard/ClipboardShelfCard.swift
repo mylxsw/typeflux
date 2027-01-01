@@ -20,6 +20,7 @@ struct ClipboardShelfCard: View, Equatable {
     var number: Int?
     /// The entry's place among the images picked for stitching.
     var stitchOrder: Int?
+    var showsCategory = false
     var onClick: (Int) -> Void = { _ in }
     var onCommandClick: (() -> Void)?
     var onPress: () -> Void = {}
@@ -31,7 +32,7 @@ struct ClipboardShelfCard: View, Equatable {
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.entry == rhs.entry && lhs.index == rhs.index && lhs.isSelected == rhs.isSelected
             && lhs.isHovered == rhs.isHovered && lhs.isMissing == rhs.isMissing && lhs.number == rhs.number
-            && lhs.stitchOrder == rhs.stitchOrder
+            && lhs.stitchOrder == rhs.stitchOrder && lhs.showsCategory == rhs.showsCategory
     }
 
     var body: some View {
@@ -40,7 +41,7 @@ struct ClipboardShelfCard: View, Equatable {
 
     private func card(info: ClipboardMediaInfo?) -> some View {
         VStack(spacing: 0) {
-            ClipboardShelfCardHeader(entry: entry)
+            ClipboardShelfCardHeader(entry: entry, showsCategory: showsCategory)
             ClipboardShelfCardBody(entry: entry, info: info, isMissing: isMissing)
                 .frame(width: Self.width, height: Self.height - Self.headerHeight - Self.footerHeight,
                        alignment: .topLeading)
@@ -77,7 +78,7 @@ struct ClipboardShelfCard: View, Equatable {
             leadingInset: 10, topInset: Self.height - Self.footerHeight + 4.5
         ))
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(Self.accessibilityLabel(for: entry))
+        .accessibilityLabel(Self.accessibilityLabel(for: entry, showsCategory: showsCategory))
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction { onClick(1) }
     }
@@ -108,14 +109,16 @@ struct ClipboardShelfCard: View, Equatable {
     }
 
     /// The kind and the content, e.g. "Text, Meeting at 10".
-    static func accessibilityLabel(for entry: ClipboardEntry) -> String {
-        "\(ClipboardShelfCardHeader.kindTitle(for: entry)), \(String(entry.title.prefix(200)))"
+    static func accessibilityLabel(for entry: ClipboardEntry, showsCategory: Bool = false) -> String {
+        let content = "\(ClipboardShelfCardHeader.kindTitle(for: entry)), \(String(entry.title.prefix(200)))"
+        return showsCategory ? "\(entry.category.fullTitle), \(content)" : content
     }
 }
 
 /// The colored top of a card. The color comes from the source app's icon once it has loaded.
 struct ClipboardShelfCardHeader: View {
     let entry: ClipboardEntry
+    var showsCategory = false
 
     var body: some View {
         AskNativeIconImage(icon: ClipboardAppIconProvider.target(for: entry)) { icon in
@@ -124,7 +127,8 @@ struct ClipboardShelfCardHeader: View {
                     Text(Self.kindTitle(for: entry))
                         .font(.system(size: 13, weight: .semibold))
                         .lineLimit(1)
-                    Text(Self.subtitle(for: entry))
+                    let subtitle = Self.subtitle(for: entry)
+                    Text(showsCategory ? "\(entry.category.fullTitle) · \(subtitle)" : subtitle)
                         .font(.system(size: 11))
                         .opacity(0.82)
                         .lineLimit(1)

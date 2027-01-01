@@ -4850,7 +4850,7 @@ extension WorkflowControllerProcessingTests {
             harness.controller.historyPickerItems.map(\.kind),
             [.pdf, .image, .text]
         )
-        harness.controller.historyPanelModel.category = .voice
+        harness.controller.historyPanelModel.selectCategory(.voice)
         XCTAssertEqual(harness.controller.historyPickerItems.map(\.kind), [.voice])
 
         harness.controller.handleHistoryPickerRequested()
@@ -5007,17 +5007,17 @@ extension WorkflowControllerProcessingTests {
         let harness = makeClipboardPanelHarness(voiceTexts: ["spoken"], configure: seed)
         harness.controller.handleHistoryPickerRequested()
 
-        harness.model.category = .voice
+        harness.model.selectCategory(.voice)
         harness.model.perform(.togglePin, at: harness.index(of: "spoken"))
         XCTAssertEqual(harness.model.visibleEntries.first?.title, "spoken")
         XCTAssertEqual(harness.store.pinnedVoiceIDs.count, 1)
         XCTAssertEqual(harness.model.selectedEntry?.title, "spoken")
 
-        harness.model.category = .all
+        harness.model.selectCategory(.all)
         harness.model.perform(.togglePin, at: harness.index(of: "copied text"))
         XCTAssertTrue(harness.store.storedItems.first { $0.text == "copied text" }?.isPinned ?? false)
 
-        harness.model.category = .voice
+        harness.model.selectCategory(.voice)
         harness.model.perform(.togglePin, at: harness.index(of: "spoken"))
         XCTAssertTrue(harness.store.pinnedVoiceIDs.isEmpty)
     }
@@ -5030,7 +5030,7 @@ extension WorkflowControllerProcessingTests {
 
         harness.model.perform(.delete, at: harness.index(of: "copied"))
         XCTAssertTrue(harness.store.storedItems.isEmpty)
-        harness.model.category = .voice
+        harness.model.selectCategory(.voice)
         XCTAssertEqual(harness.model.visibleEntries.map(\.title), ["spoken"])
 
         harness.model.perform(.delete, at: 0)

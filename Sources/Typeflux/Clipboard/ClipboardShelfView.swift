@@ -163,6 +163,7 @@ struct ClipboardShelfView: View {
             isMissing: model.isMarkedMissing(row.entry),
             number: showingNumberHints ? model.shortcutNumber(at: index) : nil,
             stitchOrder: model.stitchOrder(of: row.entry),
+            showsCategory: model.isSearching,
             onClick: { model.click(index: index, clickCount: $0) },
             onCommandClick: { model.toggleStitch(at: index) },
             onPress: { model.select(index: index) },
@@ -227,7 +228,7 @@ struct ClipboardShelfView: View {
         VStack(spacing: 8) {
             Image(systemName: "rectangle.on.rectangle")
                 .font(.system(size: 28, weight: .light))
-            Text(model.query.isEmpty ? L(model.category.emptyKey) : L("clipboard.search.noResults", model.query))
+            Text(model.isSearching ? L("clipboard.search.noResults", model.query) : L(model.category.emptyKey))
                 .font(.system(size: 12.5))
         }
         .foregroundStyle(StudioTheme.textSecondary)
@@ -268,11 +269,13 @@ struct ClipboardShelfTopBar: View {
     var body: some View {
         HStack(spacing: 10) {
             searchField
-            ClipboardCategoryTabs(model: model) { searchFocused.wrappedValue = true }
+            if !model.isSearching {
+                ClipboardCategoryTabs(model: model) { searchFocused.wrappedValue = true }
+            }
             if model.category == .all {
                 appButtons
             }
-            Spacer(minLength: 8)
+            if !model.isSearching { Spacer(minLength: 8) }
             if model.isRecordingPaused {
                 ClipboardPausedChip { model.send(.togglePause) }
             }
@@ -291,6 +294,7 @@ struct ClipboardShelfTopBar: View {
         .padding(.leading, 16)
         .padding(.trailing, 10)
         .frame(height: ClipboardShelfView.topBarHeight)
+        .animation(.easeInOut(duration: 0.15), value: model.isSearching)
     }
 
     private var searchField: some View {
@@ -304,7 +308,7 @@ struct ClipboardShelfTopBar: View {
                     searchFocused.wrappedValue = true
                 }
             }
-            TextField(L(model.category.searchPlaceholderKey), text: $model.query)
+            TextField(L("clipboard.search.placeholder"), text: $model.query)
                 .textFieldStyle(.plain)
                 .font(.system(size: 14))
                 .focused(searchFocused)
@@ -322,7 +326,7 @@ struct ClipboardShelfTopBar: View {
             }
         }
         .padding(.horizontal, 10)
-        .frame(width: 320, height: 32)
+        .frame(width: model.isSearching ? nil : 320, height: 32)
         .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
     }
 
@@ -377,7 +381,7 @@ struct ClipboardShelfFooter: View {
             hint("Space", L("clipboard.shelf.hint.preview"))
             hint("⌘P", L("clipboard.action.pin"))
             hint("⌘⌫", L("clipboard.action.delete"))
-            hint("⌘1–9", L("clipboard.shelf.hint.quickPaste"))
+            hint("⌘5–9", L("clipboard.shelf.hint.quickPaste"))
             Spacer()
             Text(L("clipboard.footer.count", model.visibleEntries.count))
         }

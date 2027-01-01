@@ -30,8 +30,8 @@ final class ClipboardPanelModelTests: XCTestCase {
     }
 
     func testResetShowsEverythingAndSelectsTheFirstRow() {
+        model.selectCategory(.snippet)
         model.query = "x"
-        model.category = .snippet
         model.reset(entries: entries)
         XCTAssertEqual(model.visibleEntries.count, 5)
         XCTAssertEqual(model.selectedIndex, 0)
@@ -40,17 +40,34 @@ final class ClipboardPanelModelTests: XCTestCase {
         XCTAssertEqual(model.selectedEntry?.title, "spoken words")
     }
 
-    func testSearchAndCategoryFilterAndResetSelection() {
-        model.reset(entries: entries)
-        model.moveSelection(by: 2)
-        model.query = "words"
-        XCTAssertEqual(model.visibleEntries.map(\.title), ["spoken words", "plain words"])
+    func testSearchKeepsTheBrowsingCategoryUntilCleared() {
+        let copied = entries
+        let spoken = ClipboardTestSupport.entry(.voice, text: "dictated words")
+        model.reset(entries: copied + [spoken])
+        model.selectCategory(.voice)
+        model.query = " \n"
+        XCTAssertFalse(model.isSearching)
+        XCTAssertEqual(model.visibleEntries, [spoken])
+
+        model.query = " words "
+        XCTAssertTrue(model.isSearching)
+        XCTAssertEqual(model.visibleEntries.map(\.title), ["spoken words", "plain words", "dictated words"])
         XCTAssertEqual(model.selectedIndex, 0)
 
         model.moveSelection(by: 1)
-        model.category = .snippet
-        XCTAssertTrue(model.visibleEntries.isEmpty)
+        model.selectCategory(.snippet)
+        model.cycleCategory(forward: true)
+        model.cycleCategory(forward: false)
+        XCTAssertEqual(model.category, .voice)
+        XCTAssertEqual(model.selectedIndex, 1)
+
+        model.cancel()
+        XCTAssertFalse(model.isSearching)
+        XCTAssertEqual(model.category, .voice)
+        XCTAssertEqual(model.visibleEntries, [spoken])
         XCTAssertEqual(model.selectedIndex, 0)
+        model.selectCategory(.all)
+        XCTAssertEqual(model.visibleEntries, copied)
     }
 
     func testSearchAfterResetUsesTheNewEntries() {
@@ -173,7 +190,8 @@ final class ClipboardPanelModelTests: XCTestCase {
         model.quickPaste(number: 6)
         XCTAssertEqual(performed.map(\.1), ["plain words"])
         XCTAssertEqual(model.selectedIndex, 1)
-        model.category = .snippet
+        model.query = ""
+        model.selectCategory(.snippet)
         model.quickPaste(number: 5)
         model.quickPaste(number: 6)
         XCTAssertEqual(performed.map(\.1), ["plain words"])
@@ -320,7 +338,9 @@ final class ClipboardPanelModelTests: XCTestCase {
         let before = model.scrollToTopRequest
         model.moveSelection(by: 2)
         XCTAssertEqual(model.scrollToTopRequest, before)
-        model.category = .snippet
+        model.query = "words"
+        XCTAssertEqual(model.scrollToTopRequest, before + 1)
+        model.selectCategory(.snippet)
         XCTAssertEqual(model.scrollToTopRequest, before + 1)
     }
 
@@ -395,18 +415,18 @@ final class ClipboardPanelModelTests: XCTestCase {
         XCTAssertEqual(model.visibleEntries.count, 3)
         XCTAssertEqual(dismissCount, 0)
         model.setAppFilter(ClipboardAppFilter(bundleID: "com.apple.Safari", name: "Safari"))
-        model.category = .voice
+        model.selectCategory(.voice)
         XCTAssertNil(model.appFilter)
         XCTAssertEqual(model.visibleEntries.map(\.title), ["spoken"])
-        model.category = .all
+        model.selectCategory(.all)
         model.cancel()
         XCTAssertEqual(dismissCount, 1)
 
         // Voice results have no source app: the actions are not offered.
-        model.category = .voice
+        model.selectCategory(.voice)
         model.perform(.showOnlyApp, at: 0)
         XCTAssertNil(model.appFilter)
-        model.category = .all
+        model.selectCategory(.all)
         model.setAppFilter(ClipboardAppFilter(bundleID: "com.apple.Notes", name: "Notes"))
         model.reset(entries: appEntries)
         XCTAssertNil(model.appFilter, "A new session shows every app")

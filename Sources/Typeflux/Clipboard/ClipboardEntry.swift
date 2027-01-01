@@ -31,6 +31,16 @@ struct ClipboardEntry: Identifiable, Equatable, Sendable {
         }
     }
 
+    /// The most specific tab for this entry. Captures also appear in the Clipboard tab.
+    var category: ClipboardCategory {
+        if snippet != nil { return .snippet }
+        if case .voice = origin { return .voice }
+        switch kind {
+        case .image, .images, .video: return .screenshot
+        default: return .all
+        }
+    }
+
     var fileURLs: [URL] {
         filePaths.map { URL(fileURLWithPath: $0) }
     }
