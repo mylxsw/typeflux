@@ -184,6 +184,19 @@ final class RingControllerTests: XCTestCase {
         XCTAssertEqual(menu.shownAt, [pointer])
     }
 
+    func testDisablingRingClosesTheMenuOpenedWithoutAShortcut() {
+        store.setHotkey(nil, for: .ring)
+        let controller = makeController()
+        controller.openFromMenu()
+        XCTAssertTrue(menu.isVisible)
+
+        defaults.set([AppFeature.ring.rawValue], forKey: FeatureAvailability.disabledKey)
+        controller.reload()
+        XCTAssertFalse(menu.isVisible)
+        controller.openFromMenu()
+        XCTAssertEqual(menu.shownAt, [pointer])
+    }
+
     func testQuickTapWithPointerMovementWaitsForClick() async throws {
         let controller = makeController()
         defer { withExtendedLifetime(controller) {} }

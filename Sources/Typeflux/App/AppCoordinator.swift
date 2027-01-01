@@ -359,7 +359,7 @@ final class AppCoordinator {
         if next.isEnabled(.ring) {
             if ringController == nil { startRing(screenshotCoordinator: di.screenshotCoordinator) }
         } else {
-            ringController?.cancelPress()
+            ringController?.reload()
             ringController = nil
         }
 
