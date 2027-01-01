@@ -153,9 +153,11 @@ final class ClipboardSnippetTests: XCTestCase {
         XCTAssertEqual(entries.count, 2)
         XCTAssertTrue(ClipboardFeed.filter(entries, category: .all, query: "").isEmpty)
         XCTAssertEqual(ClipboardFeed.filter(entries, category: .voice, query: "").map(\.kind), [.voice])
-        for query in ["Office", "address", "voice", "Test"] {
+        for query in ["Office", "address", "Test"] {
             XCTAssertEqual(ClipboardFeed.filter(entries, category: .snippet, query: query).map(\.title), ["Office"])
         }
+        XCTAssertEqual(ClipboardFeed.filter(entries, category: .snippet, query: "voice").map(\.title),
+                       ["voice words", "Office"])
         let snippet = ClipboardFeed.entry(for: item)
         XCTAssertEqual(ClipboardFeed.section(for: snippet, now: Date()), .snippets)
         XCTAssertFalse(ClipboardEntryAction.available(for: snippet).contains(.togglePin))

@@ -397,7 +397,7 @@
 "clipboard.section.today" = "Today";
 "clipboard.section.yesterday" = "Yesterday";
 "clipboard.section.earlier" = "Earlier";
-"clipboard.search.placeholder" = "Search clipboard";
+"clipboard.search.placeholder" = "Search all";
 "clipboard.search.clear" = "Clear search";
 "clipboard.search.noResults" = "Nothing matches “%@”";
 "clipboard.empty" = "Nothing here yet";
@@ -4725,9 +4725,7 @@
 "clipboard.tab.snippet.compact" = "Snippets";
 "clipboard.tab.voice.compact" = "Voice";
 "clipboard.tab.screenshot.compact" = "Shots";
-"clipboard.screenshot.search" = "Search screenshots and recordings";
 "clipboard.screenshot.empty" = "Screenshots and videos from your clipboard and exported screen recordings appear here.";
-"clipboard.transcription.search" = "Search transcriptions";
 "clipboard.transcription.empty" = "No transcriptions yet";
 "clipboard.action.saveSnippet" = "Save as Snippet…";
 "clipboard.action.editSnippet" = "Edit Snippet…";
@@ -4740,7 +4738,6 @@
 "clipboard.snippet.retentionHint" = "Saved in Snippets. No pin needed; never removed by history cleanup.";
 "clipboard.snippet.save" = "Save";
 "clipboard.snippet.saved" = "Snippet saved";
-"clipboard.snippet.search" = "Search snippets";
 "clipboard.snippet.empty" = "No snippets yet. Right-click a text entry to save one.";
 "clipboard.snippet.confirmDelete" = "Delete snippet “%@”? This cannot be undone.";
 "clipboard.snippet.error.invalidName" = "Enter a name of 1–60 characters.";

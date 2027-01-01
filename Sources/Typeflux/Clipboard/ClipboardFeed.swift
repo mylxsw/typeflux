@@ -76,7 +76,11 @@ enum ClipboardFeed {
         return entries.isEmpty ? .all : .snippet
     }
 
-    /// `searchText` lets callers pass text built once per entry instead of joining it on every keystroke.
+    static func searchTerm(for query: String) -> String {
+        query.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Browse one tab with an empty query, or search across tabs. `searchText` can read a prebuilt index.
     static func filter(
         _ entries: [ClipboardEntry],
         category: ClipboardCategory,
@@ -84,23 +88,29 @@ enum ClipboardFeed {
         sourceBundleID: String? = nil,
         searchText: (ClipboardEntry) -> String = searchableText(of:)
     ) -> [ClipboardEntry] {
-        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        return entries.filter { entry in
-            switch category {
-            case .all:
-                guard case .clipboard = entry.origin, entry.snippet == nil else { return false }
-            case .voice:
-                guard case .voice = entry.origin else { return false }
-            case .snippet:
-                guard entry.snippet != nil else { return false }
-            case .screenshot:
-                guard case .clipboard = entry.origin, entry.snippet == nil,
-                      entry.kind == .image || entry.kind == .images || entry.kind == .video else { return false }
+        let needle = searchTerm(for: query)
+        if needle.isEmpty {
+            return entries.filter { entry in
+                guard sourceBundleID == nil || entry.sourceBundleID == sourceBundleID else { return false }
+                let entryCategory = entry.category
+                return entryCategory == category || (category == .all && entryCategory == .screenshot)
             }
-            guard sourceBundleID == nil || entry.sourceBundleID == sourceBundleID else { return false }
-            guard !needle.isEmpty else { return true }
-            return searchText(entry).localizedCaseInsensitiveContains(needle)
         }
+
+        var history: [ClipboardEntry] = []
+        var snippets: [ClipboardEntry] = []
+        for entry in entries {
+            guard sourceBundleID == nil || entry.sourceBundleID == sourceBundleID,
+                  searchText(entry).localizedCaseInsensitiveContains(needle) else { continue }
+            if entry.snippet == nil {
+                history.append(entry)
+            } else {
+                snippets.append(entry)
+            }
+        }
+        // Keep permanent snippets together below the pinned and dated groups.
+        history += snippets
+        return history
     }
 
     /// Every copied item, without voice history.

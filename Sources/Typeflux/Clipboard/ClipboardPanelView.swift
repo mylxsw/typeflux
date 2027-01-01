@@ -103,14 +103,16 @@ struct ClipboardPanelView: View {
         }
     }
 
+    private var layoutCategory: ClipboardCategory { model.isSearching ? .all : model.category }
+
     private var viewportWidth: CGFloat {
-        layout.width ?? Self.size(showsPreview: model.showsPreview, category: model.category).width
+        layout.width ?? Self.size(showsPreview: model.showsPreview, category: layoutCategory).width
     }
 
     /// The live list and preview widths during the show/hide resize. The list narrows toward the
     /// tab's target while the preview takes the remaining space, so the split animates together.
     private var split: Split {
-        let target = Self.split(for: model.category)
+        let target = Self.split(for: layoutCategory)
         let expanded = target.list + target.preview
         let compact = Self.width
         let progress = expanded > compact
@@ -124,8 +126,8 @@ struct ClipboardPanelView: View {
     private var preview: some View {
         let entry = model.previewEntry ?? model.selectedEntry
         return ClipboardPreviewPane(entry: entry, isMissing: entry.map(model.isMarkedMissing) ?? false,
-                                    width: Self.split(for: model.category).preview,
-                                    fillsMediaPreview: model.category == .screenshot)
+                                    width: Self.split(for: layoutCategory).preview,
+                                    fillsMediaPreview: layoutCategory == .screenshot)
             .environment(\.askContextImageAccess, model.showsPreview ? thumbnails.access(for: entry) : .init())
             .id(entry?.id)
             .overlay(alignment: .leading) {
@@ -137,9 +139,11 @@ struct ClipboardPanelView: View {
             .allowsHitTesting(model.showsPreview)
             .accessibilityHidden(!model.showsPreview)
     }
+}
 
-    // MARK: - Search bar
+// MARK: - Search bar
 
+extension ClipboardPanelView {
     private var searchBar: some View {
         HStack(spacing: 10) {
             Image(systemName: "magnifyingglass")
@@ -151,7 +155,7 @@ struct ClipboardPanelView: View {
                     searchFocused = true
                 }
             }
-            TextField(L(model.category.searchPlaceholderKey), text: $model.query)
+            TextField(L("clipboard.search.placeholder"), text: $model.query)
                 .textFieldStyle(.plain)
                 .font(.system(size: 17))
                 .focused($searchFocused)
@@ -167,12 +171,15 @@ struct ClipboardPanelView: View {
                 .buttonStyle(.plain)
                 .help(L("clipboard.search.clear"))
             }
-            ClipboardCategoryTabs(model: model) { searchFocused = true }
+            if !model.isSearching {
+                ClipboardCategoryTabs(model: model) { searchFocused = true }
+            }
             ClipboardPanelToolbar(model: model)
         }
         .padding(.leading, 18)
         .padding(.trailing, 10)
         .frame(height: 54)
+        .animation(.easeInOut(duration: 0.15), value: model.isSearching)
     }
 
     // MARK: - List
@@ -241,6 +248,7 @@ struct ClipboardPanelView: View {
             isMissing: model.isMarkedMissing(row.entry),
             number: showingNumberHints ? model.shortcutNumber(at: index) : nil,
             stitchOrder: model.stitchOrder(of: row.entry),
+            showsCategory: model.isSearching,
             onClick: { model.click(index: index, clickCount: $0) },
             onCommandClick: { model.toggleStitch(at: index) },
             onPress: { model.select(index: index) },
@@ -276,7 +284,7 @@ struct ClipboardPanelView: View {
         VStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 30, weight: .light))
-            Text(model.query.isEmpty ? L(model.category.emptyKey) : L("clipboard.search.noResults", model.query))
+            Text(model.isSearching ? L("clipboard.search.noResults", model.query) : L(model.category.emptyKey))
                 .font(.system(size: 12.5))
         }
         .foregroundStyle(StudioTheme.textSecondary)

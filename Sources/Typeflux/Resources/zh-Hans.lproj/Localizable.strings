@@ -397,7 +397,7 @@
 "clipboard.section.today" = "今天";
 "clipboard.section.yesterday" = "昨天";
 "clipboard.section.earlier" = "更早";
-"clipboard.search.placeholder" = "搜索剪贴板";
+"clipboard.search.placeholder" = "搜索全部";
 "clipboard.search.clear" = "清除搜索";
 "clipboard.search.noResults" = "没有与“%@”匹配的内容";
 "clipboard.empty" = "这里还没有内容";
@@ -4725,9 +4725,7 @@
 "clipboard.tab.snippet.compact" = "片段";
 "clipboard.tab.voice.compact" = "转写";
 "clipboard.tab.screenshot.compact" = "截图";
-"clipboard.screenshot.search" = "搜索截图和录屏";
 "clipboard.screenshot.empty" = "复制的图片、视频和导出的录屏会显示在这里。";
-"clipboard.transcription.search" = "搜索转写历史";
 "clipboard.transcription.empty" = "还没有转写记录";
 "clipboard.action.saveSnippet" = "保存为片段…";
 "clipboard.action.editSnippet" = "编辑片段…";
@@ -4740,7 +4738,6 @@
 "clipboard.snippet.retentionHint" = "保存到片段，无需固定，不受历史清理影响。";
 "clipboard.snippet.save" = "保存";
 "clipboard.snippet.saved" = "片段已保存";
-"clipboard.snippet.search" = "搜索片段";
 "clipboard.snippet.empty" = "还没有片段，右键一条文字即可保存。";
 "clipboard.snippet.confirmDelete" = "删除片段“%@”？此操作无法撤销。";
 "clipboard.snippet.error.invalidName" = "请输入 1–60 字的名称。";

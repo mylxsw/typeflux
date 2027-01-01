@@ -15,7 +15,7 @@ extension ClipboardPanelModel {
             cancelSnippetEdit()
             setAppFilter(nil)
             query = ""
-            category = .snippet
+            selectCategory(.snippet)
             let entry = ClipboardFeed.entry(for: saved)
             replaceEntries([entry] + entries.filter { $0.id != entry.id })
             select(index: 0)

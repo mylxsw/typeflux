@@ -17,6 +17,7 @@ struct ClipboardPanelRow: View, Equatable {
     var number: Int?
     /// The entry's place among the images picked for stitching.
     var stitchOrder: Int?
+    var showsCategory = false
     var onClick: (Int) -> Void = { _ in }
     var onCommandClick: (() -> Void)?
     var onPress: () -> Void = {}
@@ -28,7 +29,7 @@ struct ClipboardPanelRow: View, Equatable {
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.entry == rhs.entry && lhs.index == rhs.index && lhs.isSelected == rhs.isSelected
             && lhs.isHovered == rhs.isHovered && lhs.isMissing == rhs.isMissing && lhs.number == rhs.number
-            && lhs.stitchOrder == rhs.stitchOrder
+            && lhs.stitchOrder == rhs.stitchOrder && lhs.showsCategory == rhs.showsCategory
     }
 
     var body: some View {
@@ -43,6 +44,12 @@ struct ClipboardPanelRow: View, Equatable {
                 content(info: info)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            if showsCategory {
+                Text(entry.category.fullTitle)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(StudioTheme.textSecondary)
+                    .fixedSize()
+            }
             if entry.isPinned {
                 Image(systemName: "pin.fill")
                     .font(.system(size: 10))

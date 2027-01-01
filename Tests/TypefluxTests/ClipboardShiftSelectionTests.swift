@@ -151,7 +151,7 @@ final class ClipboardShiftSelectionTests: XCTestCase {
         model.reset(entries: entries)
         model.select(index: 0)
         model.extendStitch(to: 2)
-        model.category = .screenshot
+        model.selectCategory(.screenshot)
         XCTAssertNil(model.stitchRangeBase)
         XCTAssertEqual(model.stitchAnchorID, entries[0].id)
         XCTAssertEqual(model.visibleEntries.map(\.id), [0, 2, 3, 4].map { entries[$0].id })

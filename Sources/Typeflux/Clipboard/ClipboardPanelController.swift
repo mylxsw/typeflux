@@ -389,7 +389,7 @@ final class ClipboardPanelController: NSObject, @preconcurrency ClipboardPanelPr
 
     private static func runOnce(_ command: ClipboardPanelKeyCommand, on model: ClipboardPanelModel) {
         switch command {
-        case let .selectCategory(category): model.category = category
+        case let .selectCategory(category): model.selectCategory(category)
         case let .quickPaste(number): model.quickPaste(number: number)
         case .togglePreview: model.togglePreview()
         case .showPreview:

@@ -17,14 +17,7 @@ final class ClipboardPanelModel: ObservableObject {
     @Published private(set) var entries: [ClipboardEntry] = []
     @Published private(set) var visibleEntries: [ClipboardEntry] = []
     @Published private(set) var rows: [Row] = []
-    @Published var category: ClipboardCategory = .all {
-        didSet {
-            if !isResetting, category != oldValue {
-                if category != .all { appFilter = nil }
-                refilter(resetSelection: true)
-            }
-        }
-    }
+    @Published private(set) var category: ClipboardCategory = .all
 
     @Published var query = "" {
         didSet { if !isResetting, query != oldValue { refilter(resetSelection: true) } }
@@ -90,6 +83,10 @@ final class ClipboardPanelModel: ObservableObject {
     /// Lowercase-insensitive search text per entry ID, built once per entry list.
     private var searchIndex: [String: String]?
     private var isResetting = false
+
+    var isSearching: Bool {
+        !ClipboardFeed.searchTerm(for: query).isEmpty
+    }
 
     var selectedEntry: ClipboardEntry? {
         visibleEntries.indices.contains(selectedIndex) ? visibleEntries[selectedIndex] : nil
@@ -162,10 +159,18 @@ final class ClipboardPanelModel: ObservableObject {
         stitchAnchorID = canStitch(at: index) ? visibleEntries[index].id : nil
     }
 
+    /// Category shortcuts leave the browsing tab and current selection in place while searching.
+    func selectCategory(_ category: ClipboardCategory) {
+        guard !isSearching, category != self.category else { return }
+        self.category = category
+        if category != .all { appFilter = nil }
+        refilter(resetSelection: true)
+    }
+
     func cycleCategory(forward: Bool) {
         let all = ClipboardCategory.allCases
         let current = all.firstIndex(of: category) ?? 0
-        category = all[(current + (forward ? 1 : all.count - 1)) % all.count]
+        selectCategory(all[(current + (forward ? 1 : all.count - 1)) % all.count])
     }
 
     func togglePreview() {
@@ -317,7 +322,7 @@ final class ClipboardPanelModel: ObservableObject {
     private func refilter(resetSelection: Bool) {
         let signpost = ClipboardPerformance.begin("refilter")
         defer { ClipboardPerformance.end("refilter", signpost) }
-        if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, searchIndex == nil {
+        if isSearching, searchIndex == nil {
             searchIndex = Dictionary(
                 entries.map { ($0.id, ClipboardFeed.searchableText(of: $0)) },
                 uniquingKeysWith: { first, _ in first }
