@@ -205,9 +205,13 @@ def native_environment(bundle, environment, tools):
     result = dict(environment)
     products = str(bundle.parent)
     developer = tools["xctest"].parents[2]
-    frameworks = str(developer / "Platforms/MacOSX.platform/Developer/Library/Frameworks")
-    libraries = str(developer / "Platforms/MacOSX.platform/Developer/usr/lib")
-    for key, paths in (("DYLD_LIBRARY_PATH", [products, libraries]), ("DYLD_FRAMEWORK_PATH", [products, frameworks])):
+    platform = developer / "Platforms/MacOSX.platform/Developer"
+    # XCTestSwiftSupport loads XCTestCore from the platform's PrivateFrameworks.
+    for key, paths in (
+        ("DYLD_LIBRARY_PATH", [products, str(platform / "usr/lib")]),
+        ("DYLD_FRAMEWORK_PATH", [products, str(platform / "Library/Frameworks"),
+                                 str(platform / "Library/PrivateFrameworks")]),
+    ):
         result[key] = os.pathsep.join([*paths, *([result[key]] if result.get(key) else [])])
     return result
 
