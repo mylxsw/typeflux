@@ -8218,3 +8218,25 @@
 "features.hotkeys.useAlternative" = "使用 %@";
 "features.onboarding.recall.title" = "记住菜单栏入口";
 "features.chat.sendUnavailable" = "AI 对话窗口已停用，无法发送新消息。正在生成的回复会继续完成。";
+
+/* Feature diagnostics, permission usage and toolbox */
+"menu.toolbox.askSelection" = "选中文字提问";
+"menu.toolbox.startVoice" = "启动语音输入";
+"menu.toolbox.stopVoice" = "结束语音输入";
+"ring.noAvailableActions" = "没有可用操作";
+"features.permissions.usedBy" = "正在使用此权限：%@";
+"features.permissions.canRevoke" = "没有启用的功能使用此权限，可以在系统设置中撤销。";
+"features.permissions.unused" = "没有启用的功能使用此权限。";
+"features.diagnostics.title" = "功能进程";
+"features.diagnostics.footnote" = "待机功能会在需要时启动。内存显示各进程的当前占用。";
+"features.diagnostics.host" = "其他功能";
+"features.diagnostics.hostDetail" = "随主程序运行，共享主程序资源。";
+"features.diagnostics.hostDisabled" = "随主程序运行，共享主程序资源。已停用：%@。";
+"features.diagnostics.state.disabled" = "已停用，进程未运行";
+"features.diagnostics.state.standby" = "待机，用时启动";
+"features.diagnostics.state.starting" = "正在启动";
+"features.diagnostics.state.running" = "运行中";
+"features.diagnostics.state.reclaimed" = "已空闲回收";
+"features.diagnostics.state.retiring" = "正在退役";
+"features.diagnostics.state.failed" = "启动失败";
+"features.diagnostics.state.shared" = "为其他功能运行中";

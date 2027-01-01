@@ -14,8 +14,15 @@ struct AskLauncherScreenshot {
 /// module calls this through `ScreenshotFollowUpHandling`, so it never depends on `Ask/`.
 extension AskConversationModel: ScreenshotFollowUpHandling {
     func handle(_ followUp: ScreenshotFollowUp, image: ScreenshotFollowUpImage) {
-        guard FeatureProcess.owns(.launcher) else {
-            FeatureScreenshotForwarder().handle(followUp, image: image); return
+        let availability = modelLibrary.settings.featureAvailability
+        guard let destination = availability.screenshotDestination(for: followUp) else { return }
+        guard FeatureProcess.owns(destination) else {
+            FeatureScreenshotForwarder.shared.handle(followUp, image: image)
+            return
+        }
+        if destination == .chat {
+            Task { await openChatForScreenshot(image) }
+            return
         }
         if followUp == .translate, let onTranslateScreenshot {
             onTranslateScreenshot(image)
@@ -42,6 +49,24 @@ extension AskConversationModel: ScreenshotFollowUpHandling {
             launcherDraft.includeScreenshot = false
             showLauncherThen { [weak self] in self?.attachScreenshotToLauncher(image) }
         }
+    }
+
+    func openChatForScreenshot(_ image: ScreenshotFollowUpImage) async -> Bool {
+        let generation = AuthState.shared.sessionGeneration
+        let attachments = await Task.detached(priority: .userInitiated) { AskScreenshotAttachments.make(image) }.value
+        let incoming: AskDraft
+        switch attachments {
+        case let .success(items):
+            incoming = AskDraft(includeScreenshot: false, attachments: items)
+        case .failure(.tooLong):
+            let recognition = makeLauncherScreenshot(image).source.recognition
+            guard let text = try? await recognition.value.string else { return false }
+            incoming = AskDraft(text: L("screenshot.text.askAI", String(text.prefix(7000))), includeScreenshot: false)
+        case .failure(.unreadable):
+            return false
+        }
+        guard !Task.isCancelled, !chatFeatureDisabled, AuthState.shared.sessionGeneration == generation else { return false }
+        return await openChatFromLauncher(incomingDraft: incoming)
     }
 
     /// Starts reading the text at once, off the main thread.
@@ -126,7 +151,8 @@ extension AskConversationModel: ScreenshotFollowUpHandling {
 
     /// An action on the screenshot waiting in the launcher (the text card's ⌘↩).
     func performScreenshotFollowUp(_ followUp: ScreenshotFollowUp) -> PluginActionOutcome {
-        guard let screenshot = launcherScreenshot else { return .stay }
+        guard modelLibrary.settings.featureAvailability.screenshotDestination(for: followUp) != nil,
+              let screenshot = launcherScreenshot else { return .stay }
         switch followUp {
         case .askAI:
             attachScreenshotToLauncher(screenshot.image)

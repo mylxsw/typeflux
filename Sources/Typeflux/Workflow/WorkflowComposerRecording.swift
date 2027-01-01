@@ -11,6 +11,7 @@ final class WorkflowComposerRecording: AskVoiceRecording {
     private var prepared = false
     private(set) var audioStartedAt: TimeInterval?
     private let isAppBundle: () -> Bool
+    private let prepareTranscription: () async -> Void
     private var onStarted: (@MainActor (TimeInterval) -> Void)?
     private var onLevel: (@MainActor (Float) -> Void)?
     private var onTranscript: (@MainActor (String, Bool) -> Void)?
@@ -20,8 +21,11 @@ final class WorkflowComposerRecording: AskVoiceRecording {
     /// words while speaking; its result then replaces the pass over the file.
     private var realtime: (any RealtimeTranscriptionSession)?
     private var realtimePump: RealtimeAudioBufferPump?
-    init(_ workflow: WorkflowController, isAppBundle: @escaping () -> Bool = { PrivacyGuard.isRunningInAppBundle }) {
-        self.workflow = workflow; self.isAppBundle = isAppBundle
+    init(_ workflow: WorkflowController, isAppBundle: @escaping () -> Bool = { PrivacyGuard.isRunningInAppBundle },
+         prepareTranscription: @escaping () async -> Void = {}) {
+        self.workflow = workflow
+        self.isAppBundle = isAppBundle
+        self.prepareTranscription = prepareTranscription
     }
 
     func handleHotkey(_ event: AskVoiceHotkeyEvent) {
@@ -133,6 +137,8 @@ final class WorkflowComposerRecording: AskVoiceRecording {
             }
             try Task.checkCancellation()
             settlePersona()
+            await prepareTranscription()
+            try Task.checkCancellation()
             await startRealtime(relay: relay)
         } catch {
             relay.cancel()

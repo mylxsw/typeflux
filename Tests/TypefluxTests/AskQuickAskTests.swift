@@ -70,6 +70,23 @@ struct AskQuickAskTests {
         #expect(f.model.canSubmitQuickAsk)
     }
 
+    @Test func plainLauncherQuestionStaysInlineWhenChatIsDisabled() async throws {
+        let f = try AskTestFixture()
+        defer { f.model.resetSession() }
+        f.model.modelLibrary.settings.setFeatureEnabled(false, for: .chat)
+        var opened = false
+        f.model.onShowConversation = { opened = true }
+        f.model.launcherDraft = AskDraft(text: "Explain this", includeScreenshot: false, selection: "Sample text")
+
+        f.model.submitLauncher()
+        try await f.wait { f.model.quickAsk?.persisted == true && !f.model.quickAskRunning }
+
+        #expect(f.model.quickAskAnswer == "This is the answer.")
+        #expect(f.model.quickAsk?.submitted.sentSelection == "Sample text")
+        #expect(!opened)
+        #expect(await f.model.openQuickAskInChat() == false)
+    }
+
     @Test func answerPreservesChatSelectionDraftAndUsesOneRequest() async throws {
         let f = try AskTestFixture()
         defer { f.model.resetSession() }

@@ -31,6 +31,19 @@ enum AppFeature: String, CaseIterable, Codable, Sendable {
         }
     }
 
+    /// Includes optional capabilities, without changing the permissions requested in Setup.
+    var usedPermissions: Set<SettingsPermission> {
+        switch self {
+        case .voice: requiredPermissions.union([.speechRecognition])
+        case .launcher: requiredPermissions.union([.microphone, .speechRecognition, .calendar, .automation, .notifications])
+        case .screenshot: requiredPermissions.union([.microphone, .camera, .notifications])
+        case .chat: requiredPermissions.union([.speechRecognition, .accessibility, .automation, .notifications])
+        case .ring: requiredPermissions.union([.automation])
+        case .translation: requiredPermissions.union([.accessibility])
+        default: requiredPermissions
+        }
+    }
+
     var dependencies: Set<AppFeature> {
         self == .fileIndex ? [.launcher] : []
     }
@@ -75,6 +88,23 @@ struct FeatureAvailability: Equatable, Sendable {
         AppFeature.allCases.allSatisfy { !$0.roles.contains(role) || isEnabled($0) }
     }
 
+    var questionDestination: FeatureRole? {
+        if isEnabled(.launcher) { return .launcher }
+        return isEnabled(.chat) ? .chat : nil
+    }
+
+    func screenshotDestination(for followUp: ScreenshotFollowUp) -> FeatureRole? {
+        switch followUp {
+        case .recognizeText: isEnabled(.launcher) ? .launcher : nil
+        case .translate: isEnabled(.translation) ? .translation : nil
+        case .askAI: questionDestination
+        }
+    }
+
+    func enabledFeatures(using permission: SettingsPermission) -> [AppFeature] {
+        AppFeature.allCases.filter { isEnabled($0) && $0.usedPermissions.contains(permission) }
+    }
+
     /// The background owner also runs media jobs for other features.
     func permits(_ command: FeatureCommand) -> Bool {
         if command.destination == .background, command.action.hasPrefix("media.") { return true }
@@ -85,6 +115,27 @@ struct FeatureAvailability: Equatable, Sendable {
             return Self.features(for: target).allSatisfy(isEnabled)
         }
         return true
+    }
+
+    func permitsRingAction(_ action: RingActionKind, keywords: [AskKeyword]) -> Bool {
+        switch action {
+        case let .feature(feature):
+            if let shortcut = feature.shortcutAction {
+                return Self.features(for: .action(shortcut)).allSatisfy(isEnabled)
+            }
+            switch feature {
+            case .dictation, .persona: return isEnabled(.voice)
+            case .ask: return isEnabled(.launcher)
+            case .screenshot: return isEnabled(.screenshot)
+            case .clipboard: return isEnabled(.clipboard)
+            default: return true
+            }
+        case let .keyword(keyword, pluginID):
+            let resolved = keywords.first { $0.pluginID == pluginID && $0.contains(keyword) }
+            return Self.keywordRequirements(pluginID: pluginID, resolved: resolved).allSatisfy(isEnabled)
+        default:
+            return true
+        }
     }
 
     func effectiveHotkeyTargets(
@@ -116,20 +167,44 @@ struct FeatureAvailability: Equatable, Sendable {
         AskScreenshotPlugin.id: .screenshot,
         AskTranslatePlugin.id: .translation,
         AskOpenChatPlugin.id: .chat,
+        AskHistoryPlugin.id: .chat,
+        AskImageEditPlugin.id: .screenshot,
         AskNotesPlugin.id: .notes,
         AskNoteCapturePlugin.id: .notes,
         AskSystemMonitorPlugin.id: .systemMonitor
     ]
 
     static func features(for hotkey: KeywordHotkey, resolved: AskKeyword?) -> Set<AppFeature> {
-        if hotkey.pluginID == AskTranslatePlugin.id, let resolved, AskTranslatePlugin.opensWordBook(resolved.options) {
+        keywordRequirements(pluginID: hotkey.pluginID, resolved: resolved)
+    }
+
+    func permitsLauncherAction(_ action: AskPluginAction) -> Bool {
+        switch action.kind {
+        case .openChat, .openConversation: isEnabled(.chat)
+        case .openNotes, .openNote, .createNote, .toggleNote, .openWordBook, .lookUpInWordBook, .toggleStar:
+            isEnabled(.notes)
+        case .pasteClipboard, .copyClipboard, .previewClipboard: isEnabled(.clipboard)
+        case .translate: isEnabled(.translation)
+        case let .capture(_, followUp): isEnabled(.screenshot) && (followUp.map { screenshotDestination(for: $0) != nil } ?? true)
+        case .openImages: isEnabled(.screenshot)
+        case let .screenshotFollowUp(followUp): screenshotDestination(for: followUp) != nil
+        default: true
+        }
+    }
+
+    func permitsLauncherKeyword(_ keyword: AskKeyword) -> Bool {
+        Self.keywordRequirements(pluginID: keyword.pluginID, resolved: keyword).allSatisfy(isEnabled)
+    }
+
+    private static func keywordRequirements(pluginID: String, resolved: AskKeyword?) -> Set<AppFeature> {
+        if pluginID == AskTranslatePlugin.id, let resolved, AskTranslatePlugin.opensWordBook(resolved.options) {
             return [.launcher, .notes]
         }
-        if hotkey.pluginID == AskScreenshotPlugin.id,
+        if pluginID == AskScreenshotPlugin.id,
            resolved?.options[ScreenshotFollowUp.option] == ScreenshotFollowUp.translate.rawValue {
             return [.launcher, .screenshot, .translation]
         }
-        return keywordOwners[hotkey.pluginID].map { [.launcher, $0] } ?? [.launcher]
+        return keywordOwners[pluginID].map { [.launcher, $0] } ?? [.launcher]
     }
 }
 
@@ -147,7 +222,7 @@ private extension BuiltInHotkey {
 private extension AppHotkeyAction {
     var features: Set<AppFeature> {
         switch self {
-        case .screenshotText: [.screenshot]
+        case .screenshotText: [.screenshot, .launcher]
         case .screenshotTranslation: [.screenshot, .translation]
         case .translate: [.translation]
         case .openChat: [.chat]

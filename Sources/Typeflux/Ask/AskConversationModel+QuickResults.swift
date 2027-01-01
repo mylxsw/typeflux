@@ -21,7 +21,7 @@ extension AskConversationModel {
     /// The launcher lists matching applications unless the user turned it off.
     var quickAppsEnabled: Bool { modelLibrary.settings.askQuickAppSearchEnabled }
     /// The launcher lists matching files and folders unless the user turned it off.
-    var quickFilesEnabled: Bool { modelLibrary.settings.askQuickFileSearchEnabled }
+    var quickFilesEnabled: Bool { modelLibrary.settings.fileIndexWorkEnabled }
     /// Settings › Launcher › Search.
     var launcherSearchSettings: AskLauncherSearchSettings { modelLibrary.settings.askLauncherSearchSettings }
 

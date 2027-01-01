@@ -8213,3 +8213,25 @@
 "features.hotkeys.useAlternative" = "%@ を使う";
 "features.onboarding.recall.title" = "メニューバーから Typeflux を開く";
 "features.chat.sendUnavailable" = "AI チャットウインドウは無効です。新しいメッセージは送信できません。生成中の応答はそのまま完了します。";
+
+/* Feature diagnostics, permission usage and toolbox */
+"menu.toolbox.askSelection" = "選択したテキストについて質問";
+"menu.toolbox.startVoice" = "音声入力を開始";
+"menu.toolbox.stopVoice" = "音声入力を終了";
+"ring.noAvailableActions" = "利用できる操作はありません";
+"features.permissions.usedBy" = "使用する機能：%@";
+"features.permissions.canRevoke" = "有効な機能はこの権限を使用していません。システム設定で取り消せます。";
+"features.permissions.unused" = "有効な機能はこの権限を使用していません。";
+"features.diagnostics.title" = "機能プロセス";
+"features.diagnostics.footnote" = "待機中の機能は必要に応じて起動します。メモリは各プロセスの現在の使用量です。";
+"features.diagnostics.host" = "その他の機能";
+"features.diagnostics.hostDetail" = "メインプロセスで動作し、リソースを共有します。";
+"features.diagnostics.hostDisabled" = "メインプロセスで動作し、リソースを共有します。無効：%@。";
+"features.diagnostics.state.disabled" = "無効（プロセス停止中）";
+"features.diagnostics.state.standby" = "待機中";
+"features.diagnostics.state.starting" = "起動中";
+"features.diagnostics.state.running" = "実行中";
+"features.diagnostics.state.reclaimed" = "アイドル後に終了";
+"features.diagnostics.state.retiring" = "終了処理中";
+"features.diagnostics.state.failed" = "起動失敗";
+"features.diagnostics.state.shared" = "他の機能が使用中";

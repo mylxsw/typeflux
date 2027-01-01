@@ -2,6 +2,17 @@ import AppKit
 import Foundation
 
 extension AppCoordinator {
+    func configureComposerRecording(_ voice: AskVoiceInput, workflow: WorkflowController) {
+        let local = WorkflowComposerRecording(workflow, prepareTranscription: { [registry = di.moduleRegistry] in
+            try? await registry.start(.whisperInference)
+        })
+        let remote = FeatureVoiceRecording()
+        voice.recorderForNextSession = { [weak settings = di.settingsStore] in
+            if FeatureProcess.enabled, settings?.featureAvailability.isEnabled(.voice) == true { return remote }
+            return local
+        }
+    }
+
     /// No status item, login refresh, shortcut registration, updater or indexer
     /// startup is duplicated in presentation processes.
     func startFeature() {
@@ -41,7 +52,7 @@ extension AppCoordinator {
         if [FeatureRole.chat, .launcher, .notes, .wordBook, .help, .translation].contains(FeatureProcess.role),
            let controller = di.askConversationWindowController {
             let model = controller.model
-            model.voiceInput.recorder = FeatureProcess.enabled ? FeatureVoiceRecording() : WorkflowComposerRecording(workflow)
+            configureComposerRecording(model.voiceInput, workflow: workflow)
             workflow.composerVoiceInput = model.voiceInput
             model.screenshotTextRecognizer = TiledImageTextRecognizer(base: di.imageTextRecognizer)
             di.translationPanel.otherScreenshotHandler = model
@@ -465,11 +476,26 @@ extension AppCoordinator {
             let value = try JSONDecoder().decode(FeatureScreenshotImage.self, from: command.payload)
             guard value.generation == AuthState.shared.sessionGeneration,
                   let kind = ScreenshotFollowUp(rawValue: value.followUp) else { throw FeatureRPC.Failure.invalidMessage }
+            guard di.settingsStore.featureAvailability.screenshotDestination(for: kind) == command.destination else {
+                throw FeatureRPC.Failure.unavailable
+            }
             let image = try await Task.detached(priority: .userInitiated) { try FeatureImageTransfer.read(value.imageID) }.value
             guard value.generation == AuthState.shared.sessionGeneration else { throw FeatureRPC.Failure.cancelled }
+            guard di.settingsStore.featureAvailability.screenshotDestination(for: kind) == command.destination else {
+                throw FeatureRPC.Failure.unavailable
+            }
             let snapshot = ScreenshotFollowUpImage(image: image, scale: value.scale, isLongImage: value.isLongImage)
-            if kind == .translate { di.translationPanel.openScreenshot(snapshot) }
-            else { di.askConversationWindowController?.model.handle(kind, image: snapshot) }
+            if kind == .translate {
+                di.translationPanel.openScreenshot(snapshot)
+            } else if let model = di.askConversationWindowController?.model {
+                if command.destination == .chat {
+                    guard await model.openChatForScreenshot(snapshot) else { throw FeatureRPC.Failure.unavailable }
+                } else {
+                    model.handle(kind, image: snapshot)
+                }
+            } else {
+                throw FeatureRPC.Failure.unavailable
+            }
         case "restorePins": di.screenshotCoordinator.pins.restoreMouse()
         case "closePins": di.screenshotCoordinator.pins.closeAll()
         case "hotkey", "composerHotkey":
@@ -585,8 +611,12 @@ final class FeatureScreenshotForwarder: ScreenshotFollowUpHandling {
                 let outcome = try await FeatureImageDelivery.deliver(png, send: { id in
                     let value = FeatureScreenshotImage(imageID: id, generation: generation, scale: image.scale,
                         isLongImage: image.isLongImage, followUp: followUp.rawValue)
-                    _ = try await FeatureProcess.route(.init(destination: followUp == .translate ? .translation : .launcher,
-                        action: "screenshotFollowUp", payload: JSONEncoder().encode(value)))
+                    let availability = FeatureAvailability(defaults: .standard)
+                    guard let destination = availability.screenshotDestination(for: followUp) else {
+                        throw FeatureRPC.Failure.unavailable
+                    }
+                    _ = try await FeatureProcess.route(.init(destination: destination, action: "screenshotFollowUp",
+                        payload: JSONEncoder().encode(value)))
                 }, save: { data in
                     let directory = SettingsStore().screenshotSaveDirectory
                     return try await Task.detached { try ScreenshotOutput().save(data, in: directory, date: Date()) }.value

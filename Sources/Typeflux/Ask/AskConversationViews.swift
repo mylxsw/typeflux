@@ -740,7 +740,7 @@ struct AskConversationView: View {
         AskPaletteAction.allCases.filter { action in
             switch action {
             case .attachScreenshot:
-                return model.screenshotCapability(launcher: false).canAttach && !model.draft.includeScreenshot
+                return !model.screenshotFeatureDisabled && model.screenshotCapability(launcher: false).canAttach && !model.draft.includeScreenshot
             case .usage:
                 return model.selectedId != nil
             case .newPrivateConversation:
@@ -758,6 +758,7 @@ struct AskConversationView: View {
         case .toggleSidebar: toggleSidebar()
         case .usage: if !showsUsage { toggleUsage() }
         case .attachScreenshot:
+            guard !model.screenshotFeatureDisabled else { return }
             model.draft.includeScreenshot = true
             if model.draft.screenshot == nil { Task { await model.refreshScreenshot(launcher: false) } }
         }

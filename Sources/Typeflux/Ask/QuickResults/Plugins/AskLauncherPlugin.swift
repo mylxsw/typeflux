@@ -303,6 +303,15 @@ struct AskPluginOutput: Equatable, Sendable {
     /// A short fact beside the source, such as how often the word was looked up.
     var detail: String?
 
+    func filteringActions(_ permits: (AskPluginAction) -> Bool) -> Self {
+        var visible = self
+        visible.actions = actions.filter(permits)
+        for index in visible.items.indices {
+            visible.items[index].actions = items[index].actions.filter(permits)
+        }
+        return visible
+    }
+
     var selected: AskPluginItem? {
         items.indices.contains(selectedItem) && items[selectedItem].valid ? items[selectedItem] : nil
     }
@@ -367,6 +376,12 @@ struct AskPluginFailure: Error, Equatable, Sendable {
     /// What ⌘↩ does on the failure card, if it offers asking the AI.
     var askAIAction: AskPluginAction? {
         actions.first(where: \.asksAI)
+    }
+
+    func filteringActions(_ permits: (AskPluginAction) -> Bool) -> Self {
+        var visible = self
+        visible.actions = actions.filter(permits)
+        return visible
     }
 
     static func presenting(_ error: Error) -> Self {

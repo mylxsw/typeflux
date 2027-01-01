@@ -181,6 +181,9 @@ final class ScreenshotCoordinator {
     /// Starts one screenshot session at a time. With a `followUp`, the chosen region
     /// goes straight to it instead of the editor.
     func start(mode: ScreenshotMode = .region, followUp: ScreenshotFollowUp? = nil) {
+        let availability = FeatureAvailability(defaults: .standard)
+        guard availability.isEnabled(.screenshot),
+              followUp.map({ availability.screenshotDestination(for: $0) != nil }) ?? true else { return }
         guard FeatureProcess.owns(.screenshot) else {
             FeatureProcess.send(FeatureScreenshotRequest(mode: mode, followUp: followUp).command); return
         }
@@ -392,6 +395,8 @@ final class ScreenshotCoordinator {
                         annotations: [ScreenshotAnnotation], beautification: ScreenshotBeautification = .init()) {
         guard state == .selecting || state == .editing || state == .editingLongImage,
               let display = snapshot?.display(id: displayID) else { return }
+        if case let .followUp(followUp) = action,
+           FeatureAvailability(defaults: .standard).screenshotDestination(for: followUp) == nil { return }
         let replacingOriginal: (URL, UTType)?
         if action == .replaceOriginal {
             guard state == .editingLongImage, case let .file(url, type?) = editSource else { return }
@@ -739,7 +744,8 @@ final class ScreenshotCoordinator {
         case let .deliver(image, scale, action, completion):
             analytics.event(.screenshot, "stitch_delivered", properties: ["action": action.analyticsName])
             if case let .followUp(followUp) = action {
-                guard let followUpHandler else { toast.show(.failed); return }
+                guard FeatureAvailability(defaults: .standard).screenshotDestination(for: followUp) != nil,
+                      let followUpHandler else { toast.show(.failed); return }
                 followUpHandler.handle(followUp, image: ScreenshotFollowUpImage(image: image, scale: scale,
                                                                                isLongImage: true))
             } else {

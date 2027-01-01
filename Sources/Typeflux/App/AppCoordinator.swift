@@ -161,9 +161,9 @@ final class AppCoordinator {
         workflowController.onForegroundActivityChanged = { [weak semanticSearch] busy in semanticSearch?.setForegroundBusy(busy) }
         if let ask = di.askConversationWindowController {
             ask.model.semanticSearch = semanticSearch
-            workflowController.onAskRequested = { [weak ask] in ask?.toggleLauncher() }
+            workflowController.onAskRequested = { [weak self] in self?.openSelectionQuestion() }
             let voice = ask.model.voiceInput
-            voice.recorder = FeatureProcess.enabled ? FeatureVoiceRecording() : WorkflowComposerRecording(workflowController)
+            configureComposerRecording(voice, workflow: workflowController)
             workflowController.composerVoiceInput = voice
             ask.model.recordingIsActive = { [weak workflowController] in workflowController?.isRecording ?? false }
             let monitor = ask.model.systemMonitorWindow
@@ -283,6 +283,10 @@ final class AppCoordinator {
             onScreenRecording: { [weak screenRecordingCoordinator] in
                 if FeatureProcess.enabled { FeatureProcess.send(.init(destination: .screenshot, action: "screenRecording")) }
                 else { screenRecordingCoordinator?.show() }
+            },
+            onOpenTool: { [weak self] in self?.openToolboxFeature($0) },
+            onArrangeWindow: { [weak self] action in
+                self?.di.windowManager.performShortcut(action, pid: WindowManager.frontmostPID)
             },
             onOpenRing: { [weak self] in self?.ringController?.openFromMenu() },
             pinnedScreenshots: { [weak screenshotCoordinator] in
@@ -661,6 +665,39 @@ final class AppCoordinator {
         }
     }
 
+    private func openToolboxFeature(_ feature: AppFeature) {
+        if feature == .launcher {
+            openSelectionQuestion()
+            return
+        }
+        guard di.settingsStore.featureAvailability.isEnabled(feature) else { return }
+        switch feature {
+        case .clipboard:
+            workflowController?.handleHistoryPickerRequested()
+        case .translation:
+            di.translationPanel.toggleSelection()
+        case .voice:
+            runRingFeature(.dictation, screenshotCoordinator: nil)
+        case .systemMonitor:
+            SystemMonitorWindowController.shared.show()
+        default:
+            break
+        }
+    }
+
+    private func openSelectionQuestion() {
+        guard let controller = di.askConversationWindowController else { return }
+        switch di.settingsStore.featureAvailability.questionDestination {
+        case .launcher:
+            controller.toggleLauncher()
+        case .chat:
+            let request = controller.model.makeLauncherSelectionRequest()
+            Task { await controller.model.openChatForSelection(request) }
+        default:
+            break
+        }
+    }
+
     func startRing(screenshotCoordinator: ScreenshotCoordinator) {
         let executor = RingActionExecutor(environment: LiveRingSystemEnvironment())
         executor.handlers = RingActionExecutor.Handlers(
@@ -675,6 +712,13 @@ final class AppCoordinator {
         )
         executor.onFailure = { [weak overlay = di.overlayController] message in overlay?.showNotice(message: message) }
         let controller = RingController(settingsStore: di.settingsStore, menu: OpieRingMenu(soundEffectPlayer: di.soundEffectPlayer), executor: executor)
+        controller.onNoAvailableActions = { [weak self] in
+            self?.di.overlayController.showNotice(message: L("ring.noAvailableActions"), action: .init(
+                title: L("features.manage"), isRetry: false, handler: { [weak self] in
+                    self?.statusBarController?.showAppSettings(.features)
+                }
+            ))
+        }
         controller.analytics = FeatureUsageAnalytics(reporter: di.analyticsReporter)
         controller.isRecordingActive = { [weak self] in self?.workflowController?.isRecording ?? false }
         ringController = controller
@@ -682,6 +726,7 @@ final class AppCoordinator {
 
     /// The ring's Typeflux features use the same entry points as their shortcuts.
     private func runRingFeature(_ feature: RingFeature, screenshotCoordinator: ScreenshotCoordinator?) {
+        guard di.settingsStore.featureAvailability.permitsRingAction(.feature(feature), keywords: []) else { return }
         if let action = feature.shortcutAction {
             return handleShortcut(.action(action), screenshotCoordinator: screenshotCoordinator)
         }

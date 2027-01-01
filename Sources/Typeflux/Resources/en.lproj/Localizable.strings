@@ -8218,3 +8218,25 @@
 "features.hotkeys.useAlternative" = "Use %@";
 "features.onboarding.recall.title" = "Find Typeflux in the menu bar";
 "features.chat.sendUnavailable" = "The AI chat window is off. You can’t send new messages. Any reply already in progress will finish.";
+
+/* Feature diagnostics, permission usage and toolbox */
+"menu.toolbox.askSelection" = "Ask About Selected Text";
+"menu.toolbox.startVoice" = "Start Voice Input";
+"menu.toolbox.stopVoice" = "Stop Voice Input";
+"ring.noAvailableActions" = "No available actions";
+"features.permissions.usedBy" = "Used by: %@";
+"features.permissions.canRevoke" = "No enabled feature uses this permission. You can revoke it in System Settings.";
+"features.permissions.unused" = "No enabled feature uses this permission.";
+"features.diagnostics.title" = "Feature Processes";
+"features.diagnostics.footnote" = "Processes start when needed. Memory shows each process’s current footprint.";
+"features.diagnostics.host" = "Other Features";
+"features.diagnostics.hostDetail" = "Run in the main process and share its resources.";
+"features.diagnostics.hostDisabled" = "Run in the main process and share its resources. Disabled: %@.";
+"features.diagnostics.state.disabled" = "Disabled, process not running";
+"features.diagnostics.state.standby" = "On standby";
+"features.diagnostics.state.starting" = "Starting";
+"features.diagnostics.state.running" = "Running";
+"features.diagnostics.state.reclaimed" = "Reclaimed after inactivity";
+"features.diagnostics.state.retiring" = "Retiring";
+"features.diagnostics.state.failed" = "Startup failed";
+"features.diagnostics.state.shared" = "Running for other features";

@@ -747,7 +747,7 @@ struct StudioView: View {
         case .appearance:
             AppearanceSettingsView(viewModel: viewModel)
         case .permissions:
-            PermissionsSettingsView()
+            PermissionsSettingsView(settingsStore: viewModel.askToolSettings)
         case .advanced:
             advancedSettingsPage
         }
@@ -892,6 +892,7 @@ struct StudioView: View {
     private var advancedSettingsPage: some View {
         VStack(alignment: .leading, spacing: TFMetrics.sectionSpacing) {
             ModuleHealthSettingsView(model: moduleHealth)
+            FeatureProcessDiagnosticsView(settingsStore: viewModel.askToolSettings)
             ShortcutLatencySettingsView()
             TFFormSection {
                 /*

@@ -33,6 +33,7 @@ struct ScreenshotStitchView: View {
 
     @State private var isDropTargeted = false
     @State private var showsMore = false
+    @State private var availability = FeatureAvailability(defaults: .standard)
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(model: ScreenshotStitchModel, picker: ScreenshotStitchPicker, panelSize: CGSize? = Self.size,
@@ -60,6 +61,9 @@ struct ScreenshotStitchView: View {
                     workspace(metrics)
                 }
             }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .featureAvailabilityDidChange)) { _ in
+            availability = FeatureAvailability(defaults: .standard)
         }
         // Nothing under the quick look takes the mouse.
         .allowsHitTesting(!picker.isQuickLooking && !markup.asksToClose)
@@ -251,7 +255,8 @@ struct ScreenshotStitchView: View {
         VStack(spacing: 1) {
             moreRow("square.and.arrow.up", L("screenshot.upload.title"), action: .toggleUploadMenu)
             moreRow("square.and.arrow.down.on.square", L("screenshot.more.copyAndSave"), action: .copyAndSave)
-            ForEach(ScreenshotFollowUp.allCases, id: \.rawValue) { followUp in
+            let followUps = ScreenshotFollowUp.allCases.filter { availability.screenshotDestination(for: $0) != nil }
+            ForEach(followUps, id: \.rawValue) { followUp in
                 moreRow(followUp.symbol, followUp.title, action: .followUp(followUp))
             }
             moreRow("checkmark.shield", L("screenshot.more.sensitive"), action: .toggleSensitivePanel)

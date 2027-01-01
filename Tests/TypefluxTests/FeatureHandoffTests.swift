@@ -17,6 +17,21 @@ struct FeatureHandoffTests {
         #expect(FeatureHotkeyEvent.destination(for: .action(.openStudio)) == .settings)
     }
 
+    @Test func handoffPreservesSelectedTextWithNoTypedQuestion() async throws {
+        let destination = try AskTestFixture()
+        defer { destination.model.resetSession() }
+        let account = try #require(destination.model.credentials()?.account)
+        let incoming = AskDraft(includeScreenshot: false, selection: "Sample text", source: "Editor")
+        let handoff = FeatureChatHandoff(id: "saved-chat:handoff:selection", owner: account,
+                                       generation: AuthState.shared.sessionGeneration, draft: incoming,
+                                       permission: AskPermissionMode.standard.rawValue, reasoning: "", submit: false)
+        #expect(await destination.model.receiveFeatureHandoff(handoff))
+        #expect(destination.model.draft.sentSelection == "Sample text")
+        #expect(destination.model.draft.sentSource == "Editor")
+        #expect(!destination.model.draft.canSend)
+        #expect(await destination.api.sends.isEmpty)
+    }
+
     @Test(arguments: ["", "chat", "activeChat", "otherPlugin", "fy Translate this"])
     func openingWithoutDraftTransferDismissesSourceAfterChatAccepts(input: String) async throws {
         let source = try AskTestFixture(), destination = try AskTestFixture()

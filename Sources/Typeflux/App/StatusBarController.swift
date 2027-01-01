@@ -12,7 +12,6 @@ final class StatusBarController: NSObject {
         static let restorePinnedScreenshots = 9007
         static let closePinnedScreenshots = 9008
         static let microphone = 9009
-        static let ring = 9010
     }
 
     private enum MenuValue {
@@ -45,6 +44,8 @@ final class StatusBarController: NSObject {
     private let onScreenshot: () -> Void
     private let onScreenshotText: () -> Void
     private let onScreenRecording: () -> Void
+    private let onOpenTool: (AppFeature) -> Void
+    private let onArrangeWindow: (WindowAction) -> Void
     private let onOpenRing: (() -> Void)?
     /// How many screenshots are pinned, and how many of them let clicks through.
     private let pinnedScreenshots: () -> (count: Int, clickThrough: Int)
@@ -65,7 +66,7 @@ final class StatusBarController: NSObject {
         openMenu != nil
     }
 
-    private var activityRebuildPending = false
+    private var menuRebuildPending = false
 
     private var statusItem: NSStatusItem?
     private(set) var menu: NSMenu?
@@ -92,6 +93,8 @@ final class StatusBarController: NSObject {
         onScreenshot: @escaping () -> Void = {},
         onScreenshotText: @escaping () -> Void = {},
         onScreenRecording: @escaping () -> Void = {},
+        onOpenTool: @escaping (AppFeature) -> Void = { _ in },
+        onArrangeWindow: @escaping (WindowAction) -> Void = { _ in },
         onOpenRing: (() -> Void)? = nil,
         pinnedScreenshots: @escaping () -> (count: Int, clickThrough: Int) = { (0, 0) },
         onRestorePinnedScreenshots: @escaping () -> Void = {},
@@ -115,6 +118,8 @@ final class StatusBarController: NSObject {
         self.onScreenshot = onScreenshot
         self.onScreenshotText = onScreenshotText
         self.onScreenRecording = onScreenRecording
+        self.onOpenTool = onOpenTool
+        self.onArrangeWindow = onArrangeWindow
         self.onOpenRing = onOpenRing
         self.pinnedScreenshots = pinnedScreenshots
         self.onRestorePinnedScreenshots = onRestorePinnedScreenshots
@@ -169,6 +174,10 @@ final class StatusBarController: NSObject {
             }
         }
         // Published values arrive before they are stored; read them on the next main queue turn.
+        NotificationCenter.default.publisher(for: .featureAvailabilityDidChange, object: settingsStore)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.rebuildMenuAfterTracking() }
+            .store(in: &cancellables)
         activityCenter?.$activities
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.activitiesDidChange() }
@@ -178,7 +187,7 @@ final class StatusBarController: NSObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.updateTitle()
-                self?.rebuildMenu()
+                self?.rebuildMenuAfterTracking()
             }
             .store(in: &cancellables)
     }
@@ -260,9 +269,13 @@ final class StatusBarController: NSObject {
         let layout = BackgroundActivityMenuLayout(activities: activityCenter.activities)
         guard layout.rows != menuActivityLayout.rows || layout.hiddenCount != menuActivityLayout.hiddenCount
         else { return }
+        rebuildMenuAfterTracking()
+    }
+
+    private func rebuildMenuAfterTracking() {
         // Rebuilding an open menu changes its height under the pointer; wait until it closes.
         if isMenuOpen {
-            activityRebuildPending = true
+            menuRebuildPending = true
         } else {
             rebuildMenu()
         }
@@ -310,7 +323,6 @@ final class StatusBarController: NSObject {
         voiceInputItem.submenu = buildVoiceInputMenu()
         menu.addItem(voiceInputItem)
         menu.addItem(makeSettingsItem())
-        menu.addItem(makeItem(title: L("features.manage"), action: #selector(openFeatureSettings)))
         menu.addItem(NSMenuItem.separator())
 
         menu.addItem(makeItem(title: L("menu.help"), action: #selector(openHelp)))
@@ -348,21 +360,72 @@ final class StatusBarController: NSObject {
         let menu = NSMenu(title: L("menu.toolbox"))
         menu.autoenablesItems = false
         menu.delegate = self
-        menu.addItem(makeScreenshotItem())
-        menu.addItem(makeScreenshotTextItem())
-        menu.addItem(makeItem(title: L("recording.title"), action: #selector(startScreenRecording)))
-        for item in makePinnedScreenshotItems() {
-            menu.addItem(item)
+        let availability = settingsStore.featureAvailability
+        if availability.isEnabled(.launcher) {
+            menu.addItem(makeToolItem(.launcher))
+        } else if availability.isEnabled(.chat) {
+            menu.addItem(makeToolItem(.launcher, title: L("menu.toolbox.askSelection")))
         }
-        menu.addItem(makeItem(title: L("menu.notes"), action: #selector(openNotes)))
-        menu.addItem(makeItem(title: L("ask.wordBook.title"), action: #selector(openWordBook)))
-        if onOpenRing != nil {
-            let item = makeItem(title: L("ring.title"), action: #selector(openRing))
-            item.tag = MenuTag.ring
-            item.isEnabled = settingsStore.ringConfiguration.isUsable
-            menu.addItem(item)
+        if availability.isEnabled(.clipboard) { menu.addItem(makeToolItem(.clipboard)) }
+        if availability.isEnabled(.ring), onOpenRing != nil {
+            menu.addItem(makeItem(title: L("ring.title"), action: #selector(openRing)))
         }
+        if availability.isEnabled(.translation) { menu.addItem(makeToolItem(.translation)) }
+        if availability.isEnabled(.voice) {
+            let title = L(appState.status == .recording ? "menu.toolbox.stopVoice" : "menu.toolbox.startVoice")
+            menu.addItem(makeToolItem(.voice, title: title))
+        }
+
+        if availability.isEnabled(.screenshot) {
+            if !menu.items.isEmpty { menu.addItem(.separator()) }
+            menu.addItem(makeScreenshotItem())
+            if availability.screenshotDestination(for: .recognizeText) != nil {
+                menu.addItem(makeScreenshotTextItem())
+            }
+            menu.addItem(makeItem(title: L("recording.title"), action: #selector(startScreenRecording)))
+            for item in makePinnedScreenshotItems() { menu.addItem(item) }
+        }
+
+        if [.notes, .windowManagement, .systemMonitor].contains(where: availability.isEnabled) {
+            if !menu.items.isEmpty { menu.addItem(.separator()) }
+            if availability.isEnabled(.notes) {
+                menu.addItem(makeItem(title: L("menu.notes"), action: #selector(openNotes)))
+                menu.addItem(makeItem(title: L("ask.wordBook.title"), action: #selector(openWordBook)))
+            }
+            if availability.isEnabled(.windowManagement) {
+                let windows = NSMenu(title: AppFeature.windowManagement.title)
+                windows.autoenablesItems = false
+                for action in WindowAction.allCases {
+                    let item = makeItem(title: action.title, action: #selector(arrangeWindow(_:)))
+                    item.representedObject = action.rawValue
+                    windows.addItem(item)
+                }
+                let item = NSMenuItem(title: windows.title, action: nil, keyEquivalent: "")
+                item.submenu = windows
+                menu.addItem(item)
+            }
+            if availability.isEnabled(.systemMonitor) { menu.addItem(makeToolItem(.systemMonitor)) }
+        }
+        if !menu.items.isEmpty { menu.addItem(.separator()) }
+        menu.addItem(makeItem(title: L("features.manage"), action: #selector(openFeatureSettings)))
         return menu
+    }
+
+    private func makeToolItem(_ feature: AppFeature, title: String? = nil) -> NSMenuItem {
+        let item = makeItem(title: title ?? feature.title, action: #selector(openTool(_:)))
+        item.representedObject = feature.rawValue
+        return item
+    }
+
+    @objc private func openTool(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String, let feature = AppFeature(rawValue: id) else { return }
+        DispatchQueue.main.async { [onOpenTool] in onOpenTool(feature) }
+    }
+
+    @objc private func arrangeWindow(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String, let action = WindowAction(rawValue: id),
+              settingsStore.featureAvailability.isEnabled(.windowManagement) else { return }
+        onArrangeWindow(action)
     }
 
     private func buildVoiceInputMenu() -> NSMenu {
@@ -371,7 +434,7 @@ final class StatusBarController: NSObject {
         let microphoneItem = NSMenuItem(title: L("settings.microphone.title"), action: nil, keyEquivalent: "")
         microphoneItem.tag = MenuTag.microphone
         microphoneItem.submenu = buildMicrophoneMenu()
-        menu.addItem(microphoneItem)
+        if settingsStore.featureAvailability.isEnabled(.voice) { menu.addItem(microphoneItem) }
         let historyItem = NSMenuItem(title: L("menu.transcriptionHistory"), action: nil, keyEquivalent: "")
         historyItem.tag = MenuTag.transcriptionHistory
         historyItem.submenu = buildTranscriptionHistoryMenu()
@@ -380,7 +443,7 @@ final class StatusBarController: NSObject {
         personasItem.tag = MenuTag.personas
         personasItem.submenu = buildPersonasMenu()
         menu.addItem(personasItem)
-        if settingsStore.isTextTransformationAvailable {
+        if settingsStore.featureAvailability.isEnabled(.voice), settingsStore.isTextTransformationAvailable {
             let textTransformationItem = NSMenuItem(title: L("menu.textTransformation"), action: nil, keyEquivalent: "")
             textTransformationItem.tag = MenuTag.textTransformation
             textTransformationItem.submenu = buildTextTransformationMenu()
@@ -559,10 +622,12 @@ final class StatusBarController: NSObject {
     }
 
     @objc private func startScreenRecording() {
+        guard settingsStore.featureAvailability.isEnabled(.screenshot) else { return }
         DispatchQueue.main.async { [onScreenRecording] in onScreenRecording() }
     }
 
     @objc private func takeScreenshot() {
+        guard settingsStore.featureAvailability.isEnabled(.screenshot) else { return }
         // Let the menu close before the displays freeze.
         DispatchQueue.main.async { [onScreenshot] in onScreenshot() }
     }
@@ -575,6 +640,7 @@ final class StatusBarController: NSObject {
     }
 
     @objc private func takeScreenshotText() {
+        guard settingsStore.featureAvailability.screenshotDestination(for: .recognizeText) != nil else { return }
         DispatchQueue.main.async { [onScreenshotText] in onScreenshotText() }
     }
 
@@ -781,15 +847,18 @@ final class StatusBarController: NSObject {
     }
 
     @objc private func openWordBook() {
+        guard settingsStore.featureAvailability.isEnabled(.notes) else { return }
         (wordBookWindow ?? .shared).show()
     }
 
     @objc private func openRing() {
+        guard settingsStore.featureAvailability.isEnabled(.ring) else { return }
         // Wait for menu tracking to end before ordering the clickable panel.
         DispatchQueue.main.async { [onOpenRing] in onOpenRing?() }
     }
 
     @objc private func openNotes() {
+        guard settingsStore.featureAvailability.isEnabled(.notes) else { return }
         AskNotesWindowController.shared.show()
     }
 
@@ -814,9 +883,6 @@ extension StatusBarController: NSMenuDelegate {
         // The shortcut may have changed in Settings since the menu was built.
         if let item = menu.item(withTag: MenuTag.screenshot) {
             applyScreenshotShortcut(to: item)
-        }
-        if let item = menu.item(withTag: MenuTag.ring) {
-            item.isEnabled = settingsStore.ringConfiguration.isUsable
         }
         updatePinnedScreenshotItems(in: [MenuTag.restorePinnedScreenshots, MenuTag.closePinnedScreenshots]
             .compactMap { menu.item(withTag: $0) })
@@ -845,8 +911,8 @@ extension StatusBarController: NSMenuDelegate {
     func menuDidClose(_ menu: NSMenu) {
         guard menu === openMenu else { return }
         openMenu = nil
-        if activityRebuildPending {
-            activityRebuildPending = false
+        if menuRebuildPending {
+            menuRebuildPending = false
             rebuildMenu()
         }
     }

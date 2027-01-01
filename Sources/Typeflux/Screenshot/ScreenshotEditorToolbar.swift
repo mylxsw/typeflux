@@ -318,12 +318,23 @@ struct ScreenshotEditorToolbar: View {
     let perform: (ScreenshotEditorToolbarModel.Action) -> Void
     var isStitch = false
     @State private var showsShortcutHints = false
+    @State private var availability = FeatureAvailability(defaults: .standard)
+
+    private var followUps: [ScreenshotFollowUp] {
+        ScreenshotFollowUp.allCases.filter { availability.screenshotDestination(for: $0) != nil }
+    }
 
     static let barHeight: CGFloat = 38
     static let rowSpacing: CGFloat = 6
     static let sliderWidth: CGFloat = 96
 
     var body: some View {
+        toolbar.onReceive(NotificationCenter.default.publisher(for: .featureAvailabilityDidChange)) { _ in
+            availability = FeatureAvailability(defaults: .standard)
+        }
+    }
+
+    private var toolbar: some View {
         VStack(alignment: .leading, spacing: Self.rowSpacing) {
             if let notice = state.backgroundNoticeKey {
                 Label(L(notice), systemImage: "exclamationmark.triangle.fill")
@@ -439,9 +450,11 @@ struct ScreenshotEditorToolbar: View {
             }
             .accessibilityLabel(L("screenshot.beautify.title"))
             .accessibilityIdentifier("screenshot.beautify")
-            separator
-            ForEach(ScreenshotFollowUp.allCases, id: \.self) { followUp in
-                followUpButton(followUp)
+            if !followUps.isEmpty {
+                separator
+                ForEach(followUps, id: \.self) { followUp in
+                    followUpButton(followUp)
+                }
             }
             separator
             if state.showsPin {

@@ -67,6 +67,7 @@ final class RingController {
     private let frontmostApplication: () -> NSRunningApplication?
     /// Voice input owns the keyboard while recording; the ring stays closed.
     var isRecordingActive: () -> Bool = { false }
+    var onNoAvailableActions: () -> Void = {}
 
     private(set) var configuration: RingConfiguration
     private(set) var page = Page.global
@@ -92,7 +93,7 @@ final class RingController {
         configuration = settingsStore.ringConfiguration
         menu.onSelect = { [weak self] id in self?.select(id) }
         applyPage()
-        for name in [Notification.Name.ringSettingsDidChange, .hotkeySettingsDidChange] {
+        for name in [Notification.Name.ringSettingsDidChange, .hotkeySettingsDidChange, .featureAvailabilityDidChange] {
             observers.append(NotificationCenter.default.addObserver(forName: name, object: settingsStore,
                                                                     queue: .main) { [weak self] _ in
                     MainActor.assumeIsolated { self?.reload() }
@@ -120,20 +121,21 @@ final class RingController {
             openProfileID = nil
             page = .global
         }
+        selectAvailablePage()
         applyPage()
         let shortcutRemoved = entryPoint == .hotkey && settingsStore.actionHotkeys[.ring] == nil
         if !configuration.isUsable || shortcutRemoved || (menu.isVisible && displayedActions.isEmpty) {
+            let shouldShowEmptyNotice = configuration.featureEnabled && menu.isVisible && displayedActions.isEmpty
             gesture.reset()
-            if menu.isVisible {
-                menu.dismiss()
-            }
+            if menu.isVisible { menu.dismiss() }
+            if shouldShowEmptyNotice { onNoAvailableActions() }
         }
     }
 
     var analytics = FeatureUsageAnalytics()
 
     func openFromMenu() {
-        guard configuration.isUsable, !menu.isVisible, !isRecordingActive() else { return }
+        guard configuration.featureEnabled, !menu.isVisible, !isRecordingActive() else { return }
         gesture.reset()
         show(at: pointerLocation(), entryPoint: .menu, takesKeyboardFocus: true)
     }
@@ -162,6 +164,7 @@ final class RingController {
         guard !displayedActions.isEmpty else {
             gesture.reset()
             ShortcutLatency.record(.blocked)
+            onNoAvailableActions()
             return
         }
         self.entryPoint = entryPoint
@@ -212,14 +215,30 @@ final class RingController {
     /// The actions the ring shows now.
     var displayedActions: [RingAction] {
         if case .app = page, let profile = openProfile {
-            return profile.actions
+            return availableActions(profile.actions)
         }
-        return configuration.actions
+        return availableActions(configuration.actions)
     }
 
     /// Switching needs both pages: an app profile and global actions to switch to.
     var canSwitchPage: Bool {
-        openProfile != nil && !configuration.actions.isEmpty
+        guard let profile = openProfile else { return false }
+        return !availableActions(profile.actions).isEmpty && !availableActions(configuration.actions).isEmpty
+    }
+
+    private func availableActions(_ actions: [RingAction]) -> [RingAction] {
+        let availability = settingsStore.featureAvailability
+        let keywords = actions.contains { $0.kind.type == .keyword } ? settingsStore.effectiveAskLauncherKeywords : []
+        return actions.filter { availability.permitsRingAction($0.kind, keywords: keywords) }
+    }
+
+    private func selectAvailablePage() {
+        guard displayedActions.isEmpty else { return }
+        if page != .global, !availableActions(configuration.actions).isEmpty {
+            page = .global
+        } else if page == .global, let profile = openProfile, !availableActions(profile.actions).isEmpty {
+            page = .app(profile.id)
+        }
     }
 
     /// Every opening starts with the front app's own actions when it has them. Typeflux itself in
@@ -228,6 +247,7 @@ final class RingController {
         let profile = configuration.profile(forBundleIdentifier: bundleIdentifier)
         openProfileID = profile?.id
         page = profile.map { .app($0.id) } ?? .global
+        selectAvailablePage()
         applyPage()
     }
 
