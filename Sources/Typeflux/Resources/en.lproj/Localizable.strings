@@ -949,6 +949,7 @@
 "settings.models.card.martllm.summary" = "One MartLLM key for chat models from DeepSeek, Google, Z.ai, Moonshot, Qwen and others through an OpenAI-compatible endpoint. Model IDs use the maker/model form.";
 "settings.models.card.infer.summary" = "One Infer key for chat models from Anthropic, OpenAI, xAI and others through an OpenAI-compatible API. Model IDs are infer/<model>:<route>, where the route is low-cost, balanced, stable or official.";
 "settings.models.card.trustedRouter.summary" = "One TrustedRouter key for chat models from Anthropic, OpenAI, Google, DeepSeek, Qwen and others through an OpenAI-compatible router with attested gateways.";
+"settings.models.card.quickSilverPro.summary" = "One QuickSilver Pro key for chat models from DeepSeek, Z.ai, Moonshot, Qwen, OpenAI and others through an OpenAI-compatible endpoint. Model IDs have no vendor prefix.";
 "settings.models.card.openAI.summary" = "OpenAI-hosted models with a fixed endpoint and built-in model suggestions.";
 "settings.models.card.anthropic.summary" = "Claude models through Anthropic's native Messages API with a simplified API key setup.";
 "settings.models.card.gemini.summary" = "Gemini models through Google's native Generative Language API.";

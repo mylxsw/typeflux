@@ -36,6 +36,7 @@ enum LLMRemoteProvider: String, CaseIterable, Codable {
     case martllm
     case infer
     case trustedRouter
+    case quickSilverPro
     case openAI
     case anthropic
     case gemini
@@ -89,6 +90,8 @@ enum LLMRemoteProvider: String, CaseIterable, Codable {
             "Infer"
         case .trustedRouter:
             "TrustedRouter"
+        case .quickSilverPro:
+            "QuickSilver Pro"
         case .openAI:
             "OpenAI"
         case .anthropic:
@@ -125,7 +128,8 @@ enum LLMRemoteProvider: String, CaseIterable, Codable {
         case .gemini:
             .gemini
         case .typefluxCloud, .freeModel, .custom, .openRouter, .aimlAPI, .hopscotch, .martllm, .openAI, .deepSeek,
-             .kimi, .qwen, .zhipu, .minimax, .grok, .groq, .xiaomi, .openCodeZen, .openCodeGo, .infer, .trustedRouter:
+             .kimi, .qwen, .zhipu, .minimax, .grok, .groq, .xiaomi, .openCodeZen, .openCodeGo, .infer, .trustedRouter,
+             .quickSilverPro:
             .openAICompatible
         }
     }
@@ -150,6 +154,8 @@ enum LLMRemoteProvider: String, CaseIterable, Codable {
             "https://infer.flow7.org/v1"
         case .trustedRouter:
             "https://api.trustedrouter.com/v1"
+        case .quickSilverPro:
+            "https://api.quicksilverpro.io/v1"
         case .openAI:
             "https://api.openai.com/v1"
         case .anthropic:
@@ -319,6 +325,17 @@ enum LLMRemoteProvider: String, CaseIterable, Codable {
                 "trustedrouter/auto",
                 "trustedrouter/verified"
             ]
+        case .quickSilverPro:
+            // Bare IDs from GET https://api.quicksilverpro.io/v1/models; every entry
+            // lists "tools" in https://quicksilverpro.io/pricing.json.
+            return [
+                "deepseek-v4.1-flash-1214",
+                "glm-5.4",
+                "kimi-k3.1-pro",
+                "qwen4-max",
+                "qwen4-35b-a3b",
+                "gpt-6.2-sol"
+            ]
         case .openAI:
             return [
                 "gpt-5.4",
@@ -440,7 +457,8 @@ enum LLMRemoteProvider: String, CaseIterable, Codable {
         case .openAI, .gemini:
             true
         case .typefluxCloud, .freeModel, .custom, .openRouter, .aimlAPI, .hopscotch, .martllm, .anthropic, .deepSeek,
-             .kimi, .qwen, .zhipu, .minimax, .grok, .groq, .xiaomi, .openCodeZen, .openCodeGo, .infer, .trustedRouter:
+             .kimi, .qwen, .zhipu, .minimax, .grok, .groq, .xiaomi, .openCodeZen, .openCodeGo, .infer, .trustedRouter,
+             .quickSilverPro:
             false
         }
     }
@@ -465,6 +483,8 @@ enum LLMRemoteProvider: String, CaseIterable, Codable {
             .infer
         case .trustedRouter:
             .trustedRouter
+        case .quickSilverPro:
+            .quickSilverPro
         case .openAI:
             .openAI
         case .anthropic:
@@ -514,6 +534,8 @@ enum LLMRemoteProvider: String, CaseIterable, Codable {
             .infer
         case .trustedRouter:
             .trustedRouter
+        case .quickSilverPro:
+            .quickSilverPro
         case .openAI:
             .openAI
         case .anthropic:

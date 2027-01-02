@@ -447,6 +447,7 @@ extension OnboardingLLMModel {
         case .martllm: return URL(string: "https://martllm.com/signup?ref=agent:typeflux&next=/dashboard/keys")
         case .infer: return URL(string: "https://infer.flow7.org/app#/keys")
         case .trustedRouter: return URL(string: "https://trustedrouter.com/console/api-keys?utm_source=typeflux")
+        case .quickSilverPro: return URL(string: "https://quicksilverpro.io/dashboard/?utm_source=typeflux")
         case .kimi: return URL(string: "https://platform.moonshot.cn/console/api-keys")
         case .qwen: return URL(string: "https://dashscope.console.aliyun.com/apiKey")
         case .zhipu: return URL(string: "https://open.bigmodel.cn/usercenter/proj-mgmt/apikey")
