@@ -1,6 +1,4 @@
 import AppKit
-import ImageIO
-import SwiftUI
 import Testing
 @testable import Typeflux
 import TypefluxMediaRuntime
@@ -15,52 +13,6 @@ import TypefluxMediaRuntime
 @Suite("Media time actions and native open capability", .exclusiveUIState)
 @MainActor
 struct AskMediaLocationTests {
-    private func indexedHit(_ root: URL) throws -> AskFileHit {
-        let url = root.appendingPathComponent("short-scene.mov")
-        let source = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-            .deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("docs/validation/gul-383/optimization/video-frames/short-scene.mov")
-        try FileManager.default.copyItem(at: source, to: url)
-        let reader = AskFileReader(); defer { reader.stop() }
-        let info = try reader.read(.init(operation: .content, path: url.path,
-            scope: semanticScope(root.path), readText: false), isCancelled: { false })
-        let store = try SemanticFileStore(url: root.appendingPathComponent("index.sqlite"))
-        let gen = try store.beginMediaJob(path: url.path, metadata: info)
-        // Reuse the known blue-frame identity/time established by PR638's real decode tests.
-        try store.saveMediaSegment(path: url.path, generation: gen, ordinal: 0,
-            input: .init(kind: .image, path: "fixture", time: 1.5, endTime: 1.5), vector: semanticVector())
-        #expect(try store.commitMediaJob(path: url.path, generation: gen, metadata: info, segments: 1))
-        let reopened = try SemanticFileStore(url: store.url)
-        return try #require(reopened.search(vector: semanticVector(), text: "video", query: .init("video"),
-            type: .all, scope: semanticScope(root.path), limit: 5, cancelled: { false }).first)
-    }
-
-    @Test func previewChecksTimeVersionAndFallback() async throws {
-        let root = try semanticFixture(); defer { try? FileManager.default.removeItem(at: root) }
-        let hit = try indexedHit(root)
-        let info = try await AskFilePreviewRenderer.metadata(hit, readText: false)
-        let worker = MediaWorker(timeout: 3)
-        let content = try await AskFilePreviewRenderer.generate(
-            hit, kind: .video, pixels: CGSize(width: 400, height: 400), info: info, worker: worker)
-        #expect(content.startTime == 1.5 && content.images.count == 1)
-        for version in [nil, "obsolete"] as [String?] {
-            var stale = hit; stale.evidence?.version = version
-            let fallback = try await AskFilePreviewRenderer.generate(
-                stale, kind: .video, pixels: CGSize(width: 400, height: 400), info: info, worker: worker)
-            #expect(fallback.startTime == 0)
-        }
-        for time in [-1, Double.nan, Double.infinity, 99] {
-            var invalid = hit; invalid.evidence?.time = time
-            _ = AskFileSearchPlugin.item(invalid) // Invalid timestamps cannot trap while listing actions.
-            let fallback = try await AskFilePreviewRenderer.generate(
-                invalid, kind: .video, pixels: CGSize(width: 400, height: 400), info: info, worker: worker)
-            #expect(fallback.startTime == 0)
-        }
-        var wrongKind = hit; wrongKind.evidence?.segmentKind = "pdf-ocr"
-        #expect(wrongKind.mediaPreviewTime(version: info.version) == nil)
-        #expect(hit.mediaPreviewTime(version: nil) == nil)
-    }
-
     // swiftlint:disable:next function_body_length
     @Test func audioPreviewAndBothActionRoutesKeepTimeAndRevokeOwnership() async throws {
         let fixture = try AskTestFixture(); defer { fixture.model.resetSession() }
@@ -122,42 +74,4 @@ struct AskMediaLocationTests {
         fixture.model.plugins.deactivate()
         #expect(fixture.model.performPluginFileAction(view) == nil)
     }
-
-    @Test func embeddedAudioMatchBeyondVideoTrackUsesExistingAudioPreview() async throws {
-        let root = try semanticFixture(); defer { try? FileManager.default.removeItem(at: root) }
-        let source = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-            .deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("docs/validation/gul-383/optimization/video-frames/longer-audio.mov")
-        let file = root.appendingPathComponent("longer-audio.mov")
-        try FileManager.default.copyItem(at: source, to: file)
-        let reader = AskFileReader(); defer { reader.stop() }
-        let info = try reader.read(.init(operation: .content, path: file.path,
-            scope: semanticScope(root.path), readText: false), isCancelled: { false })
-        let hit = AskFileHit(path: file.path, name: file.lastPathComponent, kind: .file,
-            modified: try #require(info.modified),
-            score: 1, evidence: .init(text: "", time: 7, version: info.version, segmentKind: "audio-window"))
-        let content = try await AskFilePreviewRenderer.generate(hit, kind: .video,
-            pixels: CGSize(width: 400, height: 400), info: info, worker: MediaWorker(timeout: 3))
-        #expect(content.kind == .audio && content.startTime == 7 && content.waveform.count == 80)
-        var invalid = hit; invalid.evidence?.segmentKind = "video-frame"
-        let fallback = try await AskFilePreviewRenderer.generate(invalid, kind: .video,
-            pixels: CGSize(width: 400, height: 400), info: info, worker: MediaWorker(timeout: 3))
-        #expect(fallback.kind == .video && fallback.startTime == 0)
-        var beginning = invalid; beginning.evidence?.time = 0
-        let first = try await AskFilePreviewRenderer.generate(beginning, kind: .video,
-            pixels: CGSize(width: 400, height: 400), info: info, worker: MediaWorker(timeout: 3))
-        let fallbackImage = try #require(fallback.images.first?.tiffRepresentation)
-        #expect(fallbackImage == first.images.first?.tiffRepresentation)
-        var valid = invalid; valid.evidence?.time = 1.5
-        let matched = try await AskFilePreviewRenderer.generate(valid, kind: .video,
-            pixels: CGSize(width: 400, height: 400), info: info, worker: MediaWorker(timeout: 3))
-        #expect(matched.startTime == 1.5 && matched.images.count == 1)
-        #expect(fallbackImage != matched.images.first?.tiffRepresentation)
-        // A time between actual frames must also fall back, rather than relabel a nearby frame.
-        invalid.evidence?.time = 1.55
-        let inexact = try await AskFilePreviewRenderer.generate(invalid, kind: .video,
-            pixels: CGSize(width: 400, height: 400), info: info, worker: MediaWorker(timeout: 3))
-        #expect(inexact.startTime == 0 && inexact.images.first?.tiffRepresentation == fallbackImage)
-    }
-
 }

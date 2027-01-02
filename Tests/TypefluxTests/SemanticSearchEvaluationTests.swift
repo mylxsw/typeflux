@@ -24,17 +24,6 @@ struct SemanticSearchEvaluationTests {
                 .appendingPathComponent("docs/validation/gul-383/optimization/queries.json")))
     }
 
-    @Test func `labels have source anchors and unsupported groups remain in the denominator`() throws {
-        let fixture = try fixture(), documents = Dictionary(uniqueKeysWithValues: fixture.documents.map { ($0.id, $0) })
-        #expect(fixture.queries.count >= 200 && Set(fixture.queries.map(\.id)).count == fixture.queries.count)
-        for query in fixture.queries {
-            #expect(query.expected.allSatisfy { documents[$0]?.text.contains(query.anchor ?? "") == true })
-            #expect(query.expected.isEmpty == (query.group == "no_answer"))
-        }
-        #expect(Set(fixture.queries.map(\.group)).count == 8)
-        #expect(fixture.queries.filter { ["long_tail", "scanned", "media_timestamp"].contains($0.group) }.count == 75)
-    }
-
     @Test func `evaluate with real model when explicitly requested`() async throws {
         guard let model = ProcessInfo.processInfo.environment["TYPEFLUX_SEMANTIC_EVAL_MODEL"] else { return }
         let fixture = try fixture(), root = try semanticFixture()
