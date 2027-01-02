@@ -8160,13 +8160,6 @@
 "features.onboarding.none" = "可以先不選，之後可在設置 → 功能中啓用。";
 "features.onboarding.recall" = "功能可在設置 → 功能中更改。";
 "features.onboarding.menuHelp" = "從菜單欄的 Typeflux 圖標打開幫助。";
-"features.settings.subtitle" = "停用的功能不會啓動，快速鍵也會釋放。數據和設置都會保留。";
-"features.settings.allOff" = "所有功能已停用";
-"features.settings.allOff.detail" = "仍可從菜單欄打開設置、幫助和反饋。";
-"features.settings.group.common" = "常用";
-"features.settings.group.capture" = "截圖與翻譯";
-"features.settings.group.more" = "更多";
-"features.settings.inherited" = "隨超級搜索停用";
 "features.settings.details" = "%@設置";
 "features.state.starting" = "正在啓動…";
 "features.state.failed" = "啓動失敗";

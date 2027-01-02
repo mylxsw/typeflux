@@ -20,7 +20,9 @@ struct TFPopUpSection<Value: Hashable> {
             for option in section.options {
                 entries.append(TFNativeMenuEntry(kind: .item(tag: tag), title: option.title,
                                                  systemImage: option.systemImage, count: option.count,
-                                                 isSelected: option.value == selection))
+                                                 isSelected: option.value == selection,
+                                                 accessibilityTitle: option.accessibilityTitle,
+                                                 isDimmed: option.isDimmed))
                 tag += 1
             }
         }
@@ -74,8 +76,10 @@ struct TFPopUpButton<Value: Hashable>: View {
                     if let leading { leading(selection) }
                     if let symbol = current?.systemImage, leading == nil {
                         Image(systemName: symbol).aiSymbolTint(symbol).font(.system(size: size.iconSize))
+                            .foregroundStyle(current?.isDimmed == true ? TFColors.textTertiary : TFColors.textPrimary)
                     }
                     Text(current?.title ?? title)
+                        .foregroundStyle(current?.isDimmed == true ? TFColors.textTertiary : TFColors.textPrimary)
                         .fontWeight(.regular)
                         .truncationMode(.middle)
                     Spacer(minLength: 4)
@@ -92,7 +96,7 @@ struct TFPopUpButton<Value: Hashable>: View {
                 entries: TFPopUpSection.entries(sections, selection: selection),
                 pullsDown: false,
                 accessibilityTitle: title,
-                accessibilityValue: current?.title,
+                accessibilityValue: current?.accessibilityTitle ?? current?.title,
                 identifier: identifier,
                 enabled: isEnabled
             ) { tag in

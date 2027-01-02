@@ -8,15 +8,20 @@ struct TFOption<Value: Hashable>: Identifiable {
     var count: Int?
     /// Tooltip for icon-only segments.
     var help: String?
+    var accessibilityTitle: String?
+    var isDimmed = false
 
     var id: Value { value }
 
-    init(_ value: Value, _ title: String, systemImage: String? = nil, count: Int? = nil, help: String? = nil) {
+    init(_ value: Value, _ title: String, systemImage: String? = nil, count: Int? = nil, help: String? = nil,
+         accessibilityTitle: String? = nil, isDimmed: Bool = false) {
         self.value = value
         self.title = title
         self.systemImage = systemImage
         self.count = count
         self.help = help
+        self.accessibilityTitle = accessibilityTitle
+        self.isDimmed = isDimmed
     }
 
     /// An icon-only option; `help` is required so the segment still has a name.
@@ -217,21 +222,23 @@ struct TFPaneItem<ID: Hashable>: Identifiable {
     var title: String
     var systemImage: String
     var status: Status?
-    /// Spoken (and shown in the compact picker) after the title, e.g. "Needs setup".
+    /// Spoken after the title, e.g. "Needs setup".
     var statusLabel: String?
     var showsStatusLabel: Bool
+    var isDimmed: Bool
 
     init(_ id: ID, _ title: String, systemImage: String, status: Status? = nil, statusLabel: String? = nil,
-         showsStatusLabel: Bool = false) {
+         showsStatusLabel: Bool = false, isDimmed: Bool = false) {
         self.id = id
         self.title = title
         self.systemImage = systemImage
         self.status = status
         self.statusLabel = statusLabel
         self.showsStatusLabel = showsStatusLabel
+        self.isDimmed = isDimmed
     }
 
-    /// The title with its state, for VoiceOver and the compact picker.
+    /// The title with its state, for VoiceOver.
     var accessibilityTitle: String {
         statusLabel.map { title + ", " + $0 } ?? title
     }
@@ -278,15 +285,16 @@ struct TFPaneList<ID: Hashable>: View {
 
     private func row(_ item: TFPaneItem<ID>) -> some View {
         let selected = item.id == selection
+        let iconColor = selected ? TFColors.accent : TFColors.textSecondary
         return Button { selection = item.id } label: {
             HStack(spacing: 9) {
                 Image(systemName: item.systemImage).aiSymbolTint(item.systemImage)
                     .font(.system(size: 13))
-                    .foregroundStyle(selected ? TFColors.accent : TFColors.textSecondary)
+                    .foregroundStyle(item.isDimmed ? TFColors.textTertiary : iconColor)
                     .frame(width: 18)
                 Text(item.title)
                     .font(.system(size: 13, weight: selected ? .semibold : .medium))
-                    .foregroundStyle(TFColors.textPrimary)
+                    .foregroundStyle(item.isDimmed ? TFColors.textTertiary : TFColors.textPrimary)
                     .lineLimit(1)
                 Spacer(minLength: 4)
                 if item.showsStatusLabel, let label = item.statusLabel {
@@ -318,8 +326,13 @@ struct TFPanePicker<ID: Hashable>: View {
             title: L("component.pane"),
             sections: sections.map { section in
                 TFPopUpSection(title: section.title, options: section.items.map { item in
-                    TFOption(item.id, item.statusLabel.map { "\(item.title) · \($0)" } ?? item.title,
-                             systemImage: item.systemImage)
+                    if item.isDimmed {
+                        TFOption(item.id, item.title, systemImage: item.systemImage,
+                                 accessibilityTitle: item.accessibilityTitle, isDimmed: true)
+                    } else {
+                        TFOption(item.id, item.statusLabel.map { "\(item.title) · \($0)" } ?? item.title,
+                                 systemImage: item.systemImage)
+                    }
                 })
             },
             selection: $selection,

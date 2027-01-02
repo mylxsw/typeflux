@@ -8155,13 +8155,6 @@
 "features.onboarding.none" = "選ばずに続けられます。あとで設定 → 機能から有効にできます。";
 "features.onboarding.recall" = "設定 → 機能でいつでも変更できます。";
 "features.onboarding.menuHelp" = "メニューバーの Typeflux アイコンからヘルプを開けます。";
-"features.settings.subtitle" = "無効にした機能は停止し、ショートカットは解放されます。データと設定は保持されます。";
-"features.settings.allOff" = "すべての機能が無効です";
-"features.settings.allOff.detail" = "設定、ヘルプ、フィードバックは引き続きメニューバーから開けます。";
-"features.settings.group.common" = "よく使う機能";
-"features.settings.group.capture" = "キャプチャと翻訳";
-"features.settings.group.more" = "その他";
-"features.settings.inherited" = "スーパー検索とともに無効";
 "features.settings.details" = "%@の設定";
 "features.state.starting" = "起動中…";
 "features.state.failed" = "起動できませんでした";

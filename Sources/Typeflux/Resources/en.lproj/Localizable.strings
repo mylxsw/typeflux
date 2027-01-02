@@ -8160,13 +8160,6 @@
 "features.onboarding.none" = "You can continue and enable features later in Settings → Features.";
 "features.onboarding.recall" = "Change your features anytime in Settings → Features.";
 "features.onboarding.menuHelp" = "Open Help from the Typeflux menu bar icon.";
-"features.settings.subtitle" = "Disabled features stop running and release their shortcuts. Your data and settings are kept.";
-"features.settings.allOff" = "All features are off";
-"features.settings.allOff.detail" = "You can still open Settings, Help, and Feedback from the menu bar.";
-"features.settings.group.common" = "Common";
-"features.settings.group.capture" = "Capture and Translation";
-"features.settings.group.more" = "More";
-"features.settings.inherited" = "Off with Super Search";
 "features.settings.details" = "%@ Settings";
 "features.state.starting" = "Starting…";
 "features.state.failed" = "Couldn’t start";
