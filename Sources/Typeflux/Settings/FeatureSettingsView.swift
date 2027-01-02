@@ -5,78 +5,109 @@ struct FeatureSettingsView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let openDetails: (AppFeature) -> Void
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: TFMetrics.sectionSpacing) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(L("features.settings.subtitle")).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                TFButton(title: L("features.onboarding.preset.all"), size: .small, action: model.enableAll)
-                    .disabled(AppFeature.allCases.allSatisfy(model.isEnabled))
-            }
-            if AppFeature.topLevel.allSatisfy({ !model.availability.isEnabled($0) }) {
-                TFFormSection {
-                    TFFormRow(title: L("features.settings.allOff"), valueText: L("features.settings.allOff.detail"),
-                              icon: "switch.2") { EmptyView() }
-                }
-            }
-            featureGroup("common", features: AppFeature.settingsGroups[0])
-            featureGroup("capture", features: AppFeature.settingsGroups[1])
-            featureGroup("more", features: AppFeature.settingsGroups[2])
-        }
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: model.availability)
-    }
+    private let rowHeight: CGFloat = 48
+    private let rowInset: CGFloat = 16
+    private let iconSize: CGFloat = 18
+    private let labelSpacing: CGFloat = 14
 
-    private func featureGroup(_ key: String, features: [AppFeature]) -> some View {
-        TFFormSection(title: L("features.settings.group.\(key)")) {
-            ForEach(features, id: \.self) { feature in
-                if feature != features.first { TFDivider.formWithIcon }
-                row(feature)
-                    .padding(.leading, feature == .fileIndex ? TFMetrics.iconTileSize + 12 : 0)
+    var body: some View {
+        VStack(spacing: 14) {
+            ForEach(AppFeature.settingsGroups.indices, id: \.self) { index in
+                TFCard {
+                    let features = AppFeature.settingsGroups[index]
+                    ForEach(features, id: \.self) { feature in
+                        if feature != features.first && feature != .fileIndex {
+                            TFDivider(inset: rowInset + iconSize + labelSpacing)
+                        }
+                        row(feature)
+                    }
+                }
             }
         }
     }
 
     private func row(_ feature: AppFeature) -> some View {
-        let active = model.isEnabled(feature)
-        let locked = feature == .fileIndex && !model.availability.isEnabled(.launcher)
+        let locked = feature == .fileIndex && !model.isEnabled(.launcher)
         let state = model.state(for: feature)
-        let resources = feature.resourceLabels
-        return TFFormRow(title: feature.title, valueText: active ? feature.detail : feature.disabledDetail,
-                         icon: feature.symbol) {
-            if state == .enabled {
-                ForEach(resources, id: \.self) { resource in TFTag(text: resource) }
+        let dimmed = state == .disabled || state == .stopping
+        return HStack(spacing: 0) {
+            HStack(spacing: labelSpacing) {
+                Image(systemName: feature.symbol)
+                    .font(.system(size: iconSize))
+                    .frame(width: iconSize)
+                    .accessibilityHidden(true)
+                Text(feature.title)
+                    .font(.system(size: 13, weight: .medium))
+                    .accessibilityHidden(feature.hasSettingsPage)
             }
-            if locked {
-                Text(L("features.settings.inherited")).font(.system(size: 11)).foregroundStyle(.secondary)
-            } else {
-                status(state, feature: feature)
-            }
-            TFSwitch(title: feature.title, isOn: Binding(
-                get: { model.isEnabled(feature) },
-                set: { model.setEnabled($0, for: feature) }
-            ))
-            .disabled(locked)
-            .accessibilityIdentifier("features.switch.\(feature.rawValue)")
+            .foregroundStyle(dimmed ? TFColors.textTertiary : TFColors.textPrimary)
+            .padding(.leading, rowInset + (feature == .fileIndex ? 32 : 0))
+            .allowsHitTesting(false)
+
+            Spacer(minLength: 8)
+            status(state, feature: feature)
+                .transition(.opacity)
+            featureSwitch(feature, locked: locked)
+            Image(systemName: "chevron.right")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(locked ? TFColors.textTertiary : TFColors.textSecondary)
+                .opacity(feature.hasSettingsPage ? 1 : 0)
+                .frame(width: 16)
+                .padding(.trailing, 12)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+        .frame(minHeight: rowHeight)
+        .background {
             if feature.hasSettingsPage {
-                TFButton(title: L("features.settings.details", feature.title), systemImage: "chevron.right",
-                         kind: .plain, size: .small, iconOnly: true) { openDetails(feature) }
+                Button { openDetails(feature) } label: {
+                    Color.clear.contentShape(Rectangle())
+                }
+                .buttonStyle(TFRowHoverStyle())
+                .accessibilityLabel(L("features.settings.details", feature.title))
+                .accessibilitySortPriority(1)
             }
+        }
+        .accessibilityElement(children: .contain)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: state)
+    }
+
+    private func featureSwitch(_ feature: AppFeature, locked: Bool) -> some View {
+        TFSwitch(title: feature.title, isOn: Binding(
+            get: { model.isEnabled(feature) },
+            set: { model.setEnabled($0, for: feature) }
+        ))
+        .disabled(locked)
+        .accessibilityIdentifier("features.switch.\(feature.rawValue)")
+        .frame(width: 44, height: rowHeight)
+        .background {
+            // Keep the space around the native switch inside its hit target.
+            Color.clear.contentShape(Rectangle())
+                .onTapGesture {
+                    if !locked { model.setEnabled(!model.isEnabled(feature), for: feature) }
+                }
+                .accessibilityHidden(true)
         }
     }
 
     @ViewBuilder
     private func status(_ state: FeatureSettingsModel.State, feature: AppFeature) -> some View {
         switch state {
-        case .enabled:
-            EmptyView()
-        case .starting:
-            ProgressView().controlSize(.small).accessibilityLabel(L("features.state.starting"))
-            Text(L("features.state.starting")).font(.system(size: 11)).foregroundStyle(.secondary)
+        case .starting, .stopping:
+            ProgressView().controlSize(.small)
+                .accessibilityLabel(state.label)
+                .allowsHitTesting(false)
         case .failed:
-            Text(L("features.state.failed")).font(.system(size: 11)).foregroundStyle(TFColors.danger)
-            TFButton(title: L("features.retry"), size: .small) { model.retry(feature) }
-        case .waiting, .stopping, .disabled:
-            Text(state.label).font(.system(size: 11)).foregroundStyle(.secondary)
+            HStack(spacing: 6) {
+                Text(state.label).font(.system(size: 11)).foregroundStyle(TFColors.danger)
+                    .allowsHitTesting(false)
+                TFButton(title: L("features.retry"), size: .small) { model.retry(feature) }
+            }
+        case .waiting:
+            Text(state.label).font(.system(size: 11)).foregroundStyle(TFColors.textSecondary)
+                .allowsHitTesting(false)
+        case .enabled, .disabled:
+            EmptyView()
         }
     }
 }

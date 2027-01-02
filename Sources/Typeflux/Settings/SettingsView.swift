@@ -231,11 +231,18 @@ struct StudioView: View {
 
             VStack(alignment: .leading, spacing: StudioTheme.Spacing.cardGroup) {
                 if viewModel.currentSection.isVoiceInput || [.models, .settings].contains(viewModel.currentSection) {
-                    StudioHeroHeader(
-                        eyebrow: viewModel.currentSection.eyebrow,
-                        title: viewModel.currentSection.sidebarSection.sidebarTitle
-                    )
-                    .accessibilityIdentifier("studio.page.title")
+                    HStack {
+                        StudioHeroHeader(
+                            eyebrow: viewModel.currentSection.eyebrow,
+                            title: viewModel.currentSection.sidebarSection.sidebarTitle
+                        )
+                        .accessibilityIdentifier("studio.page.title")
+
+                        if viewModel.currentSection == .settings && settingsPane == .features {
+                            Spacer(minLength: 8)
+                            featureSettingsActions
+                        }
+                    }
                 }
 
                 if let feature = viewModel.currentSection.managedFeature, feature != .launcher {
@@ -729,6 +736,15 @@ struct StudioView: View {
         }
     }
 
+    @ViewBuilder
+    private var featureSettingsActions: some View {
+        if !AppFeature.allCases.allSatisfy(features.isEnabled) {
+            let allOff = !AppFeature.topLevel.contains(where: features.isEnabled)
+            TFButton(title: L("features.onboarding.preset.all"), kind: allOff ? .primary : .secondary,
+                     size: .small, action: features.enableAll)
+        }
+    }
+
     private var settingsHeader: some View {
         TFTabBar(options: AppSettingsPane.allCases.map { TFOption($0, $0.title) }, selection: $settingsPane,
                  identifier: { "studio.settings.tab.\($0.rawValue)" })
@@ -1196,8 +1212,8 @@ struct StudioView: View {
     private func launcherPage(compact: Bool) -> some View {
         TFPaneLayout(sections: [TFPaneSection(items: LauncherSettingsPane.allCases.map { pane in
             let disabled = !features.isEnabled(pane.managedFeature)
-            return TFPaneItem(pane, pane.title, systemImage: pane.symbol, status: disabled ? .inactive : nil,
-                              statusLabel: disabled ? L("features.state.disabled") : nil, showsStatusLabel: disabled)
+            return TFPaneItem(pane, pane.title, systemImage: pane.symbol,
+                              statusLabel: disabled ? L("features.state.disabled") : nil, isDimmed: disabled)
         })], selection: $launcherPane) {
             VStack(alignment: .leading, spacing: TFMetrics.sectionSpacing) {
                 FeatureDisabledBanner(feature: launcherPane.managedFeature)

@@ -8160,13 +8160,6 @@
 "features.onboarding.none" = "可以先不选，之后可在设置 → 功能中启用。";
 "features.onboarding.recall" = "功能可在设置 → 功能中更改。";
 "features.onboarding.menuHelp" = "从菜单栏的 Typeflux 图标打开帮助。";
-"features.settings.subtitle" = "停用的功能不会启动，快捷键也会释放。数据和设置都会保留。";
-"features.settings.allOff" = "所有功能已停用";
-"features.settings.allOff.detail" = "仍可从菜单栏打开设置、帮助和反馈。";
-"features.settings.group.common" = "常用";
-"features.settings.group.capture" = "截图与翻译";
-"features.settings.group.more" = "更多";
-"features.settings.inherited" = "随超级搜索停用";
 "features.settings.details" = "%@设置";
 "features.state.starting" = "正在启动…";
 "features.state.failed" = "启动失败";

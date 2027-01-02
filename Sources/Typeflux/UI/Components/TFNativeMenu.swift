@@ -19,6 +19,8 @@ struct TFNativeMenuEntry: Equatable {
     var destructive = false
     var isSelected = false
     var isEnabled = true
+    var accessibilityTitle: String?
+    var isDimmed = false
 
     static let separator = TFNativeMenuEntry(kind: .separator)
 
@@ -38,6 +40,10 @@ struct TFNativeMenuEntry: Equatable {
         if destructive {
             result.addAttribute(.foregroundColor, value: NSColor.systemRed,
                                 range: NSRange(location: 0, length: (title as NSString).length))
+        }
+        if isDimmed {
+            result.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor,
+                                range: NSRange(location: 0, length: result.length))
         }
         if let count {
             let start = (title as NSString).length + 1
@@ -75,14 +81,22 @@ struct TFNativeMenuEntry: Equatable {
                 let item = NSMenuItem(title: entry.title, action: action, keyEquivalent: "")
                 item.target = target
                 item.tag = tag
-                if entry.count != nil || entry.destructive {
+                if entry.count != nil || entry.destructive || entry.isDimmed {
                     item.attributedTitle = entry.attributedTitle(countColumn: column)
+                }
+                if let accessibilityTitle = entry.accessibilityTitle {
+                    item.setAccessibilityLabel(accessibilityTitle)
                 }
                 if let image = entry.image {
                     item.image = image
                 } else if let symbol = entry.systemImage {
                     let image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
-                    if symbol == "sparkles" {
+                    if entry.isDimmed {
+                        item.image = image?.withSymbolConfiguration(
+                            .init(paletteColors: [.secondaryLabelColor])
+                        )
+                        item.image?.isTemplate = false
+                    } else if symbol == "sparkles" {
                         item.image = image?.withSymbolConfiguration(.init(paletteColors: [NSColor(StudioTheme.aiIcon)]))
                         item.image?.isTemplate = false
                     } else {

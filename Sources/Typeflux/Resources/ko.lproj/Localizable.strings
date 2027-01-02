@@ -8155,13 +8155,6 @@
 "features.onboarding.none" = "선택하지 않고 계속할 수 있습니다. 나중에 설정 → 기능에서 켤 수 있습니다.";
 "features.onboarding.recall" = "설정 → 기능에서 언제든 변경할 수 있습니다.";
 "features.onboarding.menuHelp" = "메뉴 막대의 Typeflux 아이콘에서 도움말을 열 수 있습니다.";
-"features.settings.subtitle" = "끈 기능은 중지되고 단축키가 해제됩니다. 데이터와 설정은 유지됩니다.";
-"features.settings.allOff" = "모든 기능이 꺼져 있습니다";
-"features.settings.allOff.detail" = "메뉴 막대에서 설정, 도움말, 피드백을 계속 열 수 있습니다.";
-"features.settings.group.common" = "자주 쓰는 기능";
-"features.settings.group.capture" = "캡처 및 번역";
-"features.settings.group.more" = "기타";
-"features.settings.inherited" = "슈퍼 검색과 함께 꺼짐";
 "features.settings.details" = "%@ 설정";
 "features.state.starting" = "시작 중…";
 "features.state.failed" = "시작하지 못함";

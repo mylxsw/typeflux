@@ -673,6 +673,7 @@ struct StudioSidebar: View {
 extension StudioSidebar {
     private func sidebarNavigationButton(for section: StudioSection) -> some View {
         let isSelected = section == currentSection.sidebarSection
+        let dimmed = section.managedFeature.map(unavailableFeatures.contains) ?? false
         return Button(action: { onSelect(section) }) {
             HStack(spacing: StudioTheme.Spacing.medium) {
                 Image(systemName: section.sidebarIconName)
@@ -683,13 +684,9 @@ extension StudioSidebar {
                     .font(.studioBody(StudioTheme.Typography.body, weight: .medium))
 
                 Spacer(minLength: 2)
-                if let feature = section.managedFeature, unavailableFeatures.contains(feature) {
-                    Text(L("features.state.disabled"))
-                        .font(.system(size: 10)).foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
             }
-            .foregroundStyle(Self.navigationColor(selected: isSelected, glass: style.usesGlass))
+            .foregroundStyle(dimmed ? StudioTheme.textTertiary
+                             : Self.navigationColor(selected: isSelected, glass: style.usesGlass))
             .padding(.horizontal, StudioTheme.Insets.sidebarItemHorizontal)
             .padding(.vertical, StudioTheme.Insets.sidebarItemVertical)
             .modifier(StudioSidebarRowBackground(selected: isSelected,
@@ -697,6 +694,8 @@ extension StudioSidebar {
             .contentShape(Rectangle())
         }
         .buttonStyle(StudioInteractiveButtonStyle())
+        .accessibilityLabel(section.sidebarTitle)
+        .accessibilityValue(dimmed ? L("features.state.disabled") : "")
     }
 
     /// Glass marks the open page like the conversation sidebar, in the accent;
