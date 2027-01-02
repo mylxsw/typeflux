@@ -149,6 +149,9 @@ private actor ImageRecoveryHTTP: CloudHTTPSession {
     var delayCreate = false
     var failCreate = false
     var failedReadsRemaining = 0
+    private let readGate: AsyncStream<Void>?
+
+    init(readGate: AsyncStream<Void>? = nil) { self.readGate = readGate }
 
     func failSubmission() { failCreate = true }
     func interruptNextRead() { interruptReads(1) }
@@ -192,6 +195,10 @@ private actor ImageRecoveryHTTP: CloudHTTPSession {
         if failedReadsRemaining > 0 {
             failedReadsRemaining -= 1
             throw URLError(.networkConnectionLost)
+        }
+        if let readGate {
+            for await _ in readGate { break }
+            try Task.checkCancellation()
         }
         for _ in 0..<500 where delayRead {
             if Task.isCancelled { break }
@@ -245,14 +252,24 @@ private final class ImageRecoveryTiming: @unchecked Sendable {
     private let lock = NSLock()
     private var date = Date()
     private var waits: [Duration] = []
+    private let finalBackoff: AsyncStream<Void>
+
+    init(finalBackoff: AsyncStream<Void>) { self.finalBackoff = finalBackoff }
 
     func now() -> Date { lock.withLock { date } }
     func advance(_ seconds: TimeInterval) { lock.withLock { date = date.addingTimeInterval(seconds) } }
     func delays() -> [Duration] { lock.withLock { waits } }
 
     func wait(_ duration: Duration) async throws {
-        lock.withLock { waits.append(duration) }
-        try await Task.sleep(for: .milliseconds(40))
+        let count = lock.withLock {
+            waits.append(duration)
+            return waits.count
+        }
+        if count == 6 {
+            var gate = finalBackoff.makeAsyncIterator()
+            guard await gate.next() != nil else { throw CancellationError() }
+        }
+        try Task.checkCancellation()
     }
 }
 
@@ -770,10 +787,12 @@ extension AskImageResultRecoveryTests {
     func newerTurnCanCrossImageDeadline(terminal: Bool) async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
-        let http = ImageRecoveryHTTP(), timing = ImageRecoveryTiming()
+        let (readGate, finishRead) = AsyncStream<Void>.makeStream()
+        let (finalBackoff, resumeBackoff) = AsyncStream<Void>.makeStream()
+        defer { finishRead.finish(); resumeBackoff.finish() }
+        let http = ImageRecoveryHTTP(readGate: readGate), timing = ImageRecoveryTiming(finalBackoff: finalBackoff)
         let (app, device) = stack(root, http: http, timing: timing)
         let (pending, target) = try await propose("image_generate", editing: false, api: app)
-        await http.setState("processing", delayRead: true)
         await http.interruptReads(5)
         let waiting = try approve(pending, target, app: app)
         defer { waiting.cancel() }
@@ -782,18 +801,21 @@ extension AskImageResultRecoveryTests {
         _ = try? await waiting.value
         let path = "/api/v1/image-jobs/" + ImageRecoveryHTTP.id
         try await waitForRequest(http, path: path, count: 6)
-        #expect(timing.delays().prefix(5).elementsEqual([4, 8, 16, 30, 30].map { .seconds($0) }))
 
+        // Keep the sixth read in flight until the newer turn owns the conversation.
         let stopped = try await app.imageResultSnapshot(id: pending.id, token: "token-a")
         let resultID = try #require(stopped.messages.last?.id)
         let run = try await beginNextTurn(app, conversation: pending.id)
         await http.setState(terminal ? "succeeded" : "processing")
+        finishRead.finish()
         if terminal {
             try await eventually { try self.hasDeferredChange(root, target: target, terminal: true) }
         } else {
-            try await eventually { timing.delays().count > 5 }
+            try await eventually { timing.delays().count == 6 }
         }
+        // The processing response must reach its next wait before the deadline moves past it.
         timing.advance(1801)
+        if !terminal { resumeBackoff.yield(()) }
         try await eventually { try self.hasDeferredChange(root, target: target, terminal: terminal) }
         await device.imageAccountDidChange(token: nil)
 
@@ -809,6 +831,8 @@ extension AskImageResultRecoveryTests {
         let calls = await http.requests
         #expect(calls.filter { $0.url?.path == "/api/v1/image-jobs" }.count == 1)
         #expect(calls.filter { $0.url?.path == path }.count == 6)
+        let expectedBackoff = terminal ? [4, 8, 16, 30, 30] : [4, 8, 16, 30, 30, 2]
+        #expect(timing.delays() == expectedBackoff.map { .seconds($0) })
         print("IMAGE_DEADLINE terminal=\(terminal) POST=1 GET=6 backoff=4/8/16/30/30 newerTurnPreserved=true")
     }
 
