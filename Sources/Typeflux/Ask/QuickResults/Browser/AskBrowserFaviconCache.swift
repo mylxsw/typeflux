@@ -82,6 +82,10 @@ final class AskBrowserFaviconCache: AskImageScopeObserver {
         return images[url]
     }
 
+    func pendingClientCount(for url: URL) -> Int {
+        pending[url]?.clients.count ?? 0
+    }
+
     /// Access callbacks may retire this owner. Sample its original authority last.
     private func hasCurrentAccess(_ access: AskImagePresentationAccess?, generation current: UUID) -> Bool {
         guard !Task.isCancelled, generation == current else { return false }

@@ -15,10 +15,19 @@ private actor BrowserFaviconTestLoader {
         self.data = data; self.delay = delay
     }
 
-    func load(_: URL) async -> Data? {
+    func load(_: URL, until gate: AsyncStream<Void>? = nil) async -> Data? {
         calls += 1
-        do { try await Task.sleep(for: delay) }
-        catch { canceled = true; return nil }
+        do {
+            if let gate {
+                for await _ in gate { break }
+                try Task.checkCancellation()
+            } else {
+                try await Task.sleep(for: delay)
+            }
+        } catch {
+            canceled = true
+            return nil
+        }
         return data
     }
 }
@@ -132,23 +141,45 @@ struct AskBrowserFaviconTests {
     }
 
     @Test func `canceling one row preserves others and canceling last stops download`() async throws {
-        let loader = try BrowserFaviconTestLoader(data: png(), delay: .milliseconds(80))
-        let cache = AskBrowserFaviconCache(loader: { await loader.load($0) }, decode: Self.decodeImage)
+        let loader = try BrowserFaviconTestLoader(data: png())
         let url = try #require(URL(string: "https://example.com/favicon.ico"))
+        let other = try #require(URL(string: "https://other.test/favicon.ico"))
+        let (shared, finishShared) = AsyncStream<Void>.makeStream()
+        let (single, finishSingle) = AsyncStream<Void>.makeStream()
+        defer { finishShared.finish(); finishSingle.finish() }
+        let cache = AskBrowserFaviconCache(loader: { urlToLoad in
+            await loader.load(urlToLoad, until: urlToLoad == url ? shared : single)
+        }, decode: Self.decodeImage)
         let first = Task { await cache.image(url) }, second = Task { await cache.image(url) }
-        try await Task.sleep(for: .milliseconds(10))
+        defer { first.cancel(); second.cancel() }
+        try await waitFor("both rows to join the shared download") { cache.pendingClientCount(for: url) == 2 }
         first.cancel()
+        try await waitFor("the canceled row to leave the shared download") { cache.pendingClientCount(for: url) == 1 }
+        finishShared.finish()
         #expect(await first.value == nil)
         #expect(await second.value != nil)
         #expect(await loader.canceled == false)
-        let other = try #require(URL(string: "https://other.test/favicon.ico"))
+        #expect(await loader.calls == 1)
+
         let last = Task { await cache.image(other) }
-        try await Task.sleep(for: .milliseconds(10))
+        defer { last.cancel() }
+        try await waitFor("the last row's download to enter the loader") { await loader.calls == 2 }
         last.cancel()
+        try await waitFor("the loader to observe cancellation") { await loader.canceled }
         #expect(await last.value == nil)
-        #expect(await loader.canceled)
         #expect(cache.cached(other) == nil)
+        finishSingle.finish()
         #expect(await cache.image(other) != nil, "Cancellation must allow a new row to retry immediately")
+        #expect(await loader.calls == 3)
+    }
+
+    private func waitFor(_ event: String, until condition: () async -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(3)
+        while ContinuousClock.now < deadline {
+            if await condition() { return }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try #require(Bool(false), "Timed out waiting for \(event)")
     }
 
     @Test func `canceled and unnormalized requests never start download`() async throws {
