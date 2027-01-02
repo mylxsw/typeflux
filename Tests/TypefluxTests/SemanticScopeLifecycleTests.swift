@@ -44,7 +44,8 @@ private final class ScopeLifecycleEncoder: SemanticEmbedding, @unchecked Sendabl
 @Suite("Semantic original scope lifecycle", .serialized, .exclusiveUIState)
 @MainActor
 struct SemanticScopeLifecycleTests {
-    private func fixture(countGate: ScopeLifecycleGate? = nil) throws
+    private func fixture(countGate: ScopeLifecycleGate? = nil,
+                         reconcileScheduler: SemanticFileSearchService.ReconcileScheduler? = nil) throws
         -> (SemanticFileSearchService, URL, SemanticFixtureReader, SemanticFixtureWatcher, ScopeLifecycleModels, ScopeLifecycleEncoder) {
         let (base, root, reader, original) = try SemanticFileServiceTests().fixture()
         try FileManager.default.copyItem(at: original.source, to: base.modelURL)
@@ -53,7 +54,7 @@ struct SemanticScopeLifecycleTests {
             helper: URL(fileURLWithPath: "/usr/bin/true"), supported: true, watcher: watcher,
             access: { true }, automaticStart: false, lowPowerMode: { false }, thermalConstrained: { false },
             models: models, makeReader: { reader }, makeEncoder: { _, _ in encoder },
-            makeQuery: { _, _ in SemanticFixtureQuery() }, countSnapshot: { database in
+            makeQuery: { _, _ in SemanticFixtureQuery() }, reconcileScheduler: reconcileScheduler, countSnapshot: { database in
                 countGate?.wait(); return try database.counts()
             })
         return (service, root, reader, watcher, models, encoder)
@@ -113,19 +114,42 @@ struct SemanticScopeLifecycleTests {
     }
 
     @Test(arguments: [false, true]) func delayedReconcileAndPauseResumeKeepOriginalSettingsOwnership(paused: Bool) async throws {
-        let (service, root, reader, watcher, _, _) = try fixture()
-        defer { try? FileManager.default.removeItem(at: root) }
+        var pendingReconcile: (task: Task<Void, Never>, release: AsyncStream<Void>.Continuation)?
+        let (service, root, reader, watcher, _, _) = try fixture(reconcileScheduler: { _, reconcile in
+            let (timer, release) = AsyncStream<Void>.makeStream()
+            let task = Task { @MainActor in
+                var iterator = timer.makeAsyncIterator()
+                _ = await iterator.next()
+                reconcile()
+            }
+            pendingReconcile = (task, release)
+            return task
+        })
+        defer {
+            pendingReconcile?.task.cancel()
+            pendingReconcile?.release.finish()
+            try? FileManager.default.removeItem(at: root)
+        }
         #expect(service.setEnabled(true))
         try await SemanticFileServiceTests.wait { service.phase == .ready }
+        // Drain the startup reconcile so the watcher schedules a separate task.
+        let startup = try #require(pendingReconcile)
+        startup.release.finish()
+        await startup.task.value
+        pendingReconcile = nil
         let reads = reader.directoryReads
-        watcher.change?([.init(path: reader.path, rescan: true)], UInt64.max - 2)
-        // Let receiveChanges schedule its delay, then revoke the scope before it fires.
-        try await Task.sleep(for: .milliseconds(30))
+        let change = try #require(watcher.change)
+        change([.init(path: reader.path, rescan: true)], UInt64.max - 2)
+        // Hold the scheduled reconcile until the scope edit has revoked its ownership.
+        try await SemanticFileServiceTests.wait { pendingReconcile != nil }
+        let reconcile = try #require(pendingReconcile)
         if paused { service.pause(true); #expect(service.phase == .paused) }
         editScope(service)
         if paused { service.pause(false) }
-        try await Task.sleep(for: .milliseconds(300))
-        #expect(service.phase == (paused ? .paused : .ready) && reader.directoryReads == reads)
+        reconcile.release.finish()
+        await reconcile.task.value
+        #expect(service.phase == (paused ? .paused : .ready))
+        #expect(reader.directoryReads == reads)
         service.start(force: true)
         try await SemanticFileServiceTests.wait { service.phase == .ready }
         await service.clear(removeModel: true)

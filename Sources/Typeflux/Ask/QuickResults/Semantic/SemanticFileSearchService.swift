@@ -72,6 +72,8 @@ final class SemanticFileSearchService: ObservableObject, SemanticFileSearching {
     private var download: Task<Void, Never>?
     private var downloadAttempt: SemanticDownloadProgressDelivery.Source?
     private let downloadProgress: SemanticDownloadProgressDelivery
+    typealias ReconcileScheduler = @MainActor (Duration, @escaping @MainActor @Sendable () -> Void) -> Task<Void, Never>
+    private let reconcileScheduler: ReconcileScheduler
     private var rescan: Task<Void, Never>?
     private var serviceRetryDelay: Duration = .zero
     private var serviceRetryAfter: ContinuousClock.Instant?
@@ -164,11 +166,18 @@ final class SemanticFileSearchService: ObservableObject, SemanticFileSearching {
          },
          progressDelivery: SemanticIndexProgressDelivery = SemanticIndexProgressDelivery(),
          downloadProgress: SemanticDownloadProgressDelivery = SemanticDownloadProgressDelivery(),
+         reconcileScheduler: ReconcileScheduler? = nil,
          countSnapshot: @escaping @Sendable (SemanticFileStore) throws -> SemanticFileStore.Counts = { try $0.counts() }) {
         self.remote = remote
         self.watcherDelivery = watcherDelivery; self.eventHistory = eventHistory
         self.progressDelivery = progressDelivery; self.countSnapshot = countSnapshot
         self.downloadProgress = downloadProgress
+        self.reconcileScheduler = reconcileScheduler ?? { delay, reconcile in
+            Task {
+                do { try await Task.sleep(for: delay) } catch { return }
+                reconcile()
+            }
+        }
         self.settings = settings; self.directory = directory; self.helper = helper
         self.supported = supported; self.watcher = watcher; self.access = access
         self.budgetEnabled = budgetEnabled
@@ -548,8 +557,7 @@ final class SemanticFileSearchService: ObservableObject, SemanticFileSearching {
 
     private func scheduleReconcile(after delay: Duration, lifecycle: AskSearchCancellation, fingerprint: String) {
         rescan?.cancel()
-        self.rescan = Task { [weak self] in
-            do { try await Task.sleep(for: delay) } catch { return }
+        rescan = reconcileScheduler(delay) { [weak self] in
             guard !Task.isCancelled else { return }
             self?.rescan = nil
             self?.reconcilePending(lifecycle: lifecycle, fingerprint: fingerprint)
