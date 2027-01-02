@@ -109,9 +109,10 @@ struct ModuleSupervisorTests {
         let module = ModuleHandle(policy: policy, factory: { counter.factory() }, cleanup: { _ in
             counter.cleanup(); _ = await cleanup.wait()
         }, uptime: { counter.now() })
+        // Successful startup keeps the initial generation. Read it before the deadline can fire.
+        let original = await module.supervisor.health().generation
         let first = Task { try await module.perform { _ in counter.operation(); return await work.wait() } }
         try await eventually { counter.counts.operation == 1 }
-        let original = await module.supervisor.health().generation
         await #expect(throws: ModuleFailure.operationTimeout) { try await first.value }
         #expect(await module.supervisor.health().generation != original)
         #expect(await module.supervisor.health().state == .degraded)
