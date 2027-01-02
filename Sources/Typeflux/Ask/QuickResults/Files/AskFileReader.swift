@@ -29,6 +29,7 @@ final class AskFileReader: AskFileReading {
     // The timer may only touch pipes after the complete synchronous request/callback returns.
     private let operationLock = NSRecursiveLock()
     private let idleTimeout: TimeInterval?
+    private let scheduleIdleWork: (TimeInterval, DispatchWorkItem) -> Void
     private var idleRetirement: DispatchWorkItem?
     private var idleGeneration = UUID()
     private var hasDirectoryContinuation = false
@@ -49,8 +50,12 @@ final class AskFileReader: AskFileReading {
     init(executable: URL? = nil, arguments: [String] = ["file-index-worker"],
          timeout: TimeInterval = 5, startupTimeout: TimeInterval? = nil, qualityOfService: QualityOfService? = nil,
          ownership: AskFileReaderOwnership = AskFileReaderOwnership(), reaper: OwnedProcessReaper = .shared,
-         inventory: AskDirectoryInventory? = .shared, idleTimeout: TimeInterval? = nil) {
+         inventory: AskDirectoryInventory? = .shared, idleTimeout: TimeInterval? = nil,
+         scheduleIdleWork: @escaping (TimeInterval, DispatchWorkItem) -> Void = { delay, work in
+             DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + delay, execute: work)
+         }) {
         self.idleTimeout = idleTimeout
+        self.scheduleIdleWork = scheduleIdleWork
         self.executable = executable
         self.arguments = arguments
         self.timeout = timeout
@@ -343,7 +348,7 @@ final class AskFileReader: AskFileReading {
             self.stop()
         }
         idleRetirement = work
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + idleTimeout, execute: work)
+        scheduleIdleWork(idleTimeout, work)
     }
 
     func stop() {

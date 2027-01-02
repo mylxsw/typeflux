@@ -23,14 +23,28 @@ final class AskFileReaderRetirementTests: XCTestCase {
     }
 
     func testNewRequestsResetIdleDeadline() throws {
-        let reader = AskFileReader(executable: shell, arguments: ["-c", answer], idleTimeout: 0.2)
-        defer { reader.stop() }
-        for _ in 0..<5 {
-            _ = try reader.resolve("/private", blocked: [])
-            Thread.sleep(forTimeInterval: 0.08)
-            XCTAssertTrue(reader.isRunning)
+        let idleTimeout: TimeInterval = 2
+        var now: TimeInterval = 0
+        var pending: [(deadline: TimeInterval, work: DispatchWorkItem)] = []
+        let reader = AskFileReader(executable: shell, arguments: ["-c", answer], idleTimeout: idleTimeout) { delay, work in
+            pending.append((now + delay, work))
         }
-        try wait { !reader.isRunning }
+        defer { reader.stop() }
+
+        func advanceOneSecond() {
+            now += 1
+            let due = pending.filter { $0.deadline <= now }
+            pending.removeAll { $0.deadline <= now }
+            for timer in due { timer.work.perform() }
+        }
+
+        for _ in 0..<5 {
+            XCTAssertEqual(try reader.resolve("/private", blocked: []), "/synthetic")
+            advanceOneSecond()
+            XCTAssertTrue(reader.isRunning, "The worker should survive earlier idle deadlines at time \(now)")
+        }
+        advanceOneSecond()
+        XCTAssertFalse(reader.isRunning, "The worker should retire at the last request's idle deadline")
     }
 
     func testIdleRetirementCannotInterruptSlowResponseOrConsumer() throws {
