@@ -937,6 +937,7 @@
 "settings.models.card.openRouter.summary" = "OpenRouter の統合された OpenAI 互換の API は、事前入力された公式エンドポイントと柔軟なモデル ルーティングを備えています。";
 "settings.models.card.aimlAPI.summary" = "1 つの AI/ML API キーで、OpenAI、Anthropic、Google、DeepSeek、Qwen などのチャットモデルを OpenAI 互換エンドポイント経由で利用します。";
 "settings.models.card.hopscotch.summary" = "1 つの Hopscotch キーで、Z.ai、Google、Anthropic などのチャットモデルを OpenAI 互換ルーター経由で利用します。モデル ID は provider/model 形式で指定します。";
+"settings.models.card.anubisRouter.summary" = "1 つの Anubis Router キーで、Anthropic、OpenAI、Google、DeepSeek などのチャットモデルを OpenAI 互換ゲートウェイ経由で利用します。モデル ID は provider/model 形式です。";
 "settings.models.card.martllm.summary" = "1 つの MartLLM キーで、DeepSeek、Google、Z.ai、Moonshot、Qwen などのチャットモデルを OpenAI 互換エンドポイント経由で利用します。モデル ID は maker/model 形式で指定します。";
 "settings.models.card.infer.summary" = "1 つの Infer キーで、Anthropic、OpenAI、xAI などのチャットモデルを OpenAI 互換 API 経由で利用します。モデル ID は infer/<model>:<route> 形式で、route は low-cost、balanced、stable、official のいずれかです。";
 "settings.models.card.trustedRouter.summary" = "1 つの TrustedRouter キーで、Anthropic、OpenAI、Google、DeepSeek、Qwen などのチャットモデルを、アテステーション済みゲートウェイを備えた OpenAI 互換ルーター経由で利用します。";

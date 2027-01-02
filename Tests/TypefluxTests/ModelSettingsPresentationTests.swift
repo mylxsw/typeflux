@@ -48,10 +48,14 @@ final class ModelSettingsPresentationTests: XCTestCase {
     }
 
     func testLanguageGroupsCountOnlyUnconfiguredMoreProviders() {
-        let providers = [LLMRemoteProvider.trustedRouter, .infer, .openAI, .aimlAPI, .martllm, .hopscotch].map {
+        let providers = [
+            LLMRemoteProvider.trustedRouter, .infer, .openAI, .aimlAPI, .martllm, .hopscotch, .anubisRouter
+        ].map {
             RegisteredProvider(id: $0.rawValue, name: $0.displayName, remote: $0)
         } + [RegisteredProvider(id: "endpoint:example", name: "Infer")]
-        let expected: [LLMRemoteProvider?] = [.aimlAPI, .hopscotch, .infer, .martllm, .trustedRouter]
+        let expected: [LLMRemoteProvider?] = [
+            .aimlAPI, .anubisRouter, .hopscotch, .infer, .martllm, .trustedRouter
+        ]
 
         for count in 0...expected.count {
             let configured = Set(expected.prefix(count))
